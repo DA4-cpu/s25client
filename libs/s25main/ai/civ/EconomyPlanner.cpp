@@ -2350,7 +2350,8 @@ void EconomyPlanner::UpgradeClearingWoodcutters()
     // forester was for (without one: the nearest to a warehouse)
     const Recipe* woodcutter = FindRecipe(BuildingType::Woodcutter);
     const Renewer* renewer = woodcutter ? FindRenewer(woodcutter->source) : nullptr;
-    if(!woodcutter || woodcutter->reach == 0 || !renewer)
+    // Nur der Holzfäller, der Bäume fällt (Arbeitsweise des Originals)
+    if(!woodcutter || woodcutter->source.kind != SourceKind::Trees || woodcutter->reach == 0 || !renewer)
         return;
     const GameWorldBase& world = player_.GetGameWorld();
     std::vector<MapPoint> candidates;
@@ -3450,12 +3451,12 @@ MapPoint EconomyPlanner::GetPreferredPoint(const Order& order) const
 bool EconomyPlanner::IsFieldPlace(const MapPoint pt) const
 {
     // Plantations of lua plant only where their object grows: these places (and those with a plant on them) stay
-    // free, also for the flag of a building. The fields of farms and charburners are kept free by the old AI
-    // (AIPlayerJH::SetFarmedNodes)
+    // free, also for the flag of a building. The fields of farms and charburners in their original way of working are
+    // kept free by the old AI (AIPlayerJH::SetFarmedNodes)
     const GameWorldBase& world = player_.GetGameWorld();
     const civ::Content& content = civ::getActiveContent();
     const MapPoint flagPt = world.GetNeighbour(pt, Direction::SouthEast);
-    const auto isField = [&](const MapPoint center, const civ::CustomBuilding& building) {
+    const auto isField = [&](const MapPoint center, const civ::LuaWork& building) {
         for(const MapPoint node : {pt, flagPt})
         {
             if(world.CalcDistance(node, center) > building.plantRadius)
@@ -3467,10 +3468,10 @@ bool EconomyPlanner::IsFieldPlace(const MapPoint pt) const
         }
         return false;
     };
-    for(unsigned i = 0; i < content.GetNumBuildings(); ++i)
+    // Werkstätten und eingebaute Gebäude mit plant = { object = ... } (rttr:SetBuilding)
+    for(const auto bld : helpers::enumRange<BuildingType>())
     {
-        const BuildingType bld = getCustomBuilding(i);
-        const civ::CustomBuilding* building = content.GetBuilding(bld);
+        const civ::LuaWork* building = content.GetLuaWork(bld);
         if(!building || !building->IsPlanter())
             continue;
         for(const nobUsual* plantation : player_.GetBuildingRegister().GetBuildings(bld))
@@ -3559,7 +3560,13 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         return MapPoint::Invalid();
     }
     std::vector<std::pair<MapPoint, unsigned>> avoid;
-    if(renewal && order.building == BuildingType::Forester)
+    // Förster und Köhler in der Arbeitsweise des Originals (Bäume, Meiler). Mit einer Arbeitsweise aus Lua gelten die
+    // Regeln der Werkstätten
+    const civ::Content& content = civ::getActiveContent();
+    const bool originalForester =
+      order.building == BuildingType::Forester && !content.GetLuaWork(BuildingType::Forester);
+    const bool originalCharburner = !content.GetLuaWork(BuildingType::Charburner);
+    if(renewal && originalForester)
     {
         // A forester never where its reach overlaps that of a clearing woodcutter or a charburner (Nutzer)
         const unsigned foresterReach = nofFarmhand::GetWorkRadius(BuildingType::Forester);
@@ -3571,14 +3578,17 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
                 avoid.emplace_back(pos, nofFarmhand::GetWorkRadius(BuildingType::Woodcutter) + foresterReach);
         }
         const BuildingRegister& buildings = player_.GetBuildingRegister();
-        for(const nobUsual* charburner : buildings.GetBuildings(BuildingType::Charburner))
-            avoid.emplace_back(charburner->GetPos(),
-                               nofFarmhand::GetWorkRadius(BuildingType::Charburner) + foresterReach);
-        for(const noBuildingSite* site : buildings.GetBuildingSites())
+        if(originalCharburner)
         {
-            if(site->GetBuildingType() == BuildingType::Charburner)
-                avoid.emplace_back(site->GetPos(),
+            for(const nobUsual* charburner : buildings.GetBuildings(BuildingType::Charburner))
+                avoid.emplace_back(charburner->GetPos(),
                                    nofFarmhand::GetWorkRadius(BuildingType::Charburner) + foresterReach);
+            for(const noBuildingSite* site : buildings.GetBuildingSites())
+            {
+                if(site->GetBuildingType() == BuildingType::Charburner)
+                    avoid.emplace_back(site->GetPos(),
+                                       nofFarmhand::GetWorkRadius(BuildingType::Charburner) + foresterReach);
+            }
         }
     }
     while(searchBudget > 0)
@@ -3602,7 +3612,7 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
             pos = aijh_.FindHarvesterPositionBeside(order.building, anchor, renewer ? renewer->reach : 2u);
             if(pos.isValid() && !IsPlaceValid(order, recipe, pos))
                 pos = MapPoint::Invalid();
-        } else if(renewal && order.building == BuildingType::Forester)
+        } else if(renewal && originalForester)
         {
             // In reach of its woodcutter
             pos = aijh_.FindForesterPosition(anchor, avoid, order.near.isValid() ? 0u : radius);
@@ -3675,7 +3685,12 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
         return false;
     // The reach of a clearing woodcutter never overlaps that of a forester, the reach of a charburner never that of a
     // forester (Nutzer, both ways)
+    // Nur Förster in der Arbeitsweise des Originals pflanzen Bäume
+    const civ::Content& content = civ::getActiveContent();
+    const bool foresterPlantsTrees = !content.GetLuaWork(BuildingType::Forester);
     const auto nearForester = [&](const unsigned distance) {
+        if(!foresterPlantsTrees)
+            return false;
         for(const nobUsual* building : buildings.GetBuildings(BuildingType::Forester))
         {
             if(world.CalcDistance(pt, building->GetPos()) <= distance)
@@ -3691,7 +3706,7 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     const unsigned foresterReach = nofFarmhand::GetWorkRadius(BuildingType::Forester);
     if(order.clearing && recipe && FindRenewer(recipe->source) && nearForester(recipe->reach + foresterReach))
         return false;
-    if(bld == BuildingType::Charburner
+    if(bld == BuildingType::Charburner && !content.GetLuaWork(bld)
        && nearForester(nofFarmhand::GetWorkRadius(BuildingType::Charburner) + foresterReach))
         return false;
     // Enough of its source in reach (not beside its renewer: it plants it)
@@ -3705,7 +3720,7 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     // Reichweite (wild oder von einer anderen Plantage gepflanzt)
     if(recipe && NeedsPlantsToStart(*recipe))
     {
-        const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(bld);
+        const civ::LuaWork* building = content.GetLuaWork(bld);
         const Source plants{SourceKind::MapObject, recipe->source.index};
         if(!building || MapProfile::CountSourceNodes(world, pt, building->plantRadius, plants) == 0)
             return false;

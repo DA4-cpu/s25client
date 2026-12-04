@@ -64,12 +64,11 @@ namespace {
 
 bool needsFields(const BuildingType bld)
 {
-    if(bld == BuildingType::Farm)
-        return true;
-    if(!isCustomBuilding(bld))
-        return false;
-    const CustomBuilding* building = getActiveContent().GetBuilding(bld);
-    return building && building->IsPlanter();
+    // Plantagen aus Lua (Werkstätten und eingebaute Gebäude mit plant = { object = ... }), sonst der Bauernhof in der
+    // Arbeitsweise des Originals
+    if(const LuaWork* work = getActiveContent().GetLuaWork(bld))
+        return work->IsPlanter();
+    return bld == BuildingType::Farm;
 }
 
 unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const MapPoint pt, const bool placed)
@@ -81,8 +80,8 @@ unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const M
     };
     unsigned radius = 0;
     std::function<bool(MapPoint)> isField;
-    const CustomBuilding* custom = isCustomBuilding(bld) ? getActiveContent().GetBuilding(bld) : nullptr;
-    if(bld == BuildingType::Farm)
+    const LuaWork* custom = getActiveContent().GetLuaWork(bld);
+    if(bld == BuildingType::Farm && !custom)
     {
         radius = nofFarmhand::GetWorkRadius(BuildingType::Farm);
         isField = [&](const MapPoint node) {

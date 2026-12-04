@@ -49,11 +49,17 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
       inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
-      und je nach Gebäude collect, plant oder mine.
-      Ausnahmen: Der Brunnen (Well) hat kein worker (sein Arbeiter ist der Gehilfe). Der Jäger (Hunter) hat kein
-      workTime. Sammler und Plantagen haben kein waitAfterTime. storage haben nur Gebäude mit Eingängen. Sammler
-      (Holzfäller, Steinbruch, Fischer, Jäger) haben keine inputs. Der Förster (Forester) hat keine outputs,
-      inheritProperties und outputChoice (er pflanzt nur).
+      und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten).
+      Welche davon ein Gebäude hat, hängt von seiner Arbeitsweise ab:
+        Sammler (geht zu Objekten und bringt das Produkt): keine inputs und kein storage, kein waitAfterTime, genau
+          ein Produkt.
+        Plantage (pflanzt und erntet): inputs (bei jedem Pflanzen verbraucht), kein waitAfterTime, ein Produkt oder
+          keins (dann pflanzt sie nur, wie der Förster).
+        Arbeiter im Gebäude (Werkstatt, Mine): inputs, outputs (eine Mine genau eins), waitAfterTime.
+      Ausnahmen: Der Brunnen (Well) hat kein worker (sein Arbeiter ist der Gehilfe). Der Jäger (Hunter) hat in der
+      Arbeitsweise des Originals kein workTime, in jeder anderen braucht er eins. storage haben nur Gebäude mit
+      Eingängen. Der Förster (Forester) hat in der Arbeitsweise des Originals keine outputs, inheritProperties und
+      outputChoice (er pflanzt nur Bäume).
 
   Felder, die es nur hier gibt oder die hier anders sind:
     worker     stellt den Beruf des Gebäudes ein: worker = { title = "Holzfäller", look = "Woodcutter" }.
@@ -65,12 +71,45 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     description Ohne description bleibt der übersetzte Hilfetext des Originalspiels.
     size       "small", "medium", "large" oder "mine". "mine" nur bei Minen, Minen nur mit "mine".
     look       Grafik: ein eingebautes Gebäude. Ein Militärgebäude bekommt von look auch die Positionen der Fahnen.
-    collect    Holzfäller (Woodcutter), Steinbruch (Quarry), Fischer (Fishery), Jäger (Hunter): collect = { radius = N }
-               Umkreis in Knoten (1 bis 20), in dem der Arbeiter seine Bäume, Steine, Fische bzw. Tiere sucht.
-    plant      Förster (Forester), Bauernhof (Farm), Weinberg (Vineyard), Köhler (Charburner): plant = { radius = N }
-               Umkreis in Knoten (1 bis 20), in dem der Arbeiter pflanzt (Köhler: Meiler anlegt) und erntet.
+    Arbeitsweise (collect, plant, mine): Jedes Produktionsgebäude kann wie im Originalspiel arbeiten oder eine
+               Arbeitsweise von rttr:AddWorkshop bekommen. Höchstens eins der drei Felder:
+               Arbeitsweise des Originals: keins der Felder, oder collect = { radius = N } bzw. plant = { radius = N }
+                 ohne object (nur bei den Gebäuden, die im Original so arbeiten, siehe unten), bzw. bei den Minen
+                 mine = { resource = ... }.
+               Sammler: collect = { object = "LoamDeposit", radius = 8 }. Der Arbeiter geht zu einem Objekt aus
+                 mapobjects.lua im Umkreis, arbeitet dort workTime, nimmt 1 Einheit und bringt das Produkt (wie bei
+                 rttr:AddWorkshop). Die Eingänge des Originals entfallen.
+               Plantage: plant = { object = "WheatDeposit", radius = 2 }. Der Arbeiter erntet ausgewachsene Objekte
+                 dieser Art im Umkreis (wilde und gepflanzte). Ist keins reif, pflanzt er eins und verbraucht dabei
+                 die Eingänge (wie bei rttr:AddWorkshop). Das Objekt braucht growTime in mapobjects.lua.
+               Werkstatt: collect = false (Holzfäller, Steinbruch, Fischer, Jäger), plant = false (Förster,
+                 Bauernhof, Weinberg, Köhler) oder mine = false (die vier Minen). Der Arbeiter bleibt im Gebäude:
+                 waitTime, workTime (dabei werden die Eingänge verbraucht), waitAfterTime, dann bringt er das Produkt
+                 zur Fahne. Alle anderen Gebäude arbeiten schon so.
+               Mine: mine = { resource = "Copper" } bei einem Gebäude, das im Original keine Mine ist, zusammen mit
+                 size = "mine". Ein Gebäude ist genau dann eine Mine, wenn size = "mine" ist: Eine eingebaute Mine,
+                 die anders arbeitet, braucht size = "small", "medium" oder "large".
+               Eingebaute Objekte (Bäume, Steinhaufen, Fische, Tiere, Getreidefelder, Weinfelder, Meiler) gibt es noch
+               nicht als object; sie bleiben bei der Arbeitsweise des Originals ihrer Gebäude.
+               Mit einer anderen Arbeitsweise bleiben look und worker, wie sie eingestellt sind. Die Arbeitsanimation
+               richtet sich nach worker.look wie bei rttr:AddWorkshop (bei collect und plant beschrieben). Die KI
+               behandelt das Gebäude wie eine Werkstatt mit derselben Arbeitsweise. Ist im Umkreis nichts mehr zu
+               sammeln, kommt die Meldung wie bei den Werkstätten ("No more Lehmvorkommen in range"); mit dem Addon
+               "Gebäude ohne Rohstoffe abreißen" wird das Gebäude abgerissen.
+               So sammelt ein Steinbruch Lehm:
+                 rttr:SetBuilding{ name = "Quarry", ..., collect = { object = "LoamDeposit", radius = 8 },
+                     outputs = { "Loam" } }
+               So wird der Fischer eine Fischzucht (Werkstatt):
+                 rttr:SetBuilding{ name = "Fishery", ..., collect = false, inputs = { "Water" }, outputs = { "Fish" } }
+    collect    Arbeitsweise des Originals bei Holzfäller (Woodcutter), Steinbruch (Quarry), Fischer (Fishery), Jäger
+               (Hunter): collect = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter seine Bäume,
+               Steine, Fische bzw. Tiere sucht.
+    plant      Arbeitsweise des Originals bei Förster (Forester), Bauernhof (Farm), Weinberg (Vineyard), Köhler
+               (Charburner): plant = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter pflanzt (Köhler:
+               Meiler anlegt) und erntet.
                Beim Bauernhof gilt der Umkreis auch für den Förster: Er pflanzt keine Bäume auf Plätze, die im
-               Umkreis eines eigenen Bauernhofs Felder werden können.
+               Umkreis eines eigenen Bauernhofs Felder werden können (mit plant = { object = ... }: Plätze, an denen
+               der Bauernhof sein Objekt pflanzen kann).
     mine       Minen (GraniteMine, CoalMine, IronMine, GoldMine): mine = { resource = "Iron" }, das Erz, das die Mine
                abbaut: "Granite", "Coal", "Iron", "Gold" oder ein Erz aus mapobjects.lua (rttr:AddOre). Das Produkt
                steht in outputs: Eine Kohlemine mit resource = "Iron" und outputs = { "Coal" } baut Eisenerz ab und
@@ -111,8 +150,6 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                wie im Originalspiel (alle Waren und Personen).
   Im Zivilisationsmodus wirkungslos: die Addons für die Reichweite von Holzfäller, Förster und Steinmetz (dafür gibt es
   collect und plant).
-  Noch nicht einstellbar: eine andere Arbeitsweise (z.B. ein Steinbruch, der Lehm sammelt). Das kommt im nächsten
-  Schritt.
 
   Bezeichner der eingebauten Gebäude: Headquarters, Storehouse, HarborBuilding, Barracks, Guardhouse, Watchtower,
   Fortress, LookoutTower, Catapult, Woodcutter, Forester, Sawmill, Quarry, GraniteMine, CoalMine, IronMine, GoldMine,
@@ -654,7 +691,7 @@ rttr:SetBuilding{
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
     inputs = {"WheatSeed"},
-    plant = { radius = 2 },
+    plant = { object = "WheatDeposit", radius = 2 }, -- pflanzt und erntet WheatDeposit statt Getreidefeldern
     outputs = { "Grain" },
     outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "Scythe" } },

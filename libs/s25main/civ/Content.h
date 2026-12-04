@@ -147,7 +147,29 @@ struct Products
     std::vector<KnowledgeType> productChoiceTypes;
 };
 
-struct CustomBuilding : Products
+/// Arbeitsweise aus Lua: Sammler (collect), Plantage (plant), Mine (mine) oder Werkstatt (Arbeiter im Gebäude, alle
+/// drei leer). Gilt für jede Werkstatt aus rttr:AddWorkshop und für ein eingebautes Gebäude, dem rttr:SetBuilding eine
+/// andere Arbeitsweise als im Original gibt (Content::GetLuaWork). Der Arbeiter ist dann einer der Arbeiter der
+/// Werkstätten (nofCustomCollector, nofCustomPlanter, nofCustomWorker), auch mit einem eingebauten Beruf
+struct LuaWork
+{
+    /// Collector: Index of the map object (Content::GetMapObject) the worker collects like the stonemason. -1: none
+    int collectObject = -1;
+    /// Collector: Maximum distance of the map objects
+    unsigned collectRadius = 0;
+    /// Plantation: Index of the map object the worker plants (and harvests if there is a product). -1: none
+    int plantObject = -1;
+    /// Plantation: Maximum distance of the planted objects
+    unsigned plantRadius = 0;
+    /// Mine: Ore the worker digs. Nothing: no mine
+    ResourceType mineResource = ResourceType::Nothing;
+
+    bool IsCollector() const { return collectObject >= 0; }
+    bool IsPlanter() const { return plantObject >= 0; }
+    bool IsMine() const { return mineResource != ResourceType::Nothing; }
+};
+
+struct CustomBuilding : Products, LuaWork
 {
     std::string name, title, description;
     BuildingQuality size;
@@ -168,25 +190,12 @@ struct CustomBuilding : Products
     /// Empty: no military building
     std::optional<MilitaryValues> military;
     bool IsMilitary() const { return military.has_value(); }
-    /// Collector: Index of the map object (Content::GetMapObject) the worker collects like the stonemason. -1: none
-    int collectObject = -1;
-    /// Collector: Maximum distance of the map objects
-    unsigned collectRadius = 0;
-    /// Plantation: Index of the map object the worker plants (and harvests if there is a product). -1: none
-    int plantObject = -1;
-    /// Plantation: Maximum distance of the planted objects
-    unsigned plantRadius = 0;
-    /// Mine: Ore the worker digs. Nothing: no mine
-    ResourceType mineResource = ResourceType::Nothing;
     /// The AI may build it near a land border (otherwise that space is kept free for military buildings)
     bool aiNearBorder = false;
 
     bool IsLibrary() const { return libraryCapacity > 0; }
-    bool IsCollector() const { return collectObject >= 0; }
-    bool IsPlanter() const { return plantObject >= 0; }
     /// Plantation which also harvests its objects (has a product)
     bool HarvestsPlants() const { return IsPlanter() && product != GoodType::Nothing; }
-    bool IsMine() const { return mineResource != ResourceType::Nothing; }
 };
 
 /// Material of tools (rttr:AddToolMaterial)
@@ -372,6 +381,13 @@ public:
     const Products* GetProducts(BuildingType bld) const;
     /// Ore a built-in mine digs (original or mine = { resource = ... }). Nothing for other buildings
     ResourceType GetMineResource(BuildingType bld) const;
+    /// Arbeitsweise aus Lua (C1 Teil 3): bei jeder Werkstatt aus rttr:AddWorkshop, bei einem eingebauten Gebäude nur,
+    /// wenn rttr:SetBuilding ihm eine andere Arbeitsweise als im Original gibt (collect oder plant mit object, collect,
+    /// plant oder mine = false, mine bei einem Gebäude, das im Original keine Mine ist). nullptr: die Arbeitsweise des
+    /// Originalspiels (die eingebauten Arbeiter, z.B. nofWoodcutter) oder ein unbenutzter Platz einer Werkstatt
+    const LuaWork* GetLuaWork(BuildingType bld) const;
+    /// Die Plantage erntet ihre Objekte selbst (Arbeitsweise aus Lua mit plant und einem Produkt)
+    bool HarvestsPlants(BuildingType bld) const;
     /// The AI may build the building near a land border (military buildings: always)
     bool IsAINearBorder(BuildingType bld) const;
     /// Name of a built-in job set with worker = { title = ... } in rttr:SetBuilding. Empty: the original one
@@ -465,6 +481,9 @@ private:
         /// Produktionsgebäude, dessen Produkte der Inhalt festlegt (nicht Lager, Militär und die Gebäude, die vorerst
         /// wie im Originalspiel bleiben)
         bool hasProducts = false;
+        /// Arbeitsweise aus rttr:SetBuilding (nur gültig, wenn hasLuaWork). Ohne: die des Originalspiels
+        LuaWork luaWork;
+        bool hasLuaWork = false;
     };
     std::array<BuiltinBuilding, NUM_BUILTIN_BUILDINGS> builtin_;
     std::array<std::string, NUM_BUILTIN_JOBS> builtinJobTitles_;

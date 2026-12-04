@@ -2264,6 +2264,69 @@ Code:
   Ladefehler, Steinmetz bringt das Lua-Produkt, Mühle mit anderem Eingang und Produkt, Bauer sät nur mit Eingängen,
   Mine nimmt jede Nahrung), `GameData/LoadBuiltinBuildings`, `GameData/DetectInvalidBuiltinBuildings`.
 
+### Teil 3: Arbeitsweise (umgesetzt 2026-12-04)
+
+Regeln (vom Nutzer am 04.12. bestätigt):
+- Jedes der 27 eingebauten Produktionsgebäude (alle außer Lager, Hauptquartier, Hafen, Militär, Eselzucht, Werft,
+  Katapult, Spähturm, Tempel) kann in `rttr:SetBuilding` eine Arbeitsweise von `rttr:AddWorkshop` bekommen. Die
+  Arbeitsweise steht an `collect`, `plant` und `mine`, höchstens eins davon (sonst Ladefehler):
+
+  | Arbeitsweise | Schreibweise | Arbeiter |
+  |---|---|---|
+  | Original | nichts, `collect = { radius }`/`plant = { radius }` ohne `object` (nur wo das Original so arbeitet), `mine = { resource }` bei den vier Minen | die eingebaute Klasse (nofWoodcutter, nofFarmer …) |
+  | Sammler | `collect = { object = "LoamDeposit", radius = 8 }` | `nofCustomCollector` |
+  | Plantage | `plant = { object = "WheatDeposit", radius = 2 }` | `nofCustomPlanter` |
+  | Werkstatt | `collect = false` (Holzfäller, Steinbruch, Fischer, Jäger), `plant = false` (Förster, Bauernhof, Weinberg, Köhler), `mine = false` (vier Minen) | `nofCustomWorker` |
+  | Mine | `mine = { resource = ... }` bei einem Gebäude, das im Original keine Mine ist, mit `size = "mine"` | `nofCustomWorker` (Mine) |
+
+- `... = false` nur, wo das Original so arbeitet; `collect = true` gibt es nicht. `collect`/`plant` ohne `object` nur
+  bei den Gebäuden, die im Original sammeln bzw. pflanzen.
+- Eingebaute Objekte (Bäume, Steinhaufen, Fische, Tiere, Getreide- und Weinfelder, Meiler) gibt es noch nicht als
+  `object` (kommt mit F1–F4, siehe unten). Nutzer am 04.12.: Teil 3 zuerst, weil F1–F4 darauf aufbauen.
+- Ein Gebäude ist genau dann eine Mine, wenn `size = "mine"` ist (`BuildingProperties::IsMine` nach `BUILDING_SIZE`).
+  Eine eingebaute Mine mit anderer Arbeitsweise braucht `size` "small", "medium" oder "large"; ein anderes Gebäude, das
+  Mine wird, braucht `size = "mine"`. Das Baumenü ordnet jetzt auch die eingebauten Gebäude nach ihrer Größe in die
+  Reiter (`iwAction`, vorher feste Listen; betraf schon `size` aus Teil 1).
+- Felder je Arbeitsweise wie bei `rttr:AddWorkshop`: Sammler ohne `inputs`/`storage` (die Eingänge des Originals
+  entfallen), ohne `waitAfterTime`, genau ein Produkt. Plantage: `inputs` je Pflanzen, kein `waitAfterTime`, ein Produkt
+  (erntet selbst) oder keins (pflanzt nur). Werkstatt: `inputs`, `outputs` (beliebig viele), `waitAfterTime`. Mine:
+  `inputs`, `waitAfterTime`, genau ein Produkt. Jede neue Arbeitsweise außer der Plantage braucht ein Produkt. Der Jäger
+  braucht in einer neuen Arbeitsweise `workTime`, der Förster darf dann `outputs` haben.
+- Bibliothek, Lager und Militär: nicht eingebaut (Nutzer: „Man braucht sie einfach nicht“). Solche Felder sind wie jedes
+  andere Feld, das ein Gebäude nicht hat, ein Ladefehler.
+- `look` und `worker` bleiben; die Arbeitsanimation folgt `worker.look` (`getLookWorkAnimation`,
+  `getLookPlantAnimation`).
+- Meldung bei leerem Umkreis wie bei den Werkstätten (`nobUsual::OnOutOfResources`: „No more <Objekt> in range“, Mine
+  „This mine is exhausted“), mit dem Addon „Gebäude ohne Rohstoffe abreißen“ wird das Gebäude abgerissen. Plantagen
+  melden nichts (wie der Bauer).
+- Der Förster pflanzt keine Bäume auf Plätze, die ein eigener Bauernhof bepflanzen kann; bei einem Bauernhof mit
+  `plant = { object }` sind das die Plätze, an denen er sein Objekt pflanzen kann (`nofCustomPlanter::CanPlantAt`).
+- KI: wie eine Werkstatt mit derselben Arbeitsweise (Quelle `MapObject`/`Plantable`/`Ore`/keine, Erneuerer für eine
+  Plantage ohne Produkt, Platzsuche `FindLuaWorkPosition`, Felder der Plantage freihalten `IsFieldPlace`,
+  Prognose der Felder `civ::needsFields`/`countFieldNodes`, Selbstversorger-Regel). Die Sonderregeln der eingebauten
+  Gebäude nur in der Arbeitsweise des Originals: rodender Holzfäller, Förster für Bäume, Abstand Förster–Köhler,
+  `AIPlayerJH::IsPlaceAllowed` (Tiere, Steine, Fische, Ackerland), Folgeaufträge der alten KI (`Jobs.cpp`: Holzfäller
+  zum Förster, Ackerland), Holzfäller nicht abreißen.
+- Daten (Nutzer 04.12.): `GrainDeposit` heißt jetzt `WheatDeposit` (`mapobjects.lua`, `mapgen.lua`). Der Bauernhof ist
+  eine Lua-Plantage: `plant = { object = "WheatDeposit", radius = 2 }`, er pflanzt WheatDeposit statt Getreidefeldern
+  (Grafik: eingefärbter Steinhaufen) und erntet wilde und gepflanzte. Später sollen Kartenobjekte wie Getreidefelder
+  aussehen und Wachstumsphasen zeigen. Der Anzeigename von CabbageDeposit war „GrainDeposit“, jetzt „CabbageDeposit“.
+
+Code:
+- Lader: `BuiltinBuildingDesc::collectObject`, `plantObject`, `noCollect`, `noPlant`, `noMine`
+  (`readBuiltinWorkField`, `readBuiltinWorkArea`).
+- Inhalt: `civ::LuaWork` (Sammler-, Pflanz-, Minenfelder, aus `CustomBuilding` herausgelöst; `CustomBuilding` erbt
+  davon), `BuiltinBuilding::luaWork`/`hasLuaWork`, `Content::GetLuaWork(bld)` (Werkstatt immer, eingebautes Gebäude nur
+  mit neuer Arbeitsweise), `Content::HarvestsPlants(bld)`. `getBuiltinWork` bestimmt die Arbeitsweise, die Prüfungen
+  stehen in `applyBuiltinBuildings`.
+- Spiel: `JobFactory` wählt die Klasse nach `GetLuaWork` des Gebäudes, nicht nach dem Beruf. `nofCustomCollector`,
+  `nofCustomPlanter`, `nofCustomWorker` lesen Arbeitsweise und Produkt über den Gebäudetyp ihres Arbeitsplatzes (auch
+  mit eingebautem Beruf). `nofFarmhand` unterscheidet Sammler und Plantage nach der Klasse (`GetGOT`), nicht nach dem
+  Beruf. `nofCustomPlanter::CanPlantAt` nimmt eine `LuaWork`.
+- Tests (`CivBuiltinBuildingsSuite`): `WaysOfWorkingFromLua`, `InvalidWaysOfWorking`, `QuarryCollectsAMapObjectOfLua`
+  (mit Meldung), `FisheryWorksInTheBuilding`, `FarmPlantsAndHarvestsAMapObjectOfLua`, `WoodcutterBecomesAMine`,
+  `AIKnowsTheWaysOfWorking`.
+
 ### Später: eingebaute Objekte für andere Gebäude (Entscheidung 25.11.: zusammen mit F1–F4)
 
 Heute arbeitet jedes eingebaute Objekt nur mit seinem eigenen Gebäude. Ein Gebäude aus Lua (oder ein eingebautes mit
@@ -2281,7 +2344,9 @@ anderer Arbeitsweise, Teil 3) kann diese Objekte nicht sammeln oder pflanzen. Gr
      usw., `"Granite"`, `"Fish"`, `"Animal"` (je Tierart), `"Grainfield"`, `"Grapefield"`, `"CharburnerPile"`.
      Beispiel: `collect = { object = "Tree", radius = 6 }`, `plant = { object = "Birch", radius = 6 }`.
   2. Die Arbeiterklasse wird nach Gebäude und Objekt gewählt, nicht nach dem Beruf (`JobFactory` bekommt das Gebäude):
-     Objekt „Tree“ → Fäll-Logik von `nofWoodcutter`, Objekt aus `mapobjects.lua` → `nofCustomCollector`.
+     Objekt „Tree“ → Fäll-Logik von `nofWoodcutter`, Objekt aus `mapobjects.lua` → `nofCustomCollector`. Seit Teil 3
+     wählt `JobFactory` schon nach der Arbeitsweise des Gebäudes (`Content::GetLuaWork`); es fehlt die Wahl nach dem
+     Objekt.
   3. Radius aus dem Gebäude (`Content::GetWorkRadius`, schon mit Teil 1 so).
   4. Animation nach `worker.look` statt nach der Klasse (wie `getLookWorkAnimation` bei den Werkstätten).
   5. Produkt aus `outputs` statt fest im Code (kommt mit Teil 2).

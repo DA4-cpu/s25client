@@ -1097,6 +1097,13 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
     constexpr unsigned searchRadius = 15;
     // Near a land border only military buildings and a few others (AIConstruction::IsAllowedNearBorder)
     const unsigned borderReserve = AIConstruction::GetBorderReserve(type);
+    // Zivilisationsmodus: Ein eingebautes Gebäude mit einer Arbeitsweise aus Lua (rttr:SetBuilding) sucht seinen Platz
+    // wie eine Werkstatt mit derselben Arbeitsweise (z.B. ein Steinbruch, der Lehm sammelt, neben Lehmvorkommen)
+    if(!isCustomBuilding(type))
+    {
+        if(const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(type))
+            return FindLuaWorkPosition(around, type, *work, searchRadius, borderReserve);
+    }
     MapPoint foundPos = MapPoint::Invalid();
     switch(type)
     {
@@ -1285,12 +1292,8 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
                custom && custom->IsMilitary())
                 foundPos =
                   FindBestPosition(around, AIResource::Borderland, BUILDING_SIZE[type], searchRadius, 1, borderReserve);
-            else if(custom && custom->IsCollector())
-                foundPos = FindCollectorPosition(around, type, *custom, searchRadius, borderReserve);
-            else if(custom && custom->IsMine())
-                foundPos = FindCustomMinePosition(around, type, custom->mineResource, searchRadius, borderReserve);
-            else if(custom && custom->IsPlanter())
-                foundPos = FindPlantationPosition(around, type, *custom, searchRadius, borderReserve);
+            else if(custom)
+                foundPos = FindLuaWorkPosition(around, type, *custom, searchRadius, borderReserve);
             else
                 foundPos = SimpleFindPosition(around, BUILDING_SIZE[type], searchRadius, borderReserve);
             break;
@@ -1298,9 +1301,20 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
     return foundPos;
 }
 
-MapPoint AIPlayerJH::FindCollectorPosition(const MapPoint& around, BuildingType type,
-                                           const civ::CustomBuilding& building, unsigned radius,
-                                           unsigned borderReserve) const
+MapPoint AIPlayerJH::FindLuaWorkPosition(const MapPoint& around, const BuildingType type, const civ::LuaWork& work,
+                                         const unsigned radius, const unsigned borderReserve) const
+{
+    if(work.IsCollector())
+        return FindCollectorPosition(around, type, work, radius, borderReserve);
+    if(work.IsMine())
+        return FindCustomMinePosition(around, type, work.mineResource, radius, borderReserve);
+    if(work.IsPlanter())
+        return FindPlantationPosition(around, type, work, radius, borderReserve);
+    return SimpleFindPosition(around, BUILDING_SIZE[type], radius, borderReserve);
+}
+
+MapPoint AIPlayerJH::FindCollectorPosition(const MapPoint& around, BuildingType type, const civ::LuaWork& building,
+                                           unsigned radius, unsigned borderReserve) const
 {
     // Most objects to collect in range (but the worker should not walk too far)
     const unsigned collectRadius = std::max(1u, std::min(building.collectRadius, 6u));
@@ -1363,9 +1377,8 @@ MapPoint AIPlayerJH::FindCustomMinePosition(const MapPoint& around, BuildingType
     return bestPos;
 }
 
-MapPoint AIPlayerJH::FindPlantationPosition(const MapPoint& around, BuildingType type,
-                                            const civ::CustomBuilding& building, unsigned radius,
-                                            unsigned borderReserve) const
+MapPoint AIPlayerJH::FindPlantationPosition(const MapPoint& around, BuildingType type, const civ::LuaWork& building,
+                                            unsigned radius, unsigned borderReserve) const
 {
     // Most places to plant (and grown objects to harvest) in range, but the worker should not walk too far
     const unsigned plantRadius = std::max(1u, std::min(building.plantRadius, 6u));
@@ -1709,7 +1722,8 @@ void AIPlayerJH::HandleNoMoreResourcesReachable(const MapPoint pt, BuildingType 
     {
         // A woodcutter for good stays: the planner orders a forester when the trees get few. A clearing woodcutter
         // and every other building without resources is torn down. New buildings come from the planner
-        if(bld == BuildingType::Woodcutter && !economyPlanner_->IsClearingWoodcutter(pt))
+        if(bld == BuildingType::Woodcutter && !civ::getActiveContent().GetLuaWork(bld)
+           && !economyPlanner_->IsClearingWoodcutter(pt))
             return;
         economyPlanner_->OnTornDown(pt, bld);
         aii.DestroyBuilding(pt);
@@ -3338,6 +3352,10 @@ std::vector<MapPoint> AIPlayerJH::GetPlacesAround(const BuildingType type, const
 
 bool AIPlayerJH::IsPlaceAllowed(const BuildingType type, const MapPoint& pt)
 {
+    // Die Regeln gelten den eingebauten Gebäuden in der Arbeitsweise des Originals (Tiere, Steine, Fische, Ackerland).
+    // Mit einer Arbeitsweise aus Lua prüft der Planer die Quelle wie bei den Werkstätten
+    if(!isCustomBuilding(type) && civ::getActiveContent().GetLuaWork(type))
+        return true;
     switch(type)
     {
         case BuildingType::Hunter: return AnimalsInRange(pt, 9);

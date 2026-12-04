@@ -75,6 +75,75 @@ namespace {
                                                             BuildingType::Catapult, BuildingType::LookoutTower,
                                                             BuildingType::Temple};
 
+    /// Arbeitsweise eines eingebauten Produktionsgebäudes nach rttr:SetBuilding (C1 Teil 3)
+    enum class BuiltinWork
+    {
+        /// Wie im Originalspiel (eigene Arbeiterklasse, z.B. nofWoodcutter)
+        Original,
+        /// Sammler eines Kartenobjekts aus mapobjects.lua (collect mit object)
+        Collector,
+        /// Plantage eines Kartenobjekts aus mapobjects.lua (plant mit object)
+        Plantation,
+        /// Arbeiter im Gebäude wie in einer Werkstatt (collect, plant oder mine = false)
+        Workshop,
+        /// Mine bei einem Gebäude, das im Original keine ist (mine = { resource = ... })
+        Mine
+    };
+
+    /// Arbeitsweise aus den Feldern collect, plant und mine. origCollector, origPlantation, origMine: so arbeitet das
+    /// Gebäude im Original
+    BuiltinWork getBuiltinWork(const BuiltinBuildingDesc& desc, const bool origCollector, const bool origPlantation,
+                               const bool origMine, const std::string& context)
+    {
+        const bool hasCollect = desc.collectRadius || desc.noCollect;
+        const bool hasPlant = desc.plantRadius || desc.noPlant;
+        const bool hasMine = desc.mineResource || desc.noMine;
+        if(static_cast<int>(hasCollect) + static_cast<int>(hasPlant) + static_cast<int>(hasMine) > 1)
+            throw GameDataError(context + ": only one way of working is possible (collect, plant or mine)");
+        if(desc.noCollect || desc.noPlant || desc.noMine)
+        {
+            const bool fits =
+              (desc.noCollect && origCollector) || (desc.noPlant && origPlantation) || (desc.noMine && origMine);
+            if(!fits)
+            {
+                const std::string key = desc.noCollect ? "collect" : (desc.noPlant ? "plant" : "mine");
+                throw GameDataError(context + ": " + key + " = false is only for buildings that "
+                                    + (desc.noCollect ? "collect" : (desc.noPlant ? "plant" : "mine"))
+                                    + " in the original game. This one works in the building anyway");
+            }
+            return BuiltinWork::Workshop;
+        }
+        if(desc.collectRadius)
+        {
+            if(desc.collectObject)
+                return BuiltinWork::Collector;
+            if(!origCollector)
+            {
+                throw GameDataError(context
+                                    + ": collect needs object, a map object of mapobjects.lua (e.g. collect = { object "
+                                      "= \"LoamDeposit\", radius = 8 }). Only the buildings that collect in the "
+                                      "original game have own objects");
+            }
+            return BuiltinWork::Original;
+        }
+        if(desc.plantRadius)
+        {
+            if(desc.plantObject)
+                return BuiltinWork::Plantation;
+            if(!origPlantation)
+            {
+                throw GameDataError(context
+                                    + ": plant needs object, a map object of mapobjects.lua (e.g. plant = { object = "
+                                      "\"WheatDeposit\", radius = 2 }). Only the buildings that plant in the original "
+                                      "game have own objects");
+            }
+            return BuiltinWork::Original;
+        }
+        if(desc.mineResource)
+            return origMine ? BuiltinWork::Original : BuiltinWork::Mine;
+        return BuiltinWork::Original;
+    }
+
     /// Radius of the built-in collectors and plantations in the civilization mode: the original values (the addons
     /// for the reach have no effect there)
     unsigned getOriginalWorkRadius(const BuildingType bld)
@@ -960,6 +1029,10 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         // Fields the building may have
         std::vector<std::string> allowed;
         std::string kind;
+        // Arbeitsweise (C1 Teil 3). Nur Produktionsgebäude können eine andere als die des Originals bekommen
+        BuiltinWork work = BuiltinWork::Original;
+        const bool origCollector = helpers::contains(BUILTIN_COLLECTORS, *bld);
+        const bool origPlantation = helpers::contains(BUILTIN_PLANTATIONS, *bld);
         if(*bld == BuildingType::Headquarters)
         {
             allowed = {"knowledge", "warehouse"};
@@ -982,38 +1055,37 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             kind = "a building whose way of working stays as it is for now";
         } else
         {
-            allowed = {"title",     "description", "size",        "cost",     "look",
-                       "knowledge", "tools",       "outputRatio", "waitTime", "aiNearBorder"};
+            work = getBuiltinWork(bldDesc, origCollector, origPlantation, isMine, context);
+            // Der Arbeiter geht hinaus (Sammler, Plantage) oder arbeitet im Gebäude
+            const bool collects = work == BuiltinWork::Collector || (work == BuiltinWork::Original && origCollector);
+            const bool plants = work == BuiltinWork::Plantation || (work == BuiltinWork::Original && origPlantation);
+            allowed = {"title",       "description", "size",         "cost",    "look",  "knowledge", "tools",
+                       "outputRatio", "waitTime",    "aiNearBorder", "collect", "plant", "mine"};
             if(*bld != BuildingType::Well) // its worker is the helper
                 allowed.push_back("worker");
-            // The hunter has no work time of his own (his work is the hunt: walking, shooting, skinning)
-            if(*bld != BuildingType::Hunter)
+            // The hunter has no work time of his own in the original way of working (his work is the hunt: walking,
+            // shooting, skinning)
+            if(*bld != BuildingType::Hunter || work != BuiltinWork::Original)
                 allowed.push_back("workTime");
             // Only workers who make their wares in the building wait after a work step (not collectors and
             // plantations, they go out again after waitTime)
-            const bool isCollector = helpers::contains(BUILTIN_COLLECTORS, *bld);
-            const bool isPlantation = helpers::contains(BUILTIN_PLANTATIONS, *bld);
-            if(!isCollector && !isPlantation)
+            if(!collects && !plants)
                 allowed.push_back("waitAfterTime");
-            // Plätze gibt es nur für Eingänge (die des Originalspiels oder inputs aus Lua)
-            if(!building.workDesc.inputs.empty() || (bldDesc.inputs && !bldDesc.inputs->empty()))
-                allowed.push_back("storage");
             // Sammler nehmen nichts aus Eingängen (wie die Sammler aus rttr:AddWorkshop)
-            if(!isCollector)
+            if(!collects)
+            {
                 allowed.push_back("inputs");
-            // Der Förster pflanzt nur, er hat kein Produkt
-            if(*bld != BuildingType::Forester)
+                // Plätze gibt es nur für Eingänge (die des Originalspiels oder inputs aus Lua)
+                if(!building.workDesc.inputs.empty() || (bldDesc.inputs && !bldDesc.inputs->empty()))
+                    allowed.push_back("storage");
+            }
+            // Der Förster pflanzt im Original nur, er hat kein Produkt
+            if(*bld != BuildingType::Forester || work != BuiltinWork::Original)
             {
                 allowed.push_back("outputs");
                 allowed.push_back("inheritProperties");
                 allowed.push_back("outputChoice");
             }
-            if(isCollector)
-                allowed.push_back("collect");
-            if(isPlantation)
-                allowed.push_back("plant");
-            if(isMine)
-                allowed.push_back("mine");
             kind = "this building";
         }
         for(const std::string& field : bldDesc.fields)
@@ -1021,6 +1093,15 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             if(!helpers::contains(allowed, field))
                 throw GameDataError(context + ": " + kind + " has no '" + field + "'");
         }
+        if(*bld == BuildingType::Hunter && work != BuiltinWork::Original && !bldDesc.workTime)
+        {
+            throw GameDataError(context
+                                + ": the hunter needs workTime in this way of working (he has none in the original "
+                                  "game: his work is the hunt)");
+        }
+        // Eine Mine ist ein Gebäude mit size = "mine": die eingebauten Minen in ihrer Arbeitsweise und Gebäude, die
+        // mine = { resource = ... } bekommen
+        const bool minesNow = isMine ? work == BuiltinWork::Original : work == BuiltinWork::Mine;
 
         if(bldDesc.title)
             building.title = *bldDesc.title;
@@ -1029,10 +1110,19 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         if(bldDesc.size)
         {
             const BuildingQuality size = sizeFromName(*bldDesc.size);
-            if((size == BuildingQuality::Mine) != isMine)
-                throw GameDataError(
-                  context + (isMine ? ": a mine needs size = \"mine\"" : ": only a mine has size = \"mine\""));
+            if((size == BuildingQuality::Mine) != minesNow)
+            {
+                throw GameDataError(context
+                                    + (minesNow ? ": a mine needs size = \"mine\"" :
+                                                  ": only a mine has size = \"mine\" (mine = { resource = ... })"));
+            }
             building.size = size;
+        } else if((building.size == BuildingQuality::Mine) != minesNow)
+        {
+            throw GameDataError(context
+                                + (minesNow ? ": a mine needs size = \"mine\"" :
+                                              ": this mine works differently now and needs size = \"small\", "
+                                              "\"medium\" or \"large\""));
         }
         if(bldDesc.look)
         {
@@ -1080,7 +1170,11 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             }
             setting.building = bldDesc.name;
         }
-        if(bldDesc.inputs)
+        if(work == BuiltinWork::Collector)
+        {
+            // Ein Sammler nimmt nichts aus Eingängen: die Eingänge des Originals entfallen (z.B. Sägewerk als Sammler)
+            building.workDesc.inputs.clear();
+        } else if(bldDesc.inputs)
         {
             // Eingänge aus Lua ersetzen die des Originalspiels. Jeder Arbeitsschritt braucht dann von jedem Eingang
             // seine Menge (auch bei den Minen: Nahrung als ein gemischter Platz, z.B. { tags = "Food", storage = 6 })
@@ -1094,14 +1188,28 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             for(InputSlot& input : building.workDesc.inputs)
                 input.storage = static_cast<uint8_t>(*bldDesc.storage);
         }
+        // Sammler, Plantagen und Minen haben genau ein Produkt, Werkstätten beliebig viele
+        const bool singleProduct = minesNow || work == BuiltinWork::Collector || work == BuiltinWork::Plantation
+                                   || (work == BuiltinWork::Original && (origCollector || origPlantation));
         if(bldDesc.outputs)
         {
-            const bool singleProduct =
-              helpers::contains(BUILTIN_COLLECTORS, *bld) || helpers::contains(BUILTIN_PLANTATIONS, *bld) || isMine;
             resolveProducts(building.products, *bldDesc.outputs, bldDesc.outputSteps,
                             bldDesc.inheritProperties.value_or(false), bldDesc.outputChoice.value_or(std::string()),
                             building.workDesc.inputs, singleProduct, context);
             building.workDesc.producedWare = building.products.GetProduct(std::nullopt);
+        }
+        if(work != BuiltinWork::Original)
+        {
+            const Products& products = building.products;
+            if(singleProduct && (products.productChoice != ProductChoice::None || !products.productByInput.empty()))
+            {
+                throw GameDataError(context
+                                    + ": collectors, plantations and mines have exactly one product, this building "
+                                      "has several: set outputs");
+            }
+            // Nur eine Plantage kann ohne Produkt arbeiten (sie pflanzt dann nur, wie der Förster)
+            if(work != BuiltinWork::Plantation && !products.HasProduct())
+                throw GameDataError(context + ": this way of working needs a product (outputs)");
         }
         if(bldDesc.workTime)
             building.times.work = *bldDesc.workTime;
@@ -1115,6 +1223,9 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             building.workRadius = *bldDesc.collectRadius;
         if(bldDesc.plantRadius)
             building.workRadius = *bldDesc.plantRadius;
+        // Wer im Gebäude arbeitet, hat keinen Umkreis
+        if(work == BuiltinWork::Workshop || work == BuiltinWork::Mine)
+            building.workRadius = std::nullopt;
         if(bldDesc.mineResource)
         {
             const std::string& name = *bldDesc.mineResource;
@@ -1133,6 +1244,36 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                 throw GameDataError(context + ": mine resource '" + name
                                     + "' is no ore (Granite, Coal, Iron, Gold or one of rttr:AddOre)");
             }
+        }
+        // Eine eingebaute Mine, die anders arbeitet, baut kein Erz mehr ab
+        if(isMine && !minesNow)
+            building.mineResource = ResourceType::Nothing;
+        if(work != BuiltinWork::Original)
+        {
+            // Der Arbeiter ist einer der Werkstatt-Arbeiter (nofCustomCollector, nofCustomPlanter, nofCustomWorker)
+            building.hasLuaWork = true;
+            LuaWork& luaWork = building.luaWork;
+            if(work == BuiltinWork::Collector)
+            {
+                const auto objIdx = FindMapObject(*bldDesc.collectObject);
+                if(!objIdx)
+                    throw GameDataError(context + ": unknown map object '" + *bldDesc.collectObject
+                                        + "' to collect (define it with rttr:AddMapObject in mapobjects.lua)");
+                luaWork.collectObject = static_cast<int>(*objIdx);
+                luaWork.collectRadius = *bldDesc.collectRadius;
+            } else if(work == BuiltinWork::Plantation)
+            {
+                const auto objIdx = FindMapObject(*bldDesc.plantObject);
+                if(!objIdx)
+                    throw GameDataError(context + ": unknown map object '" + *bldDesc.plantObject
+                                        + "' to plant (define it with rttr:AddMapObject in mapobjects.lua)");
+                if(!mapObjects_[*objIdx].CanBePlanted())
+                    throw GameDataError(context + ": the map object '" + *bldDesc.plantObject
+                                        + "' can not be planted (it needs growTime in rttr:AddMapObject)");
+                luaWork.plantObject = static_cast<int>(*objIdx);
+                luaWork.plantRadius = *bldDesc.plantRadius;
+            } else if(work == BuiltinWork::Mine)
+                luaWork.mineResource = building.mineResource;
         }
         if(bldDesc.military)
         {
@@ -1217,6 +1358,21 @@ const std::string& Content::GetBuiltinName(const GoodType good) const
 ResourceType Content::GetMineResource(const BuildingType bld) const
 {
     return isCustomBuilding(bld) ? ResourceType::Nothing : builtin_[static_cast<unsigned>(bld)].mineResource;
+}
+
+const LuaWork* Content::GetLuaWork(const BuildingType bld) const
+{
+    if(isCustomBuilding(bld))
+        return GetBuilding(bld);
+    const BuiltinBuilding& building = builtin_[static_cast<unsigned>(bld)];
+    return building.hasLuaWork ? &building.luaWork : nullptr;
+}
+
+bool Content::HarvestsPlants(const BuildingType bld) const
+{
+    const LuaWork* work = GetLuaWork(bld);
+    const Products* products = GetProducts(bld);
+    return work && work->IsPlanter() && products && products->product != GoodType::Nothing;
 }
 
 bool Content::IsAINearBorder(const BuildingType bld) const

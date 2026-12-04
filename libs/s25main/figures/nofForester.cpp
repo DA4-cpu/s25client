@@ -12,6 +12,8 @@
 #include "addons/const_addons.h"
 #include "buildings/noBaseBuilding.h"
 #include "buildings/nobUsual.h"
+#include "civ/Content.h"
+#include "figures/nofCustomPlanter.h"
 #include "network/GameClient.h"
 #include "nofFarmer.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
@@ -24,7 +26,14 @@
 namespace {
 bool IsPotentialNewFieldForOwnFarm(GameWorld& world, const MapPoint pt, const unsigned char player)
 {
-    if(nofFarmer::GetNewFieldPointQuality(world, pt) == nofFarmhand::PointQuality::NotPossible)
+    // Ein Bauernhof mit einer Arbeitsweise aus Lua (plant = { object = ... }) pflanzt sein Objekt statt
+    // Getreidefeldern: geschützt sind dann die Plätze, an denen er es pflanzen kann
+    const civ::LuaWork* farmWork = civ::getActiveContent().GetLuaWork(BuildingType::Farm);
+    if(farmWork && farmWork->IsPlanter())
+    {
+        if(!nofCustomPlanter::CanPlantAt(world, pt, *farmWork))
+            return false;
+    } else if(farmWork || nofFarmer::GetNewFieldPointQuality(world, pt) == nofFarmhand::PointQuality::NotPossible)
         return false;
 
     return world.CheckPointsInRadius(

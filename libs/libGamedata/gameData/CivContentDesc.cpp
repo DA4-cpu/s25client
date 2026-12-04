@@ -389,16 +389,44 @@ std::optional<unsigned> readFrames(CheckedLuaTable& luaData, const char* key, co
     return static_cast<unsigned>(*value);
 }
 
-/// Read { radius = 8 } of collect or plant of a built-in building
-unsigned readBuiltinRadius(const kaguya::LuaTable& luaTable, const std::string& context)
+/// Liest { radius = 8 } oder { object = "LoamDeposit", radius = 8 } von collect oder plant eines eingebauten Gebäudes.
+/// object: das Kartenobjekt, falls angegeben
+unsigned readBuiltinWorkArea(const kaguya::LuaTable& luaTable, std::optional<std::string>& object,
+                             const std::string& context)
 {
     CheckedLuaTable data(luaTable);
     const auto radius = data.getOptional<double>("radius");
     if(!radius || *radius != std::floor(*radius) || *radius < 1 || *radius > MAX_WORK_RADIUS)
         throw GameDataError(context + ": radius must be a whole number in [1, " + std::to_string(MAX_WORK_RADIUS)
                             + "] (nodes)");
+    object = data.getOptional<std::string>("object");
+    if(object && object->empty())
+        throw GameDataError(context + ": object is empty (a map object of mapobjects.lua, e.g. \"LoamDeposit\")");
     data.checkUnused();
     return static_cast<unsigned>(*radius);
+}
+
+/// Liest collect, plant oder mine eines eingebauten Gebäudes: eine Tabelle oder false (der Arbeiter arbeitet im
+/// Gebäude). Gibt die Tabelle zurück; bei false setzt es off und gibt nichts zurück
+std::optional<kaguya::LuaTable> readBuiltinWorkField(CheckedLuaTable& luaData, const std::string& key, bool& off,
+                                                     const std::string& context)
+{
+    const auto value = luaData.getOptional<kaguya::LuaRef>(key);
+    if(!value)
+        return std::nullopt;
+    if(value->type() == kaguya::LuaRef::TYPE_BOOLEAN)
+    {
+        if(value->get<bool>())
+        {
+            throw GameDataError(context + ": " + key + " = true does not exist. " + key
+                                + " = false: the worker works in the building like in a workshop");
+        }
+        off = true;
+        return std::nullopt;
+    }
+    if(value->type() != kaguya::LuaRef::TYPE_TABLE)
+        throw GameDataError(context + ": " + key + " must be a table or false");
+    return value->get<kaguya::LuaTable>();
 }
 } // namespace
 
@@ -659,11 +687,12 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
     waitTime = readFrames(luaData, "waitTime", 1, context);
     waitAfterTime = readFrames(luaData, "waitAfterTime", 0, context);
     aiNearBorder = luaData.getOptional<bool>("aiNearBorder");
-    if(const auto collectTable = luaData.getOptional<kaguya::LuaTable>("collect"))
-        collectRadius = readBuiltinRadius(*collectTable, context + ", collect");
-    if(const auto plantTable = luaData.getOptional<kaguya::LuaTable>("plant"))
-        plantRadius = readBuiltinRadius(*plantTable, context + ", plant");
-    if(const auto mineTable = luaData.getOptional<kaguya::LuaTable>("mine"))
+    // Arbeitsweise: collect und plant mit radius (und object) oder false, mine mit resource oder false
+    if(const auto collectTable = readBuiltinWorkField(luaData, "collect", noCollect, context))
+        collectRadius = readBuiltinWorkArea(*collectTable, collectObject, context + ", collect");
+    if(const auto plantTable = readBuiltinWorkField(luaData, "plant", noPlant, context))
+        plantRadius = readBuiltinWorkArea(*plantTable, plantObject, context + ", plant");
+    if(const auto mineTable = readBuiltinWorkField(luaData, "mine", noMine, context))
     {
         CheckedLuaTable mineData(*mineTable);
         mineResource = mineData.getOrThrow<std::string>("resource");

@@ -49,9 +49,9 @@ unsigned nofFarmhand::GetWorkRadius(const BuildingType bld)
 
 unsigned nofFarmhand::GetWorkRadius(const Job job)
 {
-    // Collectors and plantations of workshops defined in lua (civilization mode)
+    // Berufe der Werkstätten aus Lua: Den Umkreis hat das Gebäude (Content::GetWorkRadius)
     if(isCustomJob(job))
-        return std::max(nofCustomCollector::GetCollectRadius(job), nofCustomPlanter::GetPlantRadius(job));
+        return 0;
     switch(job)
     {
         case Job::Carpenter: return 0;
@@ -116,10 +116,13 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
             const unsigned max_radius = GetWorkRadius(workplace->GetBuildingType());
             // Number of additional radii in which points should be found
             // I.e. 0 => Don't search for points further away than ones already found
-            const unsigned additionalRadiiToFind = [](Job job) {
-                if(isCustomJob(job))
-                    return nofCustomPlanter::GetPlantRadius(job) > 0 ? 1u : 0u; // Plantation like the farmer,
-                                                                                // collector like the stonemason
+            const unsigned additionalRadiiToFind = [this](Job job) {
+                // Arbeiter der Arbeitsweisen aus Lua (auch mit eingebautem Beruf): Plantage wie der Bauer, Sammler wie
+                // der Steinmetz
+                if(GetGOT() == GO_Type::NofCustomPlanter)
+                    return 1u;
+                if(GetGOT() == GO_Type::NofCustomCollector)
+                    return 0u;
                 switch(job)
                 {
                     case Job::Woodcutter:
@@ -158,7 +161,7 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                             {
                                 available_points[quality].push_back(pt);
                                 pointFound = true;
-                            } else if(job_ == Job::Stonemason || nofCustomCollector::GetCollectRadius(job_) > 0)
+                            } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
                                 wait = true;
                         }
                     }
@@ -197,11 +200,11 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                 WalkingStarted();
             } else
             {
-                // Collectors of the civilization mode are out of resources, plantations (custom jobs, too) just have
-                // nothing to do at the moment like the farmer
-                if(!wait && nofCustomCollector::GetCollectRadius(job_) > 0)
+                // Collectors of the civilization mode are out of resources, plantations (also with a built-in job) just
+                // have nothing to do at the moment like the farmer
+                if(!wait && GetGOT() == GO_Type::NofCustomCollector)
                     workplace->OnOutOfResources();
-                else if(!wait && !isCustomJob(job_))
+                else if(!wait && GetGOT() != GO_Type::NofCustomPlanter)
                 {
                     switch(job_)
                     {

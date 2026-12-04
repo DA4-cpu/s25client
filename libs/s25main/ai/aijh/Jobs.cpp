@@ -10,6 +10,7 @@
 #include "ai/aijh/BuildingPlanner.h"
 #include "ai/aijh/PositionSearch.h"
 #include "buildings/noBuildingSite.h"
+#include "civ/Content.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noFlag.h"
 #include "gameData/BuildingConsts.h"
@@ -265,7 +266,11 @@ void BuildJob::BuildMainRoad()
     // aijh.RecalcBQAround(target);
     // aijh.RecalcGround(target, route);
 
-    switch(type)
+    // Folgeaufträge der alten KI nur für eingebaute Gebäude in der Arbeitsweise des Originals (ein Förster, der ein
+    // Kartenobjekt pflanzt, braucht keinen Holzfäller; die Felder einer Plantage aus Lua hält der Planer frei)
+    const BuildingType followType =
+      (!isCustomBuilding(type) && civ::getActiveContent().GetLuaWork(type)) ? BuildingType::Nothing9 : type;
+    switch(followType)
     {
         case BuildingType::Forester: aijh.AddBuildJob(BuildingType::Woodcutter, target); break;
         case BuildingType::Charburner:

@@ -377,8 +377,8 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
-	name = "GrainDeposit",
-	object = "GrainDeposit",
+	name = "WheatDeposit",
+	object = "WheatDeposit",
 	amount = 3, 
 	terrain = { "land" },
 	height = {0, 60},

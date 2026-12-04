@@ -48,8 +48,8 @@ rttr:AddMapObject{ name = "HempDeposit", title = "HempDeposit", sizes = 2, look 
 rttr:AddMapObject{ name = "LinDeposit", title = "LinDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3}
 rttr:AddMapObject{ name = "PapyrusDeposit", title = "Papyrusvorkommen", sizes = 2, look = "Granite1", tint = 0xc0ba10, growTime = 200, plantSize = 2 }
 
-rttr:AddMapObject{ name = "GrainDeposit", title = "GrainDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 400, plantSize = 3}
-rttr:AddMapObject{ name = "CabbageDeposit", title = "GrainDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 200, plantSize = 2}
+rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 400, plantSize = 3}
+rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 200, plantSize = 2}
 rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 200, plantSize = 4}
 rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 200, plantSize = 2}
 rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 200, plantSize = 2}

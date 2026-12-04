@@ -1119,22 +1119,26 @@ void nobUsual::OnOutOfResources()
     std::fill(lastProductivities.begin(), lastProductivities.end(), 0);
 
     std::string error;
-    const civ::CustomBuilding* customBld = civ::getActiveContent().GetBuilding(GetBuildingType());
-    if(GetBuildingType() == BuildingType::Well)
-        error = _("This well has dried out");
-    else if(BuildingProperties::IsMine(GetBuildingType()))
+    // Arbeitsweise aus Lua (Werkstatt oder eingebautes Gebäude mit rttr:SetBuilding): sie entscheidet, nicht der Typ.
+    // Ein Steinbruch, der Lehm sammelt, meldet "No more Lehmvorkommen in range"
+    const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(GetBuildingType());
+    if(luaWork && luaWork->IsCollector())
+    {
+        // Collector of a map object of lua (civilization mode)
+        const civ::CustomMapObject* obj =
+          civ::getActiveContent().GetMapObject(static_cast<unsigned>(luaWork->collectObject));
+        error = helpers::format(_("No more %1% in range"), obj ? obj->title : std::string());
+    } else if(BuildingProperties::IsMine(GetBuildingType()))
         error = _("This mine is exhausted");
+    else if(luaWork)
+        return;
+    else if(GetBuildingType() == BuildingType::Well)
+        error = _("This well has dried out");
     else if(GetBuildingType() == BuildingType::Quarry)
         error = _("No more stones in range");
     else if(GetBuildingType() == BuildingType::Fishery)
         error = _("No more fish in range");
-    else if(customBld && customBld->IsCollector())
-    {
-        // Collector of a workshop defined in lua (civilization mode)
-        const civ::CustomMapObject* obj =
-          civ::getActiveContent().GetMapObject(static_cast<unsigned>(customBld->collectObject));
-        error = helpers::format(_("No more %1% in range"), obj ? obj->title : std::string());
-    } else
+    else
         return;
 
     SendPostMessage(

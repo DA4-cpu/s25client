@@ -22,25 +22,23 @@
 nofCustomCollector::nofCustomCollector(const Job job, const MapPoint pos, const unsigned char player,
                                        nobUsual* workplace)
     : nofFarmhand(job, pos, player, workplace)
-{
-    RTTR_Assert(isCustomJob(job));
-}
+{}
 
 nofCustomCollector::nofCustomCollector(SerializedGameData& sgd, const unsigned obj_id) : nofFarmhand(sgd, obj_id) {}
 
-const civ::CustomBuilding& nofCustomCollector::GetBuildingDesc() const
+const civ::LuaWork& nofCustomCollector::GetWork() const
 {
-    const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(getCustomBuilding(getCustomJobIdx(job_)));
-    RTTR_Assert(building && building->IsCollector());
-    return *building;
+    RTTR_Assert(workplace);
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(workplace->GetBuildingType());
+    RTTR_Assert(work && work->IsCollector());
+    return *work;
 }
 
-unsigned nofCustomCollector::GetCollectRadius(const Job job)
+GoodType nofCustomCollector::GetProduct() const
 {
-    if(!isCustomJob(job))
-        return 0;
-    const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(getCustomBuilding(getCustomJobIdx(job)));
-    return (building && building->IsCollector()) ? building->collectRadius : 0u;
+    const civ::Products* products =
+      workplace ? civ::getActiveContent().GetProducts(workplace->GetBuildingType()) : nullptr;
+    return products ? products->product : GoodType::Nothing;
 }
 
 void nofCustomCollector::DrawWorking(DrawPoint drawPt)
@@ -67,20 +65,22 @@ void nofCustomCollector::DrawWorking(DrawPoint drawPt)
 unsigned short nofCustomCollector::GetCarryID() const
 {
     // Carry the product like a carrier (graphics of the ware)
-    return CARRY_ID_CARRIER_OFFSET + static_cast<unsigned short>(ware ? *ware : GetBuildingDesc().product);
+    const GoodType carried = ware ? *ware : GetProduct();
+    return CARRY_ID_CARRIER_OFFSET
+           + static_cast<unsigned short>(carried == GoodType::Nothing ? GoodType::Stones : carried);
 }
 
 void nofCustomCollector::WorkFinished()
 {
     if(!CollectPiece())
         return; // Gone (should not happen as the point is reserved)
-    ware = GetBuildingDesc().product;
+    ware = GetProduct();
 }
 
 bool nofCustomCollector::CollectPiece()
 {
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || static_cast<int>(deposit->GetObjectIdx()) != GetBuildingDesc().collectObject)
+    if(!deposit || static_cast<int>(deposit->GetObjectIdx()) != GetWork().collectObject)
         return false;
     if(deposit->IsSmall())
     {
@@ -97,7 +97,7 @@ bool nofCustomCollector::CollectPiece()
 nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
 {
     const auto* deposit = world->GetSpecObj<noDeposit>(pt);
-    if(deposit && static_cast<int>(deposit->GetObjectIdx()) == GetBuildingDesc().collectObject)
+    if(deposit && static_cast<int>(deposit->GetObjectIdx()) == GetWork().collectObject)
         return PointQuality::Class1;
     return PointQuality::NotPossible;
 }

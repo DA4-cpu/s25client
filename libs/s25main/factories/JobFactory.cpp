@@ -7,6 +7,7 @@
 #include "buildings/nobBaseMilitary.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
+#include "civ/Content.h"
 #include "nodeObjs/noRoadNode.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -60,15 +61,22 @@ std::unique_ptr<noFigure> JobFactory::CreateJob(const Job job_id, const MapPoint
 {
     if(nobBaseWarehouse::isStorehouseGOT(goal.GetGOT()))
         return std::make_unique<nofPassiveWorker>(job_id, pt, player, &goal);
-    // Workers of workshops defined in lua (civilization mode)
-    if(isCustomJob(job_id))
+    // Zivilisationsmodus: Die Arbeitsweise des Gebäudes wählt den Arbeiter, nicht der Beruf. Werkstätten aus Lua und
+    // eingebaute Gebäude, denen rttr:SetBuilding eine andere Arbeitsweise gibt (z.B. ein Steinbruch, der Lehm sammelt)
+    if(goal.GetGOT() == GO_Type::NobUsual)
     {
-        if(nofCustomCollector::GetCollectRadius(job_id) > 0)
-            return std::make_unique<nofCustomCollector>(job_id, pt, player, &checkedCast<nobUsual>(goal));
-        if(nofCustomPlanter::GetPlantRadius(job_id) > 0)
-            return std::make_unique<nofCustomPlanter>(job_id, pt, player, &checkedCast<nobUsual>(goal));
-        return std::make_unique<nofCustomWorker>(job_id, pt, player, &checkedCast<nobUsual>(goal));
+        auto& building = checkedCast<nobUsual>(goal);
+        if(const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(building.GetBuildingType()))
+        {
+            if(work->IsCollector())
+                return std::make_unique<nofCustomCollector>(job_id, pt, player, &building);
+            if(work->IsPlanter())
+                return std::make_unique<nofCustomPlanter>(job_id, pt, player, &building);
+            return std::make_unique<nofCustomWorker>(job_id, pt, player, &building);
+        }
     }
+    if(isCustomJob(job_id))
+        throw std::logic_error("A worker of a workshop needs his workshop, not " + helpers::toString(goal.GetGOT()));
     switch(job_id)
     {
         case Job::Builder:

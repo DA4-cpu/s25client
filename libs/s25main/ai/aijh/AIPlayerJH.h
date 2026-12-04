@@ -27,6 +27,7 @@ class Base;
 
 namespace civ {
 struct CustomBuilding;
+struct LuaWork;
 }
 
 namespace civai {
@@ -155,14 +156,18 @@ public:
     /// Finds a position for the desired building size (borderReserve like in FindBestPosition)
     MapPoint SimpleFindPosition(const MapPoint& pt, BuildingQuality size, unsigned radius,
                                 unsigned borderReserve = 0) const;
+    /// Platz für ein Gebäude mit einer Arbeitsweise aus Lua (Werkstatt oder eingebautes Gebäude mit rttr:SetBuilding):
+    /// Sammler neben ihren Objekten, Minen am Erz, Plantagen, wo sie pflanzen können, sonst irgendwo
+    MapPoint FindLuaWorkPosition(const MapPoint& around, BuildingType type, const civ::LuaWork& work, unsigned radius,
+                                 unsigned borderReserve) const;
     /// Position for a workshop collecting map objects (civilization mode) with the most objects in its range
-    MapPoint FindCollectorPosition(const MapPoint& around, BuildingType type, const civ::CustomBuilding& building,
+    MapPoint FindCollectorPosition(const MapPoint& around, BuildingType type, const civ::LuaWork& building,
                                    unsigned radius, unsigned borderReserve) const;
     /// Position for a mine of the civilization mode with the most of its ore in range of the miner
     MapPoint FindCustomMinePosition(const MapPoint& around, BuildingType type, ResourceType resource, unsigned radius,
                                     unsigned borderReserve) const;
     /// Position for a plantation of the civilization mode with the most places to plant (and harvest) in its range
-    MapPoint FindPlantationPosition(const MapPoint& around, BuildingType type, const civ::CustomBuilding& building,
+    MapPoint FindPlantationPosition(const MapPoint& around, BuildingType type, const civ::LuaWork& building,
                                     unsigned radius, unsigned borderReserve) const;
     /// Find a position for a specific building around a given point
     MapPoint FindPositionForBuildingAround(BuildingType type, const MapPoint& around);

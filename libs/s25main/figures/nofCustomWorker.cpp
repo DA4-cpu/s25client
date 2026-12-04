@@ -24,20 +24,13 @@
 
 nofCustomWorker::nofCustomWorker(const Job job, const MapPoint pos, const unsigned char player, nobUsual* workplace)
     : nofWorkman(job, pos, player, workplace)
-{
-    RTTR_Assert(isCustomJob(job));
-}
+{}
 
 nofCustomWorker::nofCustomWorker(SerializedGameData& sgd, const unsigned obj_id) : nofWorkman(sgd, obj_id) {}
 
 void nofCustomWorker::Serialize(SerializedGameData& sgd) const
 {
     nofWorkman::Serialize(sgd);
-}
-
-const civ::CustomBuilding* nofCustomWorker::GetBuildingDesc() const
-{
-    return workplace ? civ::getActiveContent().GetBuilding(workplace->GetBuildingType()) : nullptr;
 }
 
 void nofCustomWorker::DrawWorking(DrawPoint /*drawPt*/)
@@ -53,8 +46,9 @@ unsigned short nofCustomWorker::GetCarryID() const
 
 ResourceType nofCustomWorker::GetMineResource() const
 {
-    const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(workplace->GetBuildingType());
-    return building ? building->mineResource : ResourceType::Nothing;
+    // Werkstatt aus Lua mit mine oder eingebautes Gebäude, das mit mine = { resource = ... } zur Mine wird
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(workplace->GetBuildingType());
+    return work ? work->mineResource : ResourceType::Nothing;
 }
 
 bool nofCustomWorker::AreWaresAvailable() const

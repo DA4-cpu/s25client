@@ -285,6 +285,13 @@ struct BuiltinBuildingDesc
     std::optional<bool> aiNearBorder;
     /// Radius of a collector (collect = { radius = 8 }) or a plantation (plant = { radius = 6 }) in nodes
     std::optional<unsigned> collectRadius, plantRadius;
+    /// Kartenobjekt aus mapobjects.lua, das der Arbeiter sammelt bzw. pflanzt und erntet
+    /// (collect = { object = "LoamDeposit", radius = 8 }, plant = { object = "WheatDeposit", radius = 2 }). Nicht
+    /// gesetzt: die eigenen Objekte des Originalspiels (dann nur bei den Gebäuden, die im Original sammeln bzw.
+    /// pflanzen)
+    std::optional<std::string> collectObject, plantObject;
+    /// collect = false, plant = false, mine = false: der Arbeiter arbeitet im Gebäude wie in einer Werkstatt
+    bool noCollect = false, noPlant = false, noMine = false;
     /// Ore the mine digs (mine = { resource = "Coal" }): a built-in ore (Granite, Coal, Iron, Gold) or one of
     /// rttr:AddOre
     std::optional<std::string> mineResource;

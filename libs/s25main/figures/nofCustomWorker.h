@@ -10,12 +10,10 @@
 
 class SerializedGameData;
 class nobUsual;
-namespace civ {
-struct CustomBuilding;
-}
-
 /// Worker of a workshop defined in lua (civilization mode, see civ/Content.h).
 /// Works inside the building: consumes the input wares and produces the ware of the workshop definition.
+/// Auch der Arbeiter eines eingebauten Gebäudes, das mit collect, plant oder mine = false im Gebäude arbeitet oder mit
+/// mine = { resource = ... } zur Mine wird (rttr:SetBuilding), dann mit dessen Beruf
 class nofCustomWorker : public nofWorkman
 {
     void DrawWorking(DrawPoint drawPt) override;
@@ -27,8 +25,6 @@ class nofCustomWorker : public nofWorkman
     bool AreWaresAvailable() const override;
     /// Ore of the mine of the worker or Nothing if the workshop is no mine
     ResourceType GetMineResource() const;
-    /// Definition of the workshop or nullptr
-    const civ::CustomBuilding* GetBuildingDesc() const;
 
 public:
     nofCustomWorker(Job job, MapPoint pos, unsigned char player, nobUsual* workplace);

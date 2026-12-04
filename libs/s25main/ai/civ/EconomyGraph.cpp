@@ -62,6 +62,19 @@ namespace {
         }
     }
 
+    /// Was ein Gebäude mit einer Arbeitsweise aus Lua von der Karte nimmt (Werkstätten und eingebaute Gebäude, denen
+    /// rttr:SetBuilding eine andere Arbeitsweise gibt). Werkstatt im Gebäude: nichts
+    Source getLuaWorkSource(const civ::LuaWork& work)
+    {
+        if(work.IsCollector())
+            return {SourceKind::MapObject, static_cast<unsigned>(work.collectObject)};
+        if(work.IsPlanter())
+            return {SourceKind::Plantable, static_cast<unsigned>(work.plantObject)};
+        if(work.IsMine())
+            return {SourceKind::Ore, static_cast<unsigned>(work.mineResource)};
+        return {};
+    }
+
     /// Radius in which the worker takes the source, if it can be counted on the map around the building
     unsigned getReach(const Source& source, const BuildingType bld)
     {
@@ -139,7 +152,9 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
         recipe.building = bld;
         recipe.inputs = makeRecipeInputs(workDesc);
         recipe.outputs = getBuiltinOutputs(world.GetTechTree().GetContent(), bld);
-        recipe.source = getBuiltinSource(bld);
+        // Mit einer Arbeitsweise aus Lua (rttr:SetBuilding) wie eine Werkstatt mit derselben Arbeitsweise
+        const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(bld);
+        recipe.source = luaWork ? getLuaWorkSource(*luaWork) : getBuiltinSource(bld);
         // Frames of the worker (original or rttr:SetBuilding)
         const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
         AddRecipe(world, std::move(recipe), times.wait + times.work + times.waitAfter);
@@ -159,12 +174,7 @@ void EconomyGraph::AddCustomRecipes(const GameWorldBase& world)
         recipe.building = bld;
         recipe.inputs = makeRecipeInputs(building.workDesc);
         recipe.outputs = building.GetAllProducts();
-        if(building.IsCollector())
-            recipe.source = {SourceKind::MapObject, static_cast<unsigned>(building.collectObject)};
-        else if(building.IsPlanter())
-            recipe.source = {SourceKind::Plantable, static_cast<unsigned>(building.plantObject)};
-        else if(building.IsMine())
-            recipe.source = {SourceKind::Ore, static_cast<unsigned>(building.mineResource)};
+        recipe.source = getLuaWorkSource(building);
         AddRecipe(world, std::move(recipe), building.workGFs + building.waitGFs);
     }
 }
@@ -225,21 +235,26 @@ void EconomyGraph::AddRenewers(const GameWorldBase& world)
     // Buildings which only make a source grow: the forester, and the plantations of lua without a product (they plant
     // the map object which collectors take). Plantations with a product harvest themselves and are recipes
     const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
-    if(!isUnused(BuildingType::Forester))
+    const civ::Content& content = world.GetTechTree().GetContent();
+    // Der Förster pflanzt Bäume nur in der Arbeitsweise des Originals
+    if(!isUnused(BuildingType::Forester) && !content.GetLuaWork(BuildingType::Forester))
     {
         const unsigned reach = nofFarmhand::GetWorkRadius(BuildingType::Forester);
         renewers_.push_back({BuildingType::Forester, {SourceKind::Trees, 0}, reach});
     }
-    const civ::Content& content = world.GetTechTree().GetContent();
-    for(unsigned i = 0; i < content.GetNumBuildings(); ++i)
+    // Plantagen aus Lua ohne Produkt: Werkstätten und eingebaute Gebäude mit plant = { object = ... } (z.B. ein
+    // Förster, der ein Kartenobjekt pflanzt)
+    for(const auto bld : helpers::enumRange<BuildingType>())
     {
-        const BuildingType bld = getCustomBuilding(i);
-        const civ::CustomBuilding& building = *content.GetBuilding(bld);
-        if(!building.IsPlanter() || building.product != GoodType::Nothing || !building.productChoices.empty()
-           || !building.productByInput.empty() || isUnused(bld))
+        const civ::LuaWork* work = content.GetLuaWork(bld);
+        const civ::Products* products = content.GetProducts(bld);
+        if(!work || !work->IsPlanter() || isUnused(bld)
+           || (products
+               && (products->product != GoodType::Nothing || !products->productChoices.empty()
+                   || !products->productByInput.empty())))
             continue;
         renewers_.push_back(
-          {bld, {SourceKind::MapObject, static_cast<unsigned>(building.plantObject)}, building.plantRadius});
+          {bld, {SourceKind::MapObject, static_cast<unsigned>(work->plantObject)}, work->plantRadius});
     }
 }
 

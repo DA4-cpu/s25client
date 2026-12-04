@@ -17,6 +17,7 @@
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noDeposit.h"
+#include "gameData/BuildingConsts.h"
 #include "gameData/JobConsts.h"
 #include "gameData/MapGenDesc.h"
 #include <algorithm>
@@ -24,9 +25,7 @@
 
 nofCustomPlanter::nofCustomPlanter(const Job job, const MapPoint pos, const unsigned char player, nobUsual* workplace)
     : nofFarmhand(job, pos, player, workplace), harvest_(false)
-{
-    RTTR_Assert(isCustomJob(job));
-}
+{}
 
 nofCustomPlanter::nofCustomPlanter(SerializedGameData& sgd, const unsigned obj_id)
     : nofFarmhand(sgd, obj_id), harvest_(sgd.PopBool())
@@ -38,19 +37,24 @@ void nofCustomPlanter::Serialize(SerializedGameData& sgd) const
     sgd.PushBool(harvest_);
 }
 
-const civ::CustomBuilding& nofCustomPlanter::GetBuildingDesc() const
+const civ::LuaWork& nofCustomPlanter::GetWork() const
 {
-    const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(getCustomBuilding(getCustomJobIdx(job_)));
-    RTTR_Assert(building && building->IsPlanter());
-    return *building;
+    RTTR_Assert(workplace);
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(workplace->GetBuildingType());
+    RTTR_Assert(work && work->IsPlanter());
+    return *work;
 }
 
-unsigned nofCustomPlanter::GetPlantRadius(const Job job)
+GoodType nofCustomPlanter::GetProduct() const
 {
-    if(!isCustomJob(job))
-        return 0;
-    const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(getCustomBuilding(getCustomJobIdx(job)));
-    return (building && building->IsPlanter()) ? building->plantRadius : 0u;
+    const civ::Products* products =
+      workplace ? civ::getActiveContent().GetProducts(workplace->GetBuildingType()) : nullptr;
+    return products ? products->product : GoodType::Nothing;
+}
+
+bool nofCustomPlanter::HasInputs() const
+{
+    return workplace && !BLD_WORK_DESC[workplace->GetBuildingType()].inputs.empty();
 }
 
 bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
@@ -86,9 +90,9 @@ bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoi
                        [&](const MapResourceDesc* rule) { return climate.AllowsNaturally(pt, *rule); });
 }
 
-bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const civ::CustomBuilding& building)
+bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const civ::LuaWork& work)
 {
-    if(!building.IsPlanter())
+    if(!work.IsPlanter())
         return false;
     // Only decoration and signs may be removed
     const NodalObjectType noType = world.GetNO(pt)->GetType();
@@ -116,27 +120,27 @@ bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt,
             default: break;
         }
     }
-    return GrowsNaturallyAt(world, pt, static_cast<unsigned>(building.plantObject));
+    return GrowsNaturallyAt(world, pt, static_cast<unsigned>(work.plantObject));
 }
 
 bool nofCustomPlanter::HasWaresToPlant() const
 {
-    return GetBuildingDesc().workDesc.inputs.empty() || workplace->WaresAvailable();
+    return !HasInputs() || workplace->WaresAvailable();
 }
 
 bool nofCustomPlanter::AreWaresAvailable() const
 {
     // A plantation that only plants needs its wares for every trip
-    return GetBuildingDesc().HarvestsPlants() || HasWaresToPlant();
+    return GetProduct() != GoodType::Nothing || HasWaresToPlant();
 }
 
 nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, const bool isBeforeWork) const
 {
-    const civ::CustomBuilding& building = GetBuildingDesc();
+    const civ::LuaWork& work = GetWork();
     if(const auto* deposit = world->GetSpecObj<noDeposit>(pt))
     {
         // Harvest grown objects of the own kind (also natural ones) first
-        if(building.HarvestsPlants() && static_cast<int>(deposit->GetObjectIdx()) == building.plantObject
+        if(GetProduct() != GoodType::Nothing && static_cast<int>(deposit->GetObjectIdx()) == work.plantObject
            && !deposit->IsGrowing())
             return PointQuality::Class1;
         return PointQuality::NotPossible;
@@ -144,7 +148,7 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
     // Plant: The wares (if any) are consumed when leaving
     if(isBeforeWork && !HasWaresToPlant())
         return PointQuality::NotPossible;
-    if(!CanPlantAt(*world, pt, building))
+    if(!CanPlantAt(*world, pt, work))
         return PointQuality::NotPossible;
     return PointQuality::Class2;
 }
@@ -152,7 +156,7 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
 void nofCustomPlanter::WalkingStarted()
 {
     harvest_ = world->GetSpecObj<noDeposit>(dest) != nullptr;
-    if(!harvest_ && !GetBuildingDesc().workDesc.inputs.empty())
+    if(!harvest_ && HasInputs())
         workplace->ConsumeWares();
 }
 
@@ -182,13 +186,15 @@ void nofCustomPlanter::DrawWorking(DrawPoint drawPt)
 unsigned short nofCustomPlanter::GetCarryID() const
 {
     // Carry the product like a carrier (graphics of the ware)
-    return CARRY_ID_CARRIER_OFFSET + static_cast<unsigned short>(ware ? *ware : GetBuildingDesc().product);
+    const GoodType carried = ware ? *ware : GetProduct();
+    return CARRY_ID_CARRIER_OFFSET
+           + static_cast<unsigned short>(carried == GoodType::Nothing ? GoodType::Stones : carried);
 }
 
 bool nofCustomPlanter::HarvestPiece()
 {
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || deposit->IsGrowing() || static_cast<int>(deposit->GetObjectIdx()) != GetBuildingDesc().plantObject)
+    if(!deposit || deposit->IsGrowing() || static_cast<int>(deposit->GetObjectIdx()) != GetWork().plantObject)
         return false;
     if(deposit->IsSmall())
     {
@@ -202,18 +208,18 @@ bool nofCustomPlanter::HarvestPiece()
 
 void nofCustomPlanter::WorkFinished()
 {
-    const civ::CustomBuilding& building = GetBuildingDesc();
+    const civ::LuaWork& work = GetWork();
     ware = std::nullopt;
     if(harvest_)
     {
         if(HarvestPiece())
-            ware = building.product;
+            ware = GetProduct();
     } else
     {
         // The point may have become unusable meanwhile (e.g. a flag next to it): Then the wares are lost
-        if(!CanPlantAt(*world, pos, building))
+        if(!CanPlantAt(*world, pos, work))
             return;
-        const auto objIdx = static_cast<unsigned>(building.plantObject);
+        const auto objIdx = static_cast<unsigned>(work.plantObject);
         world->DestroyNO(pos, false);
         world->SetNO(pos, noDeposit::CreatePlanted(objIdx));
         world->RecalcBQAroundPoint(pos);

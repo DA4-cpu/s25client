@@ -103,7 +103,9 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
         }
 
         // add building icons to TabCtrl. Note: None for BuildTab::Harbor (last)
-        helpers::EnumArray<std::vector<BuildingType>, BuildTab> building_icons = {
+        // Eingebaute Gebäude in der Reihenfolge des Originalspiels. Ihren Reiter wählt die Größe (im
+        // Zivilisationsmodus kann rttr:SetBuilding sie ändern, z.B. einen Steinbruch zur Mine machen)
+        const helpers::EnumArray<std::vector<BuildingType>, BuildTab> original_icons = {
           // Linebreak
           {{BuildingType::Woodcutter, BuildingType::Forester, BuildingType::Quarry, BuildingType::Fishery,
             BuildingType::Hunter, BuildingType::Barracks, BuildingType::Guardhouse, BuildingType::LookoutTower,
@@ -115,16 +117,23 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
            {BuildingType::Farm, BuildingType::PigFarm, BuildingType::DonkeyBreeder, BuildingType::Charburner,
             BuildingType::Vineyard, BuildingType::Temple, BuildingType::Fortress, BuildingType::HarborBuilding},
            {BuildingType::GoldMine, BuildingType::IronMine, BuildingType::CoalMine, BuildingType::GraniteMine}}};
+        std::vector<BuildingType> all_icons;
+        for(const auto& icons : original_icons)
+            all_icons.insert(all_icons.end(), icons.begin(), icons.end());
         // Workshops defined in lua (civilization mode) according to their size
         for(unsigned i = 0; i < civ::getActiveContent().GetNumBuildings(); ++i)
+            all_icons.push_back(getCustomBuilding(i));
+        helpers::EnumArray<std::vector<BuildingType>, BuildTab> building_icons;
+        for(const BuildingType bld : all_icons)
         {
-            const BuildingType bld = getCustomBuilding(i);
             switch(BUILDING_SIZE[bld])
             {
                 case BuildingQuality::Hut: building_icons[BuildTab::Hut].push_back(bld); break;
                 case BuildingQuality::House: building_icons[BuildTab::House].push_back(bld); break;
                 case BuildingQuality::Castle: building_icons[BuildTab::Castle].push_back(bld); break;
                 case BuildingQuality::Mine: building_icons[BuildTab::Mine].push_back(bld); break;
+                // Der Hafen steht wie im Original bei den großen Gebäuden (nur am Hafenplatz verfügbar)
+                case BuildingQuality::Harbor: building_icons[BuildTab::Castle].push_back(bld); break;
                 default: break;
             }
         }

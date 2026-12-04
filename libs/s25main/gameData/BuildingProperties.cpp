@@ -26,15 +26,10 @@ bool BuildingProperties::IsMilitary(BuildingType bld)
 
 bool BuildingProperties::IsMine(BuildingType bld)
 {
-    switch(bld)
-    {
-        case BuildingType::GraniteMine:
-        case BuildingType::CoalMine:
-        case BuildingType::IronMine:
-        case BuildingType::GoldMine: return true;
-        // Mines of the civilization mode (workshops with size = "mine")
-        default: return isCustomBuilding(bld) && BUILDING_SIZE[bld] == BuildingQuality::Mine;
-    }
+    // Eine Mine steht auf einem Minenplatz (size = "mine"): die vier eingebauten Minen, im Zivilisationsmodus auch
+    // Werkstätten und eingebaute Gebäude mit size = "mine" (rttr:SetBuilding kann eine Mine zu einem anderen Gebäude
+    // machen und umgekehrt)
+    return IsValid(bld) && BUILDING_SIZE[bld] == BuildingQuality::Mine;
 }
 
 bool BuildingProperties::IsWareHouse(BuildingType bld)

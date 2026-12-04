@@ -6,6 +6,7 @@
 #include "GlobalGameSettings.h"
 #include "RttrForeachPt.h"
 #include "addons/const_addons.h"
+#include "ai/civ/EconomyGraph.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
@@ -15,11 +16,15 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofBuildingWorker.h"
 #include "figures/nofFarmhand.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
+#include "postSystem/PostBox.h"
+#include "postSystem/PostMsg.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGrainfield.h"
 #include "nodeObjs/noGranite.h"
 #include "gameData/BuildingConsts.h"
@@ -515,6 +520,274 @@ BOOST_FIXTURE_TEST_CASE(MineTakesAnyFoodOfItsInput, FoodMineFixture)
     const unsigned usedFood =
       (numBread - owner.GetInventory().goods[GoodType::Bread]) + (numFish - owner.GetInventory().goods[GoodType::Fish]);
     BOOST_TEST(usedFood == 3u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// C1 Teil 3: Arbeitsweise der eingebauten Gebäude (collect/plant mit object, ... = false, mine)
+
+namespace {
+/// Waren und Kartenobjekte für die Arbeitsweisen aus Lua
+const std::string luaWorkBase = R"(
+rttr:AddWare{ name = "Loam", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "WheatSeed", look = "Grain", transport = "Grain" }
+rttr:AddMapObject{ name = "LoamDeposit", title = "Lehmvorkommen", sizes = 2, look = "Granite1" }
+rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 2, look = "Granite1", growTime = 10, plantSize = 2 }
+)";
+/// Steinbruch sammelt Lehm, Fischer als Werkstatt, Bauernhof pflanzt WheatDeposit, Holzfäller als Granitmine
+const std::string luaWorkLua = luaWorkBase + R"(
+rttr:SetBuilding{ name = "Quarry", collect = { object = "LoamDeposit", radius = 8 }, outputs = { "Loam" },
+    workTime = 20, waitTime = 20 }
+rttr:SetBuilding{ name = "Fishery", collect = false, inputs = { "Water" }, outputs = { "Fish" }, workTime = 20,
+    waitTime = 20 }
+rttr:SetBuilding{ name = "Farm", plant = { object = "WheatDeposit", radius = 2 }, inputs = { "WheatSeed" },
+    workTime = 20, waitTime = 20 }
+rttr:SetBuilding{ name = "Woodcutter", size = "mine", look = "GraniteMine", mine = { resource = "Granite" },
+    outputs = { "Stones" }, workTime = 20, waitTime = 20 }
+rttr:SetBuilding{ name = "Forester", plant = { object = "WheatDeposit", radius = 4 } }
+rttr:SetBuilding{ name = "CoalMine", size = "small", collect = { object = "LoamDeposit", radius = 3 } }
+)";
+} // namespace
+
+BOOST_AUTO_TEST_CASE(WaysOfWorkingFromLua)
+{
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(luaWorkLua, desc));
+    ActiveContent active(desc);
+    const civ::Content& content = *active.content;
+    // Ohne Änderung: die Arbeitsweise des Originals
+    BOOST_TEST(!content.GetLuaWork(BuildingType::Sawmill));
+    BOOST_TEST(!content.GetLuaWork(BuildingType::Hunter));
+    BOOST_TEST(content.GetWorkRadius(BuildingType::Hunter).has_value());
+    // Sammler: Objekt, Umkreis, keine Eingänge
+    const civ::LuaWork* quarry = content.GetLuaWork(BuildingType::Quarry);
+    BOOST_TEST_REQUIRE(quarry);
+    BOOST_TEST(quarry->IsCollector());
+    BOOST_TEST(quarry->collectObject == 0);
+    BOOST_TEST((content.GetWorkRadius(BuildingType::Quarry) == 8u));
+    BOOST_TEST(BLD_WORK_DESC[BuildingType::Quarry].inputs.empty());
+    // Werkstatt: kein Sammler, keine Plantage, kein Umkreis
+    const civ::LuaWork* fishery = content.GetLuaWork(BuildingType::Fishery);
+    BOOST_TEST_REQUIRE(fishery);
+    BOOST_TEST((!fishery->IsCollector() && !fishery->IsPlanter() && !fishery->IsMine()));
+    BOOST_TEST(!content.GetWorkRadius(BuildingType::Fishery).has_value());
+    BOOST_TEST(BLD_WORK_DESC[BuildingType::Fishery].inputs.size() == 1u);
+    // Plantage mit Produkt (erntet selbst) und ohne (der Förster pflanzt nur)
+    const civ::LuaWork* farm = content.GetLuaWork(BuildingType::Farm);
+    BOOST_TEST_REQUIRE(farm);
+    BOOST_TEST(farm->IsPlanter());
+    BOOST_TEST(farm->plantObject == 1);
+    BOOST_TEST(content.HarvestsPlants(BuildingType::Farm));
+    BOOST_TEST(content.GetLuaWork(BuildingType::Forester)->IsPlanter());
+    BOOST_TEST(!content.HarvestsPlants(BuildingType::Forester));
+    // Mine nach der Größe: der Holzfäller wird eine, die Kohlemine ist keine mehr
+    BOOST_TEST(BuildingProperties::IsMine(BuildingType::Woodcutter));
+    BOOST_TEST((content.GetLuaWork(BuildingType::Woodcutter)->mineResource == ResourceType::Granite));
+    BOOST_TEST(!content.GetWorkRadius(BuildingType::Woodcutter).has_value());
+    BOOST_TEST(!BuildingProperties::IsMine(BuildingType::CoalMine));
+    BOOST_TEST((content.GetMineResource(BuildingType::CoalMine) == ResourceType::Nothing));
+    BOOST_TEST(content.GetLuaWork(BuildingType::CoalMine)->IsCollector());
+    BOOST_TEST(BuildingProperties::IsMine(BuildingType::IronMine));
+}
+
+BOOST_AUTO_TEST_CASE(InvalidWaysOfWorking)
+{
+    for(const std::string& invalid :
+        {// ... = false nur, wo das Original so arbeitet; true gibt es nicht
+         std::string(R"(rttr:SetBuilding{ name = "Mill", collect = false })"),
+         std::string(R"(rttr:SetBuilding{ name = "Woodcutter", plant = false })"),
+         std::string(R"(rttr:SetBuilding{ name = "Mill", mine = false })"),
+         std::string(R"(rttr:SetBuilding{ name = "Woodcutter", collect = true })"),
+         std::string(R"(rttr:SetBuilding{ name = "Woodcutter", collect = 3 })"),
+         // Höchstens eine Arbeitsweise
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "LoamDeposit", radius = 8 },
+             plant = { object = "WheatDeposit", radius = 2 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "CoalMine", size = "small", mine = false,
+             collect = { object = "LoamDeposit", radius = 3 } })"),
+         // Unbekanntes Objekt, Objekt ohne growTime zum Pflanzen, leeres Objekt
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "SandDeposit", radius = 8 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Farm", plant = { object = "LoamDeposit", radius = 2 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "", radius = 8 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "LoamDeposit" } })"),
+         // Felder, die die Arbeitsweise nicht hat
+         std::string(R"(rttr:SetBuilding{ name = "Mill", collect = { object = "LoamDeposit", radius = 8 },
+             inputs = { "Water" } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Mill", collect = { object = "LoamDeposit", radius = 8 },
+             waitAfterTime = 5 })"),
+         std::string(R"(rttr:SetBuilding{ name = "Farm", plant = { object = "WheatDeposit", radius = 2 },
+             waitAfterTime = 5 })"),
+         // Der Jäger braucht workTime, wenn er anders arbeitet
+         std::string(R"(rttr:SetBuilding{ name = "Hunter", collect = { object = "LoamDeposit", radius = 8 } })"),
+         // Mine nur mit size = "mine", eine andere Arbeitsweise nicht mit size = "mine"
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", mine = { resource = "Granite" } })"),
+         std::string(R"(rttr:SetBuilding{ name = "CoalMine", collect = { object = "LoamDeposit", radius = 3 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "CoalMine", size = "mine", mine = false })"),
+         // Genau ein Produkt (Schlosserei hat mehrere), ein Produkt überhaupt (Förster hat keins)
+         std::string(R"(rttr:SetBuilding{ name = "Metalworks", collect = { object = "LoamDeposit", radius = 3 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Forester", collect = { object = "LoamDeposit", radius = 3 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Farm", plant = { object = "WheatDeposit", radius = 2 },
+             outputs = { "Grain", "Flour" } })"),
+         // Die Gebäude, die vorerst bleiben, und Lager bekommen keine andere Arbeitsweise
+         std::string(R"(rttr:SetBuilding{ name = "Temple", collect = { object = "LoamDeposit", radius = 3 } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Storehouse", plant = { object = "WheatDeposit", radius = 3 } })")})
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(invalid);
+        if(!loadLua(luaWorkBase + invalid, desc))
+            continue; // Schon der Lader meldet den Fehler
+        BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
+    }
+    // Gültig: eine Werkstatt mit mehreren Produkten
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(
+      loadLua(luaWorkBase + R"(rttr:SetBuilding{ name = "Farm", plant = false, outputs = { "Grain", "Flour" },
+          waitAfterTime = 5 })",
+              desc));
+    BOOST_CHECK_NO_THROW(civ::Content{desc});
+}
+
+namespace {
+struct LuaWorkFixture : public BuiltinWorldFixture
+{
+    LuaWorkFixture() : BuiltinWorldFixture(luaWorkLua) {}
+    unsigned countObjects(NodalObjectType type)
+    {
+        unsigned result = 0;
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            if(world.GetNO(pt)->GetType() == type)
+                ++result;
+        }
+        return result;
+    }
+    GO_Type workerType(MapPoint bldPos)
+    {
+        const auto* worker = world.GetSpecObj<nobUsual>(bldPos)->GetWorker();
+        return worker ? worker->GetGOT() : GO_Type::Nothing;
+    }
+};
+const GoodType LOAM = GoodType::Custom0;
+const auto WHEAT_SEED = GoodType(static_cast<unsigned>(GoodType::Custom0) + 1);
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(QuarryCollectsAMapObjectOfLua, LuaWorkFixture)
+{
+    // Der Steinmetz geht zum Lehmvorkommen statt zum Steinhaufen und bringt Lehm. Danach meldet der Steinbruch, dass
+    // kein Lehm mehr da ist
+    hq().AddToInventory(GoodCounts::make(GoodType::PickAxe, 1), true);
+    PostBox& postbox = world.GetPostMgr().AddPostBox(0);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
+    const MapPoint loamPt = world.MakeMapPoint(bldPos + Position(0, -2));
+    const MapPoint pilePt = world.MakeMapPoint(bldPos + Position(2, -2));
+    for(const MapPoint pt : {loamPt, pilePt})
+        BOOST_TEST_REQUIRE((world.GetNO(pt)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(loamPt, new noDeposit(0, 1));
+    world.SetNO(pilePt, new noGranite(GraniteType::One, 1));
+    const unsigned numStones = countInHQ(GoodType::Stones);
+    placeConnectedBuilding(BuildingType::Quarry, Position(6, 2));
+    RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
+    BOOST_TEST((workerType(bldPos) == GO_Type::NofCustomCollector));
+    postbox.Clear();
+    RTTR_EXEC_TILL(10000, countInHQ(LOAM) == 2u);
+    BOOST_TEST((world.GetNO(loamPt)->GetType() != NodalObjectType::Deposit));
+    BOOST_TEST((world.GetNO(pilePt)->GetType() == NodalObjectType::Granite));
+    BOOST_TEST(countInHQ(GoodType::Stones) == numStones);
+    RTTR_EXEC_TILL(2000, postbox.GetNumMsgs() > 0u);
+    BOOST_TEST(postbox.GetMsg(0)->GetText().find("Lehmvorkommen") != std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(FisheryWorksInTheBuilding, LuaWorkFixture)
+{
+    // Ohne Wasser in der Nähe: Der Fischer bleibt im Haus und macht aus jedem Wasser einen Fisch
+    hq().AddToInventory(GoodCounts::make(GoodType::RodAndLine, 1), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Water, 2), true);
+    const unsigned numFish = countInHQ(GoodType::Fish);
+    const MapPoint bldPos = placeConnectedBuilding(BuildingType::Fishery);
+    RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
+    BOOST_TEST((workerType(bldPos) == GO_Type::NofCustomWorker));
+    RTTR_EXEC_TILL(8000, countInHQ(GoodType::Fish) == numFish + 2u);
+    RTTR_SKIP_GFS(2000);
+    BOOST_TEST(countInHQ(GoodType::Fish) == numFish + 2u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory().goods[GoodType::Water] == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FarmPlantsAndHarvestsAMapObjectOfLua, LuaWorkFixture)
+{
+    // Ohne WheatSeed erntet der Bauer das wilde WheatDeposit (2 Stück). Mit 1 WheatSeed pflanzt er genau eins, nach dem
+    // Wachsen erntet er es. Getreidefelder legt er nie an
+    hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
+    const MapPoint wildPt = world.MakeMapPoint(bldPos + Position(0, -2));
+    BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(wildPt, new noDeposit(1, 1));
+    const unsigned numGrain = countInHQ(GoodType::Grain);
+    placeConnectedBuilding(BuildingType::Farm, Position(6, 2));
+    RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
+    BOOST_TEST((workerType(bldPos) == GO_Type::NofCustomPlanter));
+    RTTR_EXEC_TILL(10000, countInHQ(GoodType::Grain) == numGrain + 2u);
+    BOOST_TEST(countObjects(NodalObjectType::Deposit) == 0u);
+    hq().AddToInventory(GoodCounts::make(WHEAT_SEED, 1), true);
+    RTTR_EXEC_TILL(10000, countObjects(NodalObjectType::Deposit) == 1u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory().goods[WHEAT_SEED] == 0u);
+    RTTR_EXEC_TILL(20000, countInHQ(GoodType::Grain) == numGrain + 4u);
+    BOOST_TEST(countObjects(NodalObjectType::Deposit) == 0u);
+    BOOST_TEST(countObjects(NodalObjectType::Grainfield) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WoodcutterBecomesAMine, LuaWorkFixture)
+{
+    // Der Holzfäller mit size = "mine" und mine = { resource = "Granite" } baut Granit ab und bringt Steine
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(4, 2));
+    const MapPoint granitePt = world.MakeMapPoint(bldPos + Position(1, 0));
+    world.SetResource(granitePt, Resource(ResourceType::Granite, 3));
+    const unsigned numStones = countInHQ(GoodType::Stones);
+    placeConnectedBuilding(BuildingType::Woodcutter);
+    RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
+    BOOST_TEST((workerType(bldPos) == GO_Type::NofCustomWorker));
+    RTTR_EXEC_TILL(8000, countInHQ(GoodType::Stones) == numStones + 3u);
+    BOOST_TEST(world.GetNode(granitePt).resources.getAmount() == 0u);
+    RTTR_SKIP_GFS(1000);
+    BOOST_TEST(countInHQ(GoodType::Stones) == numStones + 3u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AIKnowsTheWaysOfWorking, LuaWorkFixture)
+{
+    // Die KI nimmt die Quelle aus der Arbeitsweise, wie bei den Werkstätten
+    const civai::EconomyGraph graph(world);
+    const auto findRecipe = [&](BuildingType bld) -> const civai::Recipe* {
+        for(const civai::Recipe& recipe : graph.GetRecipes())
+        {
+            if(recipe.building == bld)
+                return &recipe;
+        }
+        return nullptr;
+    };
+    const civai::Recipe* quarry = findRecipe(BuildingType::Quarry);
+    BOOST_TEST_REQUIRE(quarry);
+    BOOST_TEST((quarry->source.kind == civai::SourceKind::MapObject));
+    BOOST_TEST(quarry->source.index == 0u);
+    BOOST_TEST(quarry->reach == 8u);
+    const civai::Recipe* farm = findRecipe(BuildingType::Farm);
+    BOOST_TEST_REQUIRE(farm);
+    BOOST_TEST((farm->source.kind == civai::SourceKind::Plantable));
+    BOOST_TEST(farm->source.index == 1u);
+    const civai::Recipe* fishery = findRecipe(BuildingType::Fishery);
+    BOOST_TEST_REQUIRE(fishery);
+    BOOST_TEST((fishery->source.kind == civai::SourceKind::None));
+    const civai::Recipe* woodcutter = findRecipe(BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(woodcutter);
+    BOOST_TEST((woodcutter->source.kind == civai::SourceKind::Ore));
+    // Der Förster pflanzt WheatDeposit (ohne Produkt): er erneuert dieses Objekt, keine Bäume
+    bool foresterRenewsTrees = false, foresterRenewsWheat = false;
+    for(const civai::Renewer& renewer : graph.GetRenewers())
+    {
+        if(renewer.building != BuildingType::Forester)
+            continue;
+        foresterRenewsTrees |= renewer.source.kind == civai::SourceKind::Trees;
+        foresterRenewsWheat |= renewer.source.kind == civai::SourceKind::MapObject && renewer.source.index == 1u;
+    }
+    BOOST_TEST(!foresterRenewsTrees);
+    BOOST_TEST(foresterRenewsWheat);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
