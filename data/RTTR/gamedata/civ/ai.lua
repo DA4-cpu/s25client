@@ -19,14 +19,14 @@ rttr:SetAIExpandingBuildings{
     "Barracks", "Guardhouse", "Watchtower", "Fortress", "Storehouse", "HarborBuilding",
     -- Rohstoffe
     "Woodcutter", "Quarry", "Fishery", "Hunter", "GoldMine", "CoalMine", "IronMine",
-    "LoamPit", "CopperMine", "PapyrusPlantation",
+    "LoamPit", "CopperMine", 
     -- Verarbeitung
     "Sawmill", "Charburner", "Brewery", "Armory", "Mint", "Metalworks", "Copperworks", "BoneCarver", "LeatherWorks", "PigFarm", "Bakery", "Ironsmelter",
-    "AdobeProducer", "Brickworks", "SpinningMill",
+    "AdobeProducer", "Brickworks", "SpinningMill", 
     -- Werkzeughersteller
     "ObsidianWorkshop", "Bronzeworks", "WoodWorkshop",
     -- Plantagen bzw. Erzeuger
-    "Farm" 
+    "Farm", "ReedFarm", "CabbageFarm","PapyrusFarm", "CornFarm", "LinFarm", "HempFarm" 
 }
 
 -- rttr:SetAIBasicEconomy{ { ... }, { ... } }
@@ -40,7 +40,7 @@ rttr:SetAIExpandingBuildings{
 --}
 
 rttr:SetAIBasicEconomy{
-    { "Woodcutter" },
+    { "Armory" },
     { "CoalMine"},
 }
 
@@ -59,7 +59,7 @@ rttr:SetAIStartStockNoSurplus{ "BasicBuildingMaterial", "Fish", "Bread", "Meat" 
 --   areaSize ist die Größe eines Gebiets in Landknoten (mindestens 1). Zum Umrechnen: Radius r um einen Punkt =
 --   1 + 3 × r × (r + 1) Knoten, das Land eines Hauptquartiers (Radius 10) also 331 Knoten.
 --   Beispiel mit base = 5, perArea = 1, areaSize = 500: Land 331 (Spielbeginn) → 5, Land 1000 → 7, Land 1600 → 8.
-rttr:SetAIBuildingLimit{ base = 5, perArea = 1, areaSize = 331 }
+rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 631 }
 
 -- rttr:SetAIStorageFull(Prozent)
 --   Ab dieser Belegung aller Lager zusammen (capacity in workshops.lua) gilt das Lager für die KI als voll: Sie baut dann nur

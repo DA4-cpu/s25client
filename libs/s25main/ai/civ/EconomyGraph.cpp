@@ -97,6 +97,21 @@ namespace {
     }
 } // namespace
 
+bool makesOwnInput(const Recipe& recipe, const GoodType good, const std::function<bool(unsigned)>& isResearched)
+{
+    if(recipe.source.kind != SourceKind::Plantable || !helpers::contains(recipe.inputWares, good))
+        return false;
+    if(helpers::contains(recipe.outputs, good))
+        return true;
+    for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
+    {
+        const int tech = recipe.byproductTechs[i];
+        if(recipe.byproducts[i] == good && (tech < 0 || isResearched(static_cast<unsigned>(tech))))
+            return true;
+    }
+    return false;
+}
+
 EconomyGraph::EconomyGraph(const GameWorldBase& world)
 {
     const civ::Content& content = world.GetTechTree().GetContent();

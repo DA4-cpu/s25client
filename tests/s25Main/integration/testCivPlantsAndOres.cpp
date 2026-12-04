@@ -10,6 +10,7 @@
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
+#include "ai/civ/MapProfile.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -31,6 +32,7 @@
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
 #include "nodeObjs/noDeposit.h"
+#include "nodeObjs/noFlag.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
@@ -497,6 +499,82 @@ BOOST_FIXTURE_TEST_CASE(PlantationOnlyWhereItGrowsNaturally, PlantWorldFixture)
         BOOST_TEST((climate.GetTerrain(pt) & toFlag(MapGenTerrain::ShoreFresh)) != 0u);
 }
 
+BOOST_FIXTURE_TEST_CASE(AIFindsTheAreaOfAPlantationAtTheShore, PlantWorldFixture)
+{
+    // Papyrus wächst nur am Ufer. Diese Knoten grenzen an Wasser und sind deshalb kein Bauland. Die KI zählt sie
+    // trotzdem als Anbaufläche wie das Spiel beim Pflanzen, dazu jeden Knoten, auf dem schon Papyrus steht
+    MapResourceDesc rule;
+    rule.name = "Papyrus";
+    rule.object = "Papyrus";
+    rule.terrain = toFlag(MapGenTerrain::ShoreFresh);
+    world.GetDescriptionWriteable().mapGen.resources.push_back(rule);
+    createLake(world.MakeMapPoint(hqPos + Position(4, 4)));
+    const civai::Source area{civai::SourceKind::Plantable, 0};
+    unsigned numFree = 0, numOwned = 0;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const NodalObjectType type = world.GetNO(pt)->GetType();
+        if(!nofCustomPlanter::GrowsNaturallyAt(world, pt, 0)
+           || (type != NodalObjectType::Nothing && type != NodalObjectType::Environment))
+            continue;
+        ++numFree;
+        if(world.GetNode(pt).owner == 1u)
+            ++numOwned;
+    }
+    BOOST_TEST_REQUIRE(numFree > 6u);
+    BOOST_TEST_REQUIRE(numOwned > 0u);
+    BOOST_TEST(civai::MapProfile(world, 0).GetTotal().GetAmount(area) == numFree);
+    BOOST_TEST(civai::MapProfile(world, 0).GetTotalOwned().GetAmount(area) == numOwned);
+    // Papyrus away from the shore (planted before the rule existed): it is harvested, so it counts too
+    const MapPoint plantPt = world.MakeMapPoint(hqPos + Position(-4, 4));
+    BOOST_TEST_REQUIRE(!nofCustomPlanter::GrowsNaturallyAt(world, plantPt, 0));
+    world.SetNO(plantPt, new noDeposit(0, 1));
+    BOOST_TEST(civai::MapProfile(world, 0).GetTotal().GetAmount(area) == numFree + 1u);
+}
+
+namespace {
+/// Die Plantage sät PapyrusSeed (Ware 2) und bekommt mit jeder Papyruspflanze ein PapyrusSeed (Nebenprodukt)
+WorldDescription makeSeedDesc()
+{
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("PapyrusSeed", "Grain"));
+    for(WorkshopDesc& workshop : desc.workshops)
+    {
+        if(workshop.name == "Plantation")
+            workshop.inputs = {InputDesc{{"PapyrusSeed"}}};
+    }
+    ByproductDesc seed;
+    seed.building = "Plantation";
+    seed.ware = {"PapyrusSeed"};
+    desc.byproducts.push_back(seed);
+    return desc;
+}
+struct SeedWorldFixture : public PlantWorldFixture
+{
+    SeedWorldFixture() : PlantWorldFixture(makeSeedDesc()) {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
+{
+    // Die Plantage braucht ihr eigenes Nebenprodukt als Eingang. Ohne PapyrusSeed erntet sie die wilde Pflanze. Das
+    // PapyrusSeed bleibt nicht an ihrer Fahne liegen (dort holt es kein Träger ab): Es geht ins Lager und von dort
+    // zurück, dann pflanzt sie damit
+    hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(4, 2));
+    // Die wilde Pflanze hat ein Stück: Nach der Ernte ist sie weg
+    const MapPoint wildPt = world.MakeMapPoint(bldPos + Position(2, -1));
+    BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(wildPt, new noDeposit(0, 0));
+    placeConnectedBuilding(PLANTATION);
+    const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(4000, bld.HasWorker());
+    RTTR_EXEC_TILL(10000, countInHQ(PAPYRUS_PLANT) >= 1u);
+    BOOST_TEST_REQUIRE(findDeposits().empty());
+    // Gepflanzt mit dem PapyrusSeed der Ernte
+    RTTR_EXEC_TILL(10000, !findDeposits().empty());
+}
+
 BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)
 {
     // Like next to stones flags are allowed next to planted objects, buildings and other planted objects are not
@@ -771,6 +849,53 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsPlantation, BiggerPlantWorldFixture)
             gc->Execute(world, curPlayer);
     }
     BOOST_TEST(findPlantation().isValid());
+}
+
+BOOST_FIXTURE_TEST_CASE(AIBuildsPlantationThatMakesItsOwnInput, BiggerPlantWorldFixture)
+{
+    // Die Plantage braucht PapyrusSeed und stellt es selbst her. Die Lager haben keines: Sie fängt mit der wilden
+    // Pflanze an. Die KI baut sie deshalb in deren Reichweite
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    WorldDescription desc = makeSeedDesc();
+    TechnologyDesc tech;
+    tech.name = "writing";
+    tech.title = "Writing";
+    tech.cost = {{"PapyrusPlant", 2}};
+    desc.technologies.add(tech);
+    world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+    civ::startGame(world);
+    addStartResources();
+    auto& hqBld = *world.GetPlayer(curPlayer).GetHQ();
+    hqBld.AddToInventory(GoodCounts::make(GoodType::Scythe, 2), true);
+    const MapPoint wildPt = world.MakeMapPoint(world.GetPlayer(curPlayer).GetHQPos() + Position(-5, 3));
+    BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(wildPt, new noDeposit(0, 1));
+    world.InitAfterLoad();
+    const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
+    const auto findPlantation = [&buildings]() {
+        for(const noBuildingSite* site : buildings.GetBuildingSites())
+        {
+            if(site->GetBuildingType() == PLANTATION)
+                return site->GetPos();
+        }
+        for(const nobUsual* bld : buildings.GetBuildings(PLANTATION))
+            return bld->GetPos();
+        return MapPoint::Invalid();
+    };
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), curPlayer, world);
+    for(unsigned gf = 0; gf < 12000 && !findPlantation().isValid();)
+    {
+        std::vector<gc::GameCommandPtr> aiGcs = ai->FetchGameCommands();
+        for(unsigned i = 0; i < 5; i++, gf++)
+        {
+            em.ExecuteNextGF();
+            ai->RunGF(em.GetCurrentGF(), i == 0);
+        }
+        for(gc::GameCommandPtr& gc : aiGcs)
+            gc->Execute(world, curPlayer);
+    }
+    BOOST_TEST_REQUIRE(findPlantation().isValid());
+    BOOST_TEST(world.CalcDistance(findPlantation(), wildPt) <= 3u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -55,22 +55,35 @@ unsigned nofCustomPlanter::GetPlantRadius(const Job job)
 
 bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
 {
+    if(!world.GetTechTree().GetContent().GetMapObject(objIdx))
+        return false;
+    return GrowsNaturallyAt(world, pt, GetGrowRules(world, objIdx));
+}
+
+std::vector<const MapResourceDesc*> nofCustomPlanter::GetGrowRules(const GameWorldBase& world, const unsigned objIdx)
+{
+    std::vector<const MapResourceDesc*> result;
     const civ::CustomMapObject* obj = world.GetTechTree().GetContent().GetMapObject(objIdx);
     if(!obj)
-        return false;
-    const civ::ClimateMap& climate = world.GetClimate();
+        return result;
     // The rules of the map generator are part of the description of the world (world/mapgen.lua), the content of the
     // civilization mode is loaded without them
-    bool hasRule = false;
     for(const MapResourceDesc& rule : world.GetDescription().mapGen.resources)
     {
-        if(rule.object != obj->name)
-            continue;
-        if(climate.AllowsNaturally(pt, rule))
-            return true;
-        hasRule = true;
+        if(rule.object == obj->name)
+            result.push_back(&rule);
     }
-    return !hasRule && (climate.GetTerrain(pt) & toFlag(MapGenTerrain::Land)) != 0;
+    return result;
+}
+
+bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoint pt,
+                                        const std::vector<const MapResourceDesc*>& rules)
+{
+    const civ::ClimateMap& climate = world.GetClimate();
+    if(rules.empty())
+        return (climate.GetTerrain(pt) & toFlag(MapGenTerrain::Land)) != 0;
+    return std::any_of(rules.begin(), rules.end(),
+                       [&](const MapResourceDesc* rule) { return climate.AllowsNaturally(pt, *rule); });
 }
 
 bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const civ::CustomBuilding& building)

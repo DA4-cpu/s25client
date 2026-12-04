@@ -58,9 +58,13 @@ Baumaterial hat diese Eigenschaften bspw. hat Rope keine Eigenschaften. Dieses B
 rttr:SetWare{ Wood = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
-rttr:SetWare{ Fish = { kind = { "Food" } } }
-rttr:SetWare{ Meat = { kind = { "Food" } } }
+rttr:SetWare{ Fish = { kind = { "Ingredient", "Food" } } }
+rttr:SetWare{ Meat = { kind = { "Ingredient" } } }
 rttr:SetWare{ Bread = { kind = { "Food" } } }
+
+rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain" } } }
+
+rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" } } }
 
 -- Eingebaute Waren mit eindeutigem Namen: Der ursprüngliche Name ist ein Tag (kind), den auch die neuen Waren derselben
 -- Art tragen (z.B. CopperAxe mit kind = "Axe"). Wo genau die eingebaute Ware gemeint ist (Produkte der eingebauten
@@ -81,28 +85,30 @@ rttr:SetWare{ Armor = { name = "LeatherArmor", kind = { "Armor" } } }
 
 rttr:AddWare{ name = "Loam", title = "Lehm", properties = { "muddy" }, look = "Leather", transport = "Boards" }
 
-rttr:AddWare{ name = "Clay", title = "Ton", look = "Wood", transport = "Boards" }
-
--- Funkitoniert einwandtfrei!
+rttr:AddWare{ name = "Clay", title = "Clay", look = "Wood", transport = "Boards" }
+rttr:AddWare{ name = "ClayMold", title = "Clay Mold", kind = "Mold", look = "Wine", transport = "Wine" }
 
 -------------------------------------------------------------------------------
 -- Knochen-Kette (Schritt 4a). Entscheidungen des Nutzers: Jäger 1 Knochen pro Tier, Fleischerei 1 pro Schinken,
 -- erst nach der Knochen-Technologie (siehe byproducts.lua). Geritzte Knochen: drei Waren mit gemeinsamer Warenart,
 -- je 1 WP. Anzeigenamen (title) dürfen jederzeit geändert werden, Bezeichner (name) nicht.
 -------------------------------------------------------------------------------
-
+-- Wissenschaft
 rttr:AddWare{ name = "Bones", title = "Knochen", look = "Stones", transport = "Stones" }
 
-rttr:AddWare{ name = "CarvedBoneLWP", title = "Geritzter Knochen (L)", kind = "GeritzterKnochen", properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 1 } }
-rttr:AddWare{ name = "CarvedBoneIWP", title = "Geritzter Knochen (I)", kind = "GeritzterKnochen", properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 1 } }
-rttr:AddWare{ name = "CarvedBoneMWP", title = "Geritzter Knochen (M)", kind = "GeritzterKnochen", properties = { "MWP" }, look = "Stones", transport = "Stones", knowledge = { MWP = 1 } }
+rttr:AddWare{ name = "CarvedBoneLWP", title = "Carved Bone LWP", kind = "GeritzterKnochen", properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 1 } }
+rttr:AddWare{ name = "CarvedBoneIWP", title = "Carved Bone IWP", kind = "GeritzterKnochen", properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 1 } }
+rttr:AddWare{ name = "CarvedBoneMWP", title = "Carved Bone MWP", kind = "GeritzterKnochen", properties = { "MWP" }, look = "Stones", transport = "Stones", knowledge = { MWP = 1 } }
 
+rttr:AddWare{ name = "PapyrusScrollLWP", title = "Papyrus Scroll LWP", kind = {"Scroll", "KnowledgeMedium"}, properties = { "LWP", "Papyrus" }, look = "Skins", transport = "Skins", knowledge = { LWP = 3 } }
+rttr:AddWare{ name = "PapyrusScrollIWP", title = "Papyrus Scroll IWP", kind = {"Scroll", "KnowledgeMedium"}, properties = { "IWP", "Papyrus" }, look = "Skins", transport = "Skins", knowledge = { IWP = 3 } }
+rttr:AddWare{ name = "PapyrusScrollMWP", title = "Papyrus Scroll MWP", kind = {"Scroll", "KnowledgeMedium"}, properties = { "MWP", "Papyrus" }, look = "Skins", transport = "Skins", knowledge = { MWP = 3 } }
 
 -- Werkstoffe 
 rttr:AddWare{ name = "TinOre", title = "Tin Ore", kind = "Ore", look = "Gold", transport = "Gold" }
-rttr:AddWare{ name = "Lime", title = "Lime", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Limestone", title = "Limestone", look = "Stones", transport = "Stones" }
 
-rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "IronOre", transport = "IronOre" }
+rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "IronOre", transport = "IronOre" } -- hier sollte man auch eine Farbe hinschreiben können, sodass die Waren und Icons eingefärbt werden. 
 
 rttr:AddWare{name = "CopperSword", title = "Copper Sword", kind = "Sword", look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "CopperShield", title = "Copper Shield", kind = "Shield", look = "Shield", transport = "Shield"}
@@ -118,7 +124,7 @@ rttr:AddWare{name = "CopperShovel", title = "Copper Shovel", kind = "Shovel", lo
 rttr:AddWare{name = "CopperCrucible", title = "Copper Crucible", kind = "Crucible", look = "Crucible", transport = "Crucible"}
 rttr:AddWare{name = "CopperScythe", title = "Copper Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe"}
 rttr:AddWare{name = "CopperCleaver", title = "Copper Cleaver", kind = "Cleaver", look = "Cleaver", transport = "Cleaver"}
-rttr:AddWare{name = "CopperPlough", title = "Copper Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "CopperKnife", title = "Copper Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
 rttr:AddWare{name = "BronzeIngot", title = "Bronze Ingot", look = "Iron", transport = "Iron"}
 
@@ -137,6 +143,7 @@ rttr:AddWare{name = "BronzeCrucible", title = "Bronze Crucible", kind = "Crucibl
 rttr:AddWare{name = "BronzeScythe", title = "Bronze Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe"}
 rttr:AddWare{name = "BronzeCleaver", title = "Bronze Cleaver", kind = "Cleaver", look = "Cleaver", transport = "Cleaver"}
 rttr:AddWare{name = "BronzePlough", title = "Bronze Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "BronzeKnife", title = "Bronze Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
 rttr:AddWare{name = "Obsidian", title = "Obsidian", look = "Coal", transport = "Coal"}
 
@@ -148,17 +155,31 @@ rttr:AddWare{name = "ObsidianAxe", title = "Obsidian Axe", kind = "Axe", look = 
 rttr:AddWare{ name = "ObsidianSaw", title = "Obsidian Saw", kind = "Saw", look = "Saw", transport = "Saw" }
 rttr:AddWare{name = "ObsidianScythe", title = "Obsidian Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe"}
 rttr:AddWare{name = "ObsidianCleaver", title = "Obsidian Cleaver", kind = "Cleaver", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "ObsidianKnife", title = "Obsidian Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
 rttr:AddWare{name = "IronPlough", title = "Iron Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "IronKnife", title = "Iron Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
---rttr:AddWare{ name = "Bow", title = "Bow", kind = "Bow", look = "Bow", transport = "Bow"} 
---rttr:AddWare{ name = "Rollingpin", title = "Rollingpin", kind = "Rollingpin", look = "Rollingpin", transport = "Rollingpin" } 
---rttr:AddWare{ name = "RodAndLine", title = "RodAndLine", kind = "RodAndLine", look = "RodAndLine", transport = "RodAndLine" } 
-rttr:AddWare{ name = "WoodenHammer", title = "WoodenHammer", kind = "Hammer", look = "Hammer", transport = "Hammer" } 
-rttr:AddWare{ name = "WoodenSpindle", title = "WoodenSpindle", kind = "Spindle", look = "Bow", transport = "Bow" } 
-rttr:AddWare{ name = "WoodenBucket", title = "WoodenBucket", kind = "Bucket", look = "Water", transport = "Water" } 
+rttr:AddWare{ name = "WoodenHammer", title = "Wooden Hammer", kind = "Hammer", look = "Hammer", transport = "Hammer" } 
+rttr:AddWare{ name = "WoodenSpindle", title = "Wooden Spindle", kind = "Spindle", look = "Bow", transport = "Bow" } 
+rttr:AddWare{ name = "WoodenBucket", title = "Wooden Bucket", kind = "Bucket", look = "Water", transport = "Water" } 
+rttr:AddWare{ name = "WoodenPress", title = "Wooden Press", kind = "Press", look = "Stones", transport = "Water" } 
+rttr:AddWare{ name = "WoodenWheelbarrows", title = "Wooden Wheelbarrows", kind = "Wheelbarrows", look = "Boards", transport = "Water" } 
 
+rttr:AddWare{ name = "Yarn", title = "Yarn", look = "Flour", transport = "Flour"}
 rttr:AddWare{ name = "Rope", title = "Rope", look = "Wood", transport = "Wood" } 
+
+-- Seeds
+rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, look = "Grapes", transport = "Grain"} 
+rttr:AddWare{ name = "ReedSeed", title = "ReedSeed", kind = { "Seed" }, look = "Grapes", transport = "Grain"} 
+rttr:AddWare{ name = "HempSeed", title = "HempSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "FlaxSeed", title = "FlaxSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "LinSeed", title = "LinSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "WheatSeed", title = "WheatSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "CabbageSeed", title = "CabbageSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "CornSeed", title = "CornSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "TomatoSeed", title = "TomatoSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "PotatoSeed", title = "PotatoSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
 
 -- pflanzliche Waren
 rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = "Fibers", look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
@@ -166,11 +187,26 @@ rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "BasicRoofMa
 rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMaterial" }, look = "Grain", transport = "Grain"} 
 rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", transport = "Grain"}
+rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", look = "Grain", transport = "Grain"} -- soll als nebenprodukt des Holzfällers anfallen, aber nur wenn er gerade eine Linde gefällt hat
 rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", look = "Wood", transport = "Wood"} -- soll als nebenprodukt des Holzfällers anfallen, aber nur wenn er gerade eine Birke gefällt hat
 
+
 rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- soll von Bäumen mit Bienenstöcken gesammelt werden. Bäume haben eine gewisse Wahrscheinlichkeit mit einem Bienenstock zu spawnen. Allerdings unterliegen Bienenstöcken auch klimatischen Bedingungen und können nicht überall spawnen. Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- wie Beeswax
+-- Nahrungspflanzen
+rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {"Food", "Ingredient"}, look = "IronOre", transport = "Gold"} 
+rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
+
+rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", transport = "Meat"} 
+
+-- Tierprodukte
+rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham"} 
+rttr:AddWare{ name = "Wool", title = "Wool", kind = {"Fiber"},  look = "Stones", transport = "Stones"} 
+rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "Stones"} -- soll vom Jäger als nebenprodukt anfallen, falls er einen Elefanten oder ein Nashorn erledigt. 
+
 
 -- Klebstoffe
 rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- Resin soll von Fichten, Pinien und Kiefern gesammelt werden. Die Bäume selbst sollen mit der Zeit Harz bilden was man sammelen kann. Wie setzt man einen Workshop um, der nur das Harz dieser Bäume sammelt, aber nicht die Bäume fällt. Außerdem soll der Holzfäller auch die Holzart an seine Fahne legen, die er auch gefällt hat. 

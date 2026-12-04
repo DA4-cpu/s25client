@@ -18,8 +18,22 @@ wie sonst auch, bis genug Platz frei ist. Pro Gebäude sind höchstens 7 Nebenpr
 Mehrere rttr:AddByproduct für dasselbe Gebäude sind erlaubt.
 ]]
 
+-- byproducts.lua soll entfallen und man soll in workshops.lua bei den outputs einstellen können, ob diese Ware als Nebenprodukt anfällt. 
+
 -- Knochen-Kette (Schritt 4a), Entscheidung des Nutzers: Jäger 1 Knochen pro Tier, Fleischerei 1 Knochen pro Schinken
 -- (also pro Fleisch), beides erst nach der Knochen-Technologie.
 rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 1, technology = "bone_carving" }
 rttr:AddByproduct{ building = "Slaughterhouse", ware = "Bones", amount = 1, technology = "bone_carving" }
 rttr:AddByproduct{ building = "Farm", ware = "Thatch", amount = 1, technology = "agriculture" }
+rttr:AddByproduct{ building = "Farm", ware = "WheatSeed", amount = 1, technology = "agriculture" }
+
+rttr:AddByproduct{ building = "CornFarm", ware = "CornSeed", amount = 1}
+rttr:AddByproduct{ building = "CabbageFarm", ware = "CabbageSeed", amount = 1}
+
+rttr:AddByproduct{ building = "PapyrusFarm", ware = "PapyrusSeed", amount = 1}
+rttr:AddByproduct{ building = "ReedFarm", ware = "ReedSeed", amount = 1}
+rttr:AddByproduct{ building = "HempFarm", ware = "HempSeed", amount = 1}
+rttr:AddByproduct{ building = "LinFarm", ware = "LinSeed", amount = 1}
+
+rttr:AddByproduct{ building = "SheepFarm", ware = "Sheep", amount = 1}
+

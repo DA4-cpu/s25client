@@ -852,8 +852,45 @@ namespace {
 bool EconomyPlanner::InputSuffices(const GoodType input, const Recipe& consumer) const
 {
     // What one more building of the type uses: the measured value per building, as it counts in the forecast once the
-    // building is placed
-    return statusSuffices(GetWareStatus(input), UsedPerBuilding(consumer.building, input));
+    // building is placed. Ein Selbstversorger braucht die Ware nicht aus den Lagern: Er stellt sie selbst her und kann
+    // ohne sie anfangen (wo, prüfen CheckWay und IsPlaceValid mit NeedsPlantsToStart)
+    return statusSuffices(GetWareStatus(input), UsedPerBuilding(consumer.building, input))
+           || MakesOwnInput(consumer, input);
+}
+
+bool EconomyPlanner::MakesOwnInput(const Recipe& recipe, const GoodType good) const
+{
+    return makesOwnInput(recipe, good, [this](const unsigned tech) {
+        return player_.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech));
+    });
+}
+
+bool EconomyPlanner::NeedsPlantsToStart(const Recipe& recipe) const
+{
+    // Ein Eingang mit einer Ware, die das Gebäude selbst herstellt, und keine Ware dieses Eingangs reicht aus den
+    // Lagern. Beispiel: Die Papyrusfarm braucht PapyrusSeed, die Lager haben keines: Sie muss erst eine Papyruspflanze
+    // ernten
+    for(const RecipeInput& input : recipe.inputs)
+    {
+        const bool own = std::any_of(input.wares.begin(), input.wares.end(),
+                                     [&](const GoodType good) { return MakesOwnInput(recipe, good); });
+        if(!own)
+            continue;
+        const bool inStock = std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+            return statusSuffices(GetWareStatus(good), UsedPerBuilding(recipe.building, good));
+        });
+        if(!inStock)
+            return true;
+    }
+    return false;
+}
+
+Source EconomyPlanner::GetNeededSource(const Recipe& recipe) const
+{
+    // Index der Anbaufläche = Index des Kartenobjekts
+    if(NeedsPlantsToStart(recipe))
+        return {SourceKind::MapObject, recipe.source.index};
+    return recipe.source;
 }
 
 bool EconomyPlanner::IsToolMaker(const Recipe& recipe)
@@ -919,6 +956,9 @@ bool EconomyPlanner::InputSlotSuffices(const RecipeInput& input, const Recipe& r
         return true;
     if(input.wares.size() == 1u)
         return InputSuffices(input.wares.front(), recipe);
+    if(std::any_of(input.wares.begin(), input.wares.end(),
+                   [&](const GoodType good) { return MakesOwnInput(recipe, good); }))
+        return true;
     // Several wares: the group of all of them
     const WareGroup* group = FindGroup(input.wares);
     double used = 0;
@@ -1009,10 +1049,27 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
       IsMultiProduct(recipe) ? OutputPerWorkingMinute(recipe.building) : ProducedPerBuilding(recipe.building, good);
     result.quality = getToolQuality(good);
 
+    // Ein Gebäude, das die Ware selbst als Eingang nimmt, ist kein Weg zu ihr. Beispiel: Die Papyrusfarm sät je Pflanze
+    // ein PapyrusSeed und bekommt bei der Ernte eines zurück. Eine weitere Papyrusfarm deckt ihren eigenen Bedarf, aber
+    // keinen Mangel an PapyrusSeed. Was die stehenden darüber hinaus herstellen (Ernte wilder Pflanzen), bekommen
+    // andere Verbraucher: ein Weg ohne neues Gebäude, wenn sie in der Bilanzzeit davon hergestellt haben
+    if(helpers::contains(recipe.inputWares, good))
+    {
+        result.reason = buildingName(recipe.building) + " verbraucht " + wareName(good) + " selbst";
+        if(player_.GetEconomyStatistics().GetProducedBy(recipe.building, good, BALANCE_MINUTES, currentGF_) > 0)
+        {
+            result.blocked = false;
+            result.canAdd = false;
+            result.numNew = 0;
+        }
+        wayCache_[key] = result;
+        return result;
+    }
     const bool failed = helpers::contains_if(
       failedWays_, [&](const FailedWay& way) { return way.ware == good && way.building == recipe.building; });
-    const bool sourceThere =
-      recipe.source.kind == SourceKind::None || civAI_.GetMap().GetTotalOwned().GetAmount(recipe.source) > 0;
+    // Ein Selbstversorger ohne Vorrat seines Eingangs braucht die Pflanzen seiner Art im Gebiet, nicht nur Anbaufläche
+    const Source source = GetNeededSource(recipe);
+    const bool sourceThere = source.kind == SourceKind::None || civAI_.GetMap().GetTotalOwned().GetAmount(source) > 0;
     // A loop (the ware is needed to make one of its own inputs) is no way
     if(helpers::contains(checking_, good))
     {
@@ -1033,16 +1090,16 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
     if(failed || !sourceThere || !player_.IsBuildingEnabled(recipe.building))
     {
         result.reason = failed       ? buildingName(recipe.building) + ": kein Bauplatz" :
-                        !sourceThere ? "nicht im Gebiet: " + civAI_.GetGraph().GetSourceName(recipe.source) :
+                        !sourceThere ? "nicht im Gebiet: " + civAI_.GetGraph().GetSourceName(source) :
                                        buildingName(recipe.building) + " nicht erforscht";
         // The source is on the map, only outside the territory: a military building can get it
         if(!failed && !sourceThere && player_.IsBuildingEnabled(recipe.building)
-           && civAI_.GetMap().GetTotal().GetAmount(recipe.source) > 0)
+           && civAI_.GetMap().GetTotal().GetAmount(source) > 0)
         {
             result.outside = true;
             result.outsideBuilding = recipe.building;
             result.outsideWare = good;
-            result.outsideSource = recipe.source;
+            result.outsideSource = source;
         }
         wayCache_[key] = result;
         return result;
@@ -2145,7 +2202,8 @@ void EconomyPlanner::ResolveSoldiers()
 void EconomyPlanner::AddExpandingOrder(const GoodType good)
 {
     const std::vector<WayCheck> ways = RankProducers(good, true, 0);
-    if(ways.empty() || ways.front().blocked)
+    // Kein weiteres Gebäude möglich (kein Bauplatz, verbraucht die Ware selbst): keine Vergrößerung
+    if(ways.empty() || ways.front().blocked || !ways.front().canAdd)
         return;
     const Recipe& recipe = civAI_.GetGraph().GetRecipes()[ways.front().recipe];
     const BuildingType bld = recipe.building;
@@ -3643,6 +3701,15 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     // Farms and plantations with enough nodes for fields
     if(NeedsFields(bld) && !order.besideRenewer && CountFieldNodes(bld, pt, false) < MIN_FIELD_NODES)
         return false;
+    // Ein Selbstversorger ohne Vorrat seines Eingangs fängt mit den Pflanzen seiner Art an: mindestens eine in seiner
+    // Reichweite (wild oder von einer anderen Plantage gepflanzt)
+    if(recipe && NeedsPlantsToStart(*recipe))
+    {
+        const civ::CustomBuilding* building = civ::getActiveContent().GetBuilding(bld);
+        const Source plants{SourceKind::MapObject, recipe->source.index};
+        if(!building || MapProfile::CountSourceNodes(world, pt, building->plantRadius, plants) == 0)
+            return false;
+    }
     // The rules of the old AI that stay (hunter, quarry, fishery, storehouse, farm, charburner)
     if(!aijh_.IsPlaceAllowed(bld, pt))
         return false;

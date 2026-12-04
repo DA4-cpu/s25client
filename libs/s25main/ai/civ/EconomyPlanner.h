@@ -297,7 +297,7 @@ public:
     static constexpr double BUILDING_MATERIAL_FACTOR = 0.5;
     /// A chain is stuck if nothing of its ware was made in this many minutes (and the warehouses do not have enough):
     /// then building sites may be cancelled for an order that solves it
-    static constexpr unsigned STUCK_MINUTES = 9;
+    static constexpr unsigned STUCK_MINUTES = 5;
     /// Computing budget: place searches (around one warehouse or military building each) per planning step
     static constexpr unsigned SEARCHES_PER_STEP = 8;
     /// While an order waits for the building site of an order placed for it, the planner checks every this many GFs
@@ -559,10 +559,20 @@ private:
     /// The ware of the list which is best to make now (any of them would do). Nothing if none can be made
     GoodType ChooseWare(const std::vector<GoodType>& wares);
     /// True if the input suffices for one more consumer of the recipe: it is in surplus, or its forecast stays at 0
-    /// or above with what the new building uses in one balance length (measured value per building)
+    /// or above with what the new building uses in one balance length (measured value per building), oder das
+    /// Gebäude stellt die Ware selbst her (MakesOwnInput)
     bool InputSuffices(GoodType input, const Recipe& consumer) const;
+    /// Selbstversorger (makesOwnInput in EconomyGraph.h) mit dem Forschungsstand des Spielers
+    bool MakesOwnInput(const Recipe& recipe, GoodType good) const;
+    /// Ein Selbstversorger, dessen eigene Eingangsware nicht aus den Lagern reicht (InputSuffices ohne die
+    /// Selbstversorgung): Er fängt mit den Pflanzen seiner Art an, die schon auf der Karte stehen. Er braucht dann
+    /// davon welche im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
+    bool NeedsPlantsToStart(const Recipe& recipe) const;
+    /// Die Quelle, die das Gebiet für ein weiteres Gebäude des Rezepts haben muss: die des Rezepts, für einen
+    /// Selbstversorger nach NeedsPlantsToStart die stehenden Pflanzen seiner Art (Kartenobjekt)
+    Source GetNeededSource(const Recipe& recipe) const;
     /// The input of the recipe suffices for one more building: its ware (InputSuffices), or with several wares their
-    /// group. True if it has the given ware (the building is for it)
+    /// group. True if it has the given ware (the building is for it) oder eine Ware, die es selbst herstellt
     bool InputSlotSuffices(const RecipeInput& input, const Recipe& recipe, GoodType given = GoodType::Nothing) const;
     /// All inputs of the recipe suffice for one more building (InputSlotSuffices)
     bool InputsSuffice(const Recipe& recipe, GoodType given = GoodType::Nothing) const;

@@ -32,7 +32,7 @@ constexpr Amount AMOUNT_UNIT = 100;
 constexpr unsigned BALANCE_MINUTES = 10;
 /// Surplus: the forecast is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK
 constexpr unsigned SURPLUS_FACTOR = 10;
-constexpr unsigned MIN_STOCK = 8;
+constexpr unsigned MIN_STOCK = 16;
 /// Tools kept in stock per tool kind (asked for as planned, so they are made before they are missing)
 constexpr unsigned TOOLS_IN_STOCK = 2;
 

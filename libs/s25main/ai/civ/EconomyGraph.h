@@ -9,6 +9,7 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Resource.h"
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -96,6 +97,13 @@ struct Recipe
     /// does not exist yet; everything else is measured (EconomyStatistics)
     double nominalStepsPerMinute = 0;
 };
+
+/// Selbstversorger: Die Plantage stellt die Eingangsware selbst her (als Produkt oder als Nebenprodukt) und kann ohne
+/// sie anfangen, weil sie die Pflanzen ihrer Art, die auf der Karte stehen (wild oder gepflanzt), ohne Eingang erntet.
+/// Beispiel: Die Papyrusfarm sät PapyrusSeed und bekommt mit jeder geernteten Papyruspflanze ein PapyrusSeed zurück.
+/// Nur Plantagen: Eine Werkstatt mit ihrem eigenen Produkt als Eingang kann ohne diese Ware nicht anfangen.
+/// isResearched(tech): ob die Technologie eines Nebenprodukts erforscht ist (ohne Technologie wird nicht gefragt)
+bool makesOwnInput(const Recipe& recipe, GoodType good, const std::function<bool(unsigned)>& isResearched);
 
 /// Building which makes a source on the map grow again (e.g. the forester plants trees) and makes no wares
 struct Renewer

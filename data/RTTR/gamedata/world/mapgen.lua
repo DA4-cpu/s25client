@@ -67,7 +67,7 @@ rttr:SetMapClimate{
 	waterHumidityFalloff = 25,
 	waterHumidityStep = 3, 
 	-- Flüsse entspringen nur ab dieser Höhe (Prozent des höchsten Punkts der Karte), meist also im Gebirge
-	riverMinHeight = 30,
+	riverMinHeight = 25,
 	-- Kürzere Flüsse werden nicht angelegt (Schritte entlang der Kanten, etwa Knoten)
 	riverMinLength = 15,
 	-- Weniger (oder mehr) Gebirge je Klima: Faktor für den Gebirgsanteil (Regler "Gebirge %"), der erste passende
@@ -118,15 +118,15 @@ local function standardPakete()
 end
 
 rttr:AddMapZone{
-	name = "Nordamerika",
-	title = "Nordamerika",
+	name = "Northamerica",
+	title = "Northamerica",
 	color = 0x4060E0,
 	packages = standardPakete()
 }
 
 rttr:AddMapZone{
-	name = "Suedamerika",
-	title = "Südamerika",
+	name = "Southamerica",
+	title = "Southamerica",
 	color = 0x40C060,
 	packages = standardPakete()
 }
@@ -148,8 +148,8 @@ rttr:AddMapZone{
 }
 
 rttr:AddMapZone{
-	name = "Afrika",
-	title = "Afrika",
+	name = "Africa",
+	title = "Africa",
 	color = 0xE08030,
 	-- Beispiel aus dem Konzept (heiß, feucht, nicht sehr hoch): Schimpanse, Leopard, Waldelefant; Mahagoni, Kola-Baum,
 	-- Gummibaum. Bis es diese Arten gibt, stehen vorhandene Arten da.
@@ -164,8 +164,15 @@ rttr:AddMapZone{
 }
 
 rttr:AddMapZone{
-	name = "Asien",
-	title = "Asien",
+	name = "Asia",
+	title = "Asia",
+	color = 0xC04040,
+	packages = standardPakete()
+}
+
+rttr:AddMapZone{
+	name = "Orient",
+	title = "Orient",
 	color = 0xC04040,
 	packages = standardPakete()
 }
@@ -229,17 +236,13 @@ rttr:AddMapResource{
 	name = "Wald",
 	object = "trees",
 	amount = "forest",
-	terrain = { "land" },
-	height = {0, 80},
+	terrain = { "land", "mountain" },
 	cluster = 13, 
 	density = 85,
 	-- In heißen, trockenen Gebieten weniger Wald. 
-	weights = {
-		{ humidity = {80, 100}, factor = 1 }, 
-		{ humidity = {60, 80}, factor = 0.75}, 
-		{ humidity = {40, 60}, factor = 0.5 },                           
-		{ humidity = {20, 40}, factor = 0.25 },                           
-		{ humidity = {0, 20}, factor = 0 }                            
+	weights = {{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75}, { humidity = {40, 60}, factor = 0.5 },                           
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 }, 
+		{height = {60, 100}, factor = 0, height = {40, 60}, factor = 0.5, height = {0, 40}, factor = 1 }
 	}
 }
 
@@ -329,7 +332,7 @@ rttr:AddMapResource{
 	amount = 50, 
 	terrain = { "shore_fresh" },
 	temperature = {50, 100},
-	zones = { "Afrika" },
+	zones = { "Africa" },
 	cluster = 1, 
 	density = 100, 
 	weights = {
@@ -340,9 +343,128 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
+	name = "HempDeposit",
+	object = "HempDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Asia" },
+	cluster = 4, 
+	density = 70, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, 		{ humidity = {60, 80}, factor = 0.5}, 		{ humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 1 },  	{ humidity = {0, 20}, factor = 0.75 },       
+		{ temperature = {80, 100}, factor = 0.75 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },                          
+		{ temperature = {20, 40}, factor = 0.5 },  { temperature = {0, 20}, factor = 0.25 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "LinDeposit",
+	object = "LinDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Europa" },
+	cluster = 5, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.2 }, 		{ humidity = {60, 80}, factor = 0.6}, 		{ humidity = {40, 60}, factor = 1 },                           
+		{ humidity = {20, 40}, factor = 0.6 },  	{ humidity = {0, 20}, factor = 0.2 },       
+		{ temperature = {80, 100}, factor = 0.2 },  { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },                          
+		{ temperature = {20, 40}, factor = 0.6 },  { temperature = {0, 20}, factor = 0.2 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "GrainDeposit",
+	object = "GrainDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Orient" },
+	cluster = 6, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },                          
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0.25 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "CabbageDeposit",
+	object = "CabbageDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Europa" },
+	cluster = 3, 
+	density = 90, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
+		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },                          
+		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "CornDeposit",
+	object = "CornDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Northamerica" },
+	cluster = 3, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
+		{ temperature = {80, 100}, factor = 0.67 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },                          
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "TomatoDeposit",
+	object = "TomatoDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 90},
+	zones = { "Southamerica" },
+	cluster = 4, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
+		{ temperature = {80, 100}, factor = 0.67 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },                          
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "PotatoDeposit",
+	object = "PotatoDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {20, 90},
+	zones = { "Southamerica" },
+	cluster = 4, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
+		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },                          
+		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },                          
+	}
+}
+
+rttr:AddMapResource{
 	name = "CopperDeposit",
 	object = "CopperDeposit",
-	amount = 3, 
+	amount = 4, 
     terrain = { "land", "mountain" },
 	cluster = 8, 
 	density = 50, 
@@ -363,20 +485,20 @@ rttr:AddMapResource{
 	cluster = 0, 
 	density = 70, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.2 }, 
-		{ humidity = {60, 80}, factor = 0.4}, 
+		{ humidity = {80, 100}, factor = 1 }, 
+		{ humidity = {60, 80}, factor = 0.8}, 
 		{ humidity = {40, 60}, factor = 0.6 },                           
-		{ humidity = {20, 40}, factor = 0.8 },                           
-		{ humidity = {0, 20}, factor = 1 }                            
+		{ humidity = {20, 40}, factor = 0.4 },                           
+		{ humidity = {0, 20}, factor = 0.2 }                            
 	}
 }
 
 rttr:AddMapResource{
 	name = "TinDeposit",
 	object = "TinDeposit",
-	amount = 1, 
+	amount = 2, 
     terrain = { "land" },
-	cluster = 8, 
+	cluster = 6, 
 	density = 90, 
 	weights = {
 		{ humidity = {80, 100}, factor = 0.2 }, 
@@ -418,11 +540,11 @@ rttr:AddMapResource{
 	}
 }
 
-rttr:AddMapResource{	name = "Kupfer",	object = "Copper",	amount = 20, terrain = { "mountain" },	cluster = 8, 	density = 70, }
+rttr:AddMapResource{	name = "Kupfer",	object = "Copper",	amount = 15, terrain = { "mountain" },	cluster = 8, 	density = 70, }
 
-rttr:AddMapResource{	name = "Lime",	object = "Lime", 	amount = 20, 	terrain = { "mountain" },	cluster = 1, 	density = 60, }
+rttr:AddMapResource{	name = "Lime",	object = "Lime", 	amount = 10, 	terrain = { "mountain" },	cluster = 1, 	density = 60, }
 
-rttr:AddMapResource{	name = "Tin",	object = "Tin", 	amount = 10, 	terrain = { "mountain" },	cluster = 8, 	density = 90, }
+rttr:AddMapResource{	name = "Tin",	object = "Tin", 	amount = 10, 	terrain = { "mountain" },	cluster = 8, 	density = 90, } -- Wie ist die Verteilung wenn ich bei allen Ressourcen 100 angebe?
 
 rttr:AddMapResource{
 	name = "Deko",

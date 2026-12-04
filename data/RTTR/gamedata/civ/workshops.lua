@@ -472,7 +472,7 @@ rttr:SetBuilding{
     inputs = { "Wood" },
     storage = 6,
     outputs = { "Boards" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "Saw" } },
     workTime = 479,
     waitTime = 600,
@@ -506,9 +506,9 @@ rttr:SetBuilding{
     look = "GraniteMine",
     worker = { title = "Miner", look = "Miner" },
     mine = { resource = "Granite" },
-    inputs = { { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Cobblestones" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "PickAxe" } },
     workTime = 583,
     waitTime = 558,
@@ -525,9 +525,9 @@ rttr:SetBuilding{
     look = "CoalMine",
     worker = { title = "Miner", look = "Miner" },
     mine = { resource = "Coal" },
-    inputs = { { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Coal" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "PickAxe" } },
     workTime = 583,
     waitTime = 558,
@@ -544,9 +544,9 @@ rttr:SetBuilding{
     look = "IronMine",
     worker = { title = "Miner", look = "Miner" },
     mine = { resource = "Iron" },
-    inputs = { { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "IronOre" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "PickAxe" } },
     workTime = 583,
     waitTime = 558,
@@ -563,9 +563,9 @@ rttr:SetBuilding{
     look = "GoldMine",
     worker = { title = "Miner", look = "Miner" },
     mine = { resource = "Gold" },
-    inputs = { { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Gold" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 0, tools = { "PickAxe" } },
     workTime = 583,
     waitTime = 558,
@@ -582,13 +582,13 @@ rttr:SetBuilding{
     look = "Charburner",
     worker = { title = "Charburner", look = "CharBurner" },
     plant = { radius = 3 },
-    inputs = { "Wood", "Grain" },
+    inputs = { "Wood", "Fibers" },
     storage = 6,
     outputs = { "Coal" },
     outputRatio = 1,
     tools = { baseSpeed = 25, tools = { "Shovel" } },
     workTime = 117,
-    waitTime = 806,
+    waitTime = 606,
     aiNearBorder = false,
     knowledge = { IWP = 4 },
 }
@@ -636,6 +636,7 @@ rttr:SetBuilding{
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
     look = "Well",
+    inputs = {"Bucket"},
     outputs = { "Water" },
     outputRatio = 1,
     workTime = 385,
@@ -652,9 +653,10 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 4 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
+    inputs = {"WheatSeed"},
     plant = { radius = 2 },
     outputs = { "Grain" },
-    outputRatio = 1,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "Scythe" } },
     workTime = 117,
     waitTime = 906,
@@ -700,7 +702,7 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "PigFarm", -- Schweinezucht
+    name = "PigFarm", -- Der PigBreeder muss erstmal 2 Wildschwenine einfangen, um sie dann züchten zu können. 
     title = "Pig farm",
     size = "large",
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
@@ -708,8 +710,8 @@ rttr:SetBuilding{
     worker = { title = "Pig breeder", look = "PigBreeder" },
     inputs = { "Grain", "Water" },
     storage = 6,
-    outputs = { "Ham" },
-    outputRatio = 1,
+    outputs = { "Pig" },
+    outputRatio = 2,
     workTime = 390,
     waitTime = 660,
     waitAfterTime = 5,
@@ -724,7 +726,7 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
     look = "Slaughterhouse",
     worker = { title = "Butcher", look = "Butcher" },
-    inputs = { "Ham" },
+    inputs = { "Animal" }, -- Pig gilt als Animal, soll aber einen geringeren amount als andere Tiere haben. 
     storage = 6,
     outputs = { "Meat" },
     outputRatio = 1,
@@ -831,9 +833,9 @@ rttr:SetBuilding{
     inputs = { "Iron", "Boards" },
     storage = 6,
     outputs = { "IronTongs", "IronHammer", "IronAxe", "IronSaw", "IronPickAxe", "IronShovel", "IronCrucible",
-        "RodAndLine", "IronScythe", "IronCleaver", "Rollingpin", "Bow" },
+         "IronScythe", "IronCleaver", "IronKnife", "IronPlough" }, -- Man sollte mit Technologien auch bestimmte Warenoutputs für Gebäude freischalten könenn wie zB den IronPlough. Dieser ist erst nach erforschung einer bestimmten Technologie als output Verfügbar. 
     outputRatio = 1,
-    tools = { baseSpeed = 25, tools = { "Tongs" } },
+    tools = { baseSpeed = 0, tools = { "Tongs", "Mold" } },
     workTime = 850,
     waitTime = 500,
     waitAfterTime = 5,
@@ -903,7 +905,7 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 1 },
     look = "Skinner",
     worker = { title = "Skinner", look = "Skinner" },
-    inputs = { "Ham" },
+    inputs = { "Animal" },
     storage = 3,
     outputs = { "Skins" },
     outputRatio = 1,
@@ -960,13 +962,26 @@ rttr:SetBuilding{
 rttr:AddWorkshop{
     name = "LoamProcessor",
     title = "Lehmverarbeiter",
-    size = "medium",
+    size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },
     look = "Woodcutter",
     worker = { title = "Lehmverarbeiter", look = "Miner" },
     inputs = { "Loam" },
     outputs = { "Clay" },
     outputRatio = 0.5,
+    workTime = 740,
+}
+
+rttr:AddWorkshop{
+    name = "Pottery",
+    title = "Pottery",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },
+    look = "Woodcutter",
+    worker = { title = "Lehmverarbeiter", look = "Miner" },
+    inputs = { "Clay", {"Firewood"}, "Fibers" },
+    outputs = { "ClayMold" }, -- hier sollen noch Amphoren, Krüge, Kannen, Schalen hinzukommen, aber welchen Zweck sollen sie erfüllen?
+    outputRatio = 1,
     workTime = 740,
 }
 
@@ -987,6 +1002,23 @@ rttr:AddWorkshop{
     outputChoice = "knowledge",
     tools = { baseSpeed = 0, tools = { "Cleaver" } },
     workTime = 1000,         
+}
+
+rttr:AddWorkshop{
+    name = "PapyrusPress",
+    title = "PapyrusPress",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
+    look = "Slaughterhouse",
+    worker = { title = "Presser", look = "Miller" },
+    inputs = { { tags = "PapyrusPlant", amount = 1 }, { tags = "Water" } },
+    outputs = { { "Scroll", "Papyrus", steps = 4 } },
+    outputChoice = "knowledge",
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 300,
+    tools = { baseSpeed = 0, tools = { "Press", "Hammer", "Knife", "Rollingpin" } },
+    knowledge = { LWP = 1, IWP = 2 },
 }
 -------------------------------------------------------------------------------
 -- Bibliothek (Schritt 4c). Entschieden: mittelgroß, fasst 20 Medien, Arbeiter "Bibliothekar" ohne Werkzeug, erst ab
@@ -1035,7 +1067,7 @@ rttr:AddWorkshop{
     collect = { object = "PeatDeposit", radius = 9 }, 
     outputs = { "Coal" },
     outputRatio = 0.4,
-    tools = { baseSpeed = 25, tools = { "Shovel", "Bucket" } },
+    tools = { baseSpeed = 25, tools = { "Shovel", "Wheelbarrows" } },
     workTime = 140,                    
     waitTime = 400,                   
     aiNearBorder = true,
@@ -1052,7 +1084,24 @@ rttr:AddWorkshop{
     collect = { object = "TinDeposit", radius = 9 }, 
     outputs = { "TinOre" },
     outputRatio = 0.6,
-    tools = { baseSpeed = 0, tools = { "PickAxe", "Bucket" } },
+    tools = { baseSpeed = 0, tools = { "PickAxe", "Wheelbarrows" } },
+    workTime = 140,                    
+    waitTime = 540,                   
+    aiNearBorder = true,
+    knowledge = { IWP = 1 },
+}
+
+rttr:AddWorkshop{
+    name = "LimeCollector",
+    title = "LimeCollector",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
+    look = "Quarry",                
+    worker = { title = "Miner", look = "Miner" },
+    collect = { object = "LimeDeposit", radius = 9 }, 
+    outputs = { "Limestone" },
+    outputRatio = 0.6,
+    tools = { baseSpeed = 0, tools = { "PickAxe", "Wheelbarrows" } },
     workTime = 140,                    
     waitTime = 540,                   
     aiNearBorder = true,
@@ -1069,7 +1118,7 @@ rttr:AddWorkshop{
     collect = { object = "CopperDeposit", radius = 9 }, 
     outputs = { "CopperOre" },
     outputRatio = 0.5,
-    tools = { baseSpeed = 25, tools = { "PickAxe", "Bucket" } },
+    tools = { baseSpeed = 25, tools = { "PickAxe", "Wheelbarrows" } },
     workTime = 140,                    
     waitTime = 600,                   
     aiNearBorder = true,
@@ -1086,7 +1135,7 @@ rttr:AddWorkshop{
     collect = { object = "IronDeposit", radius = 9 }, 
     outputs = { "IronOre" },
     outputRatio = 0.7,
-    tools = { baseSpeed = 25, tools = { "PickAxe", "Bucket" } },
+    tools = { baseSpeed = 25, tools = { "PickAxe", "Wheelbarrows" } },
     workTime = 140,                    
     waitTime = 640,                   
     aiNearBorder = true,
@@ -1103,7 +1152,7 @@ rttr:AddWorkshop{
     collect = { object = "ObsidianDeposit", radius = 9 }, 
     outputs = { "Obsidian" },
     outputRatio = 0.3,
-    tools = { baseSpeed = 25, tools = { "PickAxe", "Bucket" } },
+    tools = { baseSpeed = 25, tools = { "PickAxe", "Wheelbarrows" } },
     workTime = 140,                    
     waitTime = 540,                   
     aiNearBorder = true,
@@ -1121,10 +1170,10 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
     look = "IronMine",
     worker = { title = "Miner", look = "Miner" },
-    inputs = { { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     mine = { resource = "Copper" },
     outputs = { "CopperOre" },
-    outputRatio = 0.5,
+    outputRatio = 2,
     tools = { baseSpeed = 25, tools = { "PickAxe" } },
     workTime = 560,
     waitTime = 300,
@@ -1140,11 +1189,11 @@ rttr:AddWorkshop{
     look = "GraniteMine",
     worker = { title = "Miner", look = "Miner" }, -- es sollte nicht für jedes Gebäude ein neuer Job erstellt werden, sondern auch vorhandene 
     -- Jobs  wie zB. Miner übernommen werden können
-    inputs = { "Wood", { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     storage = 2,
     mine = { resource = "Tin" },
     outputs = { "TinOre" },
-    outputRatio = 0.7,
+    outputRatio = 2,
     tools = { baseSpeed = 0, tools = { "PickAxe" } },
     workTime = 560,
     waitTime = 300,
@@ -1160,18 +1209,119 @@ rttr:AddWorkshop{
     look = "GraniteMine",
     worker = { title = "Miner", look = "Miner" }, -- es sollte nicht für jedes Gebäude ein neuer Job erstellt werden, sondern auch vorhandene 
     -- Jobs  wie zB. Miner übernommen werden können
-    inputs = { "Wood", { tags = "Food", storage = 6 } },
+    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     storage = 2,
     mine = { resource = "Lime" },
-    outputs = { "Lime" },
-    outputRatio = 0.8,
+    outputs = { "Limestone" },
+    outputRatio = 2,
     tools = { baseSpeed = 0, tools = { "PickAxe" } },
     workTime = 560,
     waitTime = 360,
     knowledge = { IWP = 1 },
     aiNearBorder = true,
 }
+-- Foodfarmen
+rttr:AddWorkshop{
+    name = "CabbageFarm",
+    title = "Cabbage Farm",
+    size = "small",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    look = "Well",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "CabbageSeed" },
+    plant = { object = "CabbageDeposit", radius = 4 },
+    outputs = { "Cabbage" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
 
+rttr:AddWorkshop{
+    name = "CornFarm",
+    title = "Corn Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    look = "Farm",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "CornSeed" },
+    plant = { object = "CornDeposit", radius = 4 },
+    outputs = { "Corn" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Scythe" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "TomatoFarm",
+    title = "Tomato Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
+    look = "Farm",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "TomatoSeed" },
+    plant = { object = "TomatoDeposit", radius = 4 },
+    outputs = { "Tomato" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "PotatoFarm",
+    title = "Potato Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
+    look = "Farm",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "PotatoSeed" },
+    plant = { object = "PotatoDeposit", radius = 4 },
+    outputs = { "Potato" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Shovel" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+-- Zuchten
+rttr:AddWorkshop{
+    name = "SheepFarm",
+    title = "Sheep Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "Farm",
+    worker = { title = "SheepBreeder", look = "PigBreeder" },
+    inputs = { "Water" },
+    outputs = { "Wool" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+-- Food
+rttr:AddWorkshop{
+    name = "Kitchen",
+    title = "Kitchen",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
+    look = "Bakery",
+    worker = { title = "Baker", look = "Baker" },
+    inputs = { { tags = "Ingredient", amount = 2}, "Water" },
+    outputs = { "Meal" },
+    outputRatio = 3,
+    tools = { baseSpeed = 50, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
 -------------------------------------------------------------------------------
 -- Papyrusplantage: pflanzt Papyrus (mapobjects.lua) dort, wo er auch natürlich wächst (am Süßwasser mit passenden
 -- Temperatur- und Feuchtigkeitswerten, siehe world/mapgen.lua, ohne Zonenbeschränkung), gießt ihn mit Wasser und
@@ -1179,17 +1329,68 @@ rttr:AddWorkshop{
 -------------------------------------------------------------------------------
 
 rttr:AddWorkshop{
-    name = "PapyrusPlantation",
-    title = "PapyrusPlantation",
+    name = "PapyrusFarm",
+    title = "Papyrus Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Farm",
-    worker = { title = "Papyrusbauer", look = "Farmer" },
-    inputs = { "Water" },
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "PapyrusSeed" },
     plant = { object = "PapyrusDeposit", radius = 9 },
     outputs = { "PapyrusPlant" },
-    outputRatio = 0.5,
-    tools = { baseSpeed = 0, tools = { "Scythe" } },
+    outputRatio = 1,
+    tools = { baseSpeed = 0, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "LinFarm",
+    title = "Lin Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    look = "Farm",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "LinSeed" }, -- einen Bugs gefunden: Wenn ein Gebäude eine Ware als Input und Output hat, dann bleibn die Waren einfach an der Fahne liegen ohne, dass sie jemand abholt. Wenn man eine Straße vom Gebäude abreißt und neu setzt, werden die Waren abgeholt. 
+    plant = { object = "LinDeposit", radius = 4 },
+    outputs = { "Lin" },
+    outputRatio = 1,
+    tools = { baseSpeed = 0, tools = { "Scythe", "Plough" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "HempFarm",
+    title = "Hemp Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    look = "Farm",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "HempSeed" },
+    plant = { object = "HempDeposit", radius = 4 },
+    outputs = { "Hemp" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Scythe", "Plough" } },
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "ReedFarm",
+    title = "Reed Farm",
+    size = "small",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    look = "Forester",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "ReedSeed" },
+    plant = { object = "ReedDeposit", radius = 9 },
+    outputs = { "Reed" },
+    outputRatio = 1,
+    tools = { baseSpeed = 50, tools = { "Scythe" } },
     workTime = 120,
     waitTime = 1020,
     knowledge = { LWP = 2 },
@@ -1199,17 +1400,36 @@ rttr:AddWorkshop{
     name = "SpinningMill",
     title = "SpinningMill",
     size = "medium",
-    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Winery",
     worker = { title = "Spinner", look = "Farmer" },
-    inputs = { { tags = "Fibers" } },
-    outputs = { "Rope" },
-    outputRatio = 0.8,
+    inputs = { { tags = "Fibers", amount = 1 }}, -- Inputs mit dem Tag Wool sollen einen geringeren Verbrauch haben, 
+    -- allerdings geht das aktuell nicht, weil man nur pro Tag einen amount festlegen kann, andernfalls hat man mehrere Inputs. Aktuell braucht man für jeden
+    -- Arbeitschritt Wolle und Fibers, was völliger quatsch ist. Wolle gehört auch zu Fibers, wenn die Ware aber Wool als Tag hat, soll sie einen geringeren amount haben
+    outputs = { { "Yarn", steps = 0.3 } },
+    outputRatio = 1,
     workTime = 120,
-    waitTime = 600,
+    waitTime = 200,
+    tools = { baseSpeed = 50, tools = { "Spindle" } },
+    knowledge = { LWP = 1, IWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "CordageShop",
+    title = "CordageShop",
+    size = "large",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "Vineyard",
+    worker = { title = "Spinner", look = "Farmer" },
+    inputs = { { tags = "Yarn", amount = 1 } },
+    outputs = { { "Rope", steps = 4 } },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 200,
     tools = { baseSpeed = 25, tools = { "Spindle" } },
     knowledge = { LWP = 1, IWP = 2 },
 }
+
 
 -------------------------------------------------------------------------------
 -- Werkzeughersteller
@@ -1223,8 +1443,8 @@ rttr:AddWorkshop{
     look = "Sawmill",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Wood", "Rope" }, 
-    outputs = { "Rollingpin", "RodAndLine", "Bow", "WoodenSpindle", "WoodenBucket", "WoodenHammer" },
-    outputRatio = 0.6,
+    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3}, {"WoodenWheelbarrows", steps = 2} }, --WoodenPress solll erst durhc eine Technologie freigeschalten werden. 
+    outputRatio = 1,
     tools = { baseSpeed = 25, tools = { "Saw" } },
     workTime = 700,
     knowledge = { IWP = 2 },
@@ -1238,7 +1458,7 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Obsidian", "Wood" }, -- "adhesive" ergänzen wenn diese endlich collectable auf der Map sind
-    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow"}, -- eigentlich ObsidianSword auch für Rekrutierung nutzbar sein, aber das funktioniert noch nicht. 
+    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow", "ObsidianKnife"}, -- eigentlich ObsidianSword auch für Rekrutierung nutzbar sein, aber das funktioniert noch nicht. 
     outputRatio = 0.8,
     workTime = 600,
     knowledge = { IWP = 2 },
@@ -1252,7 +1472,7 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "CopperOre", "Coal" },
-    outputs = { "CopperTongs", "CopperHammer", "CopperAxe", "CopperSaw", "CopperPickAxe" },
+    outputs = { "CopperTongs", "CopperHammer", "CopperAxe", "CopperSaw", "CopperPickAxe", "CopperKnife" },
     outputRatio = 0.5,
     tools = { baseSpeed = 25, tools = { "Tongs" } },
     workTime = 600,
@@ -1284,14 +1504,14 @@ rttr:AddWorkshop{
     workTime = 1000,
     knowledge = { IWP = 3 },
 }
---[[
+
 rttr:AddWorkshop{
     name = "AsphaltDrawer",
     title = "AsphaltDrawer",
     size = "small",
     cost = { Wood = 4 },
     look = "Fishery",
-    worker = { title = "AsphaltDrawer", look = "AsphaltDrawer" },
+    worker = { title = "AsphaltDrawer", look = "Metalworker" },
     inputs = { "Bucket" }, 
     outputs = { "Asphalt" },
     outputRatio = 1,
@@ -1304,7 +1524,7 @@ rttr:AddWorkshop{
     title = "BitumenProducer",
     size = "medium",
     cost = { Boards = 2, Stones = 4 },
-    look = "Leatherworks",
+    look = "LeatherWorks",
     worker = { title = "BitumenProducer", look = "Metalworker" },
     inputs = { "Asphalt", "Firewood" }, 
     outputs = { "Bitumen" },
@@ -1326,7 +1546,7 @@ rttr:AddWorkshop{
     tools = { baseSpeed = 0, tools = { "Axe" } },
     workTime = 800,
     knowledge = { LWP = 1, IWP = 1 },
-}]]
+}
 
 rttr:AddWorkshop{
     name = "BronzeSmelter",
@@ -1335,9 +1555,9 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 6, Stones = 4 },
     look = "Ironsmelter",
     worker = { title = "Iron founder", look = "Minter" },
-    inputs = { "CopperOre", "Coal", "TinOre" },
+    inputs = { "CopperOre", "Coal", {tags = "TinOre", amount = 0.2} },
     outputs = { "BronzeIngot" },
-    outputRatio = 0.5,
+    outputRatio = 1,
     tools = { baseSpeed = 25, tools = { "Crucible" } },
     workTime = 1000,
     knowledge = { IWP = 3 },
@@ -1366,22 +1586,25 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Armorer", look = "Armorer" },
     inputs = { "BronzeIngot", "Coal"},
-    outputs = { "BronzeTongs", "BronzeAxe", "BronzeSaw",  "BronzeHammer", "BronzePickAxe", "BronzeScythe", "BronzeShovel", "BronzeCrucible", "BronzeCleaver" }, 
+    outputs = { "BronzeTongs", "BronzeAxe", "BronzeSaw",  "BronzeHammer", "BronzePickAxe", "BronzeScythe", "BronzeShovel", "BronzeCrucible", "BronzeCleaver",
+    "BronzeKnife", "BronzePlough"}, 
     outputRatio = 0.8,
-    tools = { baseSpeed = 25, tools = { "Tongs" } },
+    tools = { baseSpeed = 25, tools = { "Tongs", "Mold" } },
     workTime = 900,
     knowledge = { IWP = 2, MWP = 2 },
 }
---[[
+
 rttr:AddWorkshop{
-    name = "Sawwmill",
-    title = "Sawwmill",
+    name = "Compost",
+    title = "Compost",
     size = "medium",
-    cost = { Boards = 2 },
-    look = "Sawmill",
-    worker = { title = "Copperworker", look = "Metalworker" },
-    inputs = { "Holzstamm"},
-    outputs = { "Boards" },
-    tools = { baseSpeed = 0, tools = { "Scythe" } },
-    workTime = 2400,
-}]]
+    cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },
+    look = "Forester",
+    worker = { title = "Composter", look = "Forester" },
+    inputs = { "Seed"}, -- Soll als Input nur Waren erlauben, die aktuell als Übschuss gelten. Das soll eine allgemeine Einstellung werden. 
+    outputs = { "Boards" }, -- Funktion für Compost einbauen. Bei Benutzung Bonus auf die Wachstumsgeschwindigkeit der gesäten Felder der jeweiligen Farm. 
+    outputRatio = 0.2,
+    --tools = { baseSpeed = 0, tools = { "Scythe" } },
+    workTime = 100,
+    waitTime = 200,
+}

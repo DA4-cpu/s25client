@@ -30,7 +30,10 @@ struct ResourceProfile
     helpers::EnumArray<unsigned, ResourceType> resources{};
     /// Pieces of each map object defined in lua (collectors), per map object
     std::vector<unsigned> mapObjects;
-    /// Nodes where the map object grows naturally (plantations), per map object
+    /// Anbaufläche je Kartenobjekt (Plantagen): freie Knoten, auf denen es von Natur aus wächst, und die Knoten, auf
+    /// denen schon eines steht (wild oder gepflanzt, die Plantage erntet beide). Das Gelände zählt nur über die Regeln
+    /// des Kartengenerators, wie beim Pflanzen im Spiel (nofCustomPlanter::CanPlantAt): Papyrus am Ufer steht auf
+    /// Knoten, die an Wasser grenzen und deshalb kein Bauland sind
     std::vector<unsigned> plantable;
 
     /// Amount of the source (0: not there)
@@ -76,7 +79,7 @@ private:
     std::vector<ResourceProfile> ownedRegions_;
     unsigned nextRegion_ = 0;
     /// What does not change during the game, per node (computed once, so a scan only looks at objects and resources):
-    /// bit 0: buildable terrain, bit 1 + i: the i-th plantable map object grows naturally here
+    /// bit 0: buildable terrain, bit 1 + i: the i-th plantable map object grows naturally here (unabhängig von Bit 0)
     std::vector<uint32_t> staticInfo_;
     /// Map objects which can be planted (index into the map objects), at most 31
     std::vector<unsigned> plantableObjects_;

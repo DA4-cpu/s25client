@@ -8,6 +8,7 @@
 #include "civ/TechTree.h"
 #include "figures/nofCustomPlanter.h"
 #include "helpers/EnumRange.h"
+#include "helpers/containerUtils.h"
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGranite.h"
@@ -63,15 +64,20 @@ MapProfile::MapProfile(const GameWorldBase& world, const unsigned playerId)
         if(content.GetMapObjects()[i].CanBePlanted())
             plantableObjects_.push_back(i);
     }
+    std::vector<std::vector<const MapResourceDesc*>> growRules;
+    for(const unsigned objIdx : plantableObjects_)
+        growRules.push_back(nofCustomPlanter::GetGrowRules(world, objIdx));
     staticInfo_.resize(static_cast<size_t>(world.GetWidth()) * world.GetHeight(), 0u);
     RTTR_FOREACH_PT(MapPoint, world.GetSize())
     {
-        if(!world.IsOfTerrain(pt, [](const TerrainDesc& t) { return t.Is(ETerrain::Buildable); }))
-            continue;
-        uint32_t info = 1u;
+        uint32_t info = 0u;
+        if(world.IsOfTerrain(pt, [](const TerrainDesc& t) { return t.Is(ETerrain::Buildable); }))
+            info |= 1u;
+        // Wo das Objekt wächst, entscheiden allein die Regeln (wie beim Pflanzen im Spiel), nicht das Bauland:
+        // Papyrus wächst am Ufer ("shore_fresh"), diese Knoten grenzen an Wasser und sind nie ganz Bauland
         for(unsigned i = 0; i < plantableObjects_.size(); ++i)
         {
-            if(nofCustomPlanter::GrowsNaturallyAt(world, pt, plantableObjects_[i]))
+            if(nofCustomPlanter::GrowsNaturallyAt(world, pt, growRules[i]))
                 info |= 1u << (i + 1u);
         }
         staticInfo_[world.GetIdx(pt)] = info;
@@ -212,6 +218,9 @@ void MapProfile::ScanRegion(const unsigned idx)
                     {
                         const unsigned pieces = deposit->GetSize() + 1u;
                         add([objIdx, pieces](ResourceProfile& p) { p.mapObjects[objIdx] += pieces; });
+                        // Eine Pflanze ihrer Art erntet die Plantage (auch eine wilde): Teil ihrer Anbaufläche
+                        if(helpers::contains(plantableObjects_, objIdx))
+                            add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
                     }
                     break;
                 }
@@ -220,15 +229,13 @@ void MapProfile::ScanRegion(const unsigned idx)
                 {
                     const uint32_t info = staticInfo_[world_.GetIdx(pt)];
                     if(info & 1u)
-                    {
                         add([](ResourceProfile& p) { ++p.land; });
-                        for(unsigned i = 0; i < plantableObjects_.size(); ++i)
+                    for(unsigned i = 0; i < plantableObjects_.size(); ++i)
+                    {
+                        if(info & (1u << (i + 1u)))
                         {
-                            if(info & (1u << (i + 1u)))
-                            {
-                                const unsigned objIdx = plantableObjects_[i];
-                                add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
-                            }
+                            const unsigned objIdx = plantableObjects_[i];
+                            add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
                         }
                     }
                     break;

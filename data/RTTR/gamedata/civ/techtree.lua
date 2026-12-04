@@ -43,7 +43,7 @@ Brunnen, Baracke, Wachstube, Spähturm.
 
 WP-Hinweis: Wissenspunkte werden nicht verbraucht, sondern "belegt". Um alle Technologien zu haben, braucht ein Spieler
 mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-11-24: LWP 116, IWP 190, MWP 137 mit allen
-Addons). Zum Start bringt das Hauptquartier 7/7/7 (workshops.lua).
+Addons). 
 ]]
 
 -------------------------------------------------------------------------------
@@ -55,7 +55,7 @@ rttr:AddTechnology{
     title = "Vorratshaltung",
     description = "Überschüsse werden nicht mehr nur im Lager des Stammes gesammelt, sondern in eigenen Vorratshäusern. "
         .. "Das verkürzt die Wege in entlegene Gebiete.",
-    era = 0,
+    era = 0, -- Im UI wird der Name der era angezeigt was komplett dumm ist. Viel zu unübersichtlich, bläht das UI auf. Beschreibungen können auch komplett entfernt werden und das Fenster schmaler gemacht werden. . 
     knowledge = { LWP = 6, IWP = 6, MWP = 6 },
     time = 30,
     unlocks = { buildings = { "Storehouse" } },
@@ -182,14 +182,14 @@ rttr:AddTechnology{
 }
 
 rttr:AddTechnology{
-    name = "PapyrusPlantation",
-    title = "PapyrusPlantation",
+    name = "PapyrusFarm",
+    title = "PapyrusFarm",
     description = ". ",
     era = 0,
     requires = { "agriculture" },
     knowledge = { LWP = 7 },
     time = 60,
-    unlocks = { buildings = { "PapyrusPlantation" } },
+    unlocks = { buildings = { "PapyrusFarm" } },
     aiPriority = 60,
 }
 
@@ -198,7 +198,7 @@ rttr:AddTechnology{
     title = "Brickworks",
     description = ". ",
     era = 0,
-    requires = { "charcoal" },
+    requires = { {"charcoal", "PeatCollector"} },
     knowledge = { IWP = 6 },
     time = 60,
     unlocks = { buildings = { "Brickworks" } },

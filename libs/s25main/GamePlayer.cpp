@@ -1251,6 +1251,12 @@ noBaseBuilding* GamePlayer::FindClientForWare(const Ware& ware)
                 // Optimization: Ignore if unconnected
                 if(!bld->IsConnected())
                     continue;
+                // Von seiner eigenen Fahne kommt keine Ware in das Gebäude: Den Weg von der Fahne zur Tür geht kein
+                // Träger, die Ware bliebe für immer an der Fahne liegen. Das betrifft ein Gebäude, das sein eigenes
+                // Produkt als Eingang nimmt (z.B. die Papyrusfarm ihr PapyrusSeed). Die Ware geht an einen anderen
+                // Abnehmer oder in ein Lager, von dort bekommt das Gebäude sie wie jede andere Ware
+                if(bld->GetFlag() == start)
+                    continue;
 
                 unsigned points = bld->CalcDistributionPoints(gt);
                 if(!points)

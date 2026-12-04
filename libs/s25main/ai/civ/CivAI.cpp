@@ -55,9 +55,17 @@ namespace {
                     continue;
                 if(sources.GetAmount(recipe.source) == 0)
                     continue;
-                // Every input: any of its wares
+                // Every input: any of its wares. Ein Selbstversorger (makesOwnInput) bekommt seine Ware aus den
+                // Pflanzen seiner Art, die auf der Karte stehen
+                const auto isResearched = [&](const unsigned tech) {
+                    return allTechnologies || player.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech));
+                };
+                const Source plants{SourceKind::MapObject, recipe.source.index};
                 if(!std::all_of(recipe.inputs.begin(), recipe.inputs.end(), [&](const RecipeInput& input) {
-                       return helpers::contains_if(input.wares, [&](const GoodType good) { return reachable[good]; });
+                       return helpers::contains_if(input.wares, [&](const GoodType good) {
+                           return reachable[good]
+                                  || (makesOwnInput(recipe, good, isResearched) && sources.GetAmount(plants) > 0);
+                       });
                    }))
                     continue;
                 if(!std::all_of(BUILDING_COSTS[recipe.building].begin(), BUILDING_COSTS[recipe.building].end(),
