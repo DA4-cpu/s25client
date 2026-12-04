@@ -390,11 +390,16 @@ std::optional<unsigned> readFrames(CheckedLuaTable& luaData, const char* key, co
 }
 
 /// Liest { radius = 8 } oder { object = "LoamDeposit", radius = 8 } von collect oder plant eines eingebauten Gebäudes.
-/// object: das Kartenobjekt, falls angegeben
+/// object: das Kartenobjekt, falls angegeben. spare: nur bei collect, die verschonten Gäste (spare = { "Beehive" })
 unsigned readBuiltinWorkArea(const kaguya::LuaTable& luaTable, std::optional<std::string>& object,
-                             const std::string& context)
+                             const std::string& context, std::vector<std::string>* spare = nullptr)
 {
     CheckedLuaTable data(luaTable);
+    if(spare)
+    {
+        if(const auto spareValue = data.getOptional<kaguya::LuaRef>("spare"))
+            *spare = parseTagQuery(*spareValue, context + ", spare");
+    }
     const auto radius = data.getOptional<double>("radius");
     if(!radius || *radius != std::floor(*radius) || *radius < 1 || *radius > MAX_WORK_RADIUS)
         throw GameDataError(context + ": radius must be a whole number in [1, " + std::to_string(MAX_WORK_RADIUS)
@@ -534,6 +539,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         CheckedLuaTable collectData(*collectTable);
         collectData.getOrThrow(collectObject, "object");
         collectData.getOrThrow(collectRadius, "radius");
+        if(const auto spareValue = collectData.getOptional<kaguya::LuaRef>("spare"))
+            collectSpare = parseTagQuery(*spareValue, context + ", collect, spare");
         collectData.checkUnused();
         if(collectRadius == 0 || collectRadius > 20)
             throw GameDataError(context + ": collect radius must be in [1, 20] (nodes)");
@@ -689,7 +696,7 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
     aiNearBorder = luaData.getOptional<bool>("aiNearBorder");
     // Arbeitsweise: collect und plant mit radius (und object) oder false, mine mit resource oder false
     if(const auto collectTable = readBuiltinWorkField(luaData, "collect", noCollect, context))
-        collectRadius = readBuiltinWorkArea(*collectTable, collectObject, context + ", collect");
+        collectRadius = readBuiltinWorkArea(*collectTable, collectObject, context + ", collect", &collectSpare);
     if(const auto plantTable = readBuiltinWorkField(luaData, "plant", noPlant, context))
         plantRadius = readBuiltinWorkArea(*plantTable, plantObject, context + ", plant");
     if(const auto mineTable = readBuiltinWorkField(luaData, "mine", noMine, context))
@@ -768,6 +775,17 @@ MapObjectDesc::MapObjectDesc(const kaguya::LuaTable& luaTable)
         throw GameDataError(context + ": plantSize must be in [1, sizes]");
     if(plantSize > 0 && growTime == 0)
         throw GameDataError(context + ": plantSize needs growTime (only planted objects grow)");
+    guest = luaData.getOrDefault("guest", false);
+    refill = luaData.getOrDefault("refill", 0u);
+    if(guest)
+    {
+        if(refill == 0 || refill > 3600)
+            throw GameDataError(context + ": a guest needs refill in [1, 3600] (seconds until it is full again)");
+        // Gäste entstehen auf Wirten (rttr:AddMapResource mit host), niemand pflanzt sie
+        if(growTime > 0)
+            throw GameDataError(context + ": a guest can not be planted (no growTime)");
+    } else if(refill > 0)
+        throw GameDataError(context + ": refill is only possible for a guest (guest = true)");
     luaData.checkUnused();
 }
 

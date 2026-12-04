@@ -195,8 +195,8 @@ rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", look =
 rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
 
 
-rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- soll von Bäumen mit Bienenstöcken gesammelt werden. Bäume haben eine gewisse Wahrscheinlichkeit mit einem Bienenstock zu spawnen. Allerdings unterliegen Bienenstöcken auch klimatischen Bedingungen und können nicht überall spawnen. Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
-rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- wie Beeswax
+rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- Nebenprodukt des HoneyCollector (byproducts.lua). Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
+rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
 rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient"}, look = "Gold", transport = "Gold"} 
@@ -212,7 +212,7 @@ rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "St
 
 
 -- Klebstoffe
-rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- Resin soll von Fichten, Pinien und Kiefern gesammelt werden. Die Bäume selbst sollen mit der Zeit Harz bilden was man sammelen kann. Wie setzt man einen Workshop um, der nur das Harz dieser Bäume sammelt, aber nicht die Bäume fällt.
+rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- vom ResinTapper an Kiefern und Tannen gesammelt (Gast ResinDeposit in mapobjects.lua, Regel Harz in world/mapgen.lua), die Bäume bleiben stehen. Fichte und Pinie gibt es noch nicht als Baumart (rttr:AddTree)
 rttr:AddWare{ name = "Pitch", title = "Pitch", kind ="adhesive", look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
 rttr:AddWare{ name = "Tar", title = "Tar", kind ="adhesive", look = "Coal", transport = "Coal"}
 rttr:AddWare{ name = "Bitumen", title = "Bitumen", kind ="adhesive", look = "Coal", transport = "Coal"}

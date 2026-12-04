@@ -105,6 +105,9 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                (Hunter): collect = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter seine Bäume,
                Steine, Fische bzw. Tiere sucht. Der Holzfäller fällt alle Baumarten mit Holz und bringt das Holz der
                gefällten Art (mapobjects.lua, Bäume); sein Produkt aus outputs bringt er nur bei Arten ohne Holz.
+               spare (Holzfäller und Sammler von Kartenobjekten, die keine Gäste sind): eine Liste von Gästen
+               (mapobjects.lua, guest = true), z.B. collect = { radius = 6, spare = { "Beehive" } }. Der Arbeiter nimmt
+               keinen Wirt, auf dem einer dieser Gäste sitzt (auch wenn der Gast gerade leer ist).
     plant      Arbeitsweise des Originals bei Förster (Forester), Bauernhof (Farm), Weinberg (Vineyard), Köhler
                (Charburner): plant = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter pflanzt (Köhler:
                Meiler anlegt) und erntet.
@@ -257,6 +260,11 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
   collect     optional: macht die Werkstatt zum Sammler wie den Steinbruch. Der Arbeiter geht zu Objekten auf der Karte
               (mapobjects.lua) im Umkreis radius, arbeitet dort workTime Frames und bringt sein Produkt (outputs) nach Hause:
               collect = { object = "LoamDeposit", radius = 8 }. Ohne inputs. Man sollte auch mehrere objects zum Collecten angeben können  
+              Ist object ein Gast (mapobjects.lua, guest = true, z.B. "ResinDeposit"), geht er zu einem Wirt mit diesem
+              Gast, nimmt 1 Einheit und lässt den Wirt stehen. Sind alle Gäste im Umkreis gerade leer, wartet er, bis
+              sie sich wieder gefüllt haben (das Gebäude ist dann nicht ohne Rohstoffe).
+              spare: Gäste, deren Wirte er nicht nimmt (nur wenn object kein Gast ist), z.B.
+              collect = { object = "LoamDeposit", radius = 8, spare = { "Beehive" } }.
               Arbeitsanimation je nach worker.look: "Planer" gräbt mit der Schaufel, "Woodcutter" hackt,
               "Farmer" mäht mit der Sense, sonst klopft er wie der Steinmetz.
               Noch wachsende Objekte (von einer Plantage gepflanzt) sammelt er erst, wenn sie ausgewachsen sind.
@@ -477,7 +485,8 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Woodcutter",
     worker = { title = "Woodchopper", look = "Woodcutter" },
-    collect = { radius = 6 },
+    -- Bäume mit einem wilden Bienenstock lässt er stehen (spare)
+    collect = { radius = 6, spare = { "Beehive" } },
     -- Er bringt das Holz der gefällten Baumart (mapobjects.lua, Bäume), PineLog nur bei Arten ohne eigenes Holz
     outputs = { "PineLog" },
     outputRatio = 1,
@@ -1589,6 +1598,36 @@ rttr:AddWorkshop{
     tools = { baseSpeed = 0, tools = { "Axe" } },
     workTime = 800,
     knowledge = { LWP = 1, IWP = 1 },
+}
+
+rttr:AddWorkshop{
+    name = "ResinTapper",
+    title = "ResinTapper",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Woodcutter",
+    worker = { title = "ResinTapper", look = "Woodcutter" },
+    -- Harz an Kiefern und Tannen (Gast, mapobjects.lua), die Bäume bleiben stehen
+    collect = { object = "ResinDeposit", radius = 6 },
+    outputs = { "Resin" },
+    workTime = 140,
+    waitTime = 540,
+    knowledge = { IWP = 1 },
+}
+
+rttr:AddWorkshop{
+    name = "HoneyCollector",
+    title = "HoneyCollector",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Hunter",
+    worker = { title = "HoneyCollector", look = "Forester" },
+    -- Honig aus wilden Bienenstöcken in Laubbäumen (Gast, mapobjects.lua), Bienenwachs als Nebenprodukt
+    collect = { object = "Beehive", radius = 8 },
+    outputs = { "Honey" },
+    workTime = 140,
+    waitTime = 540,
+    knowledge = { IWP = 1 },
 }
 
 rttr:AddWorkshop{

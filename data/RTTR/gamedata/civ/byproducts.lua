@@ -52,3 +52,6 @@ rttr:AddByproduct{ building = "Woodcutter", ware = "FirSapling", tree = "Fir" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "LindenSapling", tree = "Linden" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = "Birch" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "LindenBast", tree = "Linden" }
+
+-- Honigsammler: Bienenwachs mit jedem Honig
+rttr:AddByproduct{ building = "HoneyCollector", ware = "Beeswax" }

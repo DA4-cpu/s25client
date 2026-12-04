@@ -230,8 +230,22 @@ rttr:AddMapZone{
 --   Erze aus civ/mapobjects.lua (rttr:AddOre), z.B. "Copper": Bodenschätze im Gebirge, sie teilen sich das Gebirge
 --                  mit Kohle, Eisen, Gold und Granit nach ihren Mengen. Ohne Zivilisationsmodus werden sie beim Laden
 --                  der Karte weggelassen.
+--   Gäste aus civ/mapobjects.lua (rttr:AddMapObject mit guest = true), z.B. "ResinDeposit": nur mit host (siehe
+--                  unten).
 -- Die Regeln werden in dieser Reihenfolge abgearbeitet; ein Knoten bekommt höchstens ein Objekt (Bäume, Steine, Deko)
 -- und höchstens einen Bodenschatz (Kohle, Eisen, Gold, Granit, Erze, Fische, Grundwasser).
+--
+-- Gäste auf Wirten (Zivilisationsmodus): Eine Regel mit host setzt den Gast (object) auf Wirte statt auf freie Knoten:
+--   host = { "Pine", "Fir" }     -- Wirte: Baumarten (eingebaut oder rttr:AddTree) und Kartenobjekte (keine Gäste)
+--   amount = 100                 -- Prozent der passenden Wirte, die den Gast bekommen (eine Zahl, kein Regler)
+--   terrain                      -- optional (Standard: jedes Gelände)
+--   temperature, humidity, height, weights   -- wie oben; Klima kennt das Spiel nur auf erzeugten Karten
+--   zones, cluster, density, hqDistance gibt es hier nicht.
+-- Nicht der Generator verteilt diese Gäste, sondern das Spiel: beim Start eines neuen Spiels auf jeder Karte (auch auf
+-- Karten, die nicht erzeugt sind) und immer, wenn ein Wirt neu entsteht (ein Baum ist ausgewachsen, ein gepflanztes
+-- Kartenobjekt ist gewachsen). Auf einem Wirt sitzt von jeder Art höchstens ein Gast. Fällt der Holzfäller den Baum oder
+-- verschwindet das Kartenobjekt, ist der Gast weg. Mehrere Regeln für denselben Gast: Jede Regel würfelt für sich, ein
+-- Wirt bekommt den Gast aber nur einmal.
 -- Der Regler "Ressourcenmenge" im Generatorfenster vervielfacht alle Mengen (100 % = Werte aus dieser Datei).
 
 rttr:AddMapResource{
@@ -617,3 +631,12 @@ rttr:AddMapResource{
 	terrain = { "mountain" },
 	cluster = 9
 }
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Gäste auf Wirten (Zivilisationsmodus, Gäste in civ/mapobjects.lua)
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Harz an jeder Kiefer und Tanne (Fichte und Pinie gibt es nicht)
+rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "Fir" }, amount = 100 }
+-- Wilde Bienenstöcke in Laubbäumen, nur in warmem und nicht zu trockenem oder nassem Klima
+rttr:AddMapResource{ name = "Wildbienen", object = "Beehive", host = { "Oak", "Linden", "Cherry" }, amount = 5,
+	temperature = {40, 100}, humidity = {30, 80} }

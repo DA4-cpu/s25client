@@ -167,7 +167,7 @@ struct PlannerFixture : public WorldWithGCExecution<1, 32, 32>
     void placeDeposits(Position offset = Position(4, 4))
     {
         for(const Position delta : {Position(0, 0), Position(1, 0), Position(0, 1)})
-            placeObject(offset + delta, [](MapPoint) { return new noDeposit(0, 1); });
+            placeObject(offset + delta, [](MapPoint pt) { return new noDeposit(pt, 0, 1); });
     }
     void placeTrees(Position offset, unsigned num)
     {
@@ -1655,7 +1655,7 @@ BOOST_FIXTURE_TEST_CASE(NoHarvesterWhereItsWorkerCannotWalk, PlannerFixture)
     // at most 20). No pit is placed for it
     startGame(makeDesc(), 40);
     const Position center(4, 4);
-    placeObject(center, [](MapPoint) { return new noDeposit(0, 1); });
+    placeObject(center, [](MapPoint pt) { return new noDeposit(pt, 0, 1); });
     for(const auto dir : helpers::EnumRange<Direction>{})
     {
         const MapPoint pt = world.GetNeighbour(world.MakeMapPoint(hqPos + center), dir);

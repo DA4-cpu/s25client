@@ -116,7 +116,7 @@ struct CivAIFixture : public WorldWithGCExecution<1, 48, 48>
         const MapPoint pt = world.MakeMapPoint(hqPos + offset);
         BOOST_TEST_REQUIRE(world.GetNode(pt).owner == 1u);
         world.DestroyNO(pt, false);
-        world.SetNO(pt, new noDeposit(object, 1));
+        world.SetNO(pt, new noDeposit(pt, object, 1));
         ai->Refresh();
     }
     int recipeIdx(BuildingType bld) const
@@ -200,7 +200,7 @@ BOOST_FIXTURE_TEST_CASE(KnowsWhatIsMissing, CivAIFixture)
     }
     BOOST_TEST_REQUIRE(farPt.isValid());
     world.DestroyNO(farPt, false);
-    world.SetNO(farPt, new noDeposit(0, 1));
+    world.SetNO(farPt, new noDeposit(farPt, 0, 1));
     ai->Refresh();
     BOOST_TEST(ai->GetMap().GetTotal().GetAmount({civai::SourceKind::MapObject, 0}) == 2u);
     BOOST_TEST(ai->GetMap().GetTotalOwned().GetAmount({civai::SourceKind::MapObject, 0}) == 0u);
@@ -211,7 +211,7 @@ BOOST_FIXTURE_TEST_CASE(KnowsWhatIsMissing, CivAIFixture)
     const MapPoint nearPt = world.MakeMapPoint(hqPos + Position(3, 3));
     BOOST_TEST_REQUIRE(world.GetNode(nearPt).owner == 1u);
     world.DestroyNO(nearPt, false);
-    world.SetNO(nearPt, new noDeposit(0, 0));
+    world.SetNO(nearPt, new noDeposit(nearPt, 0, 0));
     ai->Refresh();
     BOOST_TEST(ai->GetMap().GetTotalOwned().GetAmount({civai::SourceKind::MapObject, 0}) == 1u);
     BOOST_TEST((state(LOAM) == civai::WareState::Producible));
@@ -243,7 +243,7 @@ BOOST_FIXTURE_TEST_CASE(LockedBuildingsNeedResearch, CivAIFixture)
     init(makeDesc(true));
     const MapPoint nearPt = world.MakeMapPoint(hqPos + Position(3, 3));
     world.DestroyNO(nearPt, false);
-    world.SetNO(nearPt, new noDeposit(0, 1));
+    world.SetNO(nearPt, new noDeposit(nearPt, 0, 1));
     ai->Refresh();
     BOOST_TEST((state(LOAM) == civai::WareState::NeedsResearch));
     BOOST_TEST((state(CLAY) == civai::WareState::NeedsResearch));
@@ -258,7 +258,7 @@ BOOST_FIXTURE_TEST_CASE(UpdatesBitByBit, CivAIFixture)
     init(makeDesc());
     const MapPoint nearPt = world.MakeMapPoint(hqPos + Position(3, 3));
     world.DestroyNO(nearPt, false);
-    world.SetNO(nearPt, new noDeposit(0, 1));
+    world.SetNO(nearPt, new noDeposit(nearPt, 0, 1));
     // The AI scans a few regions per NWF: after one round over all regions it knows the deposit
     const unsigned numRounds =
       (ai->GetMap().GetNumRegions() + civai::CivAI::REGIONS_PER_NWF - 1) / civai::CivAI::REGIONS_PER_NWF;

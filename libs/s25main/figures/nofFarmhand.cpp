@@ -163,7 +163,8 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                                 pointFound = true;
                             } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
                                 wait = true;
-                        }
+                        } else if(quality == PointQuality::NotPossible && !wait && WaitsFor(pt))
+                            wait = true;
                     }
                 }
 

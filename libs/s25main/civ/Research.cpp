@@ -9,6 +9,7 @@
 #include "GlobalGameSettings.h"
 #include "addons/const_addons.h"
 #include "buildings/nobBaseWarehouse.h"
+#include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -132,7 +133,11 @@ void startGame(GameWorld& world)
 
 void startNewGame(GameWorld& world)
 {
-    if(!isEnabled(world) || !world.GetTechTree().GetContent().HasToolReform())
+    if(!isEnabled(world))
+        return;
+    // Gäste auf die Wirte der Karte (rttr:AddMapResource mit host)
+    addGuestsOnMap(world);
+    if(!world.GetTechTree().GetContent().HasToolReform())
         return;
     for(unsigned i = 0; i < world.GetNumPlayers(); ++i)
     {

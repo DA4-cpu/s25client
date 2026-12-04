@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/Guests.h"
 #include "noCoordBase.h"
 
 class FOWObject;
@@ -52,6 +53,8 @@ class noTree : public noCoordBase
 
     /// Produziert dieser Baum Tiere?
     bool produce_animals;
+    /// Gäste auf dem Baum (Zivilisationsmodus, z.B. Harz), nur solange er ausgewachsen steht
+    civ::GuestList guests_;
     /// Zählt gezeichnete Bäume innerhalb eines Zeichenvorgangs (so und soviel Vogelgezwitscher muss dann abgespielt
     /// werden)
     static unsigned short DRAW_COUNTER;
@@ -90,6 +93,10 @@ public:
     unsigned GetSpecies() const { return type; }
     /// Return if this tree is fully grown
     bool IsFullyGrown() const { return size == 3; }
+    /// Ausgewachsen und steht (wird nicht gerade gefällt): ein Wirt für Gäste
+    bool IsStanding() const { return size == 3 && state == State::Nothing; }
+    civ::GuestList& GetGuests() { return guests_; }
+    const civ::GuestList& GetGuests() const { return guests_; }
 
     /// Vom Holzfäller aufgerufen: Wenn der Holzfäller anfängt und der Baum dann in einer bestimmten Zeit umfallen soll
     void FallSoon();

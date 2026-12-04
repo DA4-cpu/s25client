@@ -13,7 +13,14 @@
 
 class GameWorldBase;
 
+class noBase;
+
 namespace civai {
+
+/// Ein Baum, den der Holzfäller fällt: eine Art mit Holz und ohne einen Gast, den er verschont (collect = { spare })
+bool isTreeForWoodcutter(const noBase* obj);
+/// Das Kartenobjekt ist ein Gast (guest = true): Es sitzt auf Wirten und füllt sich wieder
+bool isGuest(unsigned mapObject);
 
 /// What there is in a part of the map
 struct ResourceProfile

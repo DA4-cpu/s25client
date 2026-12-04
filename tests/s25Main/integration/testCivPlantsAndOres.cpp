@@ -437,7 +437,7 @@ BOOST_FIXTURE_TEST_CASE(CollectorWaitsTillPlantsAreGrown, PlantWorldFixture)
 {
     // A planted object can not be collected (or harvested) while it grows
     const MapPoint pt = world.MakeMapPoint(hqPos + Position(4, 4));
-    world.SetNO(pt, noDeposit::CreatePlanted(0));
+    world.SetNO(pt, noDeposit::CreatePlanted(pt, 0));
     const auto* deposit = world.GetSpecObj<noDeposit>(pt);
     BOOST_TEST(deposit->IsGrowing());
     RTTR_SKIP_GFS(10);
@@ -448,7 +448,7 @@ BOOST_FIXTURE_TEST_CASE(CollectorWaitsTillPlantsAreGrown, PlantWorldFixture)
     BOOST_TEST(deposit->GetSize() == 1u);
     // Destroying a growing object removes its event
     const MapPoint pt2 = world.MakeMapPoint(hqPos + Position(-4, 4));
-    world.SetNO(pt2, noDeposit::CreatePlanted(0));
+    world.SetNO(pt2, noDeposit::CreatePlanted(pt2, 0));
     world.DestroyNO(pt2);
     RTTR_SKIP_GFS(30);
     BOOST_TEST(!world.GetSpecObj<noDeposit>(pt2));
@@ -528,7 +528,7 @@ BOOST_FIXTURE_TEST_CASE(AIFindsTheAreaOfAPlantationAtTheShore, PlantWorldFixture
     // Papyrus away from the shore (planted before the rule existed): it is harvested, so it counts too
     const MapPoint plantPt = world.MakeMapPoint(hqPos + Position(-4, 4));
     BOOST_TEST_REQUIRE(!nofCustomPlanter::GrowsNaturallyAt(world, plantPt, 0));
-    world.SetNO(plantPt, new noDeposit(0, 1));
+    world.SetNO(plantPt, new noDeposit(plantPt, 0, 1));
     BOOST_TEST(civai::MapProfile(world, 0).GetTotal().GetAmount(area) == numFree + 1u);
 }
 
@@ -565,7 +565,7 @@ BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
     // Die wilde Pflanze hat ein Stück: Nach der Ernte ist sie weg
     const MapPoint wildPt = world.MakeMapPoint(bldPos + Position(2, -1));
     BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
-    world.SetNO(wildPt, new noDeposit(0, 0));
+    world.SetNO(wildPt, new noDeposit(wildPt, 0, 0));
     placeConnectedBuilding(PLANTATION);
     const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
     RTTR_EXEC_TILL(4000, bld.HasWorker());
@@ -590,7 +590,8 @@ BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)
     // Next to it: allowed, but not next to another planted object
     const MapPoint nextPt = world.GetNeighbour(pt, Direction::NorthEast);
     BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
-    world.SetNO(world.GetNeighbour(nextPt, Direction::NorthEast), noDeposit::CreatePlanted(0));
+    world.SetNO(world.GetNeighbour(nextPt, Direction::NorthEast),
+                noDeposit::CreatePlanted(world.GetNeighbour(nextPt, Direction::NorthEast), 0));
     BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
     // Not next to buildings
     const MapPoint nextToHQ = world.GetNeighbour(hqPos, Direction::East);
@@ -654,7 +655,7 @@ BOOST_FIXTURE_TEST_CASE(SerializePlantsOresAndClimate, PlantWorldFixture)
     const MapPoint orePt = world.MakeMapPoint(hqPos + Position(-3, 2));
     world.SetResource(orePt, Resource(COPPER, 6));
     const MapPoint plantPt = world.MakeMapPoint(hqPos + Position(4, 4));
-    world.SetNO(plantPt, noDeposit::CreatePlanted(0));
+    world.SetNO(plantPt, noDeposit::CreatePlanted(plantPt, 0));
     // Climate from a map
     {
         libsiedler2::ArchivItem_Map map;
@@ -674,7 +675,7 @@ BOOST_FIXTURE_TEST_CASE(SerializePlantsOresAndClimate, PlantWorldFixture)
     const MapPoint bldPos = placeConnectedBuilding(PLANTATION);
     RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
     world.DestroyNO(plantPt);
-    world.SetNO(plantPt, noDeposit::CreatePlanted(0));
+    world.SetNO(plantPt, noDeposit::CreatePlanted(plantPt, 0));
     RTTR_SKIP_GFS(5);
 
     SerializedGameData sgd;
@@ -869,7 +870,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsPlantationThatMakesItsOwnInput, BiggerPlantWorld
     hqBld.AddToInventory(GoodCounts::make(GoodType::Scythe, 2), true);
     const MapPoint wildPt = world.MakeMapPoint(world.GetPlayer(curPlayer).GetHQPos() + Position(-5, 3));
     BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
-    world.SetNO(wildPt, new noDeposit(0, 1));
+    world.SetNO(wildPt, new noDeposit(wildPt, 0, 1));
     world.InitAfterLoad();
     const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
     const auto findPlantation = [&buildings]() {

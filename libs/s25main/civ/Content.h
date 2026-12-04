@@ -70,6 +70,11 @@ struct CustomMapObject
     unsigned growGFs = 0;
     /// Size of a grown planted object (1..sizes)
     unsigned plantSize = 0;
+    /// Gast (guest = true): sitzt auf einem Wirt (Baum oder Kartenobjekt), siehe civ::GuestList. sizes = Menge seiner
+    /// Ressourcen, wenn er voll ist
+    bool guest = false;
+    /// Gast: GFs, bis er nach dem letzten Sammeln wieder voll ist
+    unsigned refillGFs = 0;
 
     bool CanBePlanted() const { return growGFs > 0; }
 };
@@ -188,6 +193,8 @@ struct LuaWork
     unsigned plantRadius = 0;
     /// Mine: Ore the worker digs. Nothing: no mine
     ResourceType mineResource = ResourceType::Nothing;
+    /// Sammler: Gäste (Indizes der Kartenobjekte), deren Wirte er nicht nimmt (collect = { spare = ... })
+    std::vector<unsigned> spare;
 
     bool IsCollector() const { return collectObject >= 0; }
     bool IsPlanter() const { return plantObject >= 0; }
@@ -421,6 +428,9 @@ public:
     /// plant oder mine = false, mine bei einem Gebäude, das im Original keine Mine ist). nullptr: die Arbeitsweise des
     /// Originalspiels (die eingebauten Arbeiter, z.B. nofWoodcutter) oder ein unbenutzter Platz einer Werkstatt
     const LuaWork* GetLuaWork(BuildingType bld) const;
+    /// Gäste (Indizes der Kartenobjekte), deren Wirte der Arbeiter des Gebäudes nicht nimmt (collect = { spare = ...}),
+    /// beim Holzfäller auch in der Arbeitsweise des Originals
+    const std::vector<unsigned>& GetSpare(BuildingType bld) const;
     /// Die Plantage erntet ihre Objekte selbst (Arbeitsweise aus Lua mit plant und einem Produkt)
     bool HarvestsPlants(BuildingType bld) const;
     /// The AI may build the building near a land border (military buildings: always)
@@ -526,7 +536,12 @@ private:
         /// Arbeitsweise aus rttr:SetBuilding (nur gültig, wenn hasLuaWork). Ohne: die des Originalspiels
         LuaWork luaWork;
         bool hasLuaWork = false;
+        /// Verschonte Gäste (collect = { spare = ... }), in jeder Arbeitsweise
+        std::vector<unsigned> spare;
     };
+    /// Indizes der Gäste aus spare (Bezeichner). Nur für Arbeiter, die ihre Objekte wegnehmen (Bäume, Kartenobjekte)
+    std::vector<unsigned> resolveSpare(const std::vector<std::string>& names, bool takesHosts,
+                                       const std::string& context) const;
     std::array<BuiltinBuilding, NUM_BUILTIN_BUILDINGS> builtin_;
     std::array<std::string, NUM_BUILTIN_JOBS> builtinJobTitles_;
     std::array<Job, NUM_BUILTIN_JOBS> builtinJobLooks_{};

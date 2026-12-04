@@ -4,7 +4,8 @@
 
 #pragma once
 
-#include "noBase.h"
+#include "civ/Guests.h"
+#include "noCoordBase.h"
 class FOWObject;
 class GameEvent;
 class SerializedGameData;
@@ -13,7 +14,7 @@ class SerializedGameData;
 /// stonemason the granite, e.g. a loam deposit. Each collected ware makes it one size smaller.
 /// Objects planted by a plantation grow first: They start with the smallest size and get one size bigger in equal
 /// steps until they reach the planted size. Only then they can be collected.
-class noDeposit final : public noBase
+class noDeposit final : public noCoordBase
 {
     /// Index of the map object (civ::Content::GetMapObject)
     uint8_t objIdx;
@@ -23,12 +24,14 @@ class noDeposit final : public noBase
     uint8_t grownState;
     /// Next growth step or nullptr if grown
     const GameEvent* growEvent;
+    /// Gäste auf dem Objekt (es ist ihr Wirt), nur wenn es gewachsen ist
+    civ::GuestList guests_;
 
 public:
-    noDeposit(unsigned objIdx, unsigned state);
+    noDeposit(MapPoint pos, unsigned objIdx, unsigned state);
     noDeposit(SerializedGameData& sgd, unsigned obj_id);
     /// New planted object of the map object (index): Smallest size, grows to its plantSize within its growTime
-    static noDeposit* CreatePlanted(unsigned objIdx);
+    static noDeposit* CreatePlanted(MapPoint pos, unsigned objIdx);
 
     void Destroy() override;
     void Serialize(SerializedGameData& sgd) const override;
@@ -51,4 +54,6 @@ public:
     bool IsGrowing() const { return growEvent != nullptr; }
     /// Collect one ware: one size smaller
     void Collect();
+    civ::GuestList& GetGuests() { return guests_; }
+    const civ::GuestList& GetGuests() const { return guests_; }
 };

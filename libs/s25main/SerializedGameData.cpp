@@ -140,9 +140,10 @@
 ///     step instead of its output ratio; the custom worker keeps no product
 /// 35: Saved work steps per product of a building instead of one for all products
 /// 36: Baumarten aus Lua: die gefällte Art beim Holzfäller, die Art des Setzlings beim Förster
-static const unsigned currentGameDataVersion = 36;
-/// Oldest game data that can still be loaded (Holzfäller und Förster speichern in 36 die Baumart)
-static const unsigned minGameDataVersion = 36;
+/// 37: Gäste auf Bäumen und Kartenobjekten, Kartenobjekte mit Position
+static const unsigned currentGameDataVersion = 37;
+/// Oldest game data that can still be loaded (Bäume und Kartenobjekte speichern in 37 ihre Gäste)
+static const unsigned minGameDataVersion = 37;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

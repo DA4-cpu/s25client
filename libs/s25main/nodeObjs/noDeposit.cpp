@@ -10,13 +10,13 @@
 #include "civ/Graphics.h"
 #include <algorithm>
 
-noDeposit::noDeposit(const unsigned objIdx, const unsigned state)
-    : noBase(NodalObjectType::Deposit), objIdx(static_cast<uint8_t>(objIdx)), state(static_cast<uint8_t>(state)),
-      grownState(static_cast<uint8_t>(state)), growEvent(nullptr)
+noDeposit::noDeposit(const MapPoint pos, const unsigned objIdx, const unsigned state)
+    : noCoordBase(NodalObjectType::Deposit, pos), objIdx(static_cast<uint8_t>(objIdx)),
+      state(static_cast<uint8_t>(state)), grownState(static_cast<uint8_t>(state)), growEvent(nullptr)
 {}
 
 noDeposit::noDeposit(SerializedGameData& sgd, const unsigned obj_id)
-    : noBase(sgd, obj_id), objIdx(sgd.PopUnsignedChar()), state(sgd.PopUnsignedChar()), grownState(state),
+    : noCoordBase(sgd, obj_id), objIdx(sgd.PopUnsignedChar()), state(sgd.PopUnsignedChar()), grownState(state),
       growEvent(nullptr)
 {
     if(sgd.GetGameDataVersion() >= 21)
@@ -24,6 +24,7 @@ noDeposit::noDeposit(SerializedGameData& sgd, const unsigned obj_id)
         grownState = sgd.PopUnsignedChar();
         growEvent = sgd.PopEvent();
     }
+    guests_.Deserialize(sgd);
 }
 
 namespace {
@@ -36,11 +37,11 @@ unsigned getGrowStepGFs(unsigned objIdx, unsigned grownState)
 }
 } // namespace
 
-noDeposit* noDeposit::CreatePlanted(const unsigned objIdx)
+noDeposit* noDeposit::CreatePlanted(const MapPoint pos, const unsigned objIdx)
 {
     const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
     const unsigned plantSize = obj ? std::max(1u, obj->plantSize) : 1u;
-    auto* deposit = new noDeposit(objIdx, 0);
+    auto* deposit = new noDeposit(pos, objIdx, 0);
     deposit->grownState = static_cast<uint8_t>(plantSize - 1u);
     deposit->growEvent = GetEvMgr().AddEvent(deposit, getGrowStepGFs(objIdx, deposit->grownState));
     return deposit;
@@ -49,15 +50,17 @@ noDeposit* noDeposit::CreatePlanted(const unsigned objIdx)
 void noDeposit::Destroy()
 {
     GetEvMgr().RemoveEvent(growEvent);
+    noCoordBase::Destroy();
 }
 
 void noDeposit::Serialize(SerializedGameData& sgd) const
 {
-    noBase::Serialize(sgd);
+    noCoordBase::Serialize(sgd);
     sgd.PushUnsignedChar(objIdx);
     sgd.PushUnsignedChar(state);
     sgd.PushUnsignedChar(grownState);
     sgd.PushEvent(growEvent);
+    guests_.Serialize(sgd);
 }
 
 void noDeposit::HandleEvent(const unsigned /*id*/)
@@ -67,11 +70,18 @@ void noDeposit::HandleEvent(const unsigned /*id*/)
         ++state;
     if(state < grownState)
         growEvent = GetEvMgr().AddEvent(this, getGrowStepGFs(objIdx, grownState));
+    else
+    {
+        // Gewachsen: ein neuer Wirt, er kann Gäste bekommen (rttr:AddMapResource mit host)
+        civ::addGuests(*world, pos);
+    }
 }
 
 void noDeposit::Draw(DrawPoint drawPt)
 {
     civ::drawMapObject(objIdx, state, drawPt);
+    if(!guests_.empty())
+        guests_.Draw(drawPt, GetEvMgr().GetCurrentGF());
 }
 
 std::unique_ptr<FOWObject> noDeposit::CreateFOWObject() const

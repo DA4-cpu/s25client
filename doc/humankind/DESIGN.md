@@ -2431,6 +2431,59 @@ Code:
   `WoodcutterBringsTheWoodOfTheFelledSpecies`, `ForesterPlantsTheSpeciesOfTheSapling`, `AIKnowsTheWoodOfAllSpecies`,
   `GeneratedMapHasTheNewSpecies`).
 
+## Notizen aus den Lua-Dateien, Schritt 7: Wirt und Gast (F3, F4, F-20 bis F-22, Teil B, Stand 2026-12-04)
+
+Konzept: Projektdokument `claude/konzept-2026-12-04-baeume-wirt-gast.md` (Teil B). Antworten des Nutzers am 04.12.:
+Gäste auch auf neu entstandenen Wirten (F-37); von jeder Art höchstens ein Gast je Wirt, jeder Gast hat eine
+Mengenangabe (F-38); `spare` ist eine Liste (F-39); Gäste haben eine Platzhaltergrafik (F-40).
+
+Regeln:
+- Gast: `rttr:AddMapObject{ ..., guest = true, refill = 180 }`. Er sitzt auf einem Wirt statt auf einem eigenen
+  Knoten. `sizes` = Menge seiner Ressourcen, wenn er voll ist. `refill` (Pflicht, 1–3600 s): so lange nach dem letzten
+  Sammeln ist er wieder voll (auf einmal, nicht nach und nach). Gäste werden nicht gepflanzt (kein `growTime`) und
+  stehen nicht in Karten (Kartenlader und Kartengenerator lassen sie weg).
+- Wirte: ausgewachsene Bäume, die stehen (nicht gerade gefällt), und gewachsene Kartenobjekte, die keine Gäste sind
+  (`civ::getHostGuests`). Gespeichert in `civ::GuestList` am Baum (`noTree`) bzw. am Kartenobjekt (`noDeposit`):
+  je Gast Objekt, Menge und der GF, ab dem er wieder voll ist.
+- Verteilen: `rttr:AddMapResource{ name, object = <Gast>, host = { Baumarten, Kartenobjekte }, amount = Prozent,
+  terrain (optional, Standard alles), temperature, humidity, height, weights }`. `zones`, `cluster`, `density`,
+  `hqDistance` und ein Regler als `amount` sind mit `host` ein Ladefehler. Das Spiel verteilt (`civ::addGuests`), nicht
+  der Generator: beim Start eines neuen Spiels auf jeder Karte (`civ::startNewGame`) und wenn ein Wirt neu entsteht
+  (Baum ausgewachsen in `noTree::HandleEvent`, gepflanztes Objekt gewachsen in `noDeposit::HandleEvent`).
+  Wahrscheinlichkeit = `amount` % mal Gewicht des Klimas (auf Karten ohne Klima nur das Gelände). Höchstens ein Gast
+  je Art und Wirt. Zufall: der Spielzufall mit der Objekt-Nummer des Wirts.
+- Sammeln: `collect = { object = <Gast>, radius }` (Werkstatt oder eingebautes Gebäude). Der Arbeiter
+  (`nofCustomCollector`) geht zu einem Wirt, dessen Gast mindestens 1 Einheit hat, arbeitet, nimmt 1 Einheit, der Wirt
+  bleibt. Sind alle Gäste im Umkreis leer, wartet er (`nofFarmhand::WaitsFor`): keine Meldung „keine Rohstoffe“, kein
+  Abriss. Erst ohne einen einzigen Wirt mit diesem Gast im Umkreis ist das Gebäude ohne Rohstoffe.
+- Wirt weg, Gast weg: Der Baum verliert seine Gäste, wenn er umfällt; das Kartenobjekt mit dem letzten Einsammeln.
+- Verschonen: `collect = { radius = 6, spare = { "Beehive" } }` beim Holzfäller (auch in der Arbeitsweise des
+  Originals) und bei Sammlern von Kartenobjekten, die keine Gäste sind. Der Arbeiter nimmt keinen Wirt mit einem dieser
+  Gäste (auch leer). Bei anderen Gebäuden ist `spare` ein Ladefehler. `Content::GetSpare`.
+- Zeichnen: Gäste mit mindestens 1 Einheit neben dem Fuß des Wirts (Platzhalter des Kartenobjekts in der Größe der
+  Menge oder seine eigenen Bilder), bis zu 4 Stellen.
+- Nebenbei behoben: Sammler nehmen keine noch wachsenden gepflanzten Objekte mehr (so stand es in `workshops.lua`, der
+  Code prüfte es nicht).
+- KI: Ein Gast ist eine Quelle `SourceKind::MapObject` mit dem Index des Gastes; gezählt werden die Wirte, die ihn
+  tragen (Menge = `sizes`). Bäume mit einem Gast, den der Holzfäller verschont, zählen nicht als Bäume
+  (`civai::isTreeForWoodcutter`); die Ananas zählt jetzt auch in der Gebietsübersicht nicht mehr.
+- `noDeposit` hat jetzt eine Position (`noCoordBase`, Konstruktor `noDeposit(pos, objIdx, state)`,
+  `CreatePlanted(pos, objIdx)`).
+- Spielstände: Version 37 (Gäste, Position der Kartenobjekte), ältere werden nicht geladen.
+
+Daten:
+- `mapobjects.lua`: Gäste ResinDeposit (1 Einheit, 180 s, Platzhalter Steinhaufen 1 bernsteinfarben) und Beehive
+  (3 Einheiten, 600 s, Platzhalter Steinhaufen 2 gelb).
+- `world/mapgen.lua`: Harz an jeder Kiefer und Tanne (`amount = 100`), Wildbienen in 5 % der Eichen, Linden und
+  Kirschbäume bei Temperatur 40–100 und Feuchtigkeit 30–80.
+- `workshops.lua`: ResinTapper (sammelt ResinDeposit, bringt Resin), HoneyCollector (sammelt Beehive, bringt Honey),
+  Holzfäller verschont Bäume mit Bienenstock (`spare = { "Beehive" }`).
+- `byproducts.lua`: Beeswax mit jedem Honig.
+
+Code: `civ/Guests.h/.cpp` (`GuestList`, `getHostGuests`, `addGuests`, `addGuestsOnMap`), `MapObjectDesc::guest/refill`,
+`MapResourceDesc::hosts`, `WorkshopDesc::collectSpare`, `BuiltinBuildingDesc::collectSpare`,
+`CustomMapObject::guest/refillGFs`, `LuaWork::spare`. Tests: `CivGuestsSuite`.
+
 ## Gesamtverteilung (Stand 2026-11-21)
 
 Entscheidungen des Nutzers vom 18. bis 21.11.2026 (Chats „Werkzeug-Prüfung für Gebäude“ und „Gesamtverteilung“).

@@ -79,12 +79,15 @@ void noTree::Serialize(SerializedGameData& sgd) const
     sgd.PushEvent(event);
     sgd.PushEvent(produce_animal_event);
     sgd.PushBool(produce_animals);
+    guests_.Serialize(sgd);
 }
 
 noTree::noTree(SerializedGameData& sgd, const unsigned obj_id)
     : noCoordBase(sgd, obj_id), type(sgd.PopUnsignedChar()), size(sgd.PopUnsignedChar()), state(sgd.Pop<State>()),
       event(sgd.PopEvent()), produce_animal_event(sgd.PopEvent()), produce_animals(sgd.PopBool())
-{}
+{
+    guests_.Deserialize(sgd);
+}
 
 bool noTree::ProducesWood() const
 {
@@ -106,6 +109,10 @@ void noTree::Draw(DrawPoint drawPt)
               .tree_cache[look]
                          [GAMECLIENT.GetGlobalAnimation(8, 7 - GetX() % 2, 3 + GetY() % 3, GetX() * GetY() * 10 * type)]
               .draw(drawPt, 0xFF000000u | tint);
+
+            // Gäste (Zivilisationsmodus, z.B. Harz) neben dem Stamm
+            if(!guests_.empty())
+                guests_.Draw(drawPt, GetEvMgr().GetCurrentGF());
 
             // je mehr Bäume gezeichnet, desto mehr Vogelgezwitscher
             ++DRAW_COUNTER;
@@ -192,13 +199,16 @@ void noTree::HandleEvent(const unsigned id)
                 // bin nun ausgewachsen
                 state = State::Nothing;
                 event = nullptr;
+                // Zivilisationsmodus: ein neuer Wirt, er kann Gäste bekommen (rttr:AddMapResource mit host)
+                civ::addGuests(*world, pos);
             }
         }
         break;
         case State::FallingWait:
         {
-            // Jetzt umfallen
+            // Jetzt umfallen. Der Wirt ist weg, seine Gäste auch
             state = State::FallingFall;
+            guests_.Clear();
 
             event = GetEvMgr().AddEvent(this, 15);
         }

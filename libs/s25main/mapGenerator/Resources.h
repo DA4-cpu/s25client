@@ -48,6 +48,9 @@ struct CustomMapObjectInfo
     bool isOre = false;
     /// True: Baumart aus rttr:AddTree (in den Paketen der Zonen unter trees)
     bool isTree = false;
+    /// True: Gast (rttr:AddMapObject mit guest = true). Der Generator setzt ihn nicht, das Spiel verteilt ihn beim
+    /// Start auf Wirte (Regeln mit host)
+    bool isGuest = false;
 };
 
 /**

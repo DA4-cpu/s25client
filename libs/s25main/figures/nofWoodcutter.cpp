@@ -8,6 +8,7 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "SoundManager.h"
+#include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
@@ -117,7 +118,10 @@ nofFarmhand::PointQuality nofWoodcutter::GetPointQuality(const MapPoint pt, bool
     const noBase* no = world->GetNO(pt);
     if(no->GetType() == NodalObjectType::Tree)
     {
-        if(static_cast<const noTree*>(no)->IsFullyGrown() && static_cast<const noTree*>(no)->ProducesWood())
+        const auto* tree = static_cast<const noTree*>(no);
+        // Zivilisationsmodus: keine Bäume mit einem verschonten Gast (collect = { spare = ... })
+        if(tree->IsFullyGrown() && tree->ProducesWood()
+           && !tree->GetGuests().HasAny(civ::getActiveContent().GetSpare(workplace->GetBuildingType())))
             return PointQuality::Class1;
     }
 

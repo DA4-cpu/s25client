@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nofCustomCollector.h"
+#include "EventManager.h"
 #include "GameInterface.h"
 #include "GamePlayer.h"
 #include "Loader.h"
@@ -10,6 +11,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/CustomGraphics.h"
+#include "civ/Guests.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
@@ -77,8 +79,19 @@ void nofCustomCollector::WorkFinished()
     ware = GetProduct();
 }
 
+bool nofCustomCollector::CollectsGuest() const
+{
+    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(GetWork().collectObject);
+    return obj && obj->guest;
+}
+
 bool nofCustomCollector::CollectPiece()
 {
+    if(CollectsGuest())
+    {
+        civ::GuestList* guests = civ::getHostGuests(*world, pos);
+        return guests && guests->Take(GetWork().collectObject, GetEvMgr().GetCurrentGF());
+    }
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
     if(!deposit || static_cast<int>(deposit->GetObjectIdx()) != GetWork().collectObject)
         return false;
@@ -96,8 +109,27 @@ bool nofCustomCollector::CollectPiece()
 
 nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
 {
+    const civ::LuaWork& work = GetWork();
+    if(CollectsGuest())
+    {
+        // Ein Wirt, dessen Gast gerade mindestens eine Einheit hat
+        const civ::GuestList* guests = civ::getHostGuests(*world, pt);
+        if(guests && guests->GetAmount(work.collectObject, GetEvMgr().GetCurrentGF()) > 0)
+            return PointQuality::Class1;
+        return PointQuality::NotPossible;
+    }
     const auto* deposit = world->GetSpecObj<noDeposit>(pt);
-    if(deposit && static_cast<int>(deposit->GetObjectIdx()) == GetWork().collectObject)
+    // Nicht, solange es wächst (gepflanzt), und nicht mit einem verschonten Gast (collect = { spare = ... })
+    if(deposit && static_cast<int>(deposit->GetObjectIdx()) == work.collectObject && !deposit->IsGrowing()
+       && !deposit->GetGuests().HasAny(work.spare))
         return PointQuality::Class1;
     return PointQuality::NotPossible;
+}
+
+bool nofCustomCollector::WaitsFor(const MapPoint pt) const
+{
+    if(!CollectsGuest())
+        return false;
+    const civ::GuestList* guests = civ::getHostGuests(*world, pt);
+    return guests && guests->Has(GetWork().collectObject);
 }

@@ -130,6 +130,11 @@ struct MapResourceDesc
     std::vector<MapResourceWeight> weights;
     /// Allowed distance to the nearest headquarters in nodes [minimum, maximum]
     std::optional<std::pair<unsigned, unsigned>> hqDistance;
+    /// Wirte (host): Baumarten (eingebaut oder rttr:AddTree) und Kartenobjekte, auf die das Spiel den Gast (object, ein
+    /// Kartenobjekt mit guest = true) setzt. Leer: eine normale Regel des Kartengenerators. Mit Wirten verteilt nicht
+    /// der Generator, sondern das Spiel beim Start und auf neue Wirte (civ::addGuests); amount ist dann der Anteil
+    /// der passenden Wirte in Prozent
+    std::vector<std::string> hosts;
 
     MapResourceDesc() = default;
     explicit MapResourceDesc(const kaguya::LuaTable& luaData);

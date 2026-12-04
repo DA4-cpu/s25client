@@ -1154,7 +1154,7 @@ BOOST_FIXTURE_TEST_CASE(CollectorCollectsDeposits, CollectorWorldFixture)
     BOOST_TEST_REQUIRE(world.CalcDistance(bldPos, farDeposit) > 2u);
     for(const MapPoint pt : {deposit1, deposit2, farDeposit})
     {
-        world.SetNO(pt, new noDeposit(0, 1));
+        world.SetNO(pt, new noDeposit(pt, 0, 1));
         world.RecalcBQAroundPointBig(pt);
     }
     BOOST_TEST((world.GetNO(deposit1)->GetType() == NodalObjectType::Deposit));
@@ -1180,7 +1180,7 @@ BOOST_FIXTURE_TEST_CASE(SerializeDepositsAndCollectors, CollectorWorldFixture)
     hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
     const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(4, 2));
     const MapPoint depositPos = world.MakeMapPoint(bldPos + Position(2, 0));
-    world.SetNO(depositPos, new noDeposit(0, 1));
+    world.SetNO(depositPos, new noDeposit(depositPos, 0, 1));
     world.RecalcBQAroundPointBig(depositPos);
     placeConnectedBuilding(BuildingType::Custom0);
     RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());
@@ -1531,7 +1531,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsCollectorNextToDeposits, BiggerCivWorldFixture)
     for(const Position offset : {Position(5, 4), Position(6, 5), Position(4, 6)})
     {
         const MapPoint pt = world.MakeMapPoint(hqPos + offset);
-        world.SetNO(pt, new noDeposit(0, 1));
+        world.SetNO(pt, new noDeposit(pt, 0, 1));
         world.RecalcBQAroundPointBig(pt);
         deposits.push_back(pt);
     }

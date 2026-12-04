@@ -221,7 +221,7 @@ void nofCustomPlanter::WorkFinished()
             return;
         const auto objIdx = static_cast<unsigned>(work.plantObject);
         world->DestroyNO(pos, false);
-        world->SetNO(pos, noDeposit::CreatePlanted(objIdx));
+        world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx));
         world->RecalcBQAroundPoint(pos);
     }
     if(world->GetGameInterface())

@@ -250,6 +250,9 @@ public:
         bool minesDone = false;
         for(const MapResourceDesc& rule : desc_.resources)
         {
+            // Gäste auf Wirten verteilt das Spiel beim Start (civ::addGuests), nicht der Generator
+            if(!rule.hosts.empty())
+                continue;
             const ObjectKind kind = GetRuleKind(rule);
             if(kind == ObjectKind::Mine)
             {
@@ -260,6 +263,12 @@ public:
             } else if(kind == ObjectKind::Custom)
             {
                 const auto idx = FindCustomObject(rule);
+                if(idx && IsGuest(rule))
+                {
+                    LOG.write("Map generator: Map resource '%1%': the guest '%2%' needs host (skipped)\n") % rule.name
+                      % rule.object;
+                    continue;
+                }
                 if(!idx)
                 {
                     // E.g. data of the civilization mode not available: The map is generated without these objects
@@ -305,6 +314,14 @@ private:
             ++(info.isOre ? oreIdx : objIdx);
         }
         return std::nullopt;
+    }
+
+    /// Das Objekt der Regel ist ein Gast (guest = true): Er sitzt auf Wirten, nicht auf einem eigenen Knoten
+    bool IsGuest(const MapResourceDesc& rule) const
+    {
+        return helpers::contains_if(customObjects_, [&rule](const CustomMapObjectInfo& info) {
+            return info.isGuest && info.name == rule.object;
+        });
     }
 
     /// Code der Baumart: die eingebauten wie im Original, die aus rttr:AddTree nach civ/MapCodes.h. Nichts: unbekannt

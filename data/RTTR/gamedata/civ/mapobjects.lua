@@ -11,6 +11,13 @@ rttr:AddMapObject{...}:
          Baumart (siehe "Bäume" unten, z.B. "Oak"). Bei einer Baumart ist die größte Größe der ausgewachsene Baum, die
          kleineren Größen sind die 3 Wachstumsstufen eines jungen Baums (gleichmäßig auf die Größen verteilt).
   tint   optional: Die Platzhaltergrafik wird mit dieser Farbe eingefärbt, z.B. 0xC08050 (braun). Standard: unverändert
+  guest  optional (Standard false): true macht das Objekt zu einem Gast. Ein Gast sitzt auf einem Wirt (ausgewachsener
+         Baum oder gewachsenes Kartenobjekt) statt auf einem eigenen Knoten, z.B. Harz an einer Kiefer. sizes ist die
+         Menge seiner Ressourcen, wenn er voll ist. Ein Sammler (collect = { object = "ResinDeposit" }) geht zu einem
+         Wirt mit diesem Gast, nimmt 1 Einheit und lässt den Wirt stehen. Gezeichnet wird er neben dem Fuß des Wirts
+         (Platzhalter wie oben, nur solange er mindestens 1 Einheit hat). Verteilt werden Gäste mit rttr:AddMapResource
+         und host (world/mapgen.lua). Gäste werden nicht gepflanzt (kein growTime) und stehen nicht in Karten.
+  refill nur bei Gästen, Pflicht: Sekunden (1 bis 3600), bis der Gast nach dem letzten Sammeln wieder voll ist.
   growTime  optional: Sekunden, bis ein gepflanztes Objekt ausgewachsen ist. Nötig, damit eine Plantage
          (workshops.lua, plant) das Objekt anbauen kann. Ein gepflanztes Objekt beginnt mit der kleinsten Größe und
          wächst gleichmäßig bis plantSize. Erst dann kann es geerntet werden (auch von Sammlern).
@@ -55,6 +62,10 @@ rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2,
 rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 200, plantSize = 4}
 rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 200, plantSize = 2}
 rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 200, plantSize = 2}
+
+-- Gäste (guest = true): Harz an Nadelbäumen, wilde Bienenstöcke in Laubbäumen (Regeln mit host in world/mapgen.lua)
+rttr:AddMapObject{ name = "ResinDeposit", title = "ResinDeposit", sizes = 1, look = "Granite1", tint = 0xD09030, guest = true, refill = 180 }
+rttr:AddMapObject{ name = "Beehive", title = "Beehive", sizes = 3, look = "Granite2", tint = 0xE0C040, guest = true, refill = 600 }
 
 --[[
 Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),

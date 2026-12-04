@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MapGenDesc.h"
+#include "CivContentDesc.h"
 #include "WorldDescription.h"
 #include "helpers/containerUtils.h"
 #include "lua/CheckedLuaTable.h"
@@ -225,24 +226,47 @@ MapResourceDesc::MapResourceDesc(const kaguya::LuaTable& luaTable)
     } else
         throw GameDataError(context + ": amount must be a number (percent) or the name of a slider: " + sliderList());
 
+    if(const auto hostValue = luaData.getOptional<kaguya::LuaRef>("host"))
+    {
+        // Ein Wirt oder eine Liste von Wirten
+        hosts = parseTagQuery(*hostValue, context + ", host");
+        if(helpers::contains(getMapGenObjectNames(), object))
+            throw GameDataError(context + ": a rule with host needs a guest as object (rttr:AddMapObject with guest)");
+        // Das Spiel verteilt die Gäste beim Start auf jeder Karte: Zonen und die Lage der Hauptquartiere kennt es
+        // nicht, die Wirte stehen schon (keine Haufen)
+        for(const char* field : {"zones", "cluster", "density", "hqDistance"})
+        {
+            if(luaData.getOptional<kaguya::LuaRef>(field))
+                throw GameDataError(context + ": " + field + " is not possible with host");
+        }
+        if(!amountSlider.empty())
+            throw GameDataError(context + ": amount must be a number (percent of the hosts) with host");
+    }
+
     climate = readClimate(luaData, context);
     zones = luaData.getOrDefault("zones", std::vector<std::string>());
 
-    const auto terrainNames = luaData.getOrThrow<std::vector<std::string>>("terrain");
-    if(terrainNames.empty())
-        throw GameDataError(context + ": terrain must contain at least one entry");
-    const auto& validTerrains = getMapGenTerrainNames();
-    for(const std::string& terrainName : terrainNames)
+    // Mit Wirten ist terrain optional (Standard: alle Geländearten)
+    if(!hosts.empty() && !luaData.getOptional<kaguya::LuaRef>("terrain"))
+        terrain = static_cast<MapGenTerrainFlags>((1u << getMapGenTerrainNames().size()) - 1u);
+    else
     {
-        const auto it = std::find(validTerrains.begin(), validTerrains.end(), terrainName);
-        if(it == validTerrains.end())
+        const auto terrainNames = luaData.getOrThrow<std::vector<std::string>>("terrain");
+        if(terrainNames.empty())
+            throw GameDataError(context + ": terrain must contain at least one entry");
+        const auto& validTerrains = getMapGenTerrainNames();
+        for(const std::string& terrainName : terrainNames)
         {
-            std::string validNames;
-            for(const std::string& curName : validTerrains)
-                validNames += (validNames.empty() ? "" : ", ") + curName;
-            throw GameDataError(context + ": unknown terrain '" + terrainName + "'. Possible: " + validNames);
+            const auto it = std::find(validTerrains.begin(), validTerrains.end(), terrainName);
+            if(it == validTerrains.end())
+            {
+                std::string validNames;
+                for(const std::string& curName : validTerrains)
+                    validNames += (validNames.empty() ? "" : ", ") + curName;
+                throw GameDataError(context + ": unknown terrain '" + terrainName + "'. Possible: " + validNames);
+            }
+            terrain |= static_cast<MapGenTerrainFlags>(1u << (it - validTerrains.begin()));
         }
-        terrain |= static_cast<MapGenTerrainFlags>(1u << (it - validTerrains.begin()));
     }
 
     cluster = luaData.getOrDefault("cluster", 0u);

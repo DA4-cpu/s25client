@@ -67,5 +67,8 @@ public:
     /// Return the quality of this working point (including if the worker can work here at all)
     /// isBeforeWork determines whether the evaluation happens before leaving for work or afterwards
     virtual PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const = 0;
+    /// Gibt es hier etwas, das später wieder geht (ein leerer Gast füllt sich wieder)? Dann ist das Gebäude nicht ohne
+    /// Rohstoffe, der Arbeiter wartet
+    virtual bool WaitsFor(MapPoint /*pt*/) const { return false; }
     PointQuality GetPointQuality(MapPoint pt) const { return GetPointQuality(pt, false); }
 };

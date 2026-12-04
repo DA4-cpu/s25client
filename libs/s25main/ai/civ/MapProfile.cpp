@@ -5,6 +5,7 @@
 #include "ai/civ/MapProfile.h"
 #include "RttrForeachPt.h"
 #include "civ/Content.h"
+#include "civ/Guests.h"
 #include "civ/TechTree.h"
 #include "figures/nofCustomPlanter.h"
 #include "helpers/EnumRange.h"
@@ -19,6 +20,21 @@
 #include <algorithm>
 
 namespace civai {
+
+bool isTreeForWoodcutter(const noBase* obj)
+{
+    if(obj->GetType() != NodalObjectType::Tree)
+        return false;
+    const auto* tree = static_cast<const noTree*>(obj);
+    return tree->ProducesWood()
+           && !tree->GetGuests().HasAny(civ::getActiveContent().GetSpare(BuildingType::Woodcutter));
+}
+
+bool isGuest(const unsigned mapObject)
+{
+    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(mapObject);
+    return obj && obj->guest;
+}
 
 unsigned ResourceProfile::GetAmount(const Source& source) const
 {
@@ -104,13 +120,20 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
         const Resource resources = world.GetNode(curPt).resources;
         switch(source.kind)
         {
-            // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz)
-            case SourceKind::Trees:
-                return obj->GetType() == NodalObjectType::Tree && static_cast<const noTree*>(obj)->ProducesWood();
+            // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz, nicht mit verschontem Gast)
+            case SourceKind::Trees: return isTreeForWoodcutter(obj);
             case SourceKind::StonePiles: return obj->GetType() == NodalObjectType::Granite;
             case SourceKind::MapObject:
+            {
+                // Ein Gast (guest = true): die Wirte, auf denen er sitzt
+                if(isGuest(source.index))
+                {
+                    const civ::GuestList* guests = civ::getHostGuests(world, curPt);
+                    return guests && guests->Has(source.index);
+                }
                 return obj->GetType() == NodalObjectType::Deposit
                        && static_cast<const noDeposit*>(obj)->GetObjectIdx() == source.index;
+            }
             case SourceKind::Ore:
                 return resources.getAmount() > 0 && resources.getType() == static_cast<ResourceType>(source.index);
             case SourceKind::Fish: return resources.getAmount() > 0 && resources.getType() == ResourceType::Fish;
@@ -204,9 +227,26 @@ void MapProfile::ScanRegion(const unsigned idx)
                     add([](ResourceProfile& p) { ++p.animals; });
             }
             const noBase* obj = world_.GetNO(pt);
+            // Gäste auf dem Wirt (Baum oder Kartenobjekt): je Gast seine volle Menge
+            if(const civ::GuestList* guests = civ::getHostGuests(world_, pt))
+            {
+                for(const civ::GuestList::Guest& guest : guests->Get())
+                {
+                    const unsigned guestIdx = guest.objIdx;
+                    const civ::CustomMapObject* guestObj = world_.GetTechTree().GetContent().GetMapObject(guestIdx);
+                    if(guestIdx < numMapObjects && guestObj)
+                    {
+                        const unsigned units = guestObj->sizes;
+                        add([guestIdx, units](ResourceProfile& p) { p.mapObjects[guestIdx] += units; });
+                    }
+                }
+            }
             switch(obj->GetType())
             {
-                case NodalObjectType::Tree: add([](ResourceProfile& p) { ++p.trees; }); break;
+                case NodalObjectType::Tree:
+                    if(isTreeForWoodcutter(obj))
+                        add([](ResourceProfile& p) { ++p.trees; });
+                    break;
                 case NodalObjectType::Granite:
                 {
                     const unsigned stones = static_cast<const noGranite*>(obj)->GetSize() + 1u;

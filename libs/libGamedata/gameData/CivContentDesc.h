@@ -134,6 +134,11 @@ struct MapObjectDesc
     unsigned growTime = 0;
     /// Size of a grown planted object (1..sizes). 0: sizes
     unsigned plantSize = 0;
+    /// Gast (guest = true): sitzt auf einem Wirt (Baum oder Kartenobjekt) statt auf einem eigenen Knoten. sizes ist die
+    /// Menge seiner Ressourcen, wenn er voll ist
+    bool guest = false;
+    /// Gast: Sekunden, bis er nach dem letzten Sammeln wieder voll ist (1..3600)
+    unsigned refill = 0;
 
     MapObjectDesc() = default;
     explicit MapObjectDesc(const kaguya::LuaTable& luaData);
@@ -271,6 +276,8 @@ struct WorkshopDesc
     std::string collectObject;
     /// Collector: Maximum distance of the map objects in nodes
     unsigned collectRadius = 0;
+    /// Sammler: Gäste (Kartenobjekte mit guest = true), deren Wirte der Arbeiter nicht nimmt (collect = { spare = ...})
+    std::vector<std::string> collectSpare;
     /// Plantation: Identifier of the map object the worker plants (rttr:AddMapObject with growTime). With outputs he
     /// also harvests grown objects of this kind. Empty: no plantation
     std::string plantObject;
@@ -324,6 +331,8 @@ struct BuiltinBuildingDesc
     /// gesetzt: die eigenen Objekte des Originalspiels (dann nur bei den Gebäuden, die im Original sammeln bzw.
     /// pflanzen)
     std::optional<std::string> collectObject, plantObject;
+    /// Gäste, deren Wirte der Arbeiter nicht nimmt (collect = { radius = 6, spare = { "Beehive" } })
+    std::vector<std::string> collectSpare;
     /// collect = false, plant = false, mine = false: der Arbeiter arbeitet im Gebäude wie in einer Werkstatt
     bool noCollect = false, noPlant = false, noMine = false;
     /// Ore the mine digs (mine = { resource = "Coal" }): a built-in ore (Granite, Coal, Iron, Gold) or one of

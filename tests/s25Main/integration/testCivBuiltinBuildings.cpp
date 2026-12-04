@@ -680,7 +680,7 @@ BOOST_FIXTURE_TEST_CASE(QuarryCollectsAMapObjectOfLua, LuaWorkFixture)
     const MapPoint pilePt = world.MakeMapPoint(bldPos + Position(2, -2));
     for(const MapPoint pt : {loamPt, pilePt})
         BOOST_TEST_REQUIRE((world.GetNO(pt)->GetType() == NodalObjectType::Nothing));
-    world.SetNO(loamPt, new noDeposit(0, 1));
+    world.SetNO(loamPt, new noDeposit(loamPt, 0, 1));
     world.SetNO(pilePt, new noGranite(GraniteType::One, 1));
     const unsigned numStones = countInHQ(GoodType::Stones);
     placeConnectedBuilding(BuildingType::Quarry, Position(6, 2));
@@ -718,7 +718,7 @@ BOOST_FIXTURE_TEST_CASE(FarmPlantsAndHarvestsAMapObjectOfLua, LuaWorkFixture)
     const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
     const MapPoint wildPt = world.MakeMapPoint(bldPos + Position(0, -2));
     BOOST_TEST_REQUIRE((world.GetNO(wildPt)->GetType() == NodalObjectType::Nothing));
-    world.SetNO(wildPt, new noDeposit(1, 1));
+    world.SetNO(wildPt, new noDeposit(wildPt, 1, 1));
     const unsigned numGrain = countInHQ(GoodType::Grain);
     placeConnectedBuilding(BuildingType::Farm, Position(6, 2));
     RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(bldPos)->HasWorker());

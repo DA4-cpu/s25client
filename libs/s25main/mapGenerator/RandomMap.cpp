@@ -226,7 +226,7 @@ std::vector<CustomMapObjectInfo> LoadCivMapObjects()
     {
         const civ::TechTree techTree = civ::loadDefaultTechTree();
         for(const civ::CustomMapObject& obj : techTree.GetContent().GetMapObjects())
-            result.push_back(CustomMapObjectInfo{obj.name, obj.sizes, false, false});
+            result.push_back(CustomMapObjectInfo{obj.name, obj.sizes, false, false, obj.guest});
         for(const civ::CustomOre& ore : techTree.GetContent().GetOres())
             result.push_back(CustomMapObjectInfo{ore.name, 0, true, false});
         // Baumarten aus rttr:AddTree (die eingebauten kennt der Generator selbst)

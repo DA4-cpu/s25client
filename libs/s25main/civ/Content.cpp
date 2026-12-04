@@ -373,6 +373,10 @@ Content::Content(const WorldDescription& desc) : Content()
         if(objDesc.growTime > 0 && obj.growGFs == 0)
             obj.growGFs = 1;
         obj.plantSize = objDesc.plantSize > 0 ? objDesc.plantSize : obj.sizes;
+        obj.guest = objDesc.guest;
+        obj.refillGFs = std::max<unsigned>(1u, duration_to_gfs(std::chrono::seconds(objDesc.refill)));
+        if(!obj.guest)
+            obj.refillGFs = 0;
         mapObjects_.push_back(obj);
     }
 
@@ -524,6 +528,8 @@ Content::Content(const WorldDescription& desc) : Content()
                                     + "' to collect (define it with rttr:AddMapObject)");
             bld.collectObject = static_cast<int>(*objIdx);
             bld.collectRadius = wsDesc.collectRadius;
+            // Wer Gäste sammelt, nimmt keine Wirte weg
+            bld.spare = resolveSpare(wsDesc.collectSpare, !mapObjects_[*objIdx].guest, context);
         }
         if(!wsDesc.plantObject.empty())
         {
@@ -1236,6 +1242,10 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             building.aiNearBorder = *bldDesc.aiNearBorder;
         if(bldDesc.collectRadius)
             building.workRadius = *bldDesc.collectRadius;
+        // Der Holzfäller in der Arbeitsweise des Originals nimmt Bäume weg, die anderen Sammler des Originals keine
+        // Wirte (Steine, Fische, Tiere)
+        if(work == BuiltinWork::Original && !bldDesc.collectSpare.empty())
+            building.spare = resolveSpare(bldDesc.collectSpare, *bld == BuildingType::Woodcutter, context);
         if(bldDesc.plantRadius)
             building.workRadius = *bldDesc.plantRadius;
         // Wer im Gebäude arbeitet, hat keinen Umkreis
@@ -1276,6 +1286,8 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                                         + "' to collect (define it with rttr:AddMapObject in mapobjects.lua)");
                 luaWork.collectObject = static_cast<int>(*objIdx);
                 luaWork.collectRadius = *bldDesc.collectRadius;
+                luaWork.spare = resolveSpare(bldDesc.collectSpare, !mapObjects_[*objIdx].guest, context);
+                building.spare = luaWork.spare;
             } else if(work == BuiltinWork::Plantation)
             {
                 const auto objIdx = FindMapObject(*bldDesc.plantObject);
@@ -1373,6 +1385,41 @@ const std::string& Content::GetBuiltinName(const GoodType good) const
 ResourceType Content::GetMineResource(const BuildingType bld) const
 {
     return isCustomBuilding(bld) ? ResourceType::Nothing : builtin_[static_cast<unsigned>(bld)].mineResource;
+}
+
+std::vector<unsigned> Content::resolveSpare(const std::vector<std::string>& names, const bool takesHosts,
+                                            const std::string& context) const
+{
+    std::vector<unsigned> result;
+    if(names.empty())
+        return result;
+    if(!takesHosts)
+    {
+        throw GameDataError(context
+                            + ": spare is only possible for a worker that takes away trees or map objects "
+                              "(woodcutter, collector of a map object that is no guest)");
+    }
+    for(const std::string& name : names)
+    {
+        const auto objIdx = FindMapObject(name);
+        if(!objIdx || !mapObjects_[*objIdx].guest)
+            throw GameDataError(context + ", spare: '" + name + "' is no guest (rttr:AddMapObject with guest = true)");
+        if(!helpers::contains(result, *objIdx))
+            result.push_back(*objIdx);
+    }
+    return result;
+}
+
+const std::vector<unsigned>& Content::GetSpare(const BuildingType bld) const
+{
+    static const std::vector<unsigned> none;
+    if(isCustomBuilding(bld))
+    {
+        const CustomBuilding* building = GetBuilding(bld);
+        return building ? building->spare : none;
+    }
+    const auto idx = static_cast<unsigned>(bld);
+    return idx < builtin_.size() ? builtin_[idx].spare : none;
 }
 
 const LuaWork* Content::GetLuaWork(const BuildingType bld) const

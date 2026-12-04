@@ -499,8 +499,9 @@ void MapLoader::PlaceObjects(const libsiedler2::ArchivItem_Map& map)
                         const auto decoded = civ::decodeMapObject(objType, lc);
                         const civ::CustomMapObject* customObj =
                           decoded ? world_.GetTechTree().GetContent().GetMapObject(decoded->idx) : nullptr;
-                        if(customObj && decoded->size <= customObj->sizes)
-                            obj = new noDeposit(decoded->idx, decoded->size - 1u);
+                        // Gäste sitzen auf Wirten, nicht auf eigenen Knoten (sie kommen beim Start, civ::addGuests)
+                        if(customObj && decoded->size <= customObj->sizes && !customObj->guest)
+                            obj = new noDeposit(pt, decoded->idx, decoded->size - 1u);
                         else
                             LOG.write(_("Unknown map object at %1%: (0x%2$x: 0x%3$x)\n")) % pt % unsigned(objType)
                               % unsigned(lc);

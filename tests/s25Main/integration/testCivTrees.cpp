@@ -263,7 +263,8 @@ rttr:AddMapObject{ name = "Rock", sizes = 3, look = "Granite2" })",
 }
 
 namespace {
-struct TreeWorldFixture : public WorldWithGCExecution1P
+/// Groß genug, dass sich die Plätze der Tests nicht überschneiden (die Karte wiederholt sich an den Rändern)
+struct TreeWorldFixture : public WorldWithGCExecution<1, 32, 32>
 {
     TreeWorldFixture()
     {

@@ -17,6 +17,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -198,12 +199,8 @@ namespace {
     {
         switch(source.kind)
         {
-            case SourceKind::Trees:
-            {
-                // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz)
-                const auto* tree = world.GetSpecObj<noTree>(pt);
-                return tree && tree->ProducesWood() ? 1u : 0u;
-            }
+            // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz, nicht mit verschontem Gast)
+            case SourceKind::Trees: return isTreeForWoodcutter(world.GetNO(pt)) ? 1u : 0u;
             case SourceKind::StonePiles:
             {
                 const auto* granite = world.GetSpecObj<noGranite>(pt);
@@ -211,6 +208,13 @@ namespace {
             }
             case SourceKind::MapObject:
             {
+                // Ein Gast: seine volle Menge auf jedem Wirt, der ihn trägt (er füllt sich wieder)
+                if(isGuest(source.index))
+                {
+                    const civ::GuestList* guests = civ::getHostGuests(world, pt);
+                    const civ::CustomMapObject* guest = civ::getActiveContent().GetMapObject(source.index);
+                    return guests && guest && guests->Has(source.index) ? guest->sizes : 0u;
+                }
                 const auto* deposit = world.GetSpecObj<noDeposit>(pt);
                 return deposit && deposit->GetObjectIdx() == source.index ? deposit->GetSize() + 1u : 0u;
             }
