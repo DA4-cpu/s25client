@@ -8,6 +8,7 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
+#include "SerializedGameData.h"
 #include "SoundManager.h"
 #include "addons/const_addons.h"
 #include "buildings/noBaseBuilding.h"
@@ -53,7 +54,15 @@ nofForester::nofForester(const MapPoint pos, const unsigned char player, nobUsua
     : nofFarmhand(Job::Forester, pos, player, workplace)
 {}
 
-nofForester::nofForester(SerializedGameData& sgd, const unsigned obj_id) : nofFarmhand(sgd, obj_id) {}
+nofForester::nofForester(SerializedGameData& sgd, const unsigned obj_id)
+    : nofFarmhand(sgd, obj_id), plantSpecies_(sgd.PopUnsignedChar())
+{}
+
+void nofForester::Serialize(SerializedGameData& sgd) const
+{
+    nofFarmhand::Serialize(sgd);
+    sgd.PushUnsignedChar(plantSpecies_);
+}
 
 /// Malt den Arbeiter beim Arbeiten
 void nofForester::DrawWorking(DrawPoint drawPt)
@@ -100,13 +109,18 @@ void nofForester::WorkFinished()
     {
         world->DestroyNO(pos, false);
 
-        // Je nach Landschaft andere Bäume pflanzbar!
-        const std::array<boost::container::static_vector<unsigned char, 6>, 3> AVAILABLE_TREES = {
-          {{0, 1, 2, 6, 7, 8}, {0, 1, 7}, {0, 1, 6, 8}}};
-        uint8_t landscapeType = std::min<uint8_t>(world->GetLandscapeType().value, AVAILABLE_TREES.size() - 1);
+        unsigned char species = plantSpecies_;
+        if(species == 0xFF)
+        {
+            // Je nach Landschaft andere Bäume pflanzbar!
+            const std::array<boost::container::static_vector<unsigned char, 6>, 3> AVAILABLE_TREES = {
+              {{0, 1, 2, 6, 7, 8}, {0, 1, 7}, {0, 1, 6, 8}}};
+            uint8_t landscapeType = std::min<uint8_t>(world->GetLandscapeType().value, AVAILABLE_TREES.size() - 1);
+            species = RANDOM_ELEMENT(AVAILABLE_TREES[landscapeType]);
+        }
 
-        // jungen Baum einsetzen
-        world->SetNO(pos, new noTree(pos, RANDOM_ELEMENT(AVAILABLE_TREES[landscapeType]), 0));
+        // jungen Baum einsetzen (Zivilisationsmodus: die Art des verbrauchten Setzlings)
+        world->SetNO(pos, new noTree(pos, species, 0));
 
         // BQ drumherum neu berechnen
         world->RecalcBQAroundPoint(pos);
@@ -120,8 +134,18 @@ void nofForester::WorkFinished()
 /// Returns the quality of this working point or determines if the worker can work here at all
 void nofForester::WalkingStarted()
 {
-    if(!BLD_WORK_DESC[workplace->GetBuildingType()].inputs.empty())
-        workplace->ConsumeWares();
+    plantSpecies_ = 0xFF;
+    if(BLD_WORK_DESC[workplace->GetBuildingType()].inputs.empty())
+        return;
+    // Ist unter den verbrauchten Waren ein Setzling (sapling in rttr:SetTree, rttr:AddTree), pflanzt er dessen Art
+    for(const GoodType ware : workplace->ConsumeWares())
+    {
+        if(const auto species = civ::getActiveContent().GetTreeOfSapling(ware))
+        {
+            plantSpecies_ = static_cast<uint8_t>(*species);
+            break;
+        }
+    }
 }
 
 nofFarmhand::PointQuality nofForester::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const

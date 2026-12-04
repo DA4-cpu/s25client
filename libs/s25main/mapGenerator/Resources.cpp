@@ -224,6 +224,25 @@ public:
             hqDistance_ = DistancesTo(map.hqPositions, size);
         else
             hqDistance_.Resize(size, std::numeric_limits<unsigned>::max());
+
+        // Baumarten der Pakete, die der Generator nicht kennt (z.B. eine Art aus rttr:AddTree, wenn die Daten des
+        // Zivilisationsmodus fehlen, oder ein Tippfehler): Sie wachsen nicht, die anderen Arten des Pakets schon
+        std::vector<std::string> unknownTrees;
+        for(const MapZoneDesc& zone : desc.zones)
+        {
+            for(const MapZonePackageDesc& package : zone.packages)
+            {
+                for(const auto& tree : package.trees)
+                {
+                    if(!FindTreeCode(tree.first) && !helpers::contains(unknownTrees, tree.first))
+                    {
+                        unknownTrees.push_back(tree.first);
+                        LOG.write("Map generator: Map zone '%1%': unknown tree species '%2%' (skipped)\n") % zone.name
+                          % tree.first;
+                    }
+                }
+            }
+        }
     }
 
     void PlaceAll()
@@ -279,9 +298,29 @@ private:
         unsigned objIdx = 0, oreIdx = 0;
         for(const CustomMapObjectInfo& info : customObjects_)
         {
+            if(info.isTree)
+                continue;
             if(info.name == rule.object)
                 return info.isOre ? oreIdx : objIdx;
             ++(info.isOre ? oreIdx : objIdx);
+        }
+        return std::nullopt;
+    }
+
+    /// Code der Baumart: die eingebauten wie im Original, die aus rttr:AddTree nach civ/MapCodes.h. Nichts: unbekannt
+    /// (z.B. die Daten des Zivilisationsmodus fehlen)
+    std::optional<TreeCode> FindTreeCode(const std::string& species) const
+    {
+        if(helpers::contains(getMapGenTreeNames(), species))
+            return GetTreeCode(species);
+        unsigned treeIdx = 0;
+        for(const CustomMapObjectInfo& info : customObjects_)
+        {
+            if(!info.isTree)
+                continue;
+            if(info.name == species)
+                return TreeCode{civ::CUSTOM_TREE_MAP_TYPE, static_cast<uint8_t>(treeIdx)};
+            ++treeIdx;
         }
         return std::nullopt;
     }
@@ -359,12 +398,18 @@ private:
             {
                 if(!objectFree_[pt] || map_.objectTypes[pt] != OT_Empty || !packages_[pt])
                     return false;
-                const std::string* species = PickWeighted(rnd_, packages_[pt]->trees, [](const auto&) { return true; });
+                const std::string* species = PickWeighted(rnd_, packages_[pt]->trees, [this](const std::string& name) {
+                    return FindTreeCode(name).has_value();
+                });
                 if(!species)
                     return false;
-                const TreeCode code = GetTreeCode(*species);
+                const TreeCode code = *FindTreeCode(*species);
                 map_.objectTypes[pt] = code.type;
-                map_.objectInfos[pt] = static_cast<uint8_t>(code.index + rnd_.RandomValue(0, 7));
+                // Die eingebauten Arten haben 8 Codes je Art (Bildversatz), die aus rttr:AddTree einen
+                if(code.type == civ::CUSTOM_TREE_MAP_TYPE)
+                    map_.objectInfos[pt] = code.index;
+                else
+                    map_.objectInfos[pt] = static_cast<uint8_t>(code.index + rnd_.RandomValue(0, 7));
                 return true;
             }
             case ObjectKind::Stones:
@@ -411,7 +456,7 @@ private:
                 unsigned objIdx = 0;
                 for(const CustomMapObjectInfo& curInfo : customObjects_)
                 {
-                    if(curInfo.isOre)
+                    if(curInfo.isOre || curInfo.isTree)
                         continue;
                     if(objIdx++ == customIdx_)
                     {

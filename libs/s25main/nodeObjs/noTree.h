@@ -83,8 +83,11 @@ public:
 
     /// Erzeugt von ihnen selbst ein FOW Objekt als visuelle "Erinnerung" für den Fog of War
     std::unique_ptr<FOWObject> CreateFOWObject() const override;
-    /// Can this tree(type) produce wood?
-    bool ProducesWood() const { return type != 5; }
+    /// Can this tree(type) produce wood? (Zivilisationsmodus: fällbare Arten aus civ::Content, sonst alle außer der
+    /// Ananas)
+    bool ProducesWood() const;
+    /// Baumart (Nummer in civ::Content::GetTreeSpecies, 0..8 die eingebauten)
+    unsigned GetSpecies() const { return type; }
     /// Return if this tree is fully grown
     bool IsFullyGrown() const { return size == 3; }
 

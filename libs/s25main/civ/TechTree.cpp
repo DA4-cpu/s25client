@@ -51,6 +51,13 @@ bool Byproduct::AppliesTo(GoodType product) const
     return perProducts.empty() || helpers::contains(perProducts, product);
 }
 
+bool Byproduct::AppliesTo(GoodType product, const std::optional<unsigned> felledTree) const
+{
+    if(!AppliesTo(product))
+        return false;
+    return trees.empty() || (felledTree && helpers::contains(trees, *felledTree));
+}
+
 TechTree::TechTree(const WorldDescription& desc)
 {
     content_ = std::make_shared<const Content>(desc);
@@ -191,12 +198,38 @@ TechTree::TechTree(const WorldDescription& desc)
             if(!byproduct.technology)
                 throw GameDataError(context + ": unknown technology '" + bpDesc.technology + "'");
         }
-        unsigned totalAmount = byproduct.amount;
-        for(const Byproduct& other : byproducts_[*bld])
-            totalAmount += other.amount;
-        if(totalAmount > 7u)
-            throw GameDataError(context + ": at most 7 byproducts per building (a flag holds at most 8 wares)");
+        // Nur der Holzfäller in der Arbeitsweise des Originals fällt Bäume
+        if(!bpDesc.trees.empty() && (*bld != BuildingType::Woodcutter || content_->GetLuaWork(*bld)))
+            throw GameDataError(context
+                                + ": tree is only possible for the woodcutter felling trees (no collect object)");
+        for(const std::string& treeName : bpDesc.trees)
+        {
+            const auto tree = content_->FindTreeSpecies(treeName);
+            if(!tree)
+                throw GameDataError(context + ": unknown tree species '" + treeName + "'");
+            byproduct.trees.push_back(*tree);
+        }
         byproducts_[*bld].push_back(std::move(byproduct));
+        // Höchstens 7 Nebenprodukte auf einmal (eine Fahne fasst 8 Waren): die ohne Baumart und die der Baumart mit den
+        // meisten. Nebenprodukte verschiedener Baumarten fallen nie zusammen an
+        unsigned withoutTree = 0, mostForTree = 0;
+        for(const Byproduct& other : byproducts_[*bld])
+        {
+            if(other.trees.empty())
+                withoutTree += other.amount;
+        }
+        for(unsigned species = 0; species < content_->GetTreeSpecies().size(); ++species)
+        {
+            unsigned forTree = 0;
+            for(const Byproduct& other : byproducts_[*bld])
+            {
+                if(helpers::contains(other.trees, species))
+                    forTree += other.amount;
+            }
+            mostForTree = std::max(mostForTree, forTree);
+        }
+        if(withoutTree + mostForTree > 7u)
+            throw GameDataError(context + ": at most 7 byproducts per building (a flag holds at most 8 wares)");
     }
 }
 

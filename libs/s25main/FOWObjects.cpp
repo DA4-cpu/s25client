@@ -135,15 +135,19 @@ void fowTree::Serialize(SerializedGameData& sgd) const
 
 void fowTree::Draw(DrawPoint drawPt) const
 {
+    // Neue Baumarten (rttr:AddTree): die Bilder ihrer eingebauten Art, eingefärbt
+    const civ::TreeSpecies* species = civ::getActiveContent().GetTreeSpecies(type);
+    const unsigned look = species ? species->look : std::min<unsigned>(type, civ::NUM_BUILTIN_TREE_SPECIES - 1u);
+    const unsigned color = species ? civ::multiplyColors(0xFF000000u | species->tint, FOW_DRAW_COLOR) : FOW_DRAW_COLOR;
     if(size == 3)
     {
         // Ausgewachsen
-        LOADER.GetMapTexture(200 + type * 15)->DrawFull(drawPt, FOW_DRAW_COLOR);
-        LOADER.GetMapTexture(350 + type * 15)->DrawFull(drawPt, COLOR_SHADOW);
+        LOADER.GetMapTexture(200 + look * 15)->DrawFull(drawPt, color);
+        LOADER.GetMapTexture(350 + look * 15)->DrawFull(drawPt, COLOR_SHADOW);
     } else
     {
-        LOADER.GetMapTexture(208 + type * 15 + size)->DrawFull(drawPt, FOW_DRAW_COLOR);
-        LOADER.GetMapTexture(358 + type * 15 + size)->DrawFull(drawPt, COLOR_SHADOW);
+        LOADER.GetMapTexture(208 + look * 15 + size)->DrawFull(drawPt, color);
+        LOADER.GetMapTexture(358 + look * 15 + size)->DrawFull(drawPt, COLOR_SHADOW);
     }
 }
 

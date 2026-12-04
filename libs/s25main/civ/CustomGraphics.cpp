@@ -364,7 +364,7 @@ void CustomGraphics::fillCaches(Loader& loader, glTexturePacker* stp, const Cont
     }
     mapObjects_.resize(content.GetMapObjects().size());
     for(unsigned i = 0; i < content.GetMapObjects().size(); ++i)
-        loadMapObject(loader, stp, i, content.GetMapObjects()[i]);
+        loadMapObject(loader, stp, content, i, content.GetMapObjects()[i]);
     oreSigns_.resize(content.GetOres().size());
     for(unsigned i = 0; i < content.GetOres().size(); ++i)
         loadOre(loader, i, content.GetOres()[i]);
@@ -753,7 +753,8 @@ std::vector<glArchivItem_Bitmap_Player*> CustomGraphics::loadAnimation(Loader& l
     return frames;
 }
 
-void CustomGraphics::loadMapObject(Loader& loader, glTexturePacker* stp, unsigned objIdx, const CustomMapObject& obj)
+void CustomGraphics::loadMapObject(Loader& loader, glTexturePacker* stp, const Content& content, unsigned objIdx,
+                                   const CustomMapObject& obj)
 {
     const Folder folder(settings_.folder / obj.name,
                         settings_.templateFolder.empty() ? bfs::path() : settings_.templateFolder / obj.name);
@@ -763,15 +764,32 @@ void CustomGraphics::loadMapObject(Loader& loader, glTexturePacker* stp, unsigne
     const std::string landscapeSuffix =
       (settings_.landscape.empty() || settings_.landscape == "Gruenland") ? "" : "_" + settings_.landscape;
     const unsigned graniteType = obj.lookGranite == 1 ? 1 : 0;
+    // Sieht das Objekt wie ein Baum aus: die Bilder der eingebauten Art, deren Bilder die Baumart nutzt
+    const TreeSpecies* treeLook =
+      obj.lookTree >= 0 ? content.GetTreeSpecies(static_cast<unsigned>(obj.lookTree)) : nullptr;
+    unsigned tint = obj.tint;
+    if(treeLook)
+        tint = multiplyColors(0xFF000000u | obj.tint, 0xFF000000u | treeLook->tint) & 0xFFFFFFu;
     for(unsigned state = 0; state < obj.sizes; ++state)
     {
-        const unsigned graniteState = getPlaceholderGraniteState(state, obj.sizes);
-        const ArchivItem_BitmapBase* lookImage = loader.GetMapImage(516 + graniteType * 6 + graniteState);
-        const ArchivItem_BitmapBase* lookShadow = loader.GetMapImage(616 + graniteType * 6 + graniteState);
+        unsigned imageIdx, shadowIdx;
+        if(treeLook)
+        {
+            const unsigned treeImage = getPlaceholderTreeImage(state, obj.sizes);
+            imageIdx = 200 + treeLook->look * 15 + treeImage;
+            shadowIdx = 350 + treeLook->look * 15 + treeImage;
+        } else
+        {
+            const unsigned graniteState = getPlaceholderGraniteState(state, obj.sizes);
+            imageIdx = 516 + graniteType * 6 + graniteState;
+            shadowIdx = 616 + graniteType * 6 + graniteState;
+        }
+        const ArchivItem_BitmapBase* lookImage = loader.GetMapImage(imageIdx);
+        const ArchivItem_BitmapBase* lookShadow = loader.GetMapImage(shadowIdx);
         const std::string imageName = "Groesse" + std::to_string(state);
         glArchivItem_Bitmap* image = loadImage(folder, imageName, getAnchorRef(lookImage));
         glArchivItem_Bitmap* shadow = loadImage(folder, imageName + "_Schatten", getAnchorRef(lookShadow));
-        writeTemplate(folder, imageName + landscapeSuffix, lookImage, false, DrawPoint(0, 0), obj.tint);
+        writeTemplate(folder, imageName + landscapeSuffix, lookImage, false, DrawPoint(0, 0), tint);
         writeTemplate(folder, imageName + "_Schatten" + landscapeSuffix, lookShadow, true);
         if(!image)
             continue;

@@ -70,7 +70,9 @@ unsigned getAmountPaid(const GameWorldBase& world, unsigned playerId, TechIdx te
 
 /// Byproducts which the worker of a building of type `bld` brings to the flag together with `product`
 /// (rttr:AddByproduct), each byproduct once per piece. Empty if the civilization mode is off
-std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product);
+/// felledTree: die Baumart, die der Arbeiter gefällt hat (Holzfäller), für die Nebenprodukte mit tree
+std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product,
+                                    std::optional<unsigned> felledTree = std::nullopt);
 
 /// Choose a technology for the AI to research (ignoring `exclude`):
 /// Affordable ones first, then highest priority, then cheapest, then lowest era

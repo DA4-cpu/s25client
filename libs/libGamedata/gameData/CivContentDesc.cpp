@@ -753,9 +753,10 @@ MapObjectDesc::MapObjectDesc(const kaguya::LuaTable& luaTable)
     sizes = luaData.getOrDefault("sizes", sizes);
     if(sizes == 0 || sizes > 16)
         throw GameDataError(context + ": sizes must be in [1, 16]");
+    // "Granite1", "Granite2" oder eine Baumart (geprüft im Inhalt, die Arten aus rttr:AddTree kennt erst er)
     luaData.getOrThrow(look, "look");
-    if(look != "Granite1" && look != "Granite2")
-        throw GameDataError(context + ": look must be \"Granite1\" or \"Granite2\"");
+    if(look.empty())
+        throw GameDataError(context + ": look must be \"Granite1\", \"Granite2\" or a tree species (e.g. \"Oak\")");
     tint = luaData.getOrDefault("tint", tint);
     if(tint > 0xFFFFFF)
         throw GameDataError(context + ": tint must be a color like 0xB07040");
@@ -800,5 +801,53 @@ ByproductDesc::ByproductDesc(const kaguya::LuaTable& luaTable)
     if(const auto perValue = luaData.getOptional<kaguya::LuaRef>("per"))
         per = parseTagQuery(*perValue, context + ", per");
     technology = luaData.getOrDefault("technology", std::string());
+    if(const auto treeValue = luaData.getOptional<kaguya::LuaRef>("tree"))
+    {
+        // Eine Art oder eine Liste von Arten
+        trees = parseTagQuery(*treeValue, context + ", tree");
+    }
     luaData.checkUnused();
+}
+
+namespace {
+/// Liest die Einfärbung (0xRRGGBB)
+unsigned readTint(CheckedLuaTable& luaData, const std::string& context)
+{
+    const unsigned tint = luaData.getOrDefault("tint", 0xFFFFFFu);
+    if(tint > 0xFFFFFF)
+        throw GameDataError(context + ": tint must be a color like 0xB07040");
+    return tint;
+}
+/// Liest wood oder sapling (eine Tag-Abfrage), leer wenn nicht angegeben
+TagQuery readTreeWare(CheckedLuaTable& luaData, const char* field, const std::string& context)
+{
+    if(const auto value = luaData.getOptional<kaguya::LuaRef>(field))
+        return parseTagQuery(*value, context + ", " + field);
+    return {};
+}
+} // namespace
+
+TreeDesc::TreeDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    name = readIdentifier(luaData, "Tree species");
+    const std::string context = "Tree species '" + name + "' (rttr:AddTree)";
+    title = luaData.getOrDefault("title", name);
+    luaData.getOrThrow(look, "look");
+    tint = readTint(luaData, context);
+    wood = readTreeWare(luaData, "wood", context);
+    sapling = readTreeWare(luaData, "sapling", context);
+    luaData.checkUnused();
+}
+
+BuiltinTreeDesc parseBuiltinTree(const kaguya::LuaTable& luaTable, const std::string& species)
+{
+    const std::string context = "Tree species '" + species + "' (rttr:SetTree)";
+    CheckedLuaTable luaData(luaTable);
+    BuiltinTreeDesc result;
+    result.title = luaData.getOptional<std::string>("title");
+    result.wood = readTreeWare(luaData, "wood", context);
+    result.sapling = readTreeWare(luaData, "sapling", context);
+    luaData.checkUnused();
+    return result;
 }

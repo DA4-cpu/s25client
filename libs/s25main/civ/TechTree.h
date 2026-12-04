@@ -67,9 +67,13 @@ struct Byproduct
     std::vector<GoodType> perProducts;
     /// Produced only after this technology was researched. Empty: always
     std::optional<TechIdx> technology;
+    /// Nur wenn der Arbeiter einen Baum einer dieser Arten gefällt hat (Nummern der Baumarten). Leer: immer
+    std::vector<unsigned> trees;
 
     /// True if a product of this type yields the byproduct
     bool AppliesTo(GoodType product) const;
+    /// Wie oben, dazu die gefällte Baumart (nichts: kein Baum, dann nur die Nebenprodukte ohne trees)
+    bool AppliesTo(GoodType product, std::optional<unsigned> felledTree) const;
 };
 
 /// The tech tree of the civilization mode. Created from the WorldDescription (Lua game data)

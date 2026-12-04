@@ -599,12 +599,18 @@ rttr:AddWorkshop{ name = "LoamPit", title = "Lehmgrube", size = "small", cost = 
     };
     for(const std::string& invalid :
         {replaced("sizes = 4", "sizes = 0"), replaced("sizes = 4", "sizes = 17"),
-         replaced("look = \"Granite2\"", "look = \"Tree\""), replaced("tint = 0xC08050", "tint = 0x1000000"),
-         replaced("radius = 8", "radius = 0"), replaced("collect = {", "inputs = { \"Loam\" }, collect = {")})
+         replaced("tint = 0xC08050", "tint = 0x1000000"), replaced("radius = 8", "radius = 0"),
+         replaced("collect = {", "inputs = { \"Loam\" }, collect = {")})
     {
         WorldDescription desc;
         BOOST_TEST_INFO(invalid);
         BOOST_TEST(!load(invalid, desc));
+    }
+    // Das Aussehen prüft der Inhalt (es kann eine Baumart aus rttr:AddTree sein)
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(load(replaced("look = \"Granite2\"", "look = \"Tree\""), desc));
+        BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
 }
 

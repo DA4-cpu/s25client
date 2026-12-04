@@ -631,11 +631,12 @@ bool nobUsual::WaresAvailable()
     }
 }
 
-void nobUsual::ConsumeWares()
+std::vector<GoodType> nobUsual::ConsumeWares()
 {
     const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
+    std::vector<GoodType> consumed;
     if(inputs_.empty())
-        return;
+        return consumed;
 
     GamePlayer& owner = world->GetPlayer(player);
     // One ware of the input: the ware the input has most of, equal: the one first in the list of the input
@@ -652,6 +653,7 @@ void nobUsual::ConsumeWares()
         const GoodType good = workDesc.inputs[i].wares[best];
         owner.DecreaseInventoryWare(good, 1, WareUse::Production);
         owner.CountUsedBy(GetBuildingType(), good);
+        consumed.push_back(good);
         return good;
     };
     // Try to get wares from the warehouses: below the wares of one more step (at least 2 wares), as many as a step
@@ -678,7 +680,7 @@ void nobUsual::ConsumeWares()
         }
         lastConsumedWare_ = takeOne(best);
         refill(best);
-        return;
+        return consumed;
     }
 
     // With the tools of the work step (BeginWorkStep)
@@ -697,6 +699,7 @@ void nobUsual::ConsumeWares()
         inputs_[i].prepaid = static_cast<uint16_t>(paid > amount ? paid - amount : 0u);
         refill(i);
     }
+    return consumed;
 }
 
 Ware* nobUsual::OrderInput(const unsigned input)

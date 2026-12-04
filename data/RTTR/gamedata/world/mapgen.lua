@@ -35,7 +35,9 @@
 -- Ob ein Gewässer Süß- oder Salzwasser ist, hängt von seiner Größe ab (lakeMaxSize). Flüsse sind immer Süßwasser.
 --
 -- Vorhandene Baumarten (für trees): Pine (Kiefer), Birch (Birke), Oak (Eiche), Palm1 (Palme 1), Palm2 (Palme 2),
---   Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne)
+--   Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne) und die neuen Baumarten aus
+--   civ/mapobjects.lua (rttr:AddTree, z.B. Linden). Die neuen gibt es nur im Zivilisationsmodus; ohne seine Daten
+--   wachsen an ihrer Stelle die anderen Arten des Pakets (unbekannte Namen stehen mit einer Meldung im Log).
 -- Vorhandene Tierarten (für animals): Rabbit (Hase), Fox (Fuchs), Stag (Hirsch), Deer (Reh), Duck (Ente, nur auf dem
 --   Wasser), Sheep (Schaf)
 -- Neue Pflanzen und Tiere (Mahagoni, Schimpanse ...) brauchen erst Grafiken und Code. Bis dahin stehen vorhandene
@@ -112,7 +114,7 @@ local function standardPakete()
 		{ name = "kalt", temperature = {0, 34},
 		  trees = { Fir = 3, Pine = 2, Birch = 1 }, animals = { Stag = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
 		{ name = "gemaessigt",
-		  trees = { Oak = 3, Birch = 2, Cherry = 1, Pine = 1 },
+		  trees = { Oak = 3, Birch = 2, Cherry = 1, Pine = 1, Linden = 1 },
 		  animals = { Deer = 2, Stag = 1, Rabbit = 2, Fox = 1, Sheep = 1, Duck = 1 } }
 	}
 end
@@ -139,7 +141,7 @@ rttr:AddMapZone{
 	-- Bis es diese Arten gibt, stehen vorhandene Arten da.
 	packages = {
 		{ name = "gemaessigt", temperature = {35, 64},
-		  trees = { Oak = 3, Birch = 2, Cherry = 2 }, animals = { Sheep = 2, Stag = 1, Fox = 1, Duck = 1 } },
+		  trees = { Oak = 3, Birch = 2, Cherry = 2, Linden = 2 }, animals = { Sheep = 2, Stag = 1, Fox = 1, Duck = 1 } },
 		{ name = "kalt", temperature = {0, 34},
 		  trees = { Fir = 3, Pine = 2, Birch = 1 }, animals = { Stag = 2, Rabbit = 1, Fox = 1 } },
 		{ name = "warm",

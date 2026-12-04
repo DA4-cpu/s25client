@@ -6,7 +6,9 @@
 
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "SerializedGameData.h"
 #include "SoundManager.h"
+#include "civ/Content.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
@@ -17,7 +19,22 @@ nofWoodcutter::nofWoodcutter(const MapPoint pos, const unsigned char player, nob
     : nofFarmhand(Job::Woodcutter, pos, player, workplace)
 {}
 
-nofWoodcutter::nofWoodcutter(SerializedGameData& sgd, const unsigned obj_id) : nofFarmhand(sgd, obj_id) {}
+nofWoodcutter::nofWoodcutter(SerializedGameData& sgd, const unsigned obj_id)
+    : nofFarmhand(sgd, obj_id), felledTree_(sgd.PopUnsignedChar())
+{}
+
+void nofWoodcutter::Serialize(SerializedGameData& sgd) const
+{
+    nofFarmhand::Serialize(sgd);
+    sgd.PushUnsignedChar(felledTree_);
+}
+
+std::optional<unsigned> nofWoodcutter::GetFelledTree() const
+{
+    if(felledTree_ == 0xFF)
+        return std::nullopt;
+    return felledTree_;
+}
 
 /// Malt den Arbeiter beim Arbeiten
 void nofWoodcutter::DrawWorking(DrawPoint drawPt)
@@ -75,7 +92,10 @@ void nofWoodcutter::WorkStarted()
 {
     RTTR_Assert(world->GetSpecObj<noTree>(dest)->GetType() == NodalObjectType::Tree);
 
-    world->GetSpecObj<noTree>(dest)->FallSoon();
+    auto* tree = world->GetSpecObj<noTree>(dest);
+    // Die Art bestimmt das Holz und die Nebenprodukte mit tree (Zivilisationsmodus)
+    felledTree_ = static_cast<uint8_t>(tree->GetSpecies());
+    tree->FallSoon();
 }
 
 /// Abgeleitete Klasse informieren, wenn fertig ist mit Arbeiten
@@ -83,6 +103,10 @@ void nofWoodcutter::WorkFinished()
 {
     // Holz in die Hand nehmen
     ware = TakeStepProduct(GoodType::Wood);
+    // Zivilisationsmodus: das Holz der gefällten Art (rttr:SetTree, rttr:AddTree), sonst das Produkt des Holzfällers
+    const civ::TreeSpecies* species = civ::getActiveContent().GetTreeSpecies(felledTree_);
+    if(ware && species && species->wood != GoodType::Nothing)
+        ware = species->wood;
 }
 
 /// Returns the quality of this working point or determines if the worker can work here at all

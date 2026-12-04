@@ -115,7 +115,8 @@ void nofBuildingWorker::ProducedWare()
         ware = std::nullopt;
         return;
     }
-    const std::vector<GoodType> byproducts = civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware);
+    const std::vector<GoodType> byproducts =
+      civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware, GetFelledTree());
     if(numProducts == 1 && byproducts.empty())
         return;
     // Every product with its byproducts
@@ -247,7 +248,8 @@ std::vector<GoodType> nofBuildingWorker::GetWaresToCarryOut() const
         return carryList_;
     result.push_back(*ware);
     // Nebenprodukte (Zivilisationsmodus, rttr:AddByproduct), z.B. Knochen beim Jäger
-    const std::vector<GoodType> byproducts = civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware);
+    const std::vector<GoodType> byproducts =
+      civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware, GetFelledTree());
     result.insert(result.end(), byproducts.begin(), byproducts.end());
     return result;
 }

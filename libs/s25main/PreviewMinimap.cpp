@@ -4,6 +4,7 @@
 
 #include "PreviewMinimap.h"
 #include "RttrForeachPt.h"
+#include "civ/MapCodes.h"
 #include "helpers/mathFuncs.h"
 #include "lua/GameDataLoader.h"
 #include "mygettext/mygettext.h"
@@ -60,7 +61,7 @@ unsigned PreviewMinimap::CalcPixelColor(const MapPoint pt, const unsigned t)
     unsigned color = 0;
     // Baum an dieser Stelle?
     unsigned char landscape_obj = objects[GetMMIdx(pt)];
-    if(landscape_obj >= 0xC4 && landscape_obj <= 0xC6)
+    if((landscape_obj >= 0xC4 && landscape_obj <= 0xC6) || landscape_obj == civ::CUSTOM_TREE_MAP_TYPE)
         color = VaryBrightness(TREE_COLOR, VARY_TREE_COLOR);
     // Granit an dieser Stelle?
     else if(landscape_obj == 0xCC || landscape_obj == 0xCD)

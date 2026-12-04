@@ -15,8 +15,13 @@ unsigned multiplyColors(unsigned color1, unsigned color2);
 /// Size of the granite pile (0..5) used as placeholder for the given size (0..sizes-1) of a map object
 unsigned getPlaceholderGraniteState(unsigned state, unsigned sizes);
 
+/// Bild (0..14 in den Bildern der Baumart, siehe noTree) für die Größe (0..sizes-1) eines Kartenobjekts, das wie ein
+/// Baum aussieht: die größte = ausgewachsener Baum (0), die anderen = die 3 Wachstumsstufen (8..10), gleich verteilt
+unsigned getPlaceholderTreeImage(unsigned state, unsigned sizes);
+
 /// Draw a map object defined in lua (noDeposit) of the given size (0 = smallest). Uses the own graphics of the object
-/// if there are any, otherwise the tinted placeholder (granite pile). colorMod is multiplied (e.g. fog of war)
+/// if there are any, otherwise the tinted placeholder (granite pile or tree, look). colorMod is multiplied (e.g. fog of
+/// war)
 void drawMapObject(unsigned objIdx, unsigned state, DrawPoint drawPt, unsigned colorMod = 0xFFFFFFFF);
 
 /// Image of the sign of the built-in ore in the map graphics for the amount index (0 = little .. 2 = much)

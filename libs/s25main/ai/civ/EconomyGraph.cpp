@@ -155,6 +155,16 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
         // Mit einer Arbeitsweise aus Lua (rttr:SetBuilding) wie eine Werkstatt mit derselben Arbeitsweise
         const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(bld);
         recipe.source = luaWork ? getLuaWorkSource(*luaWork) : getBuiltinSource(bld);
+        // Der Holzfäller bringt das Holz der gefällten Art (rttr:SetTree, rttr:AddTree): jedes ist ein Produkt
+        if(recipe.source.kind == SourceKind::Trees)
+        {
+            for(const civ::TreeSpecies& species : world.GetTechTree().GetContent().GetTreeSpecies())
+            {
+                if(species.fellable && species.wood != GoodType::Nothing
+                   && !helpers::contains(recipe.outputs, species.wood))
+                    recipe.outputs.push_back(species.wood);
+            }
+        }
         // Frames of the worker (original or rttr:SetBuilding)
         const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
         AddRecipe(world, std::move(recipe), times.wait + times.work + times.waitAfter);
@@ -212,7 +222,13 @@ void EconomyGraph::AddRecipe(const GameWorldBase& world, Recipe recipe, const un
     recipe.outputRatio = content.GetOutputRatio(recipe.building);
     const civ::Products* products = content.GetProducts(recipe.building);
     for(const GoodType good : recipe.outputs)
-        recipe.outputSteps.push_back(products ? products->GetProductSteps(good) : 100u);
+    {
+        // Das Holz der Baumarten kostet so viele Arbeitsschritte wie das Produkt des Holzfällers
+        if(recipe.source.kind == SourceKind::Trees && !recipe.outputSteps.empty())
+            recipe.outputSteps.push_back(recipe.outputSteps.front());
+        else
+            recipe.outputSteps.push_back(products ? products->GetProductSteps(good) : 100u);
+    }
     recipe.requiredTools = GetWorkTools(content, recipe.building);
     recipe.lockedAtStart = world.GetTechTree().IsLockedAtStart(recipe.building);
     recipe.reach = getReach(recipe.source, recipe.building);

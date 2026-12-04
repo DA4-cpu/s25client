@@ -62,6 +62,8 @@ struct CustomMapObject
     unsigned sizes = 6;
     /// Granite pile whose graphics are used (placeholder): 0 or 1
     unsigned lookGranite = 0;
+    /// Baumart, deren Bilder das Objekt nutzt (look = "Oak"), sonst -1 (Steinhaufen)
+    int lookTree = -1;
     /// Color of the placeholder graphics (0xRRGGBB)
     unsigned tint = 0xFFFFFF;
     /// GFs until a planted object is grown. 0: Can not be planted
@@ -71,6 +73,29 @@ struct CustomMapObject
 
     bool CanBePlanted() const { return growGFs > 0; }
 };
+
+/// Baumart: die 9 eingebauten mit den Nummern des Originals (0 Pine, 1 Birch, 2 Oak, 3 Palm1, 4 Palm2, 5 Pineapple,
+/// 6 Cypress, 7 Cherry, 8 Fir) und die aus rttr:AddTree ab 9. Die Nummer steht im Baum (noTree), in Karten und in
+/// Spielständen
+struct TreeSpecies
+{
+    std::string name, title;
+    /// Eingebaute Art, deren Bilder die Art nutzt (0..8). Die eingebauten Arten nutzen ihre eigenen
+    unsigned look = 0;
+    /// Einfärbung der Bilder (0xRRGGBB), 0xFFFFFF = unverändert
+    unsigned tint = 0xFFFFFF;
+    /// Holz, das der Holzfäller von einem Baum dieser Art bringt (rttr:SetTree, rttr:AddTree). Nothing: das Produkt
+    /// des Holzfällers
+    GoodType wood = GoodType::Nothing;
+    /// Setzling: Verbraucht der Förster ihn beim Pflanzen, pflanzt er diese Art. Nothing: keiner
+    GoodType sapling = GoodType::Nothing;
+    /// Der Holzfäller fällt Bäume dieser Art (im Original alle außer der Ananas; mit wood jede Art)
+    bool fellable = true;
+};
+/// Zahl der eingebauten Baumarten
+constexpr unsigned NUM_BUILTIN_TREE_SPECIES = 9;
+/// Höchste Zahl aller Baumarten (die Nummer wird in 1 Byte gespeichert)
+constexpr unsigned MAX_TREE_SPECIES = 255;
 
 /// Ore in the mountains (rttr:AddOre), uses the slots ResourceType::Custom0...
 struct CustomOre
@@ -293,6 +318,16 @@ public:
     }
     /// Index of the map object with the given identifier
     std::optional<unsigned> FindMapObject(const std::string& identifier) const;
+    /// Alle Baumarten: die 9 eingebauten, dann die aus rttr:AddTree
+    const std::vector<TreeSpecies>& GetTreeSpecies() const { return trees_; }
+    /// Baumart mit der Nummer oder nullptr
+    const TreeSpecies* GetTreeSpecies(unsigned idx) const { return idx < trees_.size() ? &trees_[idx] : nullptr; }
+    /// Nummer der Baumart mit dem Bezeichner
+    std::optional<unsigned> FindTreeSpecies(const std::string& identifier) const;
+    /// Baumart, die der Förster aus dem Setzling pflanzt
+    std::optional<unsigned> GetTreeOfSapling(GoodType sapling) const;
+    /// Der Holzfäller fällt Bäume dieser Art
+    bool IsFellable(unsigned species) const { return species < trees_.size() && trees_[species].fellable; }
     /// Ores in the mountains, in order of definition (ResourceType::Custom0 + index)
     const std::vector<CustomOre>& GetOres() const { return ores_; }
     /// Ore of the resource type or nullptr if it is no (defined) custom ore
@@ -438,11 +473,18 @@ private:
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
     void initBuiltinBuildings();
+    /// Die 9 eingebauten Baumarten wie im Original
+    void initBuiltinTrees();
+    /// Baumarten aus rttr:SetTree und rttr:AddTree
+    void applyTrees(const WorldDescription& desc);
+    /// Genau eine Ware für wood oder sapling einer Baumart (leere Abfrage: Nothing)
+    GoodType resolveTreeWare(const TagQuery& query, const std::string& context) const;
     /// Values of rttr:SetBuilding (and the original radius of collectors and plantations in the civilization mode)
     void applyBuiltinBuildings(const WorldDescription& desc);
 
     std::vector<CustomWare> wares_;
     std::vector<CustomMapObject> mapObjects_;
+    std::vector<TreeSpecies> trees_;
     std::vector<CustomOre> ores_;
     std::vector<CustomBuilding> buildings_;
     std::vector<CustomWorker> workers_;

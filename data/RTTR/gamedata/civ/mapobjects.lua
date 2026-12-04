@@ -7,7 +7,9 @@ rttr:AddMapObject{...}:
   title  Anzeigename
   sizes  optional (Standard 6): Anzahl der Größen = Waren in einem vollen Objekt (1 bis 16). Jedes Einsammeln macht es
          eine Größe kleiner, nach der kleinsten verschwindet es.
-  look   Platzhaltergrafik, bis es eigene Bilder gibt: "Granite1" oder "Granite2" (die beiden Steinhaufen)
+  look   Platzhaltergrafik, bis es eigene Bilder gibt: "Granite1" oder "Granite2" (die beiden Steinhaufen) oder eine
+         Baumart (siehe "Bäume" unten, z.B. "Oak"). Bei einer Baumart ist die größte Größe der ausgewachsene Baum, die
+         kleineren Größen sind die 3 Wachstumsstufen eines jungen Baums (gleichmäßig auf die Größen verteilt).
   tint   optional: Die Platzhaltergrafik wird mit dieser Farbe eingefärbt, z.B. 0xC08050 (braun). Standard: unverändert
   growTime  optional: Sekunden, bis ein gepflanztes Objekt ausgewachsen ist. Nötig, damit eine Plantage
          (workshops.lua, plant) das Objekt anbauen kann. Ein gepflanztes Objekt beginnt mit der kleinsten Größe und
@@ -53,6 +55,52 @@ rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2,
 rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 200, plantSize = 4}
 rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 200, plantSize = 2}
 rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 200, plantSize = 2}
+
+--[[
+Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),
+Palm1 (Palme 1), Palm2 (Palme 2), Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne).
+Der Holzfäller fällt jeden ausgewachsenen Baum einer Art mit Holz (alle außer der Ananas, die Ananas nur mit wood) und
+bringt das Holz dieser Art an die Flagge. Hat die Art kein wood, bringt er das Produkt aus workshops.lua (outputs des
+Holzfällers). Nebenprodukte nur für bestimmte Baumarten: byproducts.lua (tree).
+Der Förster pflanzt die Art des Setzlings, den er für das Pflanzen verbraucht (seine inputs in workshops.lua). Ohne
+Setzling pflanzt er wie im Original eine zufällige Art der Landschaft (Grünland: Pine, Birch, Oak, Cypress, Cherry,
+Fir; Ödland: Pine, Birch, Cherry; Winterwelt: Pine, Birch, Cypress, Fir).
+
+rttr:SetTree{...} ändert eingebaute Baumarten. Tabelle aus Baumart = { Felder }, alle Felder optional:
+  title    Anzeigename
+  wood     Tag-Abfrage des Holzes, das der Holzfäller von einem Baum dieser Art bringt. Muss genau eine Ware treffen.
+  sapling  Tag-Abfrage des Setzlings dieser Art. Muss genau eine Ware treffen. Verbraucht der Förster diese Ware, pflanzt
+           er diese Art. Ein Setzling darf nur zu einer Art gehören.
+  Beispiel: rttr:SetTree{ Birch = { wood = "BirchLog", sapling = "BirchSapling" } }
+
+rttr:AddTree{...} definiert eine neue Baumart:
+  name     Bezeichner. Nur A-Z, a-z, 0-9 und _. Wird hier (look der Kartenobjekte), in byproducts.lua (tree), in
+           world/mapgen.lua (trees der Zonenpakete) und in Karten verwendet. Darf nicht der Name eines Kartenobjekts
+           sein.
+  title    optional: Anzeigename (Standard: name)
+  look     eingebaute Baumart, deren Bilder die neue Art nutzt (z.B. "Oak"), bis es eigene Bilder gibt. Auch die Tiere im
+           Wald richten sich danach (keine bei Palmen und Ananas).
+  tint     optional: Die Bilder werden mit dieser Farbe eingefärbt, z.B. 0xC0E0A0. Standard: unverändert
+  wood     optional: wie bei rttr:SetTree. Ohne wood bringt der Holzfäller das Produkt aus workshops.lua.
+  sapling  optional: wie bei rttr:SetTree. Ohne sapling pflanzt der Förster die Art nie.
+
+WICHTIG für Karten: Neue Baumarten immer hinten anfügen, bestehende nicht löschen, umbenennen oder umsortieren (Karten
+speichern die Nummer der Art). Es sind höchstens 246 neue Baumarten möglich.
+Ohne Zivilisationsmodus gibt es die neuen Baumarten im Spiel nicht (sie werden beim Laden der Karte weggelassen).
+]]
+
+rttr:SetTree{
+    Pine = { wood = "PineLog", sapling = "PineSapling" },
+    Birch = { wood = "BirchLog", sapling = "BirchSapling" },
+    Oak = { wood = "OakLog", sapling = "OakSapling" },
+    Palm1 = { wood = "PalmLog", sapling = "Palm1Sapling" },
+    Palm2 = { wood = "PalmLog", sapling = "Palm2Sapling" },
+    Cypress = { wood = "CypressLog", sapling = "CypressSapling" },
+    Cherry = { wood = "CherryLog", sapling = "CherrySapling" },
+    Fir = { wood = "FirLog", sapling = "FirSapling" },
+}
+
+rttr:AddTree{ name = "Linden", title = "Linden", look = "Oak", tint = 0xC8F0A0, wood = "LindenLog", sapling = "LindenSapling" }
 
 --[[
 Bodenschätze (Erze) im Gebirge wie Kohle, Eisen, Gold und Granit, z.B. Kupfer.

@@ -64,6 +64,8 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("AddWorkshop", &GameDataLoader::AddWorkshop)
         .addFunction("SetBuilding", &GameDataLoader::SetBuilding)
         .addFunction("AddMapObject", &GameDataLoader::AddMapObject)
+        .addFunction("AddTree", &GameDataLoader::AddTree)
+        .addFunction("SetTree", &GameDataLoader::SetTree)
         .addFunction("AddOre", &GameDataLoader::AddOre)
         .addFunction("AddByproduct", &GameDataLoader::AddByproduct)
         .addFunction("SetKnowledgeDistribution", &GameDataLoader::SetKnowledgeDistribution)
@@ -209,6 +211,29 @@ void GameDataLoader::AddMapObject(const kaguya::LuaTable& data)
 void GameDataLoader::AddOre(const kaguya::LuaTable& data)
 {
     worldDesc_.ores.emplace_back(data);
+}
+
+void GameDataLoader::AddTree(const kaguya::LuaTable& data)
+{
+    worldDesc_.trees.emplace_back(data);
+}
+
+void GameDataLoader::SetTree(const kaguya::LuaTable& data)
+{
+    if(data.keys<std::string>().size() != data.keys<kaguya::LuaRef>().size())
+        throw GameDataError("rttr:SetTree expects a table like { Pine = { wood = \"PineLog\" } }");
+    for(const std::string& species : data.keys<std::string>())
+    {
+        const kaguya::LuaRef value = data[species];
+        if(value.type() != kaguya::LuaRef::TYPE_TABLE)
+        {
+            throw GameDataError(
+              "Tree species '" + species
+              + "' (rttr:SetTree) must be a table like { wood = \"PineLog\", sapling = \"PineSapling\" }");
+        }
+        if(!worldDesc_.builtinTrees.emplace(species, parseBuiltinTree(value.get<kaguya::LuaTable>(), species)).second)
+            throw GameDataError("Tree species '" + species + "' (rttr:SetTree) is set twice");
+    }
 }
 
 void GameDataLoader::AddByproduct(const kaguya::LuaTable& data)

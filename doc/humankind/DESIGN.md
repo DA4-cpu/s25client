@@ -2364,6 +2364,73 @@ anderer Arbeitsweise, Teil 3) kann diese Objekte nicht sammeln oder pflanzen. Gr
   - Alle vier setzen voraus, dass Bäume für Lua ansprechbar sind (1.) und dass die Arbeiterklasse nach Gebäude und
     Objekt gewählt wird (2.).
 
+## Notizen aus den Lua-Dateien, Schritt 6: Baumarten (F1, F2, F5, F-18, F-19, Teil A, Stand 2026-12-04)
+
+Konzept: Projektdokument `claude/konzept-2026-12-04-baeume-wirt-gast.md` (Teil A). Antworten des Nutzers am 04.12.:
+neue Baumarten sind echte Bäume (F-33); der Holzfäller fällt alle Baumarten, kein Filter (F-34); der Förster braucht
+als Eingang einen Setzling der Art und pflanzt dessen Art, Setzlinge sind Nebenprodukte des Holzfällers (F-35); Claude
+trägt Vorschläge für Waren und Arten ein (F-36); Claude legt die Pech-Werkstatt an (F-41).
+
+Regeln:
+- Baumarten: die 9 eingebauten mit den Nummern des Originals (0 Pine, 1 Birch, 2 Oak, 3 Palm1, 4 Palm2, 5 Pineapple,
+  6 Cypress, 7 Cherry, 8 Fir), dazu neue aus `rttr:AddTree` ab Nummer 9 (höchstens 255 Arten insgesamt, die Nummer
+  steht in `noTree::type`, in Karten und in Spielständen). `rttr:SetTree{ Birch = { title, wood, sapling } }` ändert
+  eingebaute Arten, `rttr:AddTree{ name, title, look, tint, wood, sapling }` fügt neue hinzu (`mapobjects.lua`,
+  Abschnitt „Bäume“). `look` ist eine eingebaute Art, deren 15 Bilder die neue Art nutzt (eingefärbt mit `tint`),
+  auch die Tiere richten sich danach.
+- `wood` und `sapling` sind Tag-Abfragen, die genau eine Ware treffen müssen. Ein Setzling gehört zu genau einer Art.
+- Holzfäller: fällt jeden ausgewachsenen Baum einer fällbaren Art (alle außer der Ananas; die Ananas nur mit eigenem
+  `wood`) und bringt das `wood` der gefällten Art. Ohne `wood` bringt er sein Produkt aus `outputs` (Daten: PineLog).
+  Die gefällte Art merkt er sich (`nofWoodcutter::felledTree_`, gespeichert) für das Holz und die Nebenprodukte.
+- Nebenprodukte je Art: `rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = "Birch" }` (eine Art
+  oder eine Liste). `per` reicht nicht, weil sich Arten ein Holz teilen können (Palm1 und Palm2 → PalmLog) und Arten ohne
+  eigenes Holz alle das Produkt bringen. `tree` nur beim Holzfäller in der Arbeitsweise des Originals. Grenze von 7
+  Nebenprodukten: die ohne `tree` plus die der Art mit den meisten (verschiedene Arten fallen nie zusammen an).
+- Förster: `inputs = { "Sapling" }` (Daten). Jedes Pflanzen verbraucht einen Setzling (`nobUsual::ConsumeWares` gibt
+  die verbrauchten Waren zurück, aus einem Eingang mit mehreren Waren die, von der am meisten da ist). Ist darunter ein
+  Setzling, pflanzt er dessen Art (`nofForester::plantSpecies_`, gespeichert), sonst wie im Original eine zufällige Art
+  der Landschaft. Die Art des Setzlings wächst überall (Klima kommt später, siehe unten).
+- Kartenobjekte dürfen wie ein Baum aussehen: `look = "Oak"` oder eine Art aus `rttr:AddTree`. Größte Größe =
+  ausgewachsener Baum (Bild 0), die kleineren = die 3 Wachstumsstufen (Bilder 8–10) gleich verteilt
+  (`civ::getPlaceholderTreeImage`). Die Vorlagen für eigene Bilder kommen aus denselben Bildern.
+- Karten: Bäume der neuen Arten haben den Objekttyp 0xF0, Objektinfo = Nummer unter den Arten aus `rttr:AddTree`
+  (`civ::CUSTOM_TREE_MAP_TYPE`). Ohne Zivilisationsmodus werden sie beim Laden weggelassen. Der Kartengenerator kennt
+  die neuen Arten über `LoadCivMapObjects` (`CustomMapObjectInfo::isTree`); unbekannte Namen in den Zonenpaketen
+  überspringt er mit einer Meldung im Log (die Daten der Welt und des Zivilisationsmodus werden getrennt geladen).
+- KI: Das Rezept des Holzfällers hat das Holz jeder fällbaren Art als Produkt (gleich viele Arbeitsschritte wie sein
+  Produkt). Die Quelle „Bäume“ zählt nur fällbare Bäume (nicht die Ananas).
+- Spielstände: Version 36 (Holzfäller und Förster speichern die Art), ältere werden nicht geladen.
+
+Daten (Vorschlag von Claude, F-36):
+- `Wood` heißt jetzt `PineLog` (Tags Wood, Softwood, BasicBuildingMaterial, BasicRoofMaterial). Neue Hölzer: BirchLog,
+  OakLog, CherryLog, LindenLog (Hardwood), CypressLog, FirLog (Softwood), PalmLog (für Palm1 und Palm2), alle mit Wood,
+  BasicBuildingMaterial und BasicRoofMaterial. Alles, was „Wood“ als Tag-Abfrage nennt (Sägewerk, Köhler, Baukosten,
+  FirewoodSplitter), nimmt jedes Holz.
+- Setzlinge (Tag Sapling): PineSapling, BirchSapling, OakSapling, Palm1Sapling, Palm2Sapling, CypressSapling,
+  CherrySapling, FirSapling, LindenSapling. Die Ananas hat weder Holz noch Setzling.
+- Neue Art Linden (Linde): Bilder der Eiche, eingefärbt 0xC8F0A0, in den gemäßigten Paketen von `mapgen.lua`.
+- Nebenprodukte des Holzfällers: der Setzling der gefällten Art, BirchBark bei der Birke, LindenBast bei der Linde.
+- Pech (F5): Werkstatt PitchBoiler, `inputs = { "BirchBark", "Firewood" }`, `outputs = { "Pitch" }`.
+
+Später (Nutzer 04.12.):
+- Das Wachstum der Pflanzen hängt vom Klima ab. Plantagen und der Förster setzen die Art, die in ihrem Gebiet am besten
+  wächst und gebraucht wird: gut wachsende und benötigte am häufigsten, schlecht wachsende und nicht benötigte selten
+  bis nie. Die Wachstumsraten ergeben sich aus den Bedingungen des Kartengenerators (Temperatur, Feuchtigkeit, Höhe).
+- Teil B: Wirt und Gast (Harz, Bienenstöcke), siehe Konzept.
+
+Code:
+- Lader: `TreeDesc`, `BuiltinTreeDesc`/`parseBuiltinTree`, `ByproductDesc::trees`, `WorldDescription::trees`,
+  `builtinTrees`, `GameDataLoader::AddTree`/`SetTree`.
+- Inhalt: `civ::TreeSpecies`, `Content::GetTreeSpecies`, `FindTreeSpecies`, `GetTreeOfSapling`, `IsFellable`,
+  `CustomMapObject::lookTree`, Signatur `T:<name>`; `Byproduct::trees`, `getByproducts(..., felledTree)`,
+  `nofBuildingWorker::GetFelledTree`.
+- Spiel: `noTree` (Bilder und Tiere nach `look`, `ProducesWood` nach `IsFellable`, `GetSpecies`), `fowTree`,
+  `nofWoodcutter`, `nofForester`, `MapLoader` (0xF0), `mapGenerator/Resources.cpp` (`FindTreeCode`),
+  `civ::drawMapObject`, `CustomGraphics::loadMapObject`.
+- Tests: `CivTreesSuite` (`TreeSpeciesFromLua`, `InvalidTreeSpecies`, `MapObjectLooksLikeATree`,
+  `WoodcutterBringsTheWoodOfTheFelledSpecies`, `ForesterPlantsTheSpeciesOfTheSapling`, `AIKnowsTheWoodOfAllSpecies`,
+  `GeneratedMapHasTheNewSpecies`).
+
 ## Gesamtverteilung (Stand 2026-11-21)
 
 Entscheidungen des Nutzers vom 18. bis 21.11.2026 (Chats „Werkzeug-Prüfung für Gebäude“ und „Gesamtverteilung“).

@@ -12,6 +12,7 @@
 #include "world/GameWorldBase.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGranite.h"
+#include "nodeObjs/noTree.h"
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/MapNode.h"
 #include "gameData/TerrainDesc.h"
@@ -103,7 +104,9 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
         const Resource resources = world.GetNode(curPt).resources;
         switch(source.kind)
         {
-            case SourceKind::Trees: return obj->GetType() == NodalObjectType::Tree;
+            // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz)
+            case SourceKind::Trees:
+                return obj->GetType() == NodalObjectType::Tree && static_cast<const noTree*>(obj)->ProducesWood();
             case SourceKind::StonePiles: return obj->GetType() == NodalObjectType::Granite;
             case SourceKind::MapObject:
                 return obj->GetType() == NodalObjectType::Deposit

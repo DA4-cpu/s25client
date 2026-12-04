@@ -5,12 +5,17 @@
 #pragma once
 
 #include "nofFarmhand.h"
+#include <cstdint>
 class SerializedGameData;
 class nobUsual;
 
 class nofForester : public nofFarmhand
 {
 private:
+    /// Baumart des Setzlings, den er für diesen Gang verbraucht hat (Zivilisationsmodus). 0xFF: keiner, dann wie im
+    /// Original eine zufällige Art der Landschaft
+    uint8_t plantSpecies_ = 0xFF;
+
     /// Malt den Arbeiter beim Arbeiten
     void DrawWorking(DrawPoint drawPt) override;
     /// Id in jobs.bob or carrier.bob when carrying a ware
@@ -29,6 +34,8 @@ private:
 public:
     nofForester(MapPoint pos, unsigned char player, nobUsual* workplace);
     nofForester(SerializedGameData& sgd, unsigned obj_id);
+
+    void Serialize(SerializedGameData& sgd) const override;
 
     GO_Type GetGOT() const final { return GO_Type::NofForester; }
 };

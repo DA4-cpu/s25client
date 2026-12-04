@@ -60,6 +60,14 @@ constexpr std::optional<DecodedMapObject> decodeMapObject(uint8_t type, uint8_t 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Baumarten aus rttr:AddTree: Objekttyp 0xF0, Objektinfo = Nummer unter den Arten aus rttr:AddTree (0 = die erste).
+// Die eingebauten Arten haben die Codes des Originals (0xC4..0xC6).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Objekttyp der Bäume der Arten aus rttr:AddTree in Kartendateien
+constexpr uint8_t CUSTOM_TREE_MAP_TYPE = 0xF0;
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Ores (rttr:AddOre): resource byte = code of the ore + amount (1..7), like coal (0x40 + amount) etc.
 // ---------------------------------------------------------------------------------------------------------------------
 

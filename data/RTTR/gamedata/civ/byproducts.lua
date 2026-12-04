@@ -12,10 +12,13 @@ Flagge bringt, legt er das Nebenprodukt mit dazu (z.B. Jäger: Fleisch + Knochen
   amount      optional (Standard 1): Anzahl Nebenprodukte pro Produkt, 1 bis 7
   per         optional: nur für diese Produkte (Tag-Abfrage, z.B. "Meat"). Ohne: für jedes Produkt des Gebäudes
   technology  optional: erst nachdem der Spieler diese Technologie erforscht hat (Bezeichner aus techtree.lua)
+  tree        optional, nur beim Holzfäller: nur wenn er einen Baum dieser Baumart gefällt hat. Eine Baumart oder eine
+              Liste, z.B. "Birch" oder { "Pine", "Fir" } (Baumarten: mapobjects.lua, Bäume)
 
 Der Arbeiter legt Produkt und Nebenprodukte gemeinsam ab. Ist an der Flagge nicht genug Platz für alle, wartet er
 wie sonst auch, bis genug Platz frei ist. Pro Gebäude sind höchstens 7 Nebenprodukte möglich (eine Flagge fasst 8 Waren).
-Mehrere rttr:AddByproduct für dasselbe Gebäude sind erlaubt.
+Mehrere rttr:AddByproduct für dasselbe Gebäude sind erlaubt. Nebenprodukte verschiedener Baumarten fallen nie zusammen
+an: Für die Grenze zählen die Nebenprodukte ohne tree und die der Baumart mit den meisten.
 ]]
 
 -- byproducts.lua soll entfallen und man soll in workshops.lua bei den outputs einstellen können, ob diese Ware als Nebenprodukt anfällt. 
@@ -37,3 +40,15 @@ rttr:AddByproduct{ building = "LinFarm", ware = "LinSeed", amount = 1}
 
 rttr:AddByproduct{ building = "SheepFarm", ware = "Sheep", amount = 1}
 
+-- Holzfäller: der Setzling der gefällten Baumart (der Förster pflanzt ihn wieder) und Rinde bzw. Bast einzelner Arten
+rttr:AddByproduct{ building = "Woodcutter", ware = "PineSapling", tree = "Pine" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "OakSapling", tree = "Oak" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "Palm1Sapling", tree = "Palm1" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "Palm2Sapling", tree = "Palm2" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "CypressSapling", tree = "Cypress" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "CherrySapling", tree = "Cherry" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "FirSapling", tree = "Fir" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "LindenSapling", tree = "Linden" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = "Birch" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "LindenBast", tree = "Linden" }

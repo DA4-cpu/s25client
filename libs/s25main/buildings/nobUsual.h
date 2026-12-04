@@ -162,8 +162,8 @@ public:
     unsigned GetInputAmount(unsigned input) const;
     /// True if the wares for a work step are there
     bool WaresAvailable();
-    /// Use the wares of a work step
-    void ConsumeWares();
+    /// Use the wares of a work step. Returns the wares used (the forester plants the species of a sapling among them)
+    std::vector<GoodType> ConsumeWares();
     /// Ware consumed last from the first input (built-in mines: the ware consumed last), nothing if none yet
     helpers::OptionalEnum<GoodType> GetLastConsumedWare() const { return lastConsumedWare_; }
 

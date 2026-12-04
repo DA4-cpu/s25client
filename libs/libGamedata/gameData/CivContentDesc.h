@@ -126,7 +126,7 @@ struct MapObjectDesc
     std::string title;
     /// Number of sizes = wares in a full object (1..16)
     unsigned sizes = 6;
-    /// Placeholder graphics: "Granite1" or "Granite2" (granite piles)
+    /// Placeholder graphics: "Granite1" or "Granite2" (granite piles) oder eine Baumart (eingebaut oder rttr:AddTree)
     std::string look;
     /// Placeholder graphics are tinted with this color (0xRRGGBB), 0xFFFFFF = unchanged
     unsigned tint = 0xFFFFFF;
@@ -138,6 +138,40 @@ struct MapObjectDesc
     MapObjectDesc() = default;
     explicit MapObjectDesc(const kaguya::LuaTable& luaData);
 };
+
+/// Neue Baumart (rttr:AddTree): ein echter Baum wie die eingebauten (wächst, wiegt im Wind, wird gefällt, erzeugt
+/// Tiere), mit den Bildern einer eingebauten Art
+struct TreeDesc
+{
+    /// Bezeichner, in mapgen.lua (Zonenpakete), rttr:AddMapResource (host), rttr:AddByproduct (tree) und in Karten und
+    /// Spielständen verwendet
+    std::string name;
+    /// Anzeigename
+    std::string title;
+    /// Eingebaute Art, deren Bilder die Art nutzt (z.B. "Oak")
+    std::string look;
+    /// Einfärbung der Bilder (0xRRGGBB), 0xFFFFFF = unverändert
+    unsigned tint = 0xFFFFFF;
+    /// Holz, das der Holzfäller bringt (Tag-Abfrage, genau eine Ware). Leer: das Produkt des Holzfällers
+    TagQuery wood;
+    /// Setzling: der Förster pflanzt diese Art, wenn er ihn verbraucht (Tag-Abfrage, genau eine Ware). Leer: keiner
+    TagQuery sapling;
+
+    TreeDesc() = default;
+    explicit TreeDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Einstellungen einer eingebauten Baumart (rttr:SetTree), alle Felder freiwillig
+struct BuiltinTreeDesc
+{
+    std::optional<std::string> title;
+    /// Holz, das der Holzfäller bringt. Leer: das Produkt des Holzfällers (die Ananas ist dann nicht fällbar)
+    TagQuery wood;
+    /// Setzling, aus dem der Förster diese Art pflanzt. Leer: keiner
+    TagQuery sapling;
+};
+/// Liest { title = "...", wood = "PineLog", sapling = "PineSapling" } von rttr:SetTree für die eingebaute Art
+BuiltinTreeDesc parseBuiltinTree(const kaguya::LuaTable& luaData, const std::string& species);
 
 /// Ore in the mountains which mines can dig and the geologist finds (rttr:AddOre), like coal, iron, gold and granite
 struct OreDesc
@@ -325,6 +359,8 @@ struct ByproductDesc
     TagQuery per;
     /// Name of the technology after which the byproduct is produced. Empty: always
     std::string technology;
+    /// Nur wenn der Arbeiter einen Baum einer dieser Arten gefällt hat (Holzfäller), z.B. { "Birch" }. Leer: immer
+    std::vector<std::string> trees;
 
     ByproductDesc() = default;
     explicit ByproductDesc(const kaguya::LuaTable& luaData);

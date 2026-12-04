@@ -4,6 +4,7 @@
 
 #include "mapGenerator/Preview.h"
 #include "RttrForeachPt.h"
+#include "civ/MapCodes.h"
 #include "helpers/containerUtils.h"
 #include "mapGenerator/TextureHelper.h"
 #include "gameData/MapGenDesc.h"
@@ -111,12 +112,12 @@ bool WritePreviewImage(const Map& map, const MapGenDesc& desc, const boost::file
             default: // Resources
             {
                 const uint8_t objectType = map.objectTypes[pt];
-                if(objectType >= 0xC4 && objectType <= 0xC6)
+                if((objectType >= 0xC4 && objectType <= 0xC6) || objectType == civ::CUSTOM_TREE_MAP_TYPE)
                     return Color{20, 90, 20};
                 if(objectType == 0xCC || objectType == 0xCD)
                     return Color{200, 200, 200};
                 // Map objects of the civilization mode (e.g. loam deposits)
-                if(objectType >= 0xD0 && objectType <= 0xDF)
+                if(civ::isCustomMapObjectType(objectType))
                     return Color{176, 120, 72};
                 if(map.animals[pt] != libsiedler2::Animal::None)
                     return Color{230, 40, 40};

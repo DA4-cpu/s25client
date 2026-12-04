@@ -610,7 +610,8 @@ BOOST_AUTO_TEST_CASE(DetectInvalidMapGenerator)
     // Zones
     expectLoadFailure(R"(rttr:AddMapZone{ name = "Süd" })");
     expectLoadFailure(R"(rttr:AddMapZone{ name = "A" } rttr:AddMapZone{ name = "A" })");
-    expectLoadFailure(R"(rttr:AddMapZone{ name = "A", packages = { { trees = { Mahagoni = 1 } } } })");
+    // Baumarten: jeder Name (die neuen Arten aus rttr:AddTree kennt erst der Kartengenerator), nur das Gewicht zählt
+    expectLoadFailure(R"(rttr:AddMapZone{ name = "A", packages = { { trees = { Mahagoni = "many" } } } })");
     expectLoadFailure(R"(rttr:AddMapZone{ name = "A", packages = { { animals = { Oak = 1 } } } })");
     expectLoadFailure(R"(rttr:AddMapZone{ name = "A", packages = { { temperature = {50, 20} } } })");
     expectLoadFailure(R"(rttr:AddMapZone{ name = "A", packages = { { temperature = {50, 120} } } })");

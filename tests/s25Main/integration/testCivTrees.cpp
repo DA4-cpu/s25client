@@ -1,0 +1,471 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "GamePlayer.h"
+#include "GlobalGameSettings.h"
+#include "RttrForeachPt.h"
+#include "SerializedGameData.h"
+#include "addons/const_addons.h"
+#include "ai/civ/EconomyGraph.h"
+#include "buildings/nobBaseWarehouse.h"
+#include "buildings/nobHQ.h"
+#include "buildings/nobUsual.h"
+#include "civ/Content.h"
+#include "civ/Graphics.h"
+#include "civ/MapCodes.h"
+#include "civ/Research.h"
+#include "civ/TechTree.h"
+#include "factories/BuildingFactory.h"
+#include "figures/nofBuildingWorker.h"
+#include "helpers/containerUtils.h"
+#include "lua/GameDataLoader.h"
+#include "mapGenerator/RandomMap.h"
+#include "worldFixtures/MockLocalGameState.h"
+#include "worldFixtures/WorldWithGCExecution.h"
+#include "world/MapLoader.h"
+#include "nodeObjs/noTree.h"
+#include "gameData/MapGenDesc.h"
+#include "gameData/WorldDescription.h"
+#include "libsiedler2/Archiv.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "rttr/test/LogAccessor.hpp"
+#include "rttr/test/TmpFolder.hpp"
+#include <boost/nowide/fstream.hpp>
+#include <boost/test/unit_test.hpp>
+#include <memory>
+
+// Zivilisationsmodus: Baumarten aus Lua (rttr:SetTree, rttr:AddTree), Holz und Setzlinge je Art
+BOOST_AUTO_TEST_SUITE(CivTreesSuite)
+
+namespace {
+bool loadLua(const std::string& content, WorldDescription& desc)
+{
+    rttr::test::TmpFolder tmp;
+    {
+        boost::nowide::ofstream file(tmp / "default.lua");
+        file << content;
+    }
+    GameDataLoader loader(desc, tmp);
+    rttr::test::LogAccessor logAcc;
+    return loader.Load();
+}
+
+/// Birke mit Holz, Setzling und Rinde, die Linde als neue Art (Bilder der Eiche), der Förster pflanzt Setzlinge.
+/// Holzfäller und Förster arbeiten schnell
+const std::string treesLua = R"(
+rttr:AddWare{ name = "BirchLog", title = "Birkenholz", kind = "Wood", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "LindenLog", title = "Lindenholz", kind = "Wood", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "BirchSapling", title = "Birkensetzling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "LindenSapling", title = "Lindensetzling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BirchBark", title = "Birkenrinde", look = "Wood", transport = "Wood" }
+rttr:SetTree{ Birch = { title = "Birke", wood = "BirchLog", sapling = "BirchSapling" } }
+rttr:AddTree{ name = "Linden", title = "Linde", look = "Oak", tint = 0xC8F0A0, wood = "LindenLog",
+    sapling = "LindenSapling" }
+rttr:AddMapObject{ name = "Shrub", title = "Strauch", sizes = 4, look = "Linden" }
+rttr:SetBuilding{ name = "Woodcutter", waitTime = 20 }
+rttr:SetBuilding{ name = "Forester", inputs = { "Sapling" }, waitTime = 20 }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "LindenSapling", tree = "Linden" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = { "Birch" } }
+)";
+constexpr GoodType BIRCH_LOG = GoodType::Custom0;
+const GoodType LINDEN_LOG = getCustomGood(1);
+const GoodType BIRCH_SAPLING = getCustomGood(2);
+const GoodType LINDEN_SAPLING = getCustomGood(3);
+const GoodType BIRCH_BARK = getCustomGood(4);
+constexpr unsigned BIRCH = 1;
+constexpr unsigned PINEAPPLE = 5;
+constexpr unsigned LINDEN = civ::NUM_BUILTIN_TREE_SPECIES;
+} // namespace
+
+BOOST_AUTO_TEST_CASE(TreeSpeciesFromLua)
+{
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(treesLua, desc));
+    BOOST_TEST_REQUIRE(desc.trees.size() == 1u);
+    BOOST_TEST(desc.trees[0].name == "Linden");
+    BOOST_TEST(desc.trees[0].look == "Oak");
+    BOOST_TEST(desc.trees[0].tint == 0xC8F0A0u);
+    BOOST_TEST_REQUIRE(desc.builtinTrees.count("Birch") == 1u);
+    BOOST_TEST(*desc.builtinTrees.at("Birch").title == "Birke");
+
+    const civ::TechTree techTree(desc);
+    const civ::Content& content = techTree.GetContent();
+    const auto& trees = content.GetTreeSpecies();
+    BOOST_TEST_REQUIRE(trees.size() == civ::NUM_BUILTIN_TREE_SPECIES + 1u);
+    // Die eingebauten Arten mit den Nummern des Originals
+    const std::vector<std::string> names = {"Pine",      "Birch",   "Oak",    "Palm1", "Palm2",
+                                            "Pineapple", "Cypress", "Cherry", "Fir"};
+    for(unsigned i = 0; i < names.size(); ++i)
+    {
+        BOOST_TEST(trees[i].name == names[i]);
+        BOOST_TEST(trees[i].look == i);
+        BOOST_TEST(trees[i].tint == 0xFFFFFFu);
+        BOOST_TEST((content.FindTreeSpecies(names[i]) == i));
+        // Die Ananas liefert wie im Original kein Holz
+        BOOST_TEST(content.IsFellable(i) == (i != PINEAPPLE));
+    }
+    BOOST_TEST(trees[BIRCH].title == "Birke");
+    BOOST_TEST((trees[BIRCH].wood == BIRCH_LOG));
+    BOOST_TEST((trees[BIRCH].sapling == BIRCH_SAPLING));
+    BOOST_TEST((trees[0].wood == GoodType::Nothing));
+    BOOST_TEST((trees[0].sapling == GoodType::Nothing));
+    // Die neue Art
+    BOOST_TEST(trees[LINDEN].name == "Linden");
+    BOOST_TEST(trees[LINDEN].title == "Linde");
+    BOOST_TEST(trees[LINDEN].look == 2u);
+    BOOST_TEST(trees[LINDEN].tint == 0xC8F0A0u);
+    BOOST_TEST((trees[LINDEN].wood == LINDEN_LOG));
+    BOOST_TEST(content.IsFellable(LINDEN));
+    BOOST_TEST((content.FindTreeSpecies("Linden") == LINDEN));
+    BOOST_TEST(!content.FindTreeSpecies("Maple"));
+    BOOST_TEST(!content.IsFellable(LINDEN + 1u));
+    // Setzlinge
+    BOOST_TEST((content.GetTreeOfSapling(BIRCH_SAPLING) == BIRCH));
+    BOOST_TEST((content.GetTreeOfSapling(LINDEN_SAPLING) == LINDEN));
+    BOOST_TEST(!content.GetTreeOfSapling(BIRCH_LOG));
+    BOOST_TEST(!content.GetTreeOfSapling(GoodType::Nothing));
+    // Kartenobjekt mit dem Aussehen einer Baumart
+    BOOST_TEST_REQUIRE(content.GetMapObject(0));
+    BOOST_TEST(content.GetMapObject(0)->lookTree == static_cast<int>(LINDEN));
+    // Neue Arten gehören zur Signatur (Karten und Spielstände speichern ihre Nummer)
+    BOOST_TEST(helpers::contains(content.GetSignature(), std::string("T:Linden")));
+
+    // Nebenprodukte nur für bestimmte Arten
+    const auto& byproducts = techTree.GetByproducts(BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(byproducts.size() == 3u);
+    BOOST_TEST(byproducts[0].trees == std::vector<unsigned>{BIRCH});
+    BOOST_TEST(byproducts[1].trees == std::vector<unsigned>{LINDEN});
+    BOOST_TEST(byproducts[0].AppliesTo(BIRCH_LOG, BIRCH));
+    BOOST_TEST(!byproducts[0].AppliesTo(BIRCH_LOG, LINDEN));
+    BOOST_TEST(!byproducts[0].AppliesTo(BIRCH_LOG, std::nullopt));
+    BOOST_TEST(byproducts[2].AppliesTo(GoodType::Wood, BIRCH));
+
+    // Ohne Holz bringt der Holzfäller sein Produkt, ohne Setzling pflanzt der Förster die Art nie: Felder optional
+    WorldDescription minimal;
+    BOOST_TEST_REQUIRE(loadLua(R"(rttr:AddTree{ name = "Linden", look = "Oak" })", minimal));
+    const civ::Content minimalContent(minimal);
+    BOOST_TEST(minimalContent.GetTreeSpecies()[LINDEN].title == "Linden");
+    BOOST_TEST((minimalContent.GetTreeSpecies()[LINDEN].wood == GoodType::Nothing));
+    BOOST_TEST(minimalContent.IsFellable(LINDEN));
+    // Mit eigenem Holz fällt der Holzfäller auch die Ananas
+    WorldDescription pineapple;
+    BOOST_TEST_REQUIRE(loadLua(R"(
+rttr:AddWare{ name = "PineappleLog", look = "Wood", transport = "Wood" }
+rttr:SetTree{ Pineapple = { wood = "PineappleLog" } })",
+                               pineapple));
+    BOOST_TEST(civ::Content(pineapple).IsFellable(PINEAPPLE));
+}
+
+BOOST_AUTO_TEST_CASE(InvalidTreeSpecies)
+{
+    const std::string wares = R"(
+rttr:AddWare{ name = "BirchLog", kind = "Wood", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "LindenLog", kind = "Wood", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "BirchSapling", look = "Grain", transport = "Grain" }
+)";
+    // Fehler beim Lesen der Lua-Dateien
+    for(const std::string& invalid : {
+          std::string(R"(rttr:AddTree{ name = "Lin den", look = "Oak" })"),
+          std::string(R"(rttr:AddTree{ name = "Linden" })"),
+          std::string(R"(rttr:AddTree{ name = "Linden", look = "Oak", tint = 0x1000000 })"),
+          std::string(R"(rttr:AddTree{ name = "Linden", look = "Oak", typo = 1 })"),
+          std::string(R"(rttr:SetTree{ Birch = "BirchLog" })"),
+          std::string(R"(rttr:SetTree{ Birch = { typo = 1 } })"),
+          std::string(R"(rttr:SetTree{ Birch = { wood = "Wood" } } rttr:SetTree{ Birch = { title = "Birke" } })"),
+          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "Wood", tree = 5 })"),
+        })
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST(!loadLua(invalid, desc));
+    }
+    // Fehler im Inhalt (Waren, Arten und Gebäude erst bekannt, wenn alles gelesen ist)
+    for(const std::string& invalid : {
+          // Keine eingebaute Art
+          std::string(R"(rttr:SetTree{ Maple = { wood = "BirchLog" } })"),
+          // look ist keine eingebaute Art (auch keine neue)
+          std::string(R"(rttr:AddTree{ name = "Linden", look = "Maple" })"),
+          std::string(R"(rttr:AddTree{ name = "Linden", look = "Linden" })"),
+          // Holz trifft 2 Waren bzw. keine
+          std::string(R"(rttr:SetTree{ Birch = { wood = "Wood" } })"),
+          std::string(R"(rttr:SetTree{ Birch = { wood = "Maple" } })"),
+          // Zweimal dieselbe Art, Name einer eingebauten Art oder eines Kartenobjekts
+          std::string(R"(rttr:AddTree{ name = "Linden", look = "Oak" } rttr:AddTree{ name = "Linden", look = "Oak" })"),
+          std::string(R"(rttr:AddTree{ name = "Birch", look = "Oak" })"),
+          std::string(R"(rttr:AddMapObject{ name = "Linden", sizes = 2, look = "Granite1" }
+rttr:AddTree{ name = "Linden", look = "Oak" })"),
+          // Ein Setzling gehört zu einer Art
+          std::string(R"(rttr:SetTree{ Birch = { sapling = "BirchSapling" }, Oak = { sapling = "BirchSapling" } })"),
+          // Kartenobjekt sieht aus wie eine unbekannte Art
+          std::string(R"(rttr:AddMapObject{ name = "Shrub", sizes = 2, look = "Maple" })"),
+        })
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST_REQUIRE(loadLua(wares + invalid, desc));
+        BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
+    }
+    // Nebenprodukte mit tree (die Prüfung macht der Technologiebaum)
+    for(const std::string& invalid : {
+          // Unbekannte Art
+          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Maple" })"),
+          // Nur der Holzfäller fällt Bäume
+          std::string(R"(rttr:AddByproduct{ building = "Quarry", ware = "BirchSapling", tree = "Birch" })"),
+          std::string(R"(rttr:AddMapObject{ name = "Shrub", sizes = 2, look = "Granite1" }
+rttr:SetBuilding{ name = "Woodcutter", collect = { object = "Shrub", radius = 4 } }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" })"),
+          // 4 ohne Art und 4 für die Birke: mehr als 7 auf einmal
+          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", amount = 4 }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchLog", amount = 4, tree = "Birch" })"),
+        })
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST_REQUIRE(loadLua(wares + invalid, desc));
+        BOOST_CHECK_THROW(civ::TechTree{desc}, GameDataError);
+    }
+    // Nebenprodukte verschiedener Arten fallen nie zusammen an: 3 ohne Art + 4 je Art sind erlaubt
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(wares + R"(
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", amount = 3 }
+rttr:AddByproduct{ building = "Woodcutter", ware = "BirchLog", amount = 4, tree = "Birch" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "LindenLog", amount = 4, tree = { "Oak", "Fir" } })",
+                                   desc));
+        BOOST_CHECK_NO_THROW(civ::TechTree{desc});
+    }
+}
+
+BOOST_AUTO_TEST_CASE(MapObjectLooksLikeATree)
+{
+    // Größte Größe: ausgewachsener Baum (Bild 0), die anderen: Wachstumsstufen 8..10, gleich verteilt
+    BOOST_TEST(civ::getPlaceholderTreeImage(0, 1) == 0u);
+    BOOST_TEST(civ::getPlaceholderTreeImage(0, 2) == 8u);
+    BOOST_TEST(civ::getPlaceholderTreeImage(1, 2) == 0u);
+    for(unsigned state = 0; state < 3; ++state)
+        BOOST_TEST(civ::getPlaceholderTreeImage(state, 4) == 8u + state);
+    BOOST_TEST(civ::getPlaceholderTreeImage(3, 4) == 0u);
+    const std::vector<unsigned> tenSizes = {8, 8, 8, 9, 9, 9, 10, 10, 10, 0};
+    for(unsigned state = 0; state < tenSizes.size(); ++state)
+        BOOST_TEST(civ::getPlaceholderTreeImage(state, 10) == tenSizes[state]);
+
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(R"(
+rttr:AddMapObject{ name = "Shrub", sizes = 3, look = "Oak", tint = 0x80FF80 }
+rttr:AddMapObject{ name = "Rock", sizes = 3, look = "Granite2" })",
+                               desc));
+    const civ::Content content(desc);
+    BOOST_TEST(content.GetMapObject(0)->lookTree == 2);
+    BOOST_TEST(content.GetMapObject(1)->lookTree == -1);
+    BOOST_TEST(content.GetMapObject(1)->lookGranite == 1u);
+}
+
+namespace {
+struct TreeWorldFixture : public WorldWithGCExecution1P
+{
+    TreeWorldFixture()
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(treesLua, desc));
+        ggs.setSelection(AddonId::CIVILIZATION, 1);
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        civ::startGame(world);
+    }
+    nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
+    unsigned countInHQ(GoodType good) { return hq().GetNumRealWares(good); }
+    MapPoint placeConnectedBuilding(BuildingType bld, Position offset = Position(4, 2))
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, bld, pos, 0, Nation::Romans);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+        this->BuildRoadForBlds(pos, hqPos);
+        return pos;
+    }
+    void placeTree(MapPoint pt, unsigned species)
+    {
+        world.DestroyNO(pt, false);
+        world.SetNO(pt, new noTree(pt, static_cast<unsigned char>(species), 3));
+    }
+    /// Bäume der Art auf der Karte
+    unsigned countTrees(unsigned species)
+    {
+        unsigned result = 0;
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            const auto* tree = world.GetSpecObj<noTree>(pt);
+            if(tree && tree->GetSpecies() == species)
+                ++result;
+        }
+        return result;
+    }
+    void saveAndLoad()
+    {
+        SerializedGameData sgd;
+        sgd.MakeSnapshot(*game);
+        MockLocalGameState lgs;
+        em.Clear();
+        world.Unload();
+        sgd.ReadSnapshot(*game, lgs);
+        civ::startGame(world);
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(WoodcutterBringsTheWoodOfTheFelledSpecies, TreeWorldFixture)
+{
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
+    const unsigned numWood = countInHQ(GoodType::Wood);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
+    // Nur eine Birke und eine Ananas in Reichweite (die Ananas fällt er nicht)
+    const MapPoint birchPt = world.MakeMapPoint(bldPos + Position(2, 2));
+    const MapPoint pineapplePt = world.MakeMapPoint(bldPos + Position(-2, 2));
+    placeTree(birchPt, BIRCH);
+    placeTree(pineapplePt, PINEAPPLE);
+    placeConnectedBuilding(BuildingType::Woodcutter, Position(6, 2));
+    const auto& woodcutter = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(30000, countInHQ(BIRCH_LOG) == 1u);
+    // Mit dem Holz der Birke kommen ihr Setzling und ihre Rinde, nicht die Nebenprodukte der Linde
+    RTTR_EXEC_TILL(3000, countInHQ(BIRCH_SAPLING) == 1u && countInHQ(BIRCH_BARK) == 1u);
+    BOOST_TEST(countInHQ(GoodType::Wood) == numWood);
+    BOOST_TEST(countInHQ(LINDEN_SAPLING) == 0u);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noTree>(pineapplePt));
+
+    // Eine Linde (neue Art), gespeichert und geladen, während er sie fällt
+    const MapPoint lindenPt = world.MakeMapPoint(bldPos + Position(1, 3));
+    placeTree(lindenPt, LINDEN);
+    RTTR_EXEC_TILL(30000,
+                   woodcutter.GetWorker() && woodcutter.GetWorker()->GetState() == nofBuildingWorker::State::Work);
+    saveAndLoad();
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noTree>(lindenPt));
+    BOOST_TEST(world.GetSpecObj<noTree>(lindenPt)->GetSpecies() == LINDEN);
+    RTTR_EXEC_TILL(30000, countInHQ(LINDEN_LOG) == 1u);
+    RTTR_EXEC_TILL(3000, countInHQ(LINDEN_SAPLING) == 1u);
+    BOOST_TEST(countInHQ(BIRCH_BARK) == 1u);
+    // Eine Kiefer (ohne eigenes Holz): das Produkt des Holzfällers
+    const MapPoint pinePt = world.MakeMapPoint(bldPos + Position(-1, 3));
+    placeTree(pinePt, 0);
+    RTTR_EXEC_TILL(30000, countInHQ(GoodType::Wood) == numWood + 1u);
+    RTTR_SKIP_GFS(2000);
+    BOOST_TEST(countInHQ(BIRCH_LOG) == 1u);
+    BOOST_TEST(countInHQ(LINDEN_LOG) == 1u);
+    BOOST_TEST(countInHQ(BIRCH_SAPLING) == 1u);
+    BOOST_TEST(countInHQ(LINDEN_SAPLING) == 1u);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noTree>(pineapplePt));
+}
+
+BOOST_FIXTURE_TEST_CASE(ForesterPlantsTheSpeciesOfTheSapling, TreeWorldFixture)
+{
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
+    hq().AddToInventory(GoodCounts::make(LINDEN_SAPLING, 1), true);
+    const unsigned numLinden = countTrees(LINDEN);
+    const unsigned numBirches = countTrees(BIRCH);
+    placeConnectedBuilding(BuildingType::Forester);
+    RTTR_EXEC_TILL(20000, countTrees(LINDEN) == numLinden + 1u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory().goods[LINDEN_SAPLING] == 0u);
+    // Ohne Setzling pflanzt er nicht. Der nächste ist eine Birke; gespeichert und geladen, während er sie pflanzt
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(countTrees(LINDEN) == numLinden + 1u);
+    BOOST_TEST(countTrees(BIRCH) == numBirches);
+    hq().AddToInventory(GoodCounts::make(BIRCH_SAPLING, 1), true);
+    RTTR_EXEC_TILL(10000, world.GetPlayer(0).GetInventory().goods[BIRCH_SAPLING] == 0u);
+    saveAndLoad();
+    RTTR_EXEC_TILL(20000, countTrees(BIRCH) == numBirches + 1u);
+    BOOST_TEST(countTrees(LINDEN) == numLinden + 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AIKnowsTheWoodOfAllSpecies, TreeWorldFixture)
+{
+    // Das Rezept des Holzfällers hat das Holz jeder Art, die er fällt, als Produkt (gleich viele Arbeitsschritte)
+    const civai::EconomyGraph graph(world);
+    const civai::Recipe* woodcutter = nullptr;
+    for(const civai::Recipe& recipe : graph.GetRecipes())
+    {
+        if(recipe.building == BuildingType::Woodcutter)
+            woodcutter = &recipe;
+    }
+    BOOST_TEST_REQUIRE(woodcutter);
+    BOOST_TEST(woodcutter->outputs.size() == 3u);
+    BOOST_TEST(helpers::contains(woodcutter->outputs, GoodType::Wood));
+    BOOST_TEST(helpers::contains(woodcutter->outputs, BIRCH_LOG));
+    BOOST_TEST(helpers::contains(woodcutter->outputs, LINDEN_LOG));
+    BOOST_TEST_REQUIRE(woodcutter->outputSteps.size() == 3u);
+    BOOST_TEST(woodcutter->outputSteps[1] == woodcutter->outputSteps[0]);
+    BOOST_TEST(helpers::contains(woodcutter->byproducts, BIRCH_SAPLING));
+    BOOST_TEST(
+      helpers::contains(graph.GetProducers(LINDEN_LOG), static_cast<unsigned>(woodcutter - graph.GetRecipes().data())));
+}
+
+namespace {
+struct NoWorldCreator
+{
+    explicit NoWorldCreator(const MapExtent&) {}
+    bool operator()(GameWorldBase&) { return true; }
+};
+using UninitializedWorldFixture = WorldFixture<NoWorldCreator, 2>;
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(GeneratedMapHasTheNewSpecies, UninitializedWorldFixture)
+{
+    using namespace rttr::mapGenerator;
+    WorldDescription treesDesc;
+    BOOST_TEST_REQUIRE(loadLua(treesLua, treesDesc));
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    world.SetTechTree(std::make_unique<civ::TechTree>(treesDesc));
+
+    WorldDescription worldDesc;
+    loadGameData(worldDesc);
+    // Alle Zonen: nur Linden
+    for(MapZoneDesc& zone : worldDesc.mapGen.zones)
+    {
+        for(MapZonePackageDesc& package : zone.packages)
+            package.trees = {{"Linden", 1}};
+    }
+    MapSettings settings;
+    settings.size = MapExtent(64, 64);
+    settings.numPlayers = 2;
+    RandomUtility rnd(3);
+    libsiedler2::Archiv archive;
+    {
+        const Map map =
+          GenerateRandomMap(rnd, worldDesc, settings, {{"Shrub", 4, false, false}, {"Linden", 1, false, true}});
+        unsigned numLinden = 0;
+        RTTR_FOREACH_PT(MapPoint, map.size)
+        {
+            if(map.objectTypes[pt] == civ::CUSTOM_TREE_MAP_TYPE)
+            {
+                BOOST_TEST_REQUIRE(map.objectInfos[pt] == 0u);
+                ++numLinden;
+            }
+            BOOST_TEST_REQUIRE(!(map.objectTypes[pt] >= 0xC4 && map.objectTypes[pt] <= 0xC6));
+        }
+        BOOST_TEST(numLinden > 50u);
+        archive = map.CreateArchiv();
+    }
+    MapLoader loader(world);
+    BOOST_TEST_REQUIRE(
+      loader.Load(*static_cast<const libsiedler2::ArchivItem_Map*>(archive[0]), Exploration::Disabled));
+    unsigned numTrees = 0;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(const auto* tree = world.GetSpecObj<noTree>(pt))
+        {
+            BOOST_TEST_REQUIRE(tree->GetSpecies() == LINDEN);
+            BOOST_TEST_REQUIRE(tree->IsFullyGrown());
+            ++numTrees;
+        }
+    }
+    BOOST_TEST(numTrees > 50u);
+
+    // Ohne die Daten des Zivilisationsmodus kennt der Generator die Linde nicht: keine Bäume, eine Meldung im Log
+    rttr::test::LogAccessor logAcc;
+    const Map withoutCiv = GenerateRandomMap(rnd, worldDesc, settings, {{"Shrub", 4, false, false}});
+    RTTR_REQUIRE_LOG_CONTAINS("unknown tree species 'Linden'", false);
+    BOOST_TEST(helpers::count_if(
+                 withoutCiv.objectTypes,
+                 [](uint8_t type) { return type == civ::CUSTOM_TREE_MAP_TYPE || (type >= 0xC4 && type <= 0xC6); })
+               == 0);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

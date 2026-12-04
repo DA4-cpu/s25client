@@ -19,9 +19,9 @@ Felder von rttr:AddTechnology{...}:
   cost        Warenkosten, z.B. { Boards = 4, Cobblestones = 2 }. Bezeichner der Waren (keine Tag-Abfrage): die
               neuen Waren aus wares.lua und die eingebauten:
               Beer IronTongs IronHammer IronAxe IronSaw IronPickAxe IronShovel IronCrucible RodAndLine IronScythe
-              Water IronCleaver Rollingpin Bow Boat IronSword Iron Flour Fish Bread IronShield Wood Boards
+              Water IronCleaver Rollingpin Bow Boat IronSword Iron Flour Fish Bread IronShield PineLog Boards
               Cobblestones Grain Coins Gold IronOre Coal Meat Ham Grapes Wine Skins Leather LeatherArmor
-              (wares.lua benennt mit rttr:SetWare Stones, Sword, Shield, Armor und die Eisenwerkzeuge um)
+              (wares.lua benennt mit rttr:SetWare Wood, Stones, Sword, Shield, Armor und die Eisenwerkzeuge um)
   time        Mindestdauer in Sekunden ab Forschungsbeginn
   unlocks     { buildings = {...} } Bezeichner wie im Enum BuildingType:
               Barracks Guardhouse Watchtower Fortress LookoutTower Catapult Woodcutter Forester Quarry Fishery

@@ -48,6 +48,8 @@ private:
     [[noreturn]] void SetWarehouseCapacity(const kaguya::LuaTable& data);
     void AddMapObject(const kaguya::LuaTable& data);
     void AddOre(const kaguya::LuaTable& data);
+    void AddTree(const kaguya::LuaTable& data);
+    void SetTree(const kaguya::LuaTable& data);
     void AddByproduct(const kaguya::LuaTable& data);
     void SetKnowledgeDistribution(const kaguya::LuaTable& data);
     void AddToolMaterial(const kaguya::LuaTable& data);

@@ -28,7 +28,8 @@ bool isEnabled(const GameWorldBase& world)
     return world.GetGGS().isEnabled(AddonId::CIVILIZATION);
 }
 
-std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product)
+std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product,
+                                    const std::optional<unsigned> felledTree)
 {
     std::vector<GoodType> result;
     if(!isEnabled(world))
@@ -36,7 +37,7 @@ std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerI
     const PlayerResearch& research = world.GetPlayer(playerId).GetResearch();
     for(const Byproduct& byproduct : world.GetTechTree().GetByproducts(bld))
     {
-        if(!byproduct.AppliesTo(product))
+        if(!byproduct.AppliesTo(product, felledTree))
             continue;
         if(byproduct.technology && !research.IsResearched(*byproduct.technology))
             continue;

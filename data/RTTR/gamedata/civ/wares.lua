@@ -55,7 +55,10 @@ ist die Summe der Stabilität aller verwendeten Materialien: D = 30, S = 160. Di
 Baumaterial hat diese Eigenschaften bspw. hat Rope keine Eigenschaften. Dieses Baumaterial zählt dann einfach nicht zur Rechnung dazu
 ]]
 
-rttr:SetWare{ Wood = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
+-- Das eingebaute Holz ist das Holz der Kiefer (Pine). Das Holz der anderen Baumarten steht unten bei "Holz und
+-- Setzlinge der Baumarten". Alle Hölzer tragen den Tag Wood: Gebäude mit dem Eingang "Wood" (z.B. das Sägewerk) und
+-- Baukosten mit "Wood" nehmen jedes Holz.
+rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Fish = { kind = { "Ingredient", "Food" } } }
@@ -188,8 +191,8 @@ rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMateri
 rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", transport = "Grain"}
-rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", look = "Grain", transport = "Grain"} -- soll als nebenprodukt des Holzfällers anfallen, aber nur wenn er gerade eine Linde gefällt hat
-rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", look = "Wood", transport = "Wood"} -- soll als nebenprodukt des Holzfällers anfallen, aber nur wenn er gerade eine Birke gefällt hat
+rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
+rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
 
 
 rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- soll von Bäumen mit Bienenstöcken gesammelt werden. Bäume haben eine gewisse Wahrscheinlichkeit mit einem Bienenstock zu spawnen. Allerdings unterliegen Bienenstöcken auch klimatischen Bedingungen und können nicht überall spawnen. Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
@@ -209,8 +212,8 @@ rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "St
 
 
 -- Klebstoffe
-rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- Resin soll von Fichten, Pinien und Kiefern gesammelt werden. Die Bäume selbst sollen mit der Zeit Harz bilden was man sammelen kann. Wie setzt man einen Workshop um, der nur das Harz dieser Bäume sammelt, aber nicht die Bäume fällt. Außerdem soll der Holzfäller auch die Holzart an seine Fahne legen, die er auch gefällt hat. 
-rttr:AddWare{ name = "Pitch", title = "Pitch", kind ="adhesive", look = "Coal", transport = "Coal"} -- wird aus BirchBast und Firewood hergestellt
+rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- Resin soll von Fichten, Pinien und Kiefern gesammelt werden. Die Bäume selbst sollen mit der Zeit Harz bilden was man sammelen kann. Wie setzt man einen Workshop um, der nur das Harz dieser Bäume sammelt, aber nicht die Bäume fällt.
+rttr:AddWare{ name = "Pitch", title = "Pitch", kind ="adhesive", look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
 rttr:AddWare{ name = "Tar", title = "Tar", kind ="adhesive", look = "Coal", transport = "Coal"}
 rttr:AddWare{ name = "Bitumen", title = "Bitumen", kind ="adhesive", look = "Coal", transport = "Coal"}
 
@@ -223,3 +226,25 @@ rttr:AddWare{ name = "Adobe", title = "Adobe", kind = "BasicBuildingMaterial", l
 rttr:AddWare{ name = "LoamBrick", title = "LoamBrick", kind = { "Stones", "BasicRoofMaterial" }, look = "Leather", transport = "Stones" }
 
 -- Mörtel bzw. römischen Beton hinzufügen. Basierend auf Bindemittel wie Kalk oder Gips
+
+-- Holz und Setzlinge der Baumarten (rttr:SetTree und rttr:AddTree in mapobjects.lua).
+-- Der Holzfäller bringt das Holz der Art, die er gefällt hat, und den Setzling der Art als Nebenprodukt
+-- (byproducts.lua). Der Förster pflanzt die Art des Setzlings, den er verbraucht (workshops.lua, inputs).
+-- Hartholz (Hardwood): Laubbäume, Weichholz (Softwood): Nadelbäume. Palmen haben kein Holz im engeren Sinn, nur Wood.
+rttr:AddWare{ name = "BirchLog", title = "BirchLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "OakLog", title = "OakLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "PalmLog", title = "PalmLog", kind = { "Wood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "CypressLog", title = "CypressLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "CherryLog", title = "CherryLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "FirLog", title = "FirLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "LindenLog", title = "LindenLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+
+rttr:AddWare{ name = "PineSapling", title = "PineSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BirchSapling", title = "BirchSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "OakSapling", title = "OakSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "Palm1Sapling", title = "Palm1Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "Palm2Sapling", title = "Palm2Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CypressSapling", title = "CypressSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CherrySapling", title = "CherrySapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "FirSapling", title = "FirSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "LindenSapling", title = "LindenSapling", kind = "Sapling", look = "Grain", transport = "Grain" }

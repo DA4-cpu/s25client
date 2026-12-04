@@ -6,6 +6,7 @@
 
 #include "figures/noFigure.h"
 #include "gameTypes/GoodTypes.h"
+#include <optional>
 #include <vector>
 
 class nobUsual;
@@ -135,6 +136,8 @@ protected:
     virtual void WorkAborted();
     /// Arbeitsplatz wurde erreicht
     virtual void WorkplaceReached();
+    /// Baumart, die der Arbeiter für das jetzige Produkt gefällt hat (Holzfäller), für Nebenprodukte mit tree
+    virtual std::optional<unsigned> GetFelledTree() const { return std::nullopt; }
 
     /// Draws the figure while returning home / entering the building (often carrying wares)
     virtual void DrawWalkingWithWare(DrawPoint drawPt);

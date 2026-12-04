@@ -11,6 +11,7 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
+#include "civ/Content.h"
 #include "network/GameClient.h"
 #include "noAnimal.h"
 #include "noDisappearingMapEnvObject.h"
@@ -18,9 +19,25 @@
 #include "ogl/glSmartBitmap.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
+#include <algorithm>
 #include <array>
 
 unsigned short noTree::DRAW_COUNTER = 0;
+
+namespace {
+/// Eingebaute Art, deren Bilder die Baumart nutzt (neue Arten aus rttr:AddTree: ihr look)
+unsigned getTreeLook(const unsigned species)
+{
+    const civ::TreeSpecies* desc = civ::getActiveContent().GetTreeSpecies(species);
+    return desc ? desc->look : std::min(species, civ::NUM_BUILTIN_TREE_SPECIES - 1u);
+}
+/// Einfärbung der Bilder der Baumart (0xRRGGBB)
+unsigned getTreeTint(const unsigned species)
+{
+    const civ::TreeSpecies* desc = civ::getActiveContent().GetTreeSpecies(species);
+    return desc ? desc->tint : 0xFFFFFFu;
+}
+} // namespace
 
 noTree::noTree(const MapPoint pos, const unsigned char type, const unsigned char size)
     : noCoordBase(NodalObjectType::Tree, pos), type(type), size(size), event(nullptr), produce_animal_event(nullptr)
@@ -33,9 +50,10 @@ noTree::noTree(const MapPoint pos, const unsigned char type, const unsigned char
     } else
         state = State::Nothing;
 
-    // Every nth tree produces animals, but no palm and pineapple trees
+    // Every nth tree produces animals, but no palm and pineapple trees (neue Arten wie die Art ihrer Bilder)
     const std::array<unsigned, 6> TREESPERANIMALSPAWN = {20, 13, 10, 6, 4, 2};
-    produce_animals = (type < 3 || type > 5)
+    const unsigned look = getTreeLook(type);
+    produce_animals = (look < 3 || look > 5)
                       && (RANDOM_RAND(TREESPERANIMALSPAWN[world->GetGGS().getSelection(AddonId::MORE_ANIMALS)]) == 0);
 
     // Falls das der Fall ist, dann wollen wir doch gleich mal eins produzieren
@@ -68,8 +86,16 @@ noTree::noTree(SerializedGameData& sgd, const unsigned obj_id)
       event(sgd.PopEvent()), produce_animal_event(sgd.PopEvent()), produce_animals(sgd.PopBool())
 {}
 
+bool noTree::ProducesWood() const
+{
+    return civ::getActiveContent().IsFellable(type);
+}
+
 void noTree::Draw(DrawPoint drawPt)
 {
+    // Neue Baumarten (rttr:AddTree): die Bilder einer eingebauten Art, eingefärbt
+    const unsigned look = getTreeLook(type);
+    const unsigned tint = getTreeTint(type);
     switch(state)
     {
         case State::Nothing:
@@ -77,9 +103,9 @@ void noTree::Draw(DrawPoint drawPt)
         {
             // Wenn er ausgewachsen ist, dann animiert zeichnen
             LOADER
-              .tree_cache[type]
+              .tree_cache[look]
                          [GAMECLIENT.GetGlobalAnimation(8, 7 - GetX() % 2, 3 + GetY() % 3, GetX() * GetY() * 10 * type)]
-              .draw(drawPt);
+              .draw(drawPt, 0xFF000000u | tint);
 
             // je mehr Bäume gezeichnet, desto mehr Vogelgezwitscher
             ++DRAW_COUNTER;
@@ -88,7 +114,7 @@ void noTree::Draw(DrawPoint drawPt)
         case State::GrowingWait:
         {
             // normal zeichnen, wächst nicht
-            LOADER.tree_cache[type][8 + size].draw(drawPt);
+            LOADER.tree_cache[look][8 + size].draw(drawPt, 0xFF000000u | tint);
         }
         break;
         case State::GrowingGrow:
@@ -96,14 +122,14 @@ void noTree::Draw(DrawPoint drawPt)
             // alten Baum ausblenden
             unsigned transparency = (GAMECLIENT.Interpolate(0xFF, event)) << 24;
 
-            LOADER.tree_cache[type][8 + size].draw(drawPt, 0xFFFFFFFF - transparency);
+            LOADER.tree_cache[look][8 + size].draw(drawPt, (0xFF000000u - transparency) | tint);
 
             if(size == 2)
             {
-                LOADER.tree_cache[type][0].draw(drawPt, transparency | 0xFFFFFF);
+                LOADER.tree_cache[look][0].draw(drawPt, transparency | tint);
             } else
             {
-                LOADER.tree_cache[type][8 + size + 1].draw(drawPt, transparency | 0xFFFFFF);
+                LOADER.tree_cache[look][8 + size + 1].draw(drawPt, transparency | tint);
             }
         }
         break;
@@ -119,12 +145,12 @@ void noTree::Draw(DrawPoint drawPt)
             else
                 i = 2;
 
-            LOADER.tree_cache[type][11 + i].draw(drawPt);
+            LOADER.tree_cache[look][11 + i].draw(drawPt, 0xFF000000u | tint);
         }
         break;
         case State::FallingFallen:
         {
-            LOADER.tree_cache[type][14].draw(drawPt);
+            LOADER.tree_cache[look][14].draw(drawPt, 0xFF000000u | tint);
         }
         break;
     }

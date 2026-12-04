@@ -103,7 +103,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                  rttr:SetBuilding{ name = "Fishery", ..., collect = false, inputs = { "Water" }, outputs = { "Fish" } }
     collect    Arbeitsweise des Originals bei Holzfäller (Woodcutter), Steinbruch (Quarry), Fischer (Fishery), Jäger
                (Hunter): collect = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter seine Bäume,
-               Steine, Fische bzw. Tiere sucht.
+               Steine, Fische bzw. Tiere sucht. Der Holzfäller fällt alle Baumarten mit Holz und bringt das Holz der
+               gefällten Art (mapobjects.lua, Bäume); sein Produkt aus outputs bringt er nur bei Arten ohne Holz.
     plant      Arbeitsweise des Originals bei Förster (Forester), Bauernhof (Farm), Weinberg (Vineyard), Köhler
                (Charburner): plant = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter pflanzt (Köhler:
                Meiler anlegt) und erntet.
@@ -119,7 +120,9 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                heißt: keine Eingänge. Jeder Arbeitsschritt braucht von jedem Eingang seine Menge (amount, mit dem
                inputRatio der Werkzeuge), auch in den Minen. Wann verbraucht wird:
                  Arbeiter im Gebäude (Sägewerk, Minen, Brunnen ...): beim Beginn der Arbeit im Gebäude.
-                 Förster, Bauernhof, Weinberg: bei jedem Pflanzen (Ernten braucht nichts).
+                 Förster, Bauernhof, Weinberg: bei jedem Pflanzen (Ernten braucht nichts). Ist unter den Waren, die
+                 der Förster verbraucht, ein Setzling (sapling in mapobjects.lua, Bäume), pflanzt er dessen Baumart,
+                 sonst eine zufällige Art der Landschaft wie im Original.
                  Köhler: bei jedem Gang, der einen Meiler anlegt oder weiter aufschichtet (im Original abwechselnd mit
                  Holz und mit Getreide; jeder dieser Gänge verbraucht alle Eingänge einmal), nicht beim Abdecken und
                  beim Ernten der Kohle. Die Stufen des Meilers bleiben, wie sie sind.
@@ -475,7 +478,8 @@ rttr:SetBuilding{
     look = "Woodcutter",
     worker = { title = "Woodchopper", look = "Woodcutter" },
     collect = { radius = 6 },
-    outputs = { "Wood" },
+    -- Er bringt das Holz der gefällten Baumart (mapobjects.lua, Bäume), PineLog nur bei Arten ohne eigenes Holz
+    outputs = { "PineLog" },
     outputRatio = 1,
     tools = { baseSpeed = 25, tools = { "Axe" } },
     workTime = 148,
@@ -492,6 +496,8 @@ rttr:SetBuilding{
     look = "Forester",
     worker = { title = "Tree planter", look = "Forester" },
     plant = { radius = 6 },
+    -- Jedes Pflanzen verbraucht einen Setzling, er pflanzt dessen Baumart (mapobjects.lua, Bäume)
+    inputs = { "Sapling" },
     tools = { baseSpeed = 25, tools = { "Shovel" } },
     workTime = 66,
     waitTime = 704,
@@ -1583,6 +1589,20 @@ rttr:AddWorkshop{
     tools = { baseSpeed = 0, tools = { "Axe" } },
     workTime = 800,
     knowledge = { LWP = 1, IWP = 1 },
+}
+
+rttr:AddWorkshop{
+    name = "PitchBoiler",
+    title = "PitchBoiler",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
+    look = "Ironsmelter",
+    worker = { title = "PitchBoiler", look = "IronFounder" },
+    inputs = { "BirchBark", "Firewood" },
+    outputs = { "Pitch" },
+    outputRatio = 1,
+    workTime = 1000,
+    knowledge = { IWP = 2 },
 }
 
 rttr:AddWorkshop{

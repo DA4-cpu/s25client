@@ -388,6 +388,21 @@ void MapLoader::PlaceObjects(const libsiedler2::ArchivItem_Map& map)
             }
             break;
 
+            // Bäume der Arten aus rttr:AddTree (Zivilisationsmodus), siehe civ/MapCodes.h
+            case civ::CUSTOM_TREE_MAP_TYPE:
+            {
+                // Ohne den Zivilisationsmodus gibt es sie nicht
+                if(civ::isEnabled(world_))
+                {
+                    const unsigned species = civ::NUM_BUILTIN_TREE_SPECIES + lc;
+                    if(world_.GetTechTree().GetContent().GetTreeSpecies(species))
+                        obj = new noTree(pt, static_cast<unsigned char>(species), 3);
+                    else
+                        LOG.write(_("Unknown tree species at %1%: (0x%2$x)\n")) % pt % unsigned(lc);
+                }
+            }
+            break;
+
             // Sonstiges Naturzeug ohne Funktion, nur zur Dekoration
             case 0xC8:
             case 0xC9: // Note: 0xC9 is actually a bug and should be 0xC8. But the random map generator produced that...

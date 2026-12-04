@@ -30,6 +30,7 @@
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noGranite.h"
+#include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/GoodConsts.h"
@@ -197,7 +198,12 @@ namespace {
     {
         switch(source.kind)
         {
-            case SourceKind::Trees: return world.GetNO(pt)->GetType() == NodalObjectType::Tree ? 1u : 0u;
+            case SourceKind::Trees:
+            {
+                // Nur Bäume, die der Holzfäller fällt (nicht die Ananas ohne eigenes Holz)
+                const auto* tree = world.GetSpecObj<noTree>(pt);
+                return tree && tree->ProducesWood() ? 1u : 0u;
+            }
             case SourceKind::StonePiles:
             {
                 const auto* granite = world.GetSpecObj<noGranite>(pt);

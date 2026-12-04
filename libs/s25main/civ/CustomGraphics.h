@@ -151,7 +151,8 @@ private:
     void loadWare(Loader& loader, glTexturePacker* stp, GoodType good, const std::string& name, GoodType look);
     void loadBuilding(Loader& loader, glTexturePacker* stp, BuildingType bld, const std::string& name,
                       BuildingType look, Job lookJob, bool plants);
-    void loadMapObject(Loader& loader, glTexturePacker* stp, unsigned objIdx, const CustomMapObject& obj);
+    void loadMapObject(Loader& loader, glTexturePacker* stp, const Content& content, unsigned objIdx,
+                       const CustomMapObject& obj);
     void loadOre(Loader& loader, unsigned oreIdx, const CustomOre& ore);
     /// Own animation frames <name>_0, _1, ... as long as they exist and templates of the placeholder animation
     std::vector<glArchivItem_Bitmap_Player*> loadAnimation(Loader& loader, const Folder& folder,

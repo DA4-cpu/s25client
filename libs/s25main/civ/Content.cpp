@@ -272,6 +272,7 @@ Content::Content()
             costs_[bld] = makeBuiltinCost(bld);
     }
     initBuiltinBuildings();
+    initBuiltinTrees();
     initMilitary();
 }
 
@@ -341,18 +342,32 @@ Content::Content(const WorldDescription& desc) : Content()
         }
     }
 
+    // Baumarten (vor den Kartenobjekten: sie können wie Bäume aussehen)
+    applyTrees(desc);
+
     // Map objects
     if(desc.mapObjects.size() > MAX_CUSTOM_MAP_OBJECTS)
         throw GameDataError("At most " + std::to_string(MAX_CUSTOM_MAP_OBJECTS) + " map objects can be defined");
     for(const MapObjectDesc& objDesc : desc.mapObjects)
     {
-        if(FindMapObject(objDesc.name))
-            throw GameDataError("Map object '" + objDesc.name + "' is defined twice");
+        if(FindMapObject(objDesc.name) || FindTreeSpecies(objDesc.name))
+            throw GameDataError("Map object '" + objDesc.name
+                                + "' is defined twice (or is the name of a tree species)");
         CustomMapObject obj;
         obj.name = objDesc.name;
         obj.title = objDesc.title;
         obj.sizes = std::min(objDesc.sizes, MAX_MAP_OBJECT_SIZES);
-        obj.lookGranite = objDesc.look == "Granite2" ? 1u : 0u;
+        if(objDesc.look == "Granite1" || objDesc.look == "Granite2")
+            obj.lookGranite = objDesc.look == "Granite2" ? 1u : 0u;
+        else if(const auto tree = FindTreeSpecies(objDesc.look))
+            obj.lookTree = static_cast<int>(*tree);
+        else
+        {
+            throw GameDataError("Map object '" + objDesc.name + "': look must be \"Granite1\", \"Granite2\" or a tree "
+                                + "species (Pine, Birch, Oak, Palm1, Palm2, Pineapple, Cypress, Cherry, Fir or one of "
+                                  "rttr:AddTree), not '"
+                                + objDesc.look + "'");
+        }
         obj.tint = objDesc.tint;
         obj.growGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(objDesc.growTime)));
         if(objDesc.growTime > 0 && obj.growGFs == 0)
@@ -1622,6 +1637,114 @@ std::optional<ResourceType> Content::FindOre(const std::string& identifier) cons
     return std::nullopt;
 }
 
+void Content::initBuiltinTrees()
+{
+    trees_.clear();
+    const std::vector<std::string>& names = getMapGenTreeNames();
+    for(unsigned i = 0; i < NUM_BUILTIN_TREE_SPECIES; ++i)
+    {
+        TreeSpecies species;
+        species.name = species.title = names[i];
+        species.look = i;
+        // Die Ananas liefert im Original kein Holz
+        species.fellable = species.name != "Pineapple";
+        trees_.push_back(species);
+    }
+}
+
+GoodType Content::resolveTreeWare(const TagQuery& query, const std::string& context) const
+{
+    if(query.empty())
+        return GoodType::Nothing;
+    const std::vector<GoodType> wares = FindWares(query);
+    if(wares.size() != 1u)
+        throw GameDataError(context + " must match exactly 1 ware, but matches " + std::to_string(wares.size()));
+    return wares.front();
+}
+
+void Content::applyTrees(const WorldDescription& desc)
+{
+    for(const auto& entry : desc.builtinTrees)
+    {
+        const std::string context = "Tree species '" + entry.first + "' (rttr:SetTree)";
+        const auto idx = FindTreeSpecies(entry.first);
+        if(!idx || *idx >= NUM_BUILTIN_TREE_SPECIES)
+        {
+            throw GameDataError(context
+                                + ": not a built-in tree species (Pine, Birch, Oak, Palm1, Palm2, Pineapple, Cypress, "
+                                  "Cherry, Fir; new ones with rttr:AddTree)");
+        }
+        TreeSpecies& species = trees_[*idx];
+        if(entry.second.title)
+            species.title = *entry.second.title;
+        species.wood = resolveTreeWare(entry.second.wood, context + ", wood");
+        species.sapling = resolveTreeWare(entry.second.sapling, context + ", sapling");
+        // Mit eigenem Holz ist jede Art fällbar (auch die Ananas)
+        if(species.wood != GoodType::Nothing)
+            species.fellable = true;
+    }
+    if(NUM_BUILTIN_TREE_SPECIES + desc.trees.size() > MAX_TREE_SPECIES)
+    {
+        throw GameDataError("At most " + std::to_string(MAX_TREE_SPECIES - NUM_BUILTIN_TREE_SPECIES)
+                            + " tree species can be defined with rttr:AddTree");
+    }
+    for(const TreeDesc& treeDesc : desc.trees)
+    {
+        const std::string context = "Tree species '" + treeDesc.name + "' (rttr:AddTree)";
+        if(FindTreeSpecies(treeDesc.name) || FindMapObject(treeDesc.name))
+            throw GameDataError(context + " is defined twice (or is the name of a map object)");
+        const auto look = FindTreeSpecies(treeDesc.look);
+        if(!look || *look >= NUM_BUILTIN_TREE_SPECIES)
+        {
+            throw GameDataError(context + ": look must be a built-in tree species (Pine, Birch, Oak, Palm1, Palm2, "
+                                + "Pineapple, Cypress, Cherry, Fir), not '" + treeDesc.look + "'");
+        }
+        TreeSpecies species;
+        species.name = treeDesc.name;
+        species.title = treeDesc.title;
+        species.look = *look;
+        species.tint = treeDesc.tint;
+        species.wood = resolveTreeWare(treeDesc.wood, context + ", wood");
+        species.sapling = resolveTreeWare(treeDesc.sapling, context + ", sapling");
+        trees_.push_back(species);
+    }
+    // Ein Setzling gehört zu genau einer Art (der Förster muss wissen, was er pflanzt)
+    for(unsigned i = 0; i < trees_.size(); ++i)
+    {
+        for(unsigned j = i + 1; j < trees_.size(); ++j)
+        {
+            if(trees_[i].sapling != GoodType::Nothing && trees_[i].sapling == trees_[j].sapling)
+            {
+                throw GameDataError("Tree species '" + trees_[j].name + "': the sapling '"
+                                    + getIdentifierOf(trees_[j].sapling) + "' is already the sapling of '"
+                                    + trees_[i].name + "'");
+            }
+        }
+    }
+}
+
+std::optional<unsigned> Content::FindTreeSpecies(const std::string& identifier) const
+{
+    for(unsigned i = 0; i < trees_.size(); ++i)
+    {
+        if(trees_[i].name == identifier)
+            return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<unsigned> Content::GetTreeOfSapling(const GoodType sapling) const
+{
+    if(sapling == GoodType::Nothing)
+        return std::nullopt;
+    for(unsigned i = 0; i < trees_.size(); ++i)
+    {
+        if(trees_[i].sapling == sapling)
+            return i;
+    }
+    return std::nullopt;
+}
+
 std::vector<std::string> Content::GetSignature() const
 {
     std::vector<std::string> result;
@@ -1633,14 +1756,21 @@ std::vector<std::string> Content::GetSignature() const
         result.push_back("O:" + obj.name);
     for(const CustomOre& ore : ores_)
         result.push_back("R:" + ore.name);
+    for(unsigned i = NUM_BUILTIN_TREE_SPECIES; i < trees_.size(); ++i)
+        result.push_back("T:" + trees_[i].name);
     return result;
 }
 
 bool Content::IsCompatibleTo(const std::vector<std::string>& savedSignature) const
 {
-    std::vector<std::string> savedWares, savedBuildings, savedObjects, savedOres;
+    std::vector<std::string> savedWares, savedBuildings, savedObjects, savedOres, savedTrees;
     for(const std::string& entry : savedSignature)
     {
+        if(entry.compare(0, 2, "T:") == 0)
+        {
+            savedTrees.push_back(entry.substr(2));
+            continue;
+        }
         if(entry.compare(0, 2, "W:") == 0)
             savedWares.push_back(entry.substr(2));
         else if(entry.compare(0, 2, "B:") == 0)
@@ -1653,8 +1783,14 @@ bool Content::IsCompatibleTo(const std::vector<std::string>& savedSignature) con
             return false;
     }
     if(savedWares.size() > wares_.size() || savedBuildings.size() > buildings_.size()
-       || savedObjects.size() > mapObjects_.size() || savedOres.size() > ores_.size())
+       || savedObjects.size() > mapObjects_.size() || savedOres.size() > ores_.size()
+       || NUM_BUILTIN_TREE_SPECIES + savedTrees.size() > trees_.size())
         return false;
+    for(unsigned i = 0; i < savedTrees.size(); ++i)
+    {
+        if(savedTrees[i] != trees_[NUM_BUILTIN_TREE_SPECIES + i].name)
+            return false;
+    }
     for(unsigned i = 0; i < savedOres.size(); ++i)
     {
         if(savedOres[i] != ores_[i].name)

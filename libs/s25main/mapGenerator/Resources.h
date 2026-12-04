@@ -36,8 +36,9 @@ double GetResourceAmount(const MapResourceDesc& resource, const MapSettings& set
 /// Package (plants and animals) of the zone of the node for its climate or nullptr if none matches
 const MapZonePackageDesc* GetZonePackage(const Map& map, const MapGenDesc& desc, const MapPoint& pt);
 
-/// Map object (rttr:AddMapObject) or ore (rttr:AddOre) of the civilization mode the generator can place, stored as
-/// described in civ/MapCodes.h. The index of an object/ore is its position among the entries of the same kind.
+/// Map object (rttr:AddMapObject), ore (rttr:AddOre) or tree species (rttr:AddTree) of the civilization mode the
+/// generator can place, stored as described in civ/MapCodes.h. The index of an object/ore/tree species is its position
+/// among the entries of the same kind.
 struct CustomMapObjectInfo
 {
     std::string name;
@@ -45,6 +46,8 @@ struct CustomMapObjectInfo
     unsigned sizes = 1;
     /// True: Ore in the mountains (placed together with coal, iron, gold and granite)
     bool isOre = false;
+    /// True: Baumart aus rttr:AddTree (in den Paketen der Zonen unter trees)
+    bool isTree = false;
 };
 
 /**

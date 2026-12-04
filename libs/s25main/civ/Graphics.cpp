@@ -35,6 +35,14 @@ unsigned getPlaceholderGraniteState(unsigned state, unsigned sizes)
     return std::min(graniteState, numGraniteSizes - 1);
 }
 
+unsigned getPlaceholderTreeImage(unsigned state, unsigned sizes)
+{
+    if(sizes <= 1u || state + 1u >= sizes)
+        return 0;
+    const unsigned numGrowthImages = 3;
+    return 8u + std::min(state * numGrowthImages / (sizes - 1u), numGrowthImages - 1u);
+}
+
 void drawMapObject(unsigned objIdx, unsigned state, DrawPoint drawPt, unsigned colorMod)
 {
     // Own graphics (assets/civ/<identifier>/Groesse<state>.png)
@@ -46,6 +54,17 @@ void drawMapObject(unsigned objIdx, unsigned state, DrawPoint drawPt, unsigned c
     const CustomMapObject* obj = getActiveContent().GetMapObject(objIdx);
     if(!obj)
         return;
+    // Platzhalter: ein Baum der Art (look = Baumart), eingefärbt
+    if(obj->lookTree >= 0)
+    {
+        const TreeSpecies* species = getActiveContent().GetTreeSpecies(static_cast<unsigned>(obj->lookTree));
+        const unsigned look = species ? species->look : 0u;
+        const unsigned tint =
+          multiplyColors(0xFF000000u | obj->tint, 0xFF000000u | (species ? species->tint : 0xFFFFFFu));
+        LOADER.tree_cache[look][getPlaceholderTreeImage(state, obj->sizes)].draw(drawPt,
+                                                                                 multiplyColors(tint, colorMod));
+        return;
+    }
     // Placeholder: granite pile of a similar size, tinted
     const auto type = obj->lookGranite == 1 ? GraniteType::Two : GraniteType::One;
     LOADER.granite_cache[type][getPlaceholderGraniteState(state, obj->sizes)].draw(
