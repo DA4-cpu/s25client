@@ -70,7 +70,8 @@ rttr:AddMapObject{ name = "Beehive", title = "Beehive", sizes = 3, look = "Grani
 --[[
 Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),
 Palm1 (Palme 1), Palm2 (Palme 2), Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne).
-Der Holzfäller fällt jeden ausgewachsenen Baum einer Art mit Holz (alle außer der Ananas, die Ananas nur mit wood) und
+Der Holzfäller fällt jeden ausgewachsenen Baum einer Art mit Holz (ohne Eintrag hier alle außer der Ananas, wie im
+Original; die Ananas fällt er, sobald sie wood hat, wie unten in rttr:SetTree) und
 bringt das Holz dieser Art an die Flagge. Hat die Art kein wood, bringt er das Produkt aus workshops.lua (outputs des
 Holzfällers). Nebenprodukte nur für bestimmte Baumarten: byproducts.lua (tree).
 Der Förster pflanzt die Art des Setzlings, den er für das Pflanzen verbraucht (seine inputs in workshops.lua). Ohne
@@ -106,6 +107,7 @@ rttr:SetTree{
     Oak = { wood = "OakLog", sapling = "OakSapling" },
     Palm1 = { wood = "PalmLog", sapling = "Palm1Sapling" },
     Palm2 = { wood = "PalmLog", sapling = "Palm2Sapling" },
+    Pineapple = { wood = "PineappleLog", sapling = "PineappleSapling" },
     Cypress = { wood = "CypressLog", sapling = "CypressSapling" },
     Cherry = { wood = "CherryLog", sapling = "CherrySapling" },
     Fir = { wood = "FirLog", sapling = "FirSapling" },

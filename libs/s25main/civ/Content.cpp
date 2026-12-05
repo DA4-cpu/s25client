@@ -374,7 +374,7 @@ Content::Content(const WorldDescription& desc) : Content()
             obj.growGFs = 1;
         obj.plantSize = objDesc.plantSize > 0 ? objDesc.plantSize : obj.sizes;
         obj.guest = objDesc.guest;
-        obj.refillGFs = std::max<unsigned>(1u, duration_to_gfs(std::chrono::seconds(objDesc.refill)));
+        obj.refillGFs = std::max(1u, static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(objDesc.refill))));
         if(!obj.guest)
             obj.refillGFs = 0;
         mapObjects_.push_back(obj);

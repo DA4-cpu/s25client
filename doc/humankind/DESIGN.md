@@ -2379,8 +2379,9 @@ Regeln:
   Abschnitt „Bäume“). `look` ist eine eingebaute Art, deren 15 Bilder die neue Art nutzt (eingefärbt mit `tint`),
   auch die Tiere richten sich danach.
 - `wood` und `sapling` sind Tag-Abfragen, die genau eine Ware treffen müssen. Ein Setzling gehört zu genau einer Art.
-- Holzfäller: fällt jeden ausgewachsenen Baum einer fällbaren Art (alle außer der Ananas; die Ananas nur mit eigenem
-  `wood`) und bringt das `wood` der gefällten Art. Ohne `wood` bringt er sein Produkt aus `outputs` (Daten: PineLog).
+- Holzfäller: fällt jeden ausgewachsenen Baum einer fällbaren Art und bringt das `wood` der gefällten Art. Fällbar sind
+  ohne Eintrag alle Arten außer der Ananas (wie im Original); mit eigenem `wood` auch die Ananas (F-18, in den Daten
+  so eingetragen). Ohne `wood` bringt er sein Produkt aus `outputs` (Daten: PineLog).
   Die gefällte Art merkt er sich (`nofWoodcutter::felledTree_`, gespeichert) für das Holz und die Nebenprodukte.
 - Nebenprodukte je Art: `rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = "Birch" }` (eine Art
   oder eine Liste). `per` reicht nicht, weil sich Arten ein Holz teilen können (Palm1 und Palm2 → PalmLog) und Arten ohne
@@ -2398,16 +2399,16 @@ Regeln:
   die neuen Arten über `LoadCivMapObjects` (`CustomMapObjectInfo::isTree`); unbekannte Namen in den Zonenpaketen
   überspringt er mit einer Meldung im Log (die Daten der Welt und des Zivilisationsmodus werden getrennt geladen).
 - KI: Das Rezept des Holzfällers hat das Holz jeder fällbaren Art als Produkt (gleich viele Arbeitsschritte wie sein
-  Produkt). Die Quelle „Bäume“ zählt nur fällbare Bäume (nicht die Ananas).
+  Produkt). Die Quelle „Bäume“ zählt nur fällbare Bäume (die Ananas nur, wenn sie `wood` hat).
 - Spielstände: Version 36 (Holzfäller und Förster speichern die Art), ältere werden nicht geladen.
 
 Daten (Vorschlag von Claude, F-36):
 - `Wood` heißt jetzt `PineLog` (Tags Wood, Softwood, BasicBuildingMaterial, BasicRoofMaterial). Neue Hölzer: BirchLog,
-  OakLog, CherryLog, LindenLog (Hardwood), CypressLog, FirLog (Softwood), PalmLog (für Palm1 und Palm2), alle mit Wood,
-  BasicBuildingMaterial und BasicRoofMaterial. Alles, was „Wood“ als Tag-Abfrage nennt (Sägewerk, Köhler, Baukosten,
-  FirewoodSplitter), nimmt jedes Holz.
+  OakLog, CherryLog, LindenLog (Hardwood), CypressLog, FirLog (Softwood), PalmLog (für Palm1 und Palm2), PineappleLog,
+  alle mit Wood, BasicBuildingMaterial und BasicRoofMaterial. Alles, was „Wood“ als Tag-Abfrage nennt (Sägewerk,
+  Köhler, Baukosten, FirewoodSplitter), nimmt jedes Holz.
 - Setzlinge (Tag Sapling): PineSapling, BirchSapling, OakSapling, Palm1Sapling, Palm2Sapling, CypressSapling,
-  CherrySapling, FirSapling, LindenSapling. Die Ananas hat weder Holz noch Setzling.
+  CherrySapling, FirSapling, LindenSapling, PineappleSapling. Die Ananas ist damit fällbar (F-18).
 - Neue Art Linden (Linde): Bilder der Eiche, eingefärbt 0xC8F0A0, in den gemäßigten Paketen von `mapgen.lua`.
 - Nebenprodukte des Holzfällers: der Setzling der gefällten Art, BirchBark bei der Birke, LindenBast bei der Linde.
 - Pech (F5): Werkstatt PitchBoiler, `inputs = { "BirchBark", "Firewood" }`, `outputs = { "Pitch" }`.
@@ -2466,7 +2467,8 @@ Regeln:
   Code prüfte es nicht).
 - KI: Ein Gast ist eine Quelle `SourceKind::MapObject` mit dem Index des Gastes; gezählt werden die Wirte, die ihn
   tragen (Menge = `sizes`). Bäume mit einem Gast, den der Holzfäller verschont, zählen nicht als Bäume
-  (`civai::isTreeForWoodcutter`); die Ananas zählt jetzt auch in der Gebietsübersicht nicht mehr.
+  (`civai::isTreeForWoodcutter`); Bäume ohne Holz (die Ananas ohne `wood`) zählen jetzt auch in der
+  Gebietsübersicht nicht mehr.
 - `noDeposit` hat jetzt eine Position (`noCoordBase`, Konstruktor `noDeposit(pos, objIdx, state)`,
   `CreatePlanted(pos, objIdx)`).
 - Spielstände: Version 37 (Gäste, Position der Kartenobjekte), ältere werden nicht geladen.

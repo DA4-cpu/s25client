@@ -4,6 +4,7 @@
 
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "RttrConfig.h"
 #include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
@@ -18,6 +19,7 @@
 #include "civ/TechTree.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
+#include "files.h"
 #include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
 #include "mapGenerator/RandomMap.h"
@@ -156,6 +158,35 @@ rttr:AddWare{ name = "PineappleLog", look = "Wood", transport = "Wood" }
 rttr:SetTree{ Pineapple = { wood = "PineappleLog" } })",
                                pineapple));
     BOOST_TEST(civ::Content(pineapple).IsFellable(PINEAPPLE));
+}
+
+BOOST_AUTO_TEST_CASE(ShippedTreeSpecies)
+{
+    // Die Daten des Spiels: Jede Baumart ist fällbar und hat eigenes Holz und einen Setzling, auch die Ananas (F-18).
+    // Der Holzfäller bringt den Setzling der gefällten Art
+    WorldDescription desc;
+    GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+    BOOST_TEST_REQUIRE(loader.Load());
+    const civ::TechTree techTree(desc);
+    const civ::Content& content = techTree.GetContent();
+    const auto& trees = content.GetTreeSpecies();
+    BOOST_TEST_REQUIRE(trees.size() == civ::NUM_BUILTIN_TREE_SPECIES + 1u);
+    BOOST_TEST(trees[LINDEN].name == "Linden");
+    const std::vector<std::string> woods = {"PineLog",      "BirchLog",   "OakLog",    "PalmLog", "PalmLog",
+                                            "PineappleLog", "CypressLog", "CherryLog", "FirLog",  "LindenLog"};
+    const auto& byproducts = techTree.GetByproducts(BuildingType::Woodcutter);
+    for(unsigned i = 0; i < trees.size(); ++i)
+    {
+        BOOST_TEST_INFO(trees[i].name);
+        BOOST_TEST(content.IsFellable(i));
+        BOOST_TEST_REQUIRE((trees[i].wood != GoodType::Nothing));
+        BOOST_TEST((content.FindWares({woods[i]}) == std::vector<GoodType>{trees[i].wood}));
+        BOOST_TEST_REQUIRE((trees[i].sapling != GoodType::Nothing));
+        BOOST_TEST((content.FindWares({trees[i].name + "Sapling"}) == std::vector<GoodType>{trees[i].sapling}));
+        BOOST_TEST(helpers::contains_if(byproducts, [&](const civ::Byproduct& byproduct) {
+            return byproduct.ware == trees[i].sapling && byproduct.trees == std::vector<unsigned>{i};
+        }));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(InvalidTreeSpecies)

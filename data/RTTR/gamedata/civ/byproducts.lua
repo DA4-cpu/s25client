@@ -46,6 +46,7 @@ rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch
 rttr:AddByproduct{ building = "Woodcutter", ware = "OakSapling", tree = "Oak" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "Palm1Sapling", tree = "Palm1" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "Palm2Sapling", tree = "Palm2" }
+rttr:AddByproduct{ building = "Woodcutter", ware = "PineappleSapling", tree = "Pineapple" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "CypressSapling", tree = "Cypress" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "CherrySapling", tree = "Cherry" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "FirSapling", tree = "Fir" }

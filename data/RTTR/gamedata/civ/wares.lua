@@ -230,10 +230,12 @@ rttr:AddWare{ name = "LoamBrick", title = "LoamBrick", kind = { "Stones", "Basic
 -- Holz und Setzlinge der Baumarten (rttr:SetTree und rttr:AddTree in mapobjects.lua).
 -- Der Holzfäller bringt das Holz der Art, die er gefällt hat, und den Setzling der Art als Nebenprodukt
 -- (byproducts.lua). Der Förster pflanzt die Art des Setzlings, den er verbraucht (workshops.lua, inputs).
--- Hartholz (Hardwood): Laubbäume, Weichholz (Softwood): Nadelbäume. Palmen haben kein Holz im engeren Sinn, nur Wood.
+-- Hartholz (Hardwood): Laubbäume, Weichholz (Softwood): Nadelbäume. Palmen und Ananas haben kein Holz im engeren Sinn,
+-- nur Wood.
 rttr:AddWare{ name = "BirchLog", title = "BirchLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "OakLog", title = "OakLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "PalmLog", title = "PalmLog", kind = { "Wood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "PineappleLog", title = "PineappleLog", kind = { "Wood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "CypressLog", title = "CypressLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "CherryLog", title = "CherryLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "FirLog", title = "FirLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
@@ -244,6 +246,7 @@ rttr:AddWare{ name = "BirchSapling", title = "BirchSapling", kind = "Sapling", l
 rttr:AddWare{ name = "OakSapling", title = "OakSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
 rttr:AddWare{ name = "Palm1Sapling", title = "Palm1Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
 rttr:AddWare{ name = "Palm2Sapling", title = "Palm2Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PineappleSapling", title = "PineappleSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
 rttr:AddWare{ name = "CypressSapling", title = "CypressSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
 rttr:AddWare{ name = "CherrySapling", title = "CherrySapling", kind = "Sapling", look = "Grain", transport = "Grain" }
 rttr:AddWare{ name = "FirSapling", title = "FirSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
