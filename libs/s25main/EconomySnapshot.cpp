@@ -149,7 +149,7 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             const unsigned have = building.GetNumWares(i);
             if(have != 0)
                 anyThere = true;
-            if(workDesc.useOneWareEach ? have < building.GetNumNeededForStep(i) : have == 0)
+            if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {
                 const auto& wares = workDesc.inputs[i].wares;
                 missing.insert(missing.end(), wares.begin(), wares.end());

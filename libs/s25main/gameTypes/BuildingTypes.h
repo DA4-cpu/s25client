@@ -65,6 +65,12 @@ struct InputSlot
     uint16_t amount = 100;
     /// How many wares it holds (in the building and on their way)
     uint8_t storage = 6;
+    /// Menge je Ware in Hundertsteln (gleiche Reihenfolge wie wares), aus amounts = { Wool = 0.5 } in Lua.
+    /// Leer: jede Ware verbraucht `amount`
+    std::vector<uint16_t> amounts = {};
+
+    /// Waren je Arbeitsschritt in Hundertsteln für die Ware mit diesem Index in wares (ohne Werkzeuge)
+    unsigned GetAmount(unsigned wareIdx) const { return amounts.empty() ? amount : amounts[wareIdx]; }
 };
 
 /// Describes the work the building does

@@ -15,9 +15,28 @@
 #include "gameData/BuildingProperties.h"
 #include "gameData/GameConsts.h"
 #include "gameData/JobConsts.h"
+#include <algorithm>
 #include <chrono>
 
 namespace civai {
+
+unsigned RecipeInput::AmountOf(const GoodType good) const
+{
+    if(wareAmounts.empty())
+        return amount;
+    const auto it = std::find(wares.begin(), wares.end(), good);
+    return it == wares.end() ? amount : wareAmounts[static_cast<unsigned>(it - wares.begin())];
+}
+
+unsigned RecipeInput::AverageAmount() const
+{
+    if(wareAmounts.empty())
+        return amount;
+    unsigned sum = 0;
+    for(const unsigned value : wareAmounts)
+        sum += value;
+    return sum / static_cast<unsigned>(wareAmounts.size());
+}
 
 namespace {
     /// The inputs of a building for the AI: one per input slot. Built-in mines (any of their inputs): one with all
@@ -34,7 +53,7 @@ namespace {
             return result;
         }
         for(const InputSlot& slot : workDesc.inputs)
-            result.push_back(RecipeInput{slot.wares, slot.amount});
+            result.push_back(RecipeInput{slot.wares, slot.amount, {slot.amounts.begin(), slot.amounts.end()}});
         return result;
     }
 

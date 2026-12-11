@@ -207,7 +207,7 @@ rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", tr
 
 -- Tierprodukte
 rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham"} 
-rttr:AddWare{ name = "Wool", title = "Wool", kind = {"Fiber"},  look = "Stones", transport = "Stones"} 
+rttr:AddWare{ name = "Wool", title = "Wool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
 rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "Stones"} -- soll vom Jäger als nebenprodukt anfallen, falls er einen Elefanten oder ein Nashorn erledigt. 
 
 

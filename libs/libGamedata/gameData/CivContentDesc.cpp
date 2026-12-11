@@ -329,6 +329,35 @@ InputDesc parseInput(const kaguya::LuaRef& value, const std::string& context)
         if(result.amount == 0)
             throw GameDataError(context + ": amount must be at least 0.01");
     }
+    // Menge je Tag: amounts = { Wool = 0.5 }. Jeder Schlüssel ist ein Tag, jeder Wert Waren je Arbeitsschritt wie
+    // amount. Welche Waren des Eingangs ein Tag trifft, steht erst beim Auflösen der Tags fest (civ::Content)
+    if(const auto amountsRef = data.getOptional<kaguya::LuaRef>("amounts"))
+    {
+        if(amountsRef->type() != kaguya::LuaRef::TYPE_TABLE)
+            throw GameDataError(context + ": amounts must be a table like { Wool = 0.5 }");
+        const auto amountsTable = amountsRef->get<kaguya::LuaTable>();
+        for(const kaguya::LuaRef& key : amountsTable.keys())
+        {
+            if(key.type() != kaguya::LuaRef::TYPE_STRING || key.get<std::string>().empty())
+                throw GameDataError(context + ": every key of amounts must be a tag, e.g. { Wool = 0.5 }");
+            const std::string tag = key.get<std::string>();
+            const kaguya::LuaRef tagAmount = amountsTable[tag];
+            if(tagAmount.type() != kaguya::LuaRef::TYPE_NUMBER || !(tagAmount.get<double>() > 0)
+               || tagAmount.get<double>() > 99)
+            {
+                throw GameDataError(context + ": amounts of '" + tag
+                                    + "' must be above 0 and at most 99 (wares per work step)");
+            }
+            const auto hundredths = static_cast<unsigned>(std::lround(tagAmount.get<double>() * 100));
+            if(hundredths == 0)
+                throw GameDataError(context + ": amounts of '" + tag + "' must be at least 0.01");
+            result.amounts.emplace_back(tag, hundredths);
+        }
+        // Eine Lua-Tabelle hat keine Reihenfolge
+        std::sort(result.amounts.begin(), result.amounts.end());
+        if(result.amounts.empty())
+            throw GameDataError(context + ": amounts is empty");
+    }
     if(const auto storage = data.getOptional<unsigned>("storage"))
     {
         if(*storage == 0 || *storage > 99)

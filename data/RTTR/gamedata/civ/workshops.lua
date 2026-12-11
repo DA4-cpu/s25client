@@ -118,7 +118,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                abbaut: "Granite", "Coal", "Iron", "Gold" oder ein Erz aus mapobjects.lua (rttr:AddOre). Das Produkt
                steht in outputs: Eine Kohlemine mit resource = "Iron" und outputs = { "Coal" } baut Eisenerz ab und
                bringt Kohle.
-    inputs     Eingänge wie bei rttr:AddWorkshop, z.B. inputs = { "Wood" } oder inputs = { { tags = "Food", storage = 6 } }.
+    inputs     Eingänge wie bei rttr:AddWorkshop, z.B. inputs = { "Wood" } oder inputs = { { tags = "Food", storage = 6 } },
+               auch mit amounts (Menge je Tag): inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } }.
                Ersetzen die Eingänge des Originalspiels. Ohne inputs bleiben die des Originalspiels. inputs = { }
                heißt: keine Eingänge. Jeder Arbeitsschritt braucht von jedem Eingang seine Menge (amount, mit dem
                inputRatio der Werkzeuge), auch in den Minen. Wann verbraucht wird:
@@ -206,9 +207,21 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                        nächsten Schritte), 1.5 = abwechselnd 2 und 1. Der Verbrauch hängt nur vom Arbeitsschritt ab, nicht
                        davon, wie viele Waren herauskommen. Werkzeuge in Gebrauch ändern amount mit ihrem inputRatio
                        (tools.lua).
+              amounts  optional: eigene Menge für die Waren des Eingangs mit einem bestimmten Tag, statt amount. Jeder
+                       Schlüssel ist ein Tag (auch der Name einer Ware), jeder Wert Waren je Arbeitsschritt wie amount:
+                       inputs = { { tags = "Fibers", amount = 1, amounts = { Wool = 0.5 } } }
+                       Flachs, Hanf usw.: 1 Stück je Schritt; Wolle (Tag Wool): 1 Stück je 2 Schritte.
+                       Fehler beim Laden: ein Tag, der keine Ware des Eingangs trifft (Tippfehler), und eine Ware, die
+                       zwei Tags aus amounts hat (welche Menge gälte, wäre nicht eindeutig).
+                       Werkzeuge ändern jede Menge um ihr inputRatio (tools.lua).
               storage  optional (Standard: storage der Werkstatt): Plätze dieses Eingangs
               Ein Arbeitsschritt beginnt erst, wenn jeder Eingang die Waren für diesen Schritt hat. Aus einem gemischten
               Platz wird die Ware genommen, von der am meisten dort liegt (gleich viele: die zuerst definierte).
+              Mit amounts deckt jede Ware ihren Anteil an einem Schritt: Wolle mit 0.5 deckt 2 Schritte, Flachs mit 1
+              einen. Ein Schritt nimmt Waren (jeweils die, von der am meisten da ist), bis sie einen Schritt decken;
+              was eine Ware über den Schritt hinaus deckt, zählt für die nächsten Schritte, egal welche Ware dann
+              genommen wird. Beispiel (Wolle 0.5, Flachs 1), im Platz 1 Flachs und 1 Wolle: Schritt 1 nimmt den Flachs
+              (gleich viele, Flachs zuerst definiert), Schritt 2 die Wolle, Schritt 3 braucht nichts (Rest der Wolle).
               Bestellt wird jede passende Ware aus dem nächsten Lager, das eine davon hat. Eine Ware, die zu mehreren
               Eingängen passt, kommt in den ersten, der noch Platz hat.
   outputs     Liste der Produkte. Jeder Eintrag ist eine Tag-Abfrage (ein Text = ein Tag, eine Liste = alle diese
@@ -355,9 +368,6 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               von einer Landgrenze entfernt). Sonst hält die KI diesen Platz für Militärgebäude frei
               (ai/aijh/AIConstruction.cpp, BORDER_RESERVE_RADIUS). Die eingebauten Gebäude haben aiNearBorder in
               rttr:SetBuilding.
-
-Man sollte hier auch die im Spiel integrierten Gebäude anpassen können bzw. alle Gebäude sollten hier als
-lua Werkstatt stehen oder zumdindest von hier aus ansteuerbar sein
 
 Freischalten: In techtree.lua unter unlocks = { buildings = { "Name" } } eintragen. Wird eine Werkstatt von keiner
 Technologie freigeschaltet, ist sie von Anfang an baubar.
@@ -778,7 +788,7 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
     look = "Slaughterhouse",
     worker = { title = "Butcher", look = "Butcher" },
-    inputs = { "Animal" }, -- Pig gilt als Animal, soll aber einen geringeren amount als andere Tiere haben. 
+    inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } }, -- Schwein: 1 Stück je 2 Arbeitsschritte
     storage = 6,
     outputs = { "Meat" },
     outputRatio = 1,
@@ -1404,7 +1414,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "LinSeed" }, -- einen Bugs gefunden: Wenn ein Gebäude eine Ware als Input und Output hat, dann bleibn die Waren einfach an der Fahne liegen ohne, dass sie jemand abholt. Wenn man eine Straße vom Gebäude abreißt und neu setzt, werden die Waren abgeholt. 
+    inputs = { "LinSeed" },
     plant = { object = "LinDeposit", radius = 4 },
     outputs = { "Lin" },
     outputRatio = 1,
@@ -1455,9 +1465,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Winery",
     worker = { title = "Spinner", look = "Farmer" },
-    inputs = { { tags = "Fibers", amount = 1 }}, -- Inputs mit dem Tag Wool sollen einen geringeren Verbrauch haben, 
-    -- allerdings geht das aktuell nicht, weil man nur pro Tag einen amount festlegen kann, andernfalls hat man mehrere Inputs. Aktuell braucht man für jeden
-    -- Arbeitschritt Wolle und Fibers, was völliger quatsch ist. Wolle gehört auch zu Fibers, wenn die Ware aber Wool als Tag hat, soll sie einen geringeren amount haben
+    inputs = { { tags = "Fibers", amount = 1, amounts = { Wool = 0.5 } } }, -- Wolle: 1 Stück je 2 Arbeitsschritte
     outputs = { { "Yarn", steps = 0.3 } },
     outputRatio = 1,
     workTime = 120,

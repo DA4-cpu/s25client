@@ -45,10 +45,18 @@ public:
         std::vector<uint8_t> counts;
         /// Wares on their way to this input
         std::list<Ware*> ordered;
-        /// Hundredths of a ware used in advance: a work step needing a part of a ware takes a whole one, the rest
-        /// counts for the next steps (amount 0.5: 1 ware in step 1, none in step 2)
-        uint16_t prepaid = 0;
+        /// Vorausbezahlte Arbeitsschritte in Teilen (INPUT_STEP_PARTS = ein Schritt): Ein Schritt, der einen Teil
+        /// einer Ware braucht, nimmt sie ganz, der Rest zählt für die nächsten Schritte (Menge 0.5: Schritt 1 nimmt
+        /// eine Ware, Schritt 2 nichts). Gezählt in Schritten, nicht in Waren, damit Waren mit verschiedenen Mengen
+        /// (amounts) in einem Platz zusammen rechnen
+        uint32_t prepaid = 0;
     };
+    /// Teile eines Arbeitsschritts für InputStock::prepaid. 720720 ist durch alle Zahlen von 1 bis 16 teilbar, damit
+    /// gehen die üblichen Mengen ohne Rundung auf (eine Ware mit Menge 0.3 deckt genau 100/30 Schritte)
+    static constexpr uint32_t INPUT_STEP_PARTS = 720720;
+    /// Teile eines Arbeitsschritts, die eine Ware mit dieser Menge (Hundertstel je Schritt, mehr als 0) deckt.
+    /// Geht es nicht auf, wird aufgerundet (die Ware deckt nie weniger als ihren Anteil)
+    static uint32_t GetStepPartsOfWare(unsigned amount);
 
 protected:
     /// Der Typ, der hier arbeitet
@@ -100,10 +108,19 @@ protected:
     std::vector<GoodType> GetToolsInUse() const;
     /// Output ratio with these tools in use (GetOutputRatio)
     unsigned CalcOutputRatio(const std::vector<GoodType>& tools, helpers::OptionalEnum<GoodType> product) const;
-    /// Wares per work step of the input with these tools in use (GetInputAmount)
-    unsigned CalcInputAmount(unsigned input, const std::vector<GoodType>& tools) const;
-    /// Number of wares a work step with these tools takes from the input
-    unsigned CalcNumNeeded(unsigned input, const std::vector<GoodType>& tools) const;
+    /// Änderung der Menge je Schritt durch diese Werkzeuge (inputRatio) für den Eingang, in Hundertsteln
+    int CalcInputBonus(unsigned input, const std::vector<GoodType>& tools) const;
+    /// Waren je Schritt in Hundertsteln einer Ware des Eingangs (Index in InputSlot::wares) mit diesen Werkzeugen:
+    /// ihre Menge (amount bzw. amounts) plus inputRatio der Werkzeuge, mindestens 0, höchstens was der Eingang hält
+    unsigned CalcWareAmount(unsigned input, unsigned wareIdx, const std::vector<GoodType>& tools) const;
+    /// Die Ware des Eingangs, die ein Schritt als Nächstes nimmt (Index in InputSlot::wares): die, von der am meisten
+    /// im Gebäude liegt, bei Gleichstand die zuerst definierte. Nur aufrufen, wenn der Eingang Waren hat
+    unsigned GetNextWareOfInput(unsigned input) const;
+    /// True, wenn ein Schritt mit diesen Werkzeugen aus dem Eingang nichts braucht: Die Menge jeder seiner Waren ist
+    /// 0, oder im Gebäude liegt eine Ware mit Menge 0 (sie wird nicht verbraucht)
+    bool CalcStepNeedsNothing(unsigned input, const std::vector<GoodType>& tools) const;
+    /// True, wenn die Waren im Eingang (mit den vorausbezahlten Teilen) für einen Schritt mit diesen Werkzeugen reichen
+    bool CalcInputSuffices(unsigned input, const std::vector<GoodType>& tools) const;
     /// Work steps the product costs in hundredths (workshops from lua: steps in outputs, otherwise 100)
     unsigned GetProductSteps(GoodType product) const;
     /// False if no product of the building yields a ware with the tools of the work step (output ratio 0)
@@ -155,10 +172,11 @@ public:
     unsigned GetNumWares(unsigned input) const;
     /// Wares in the building of the input, per ware of the input (same order as InputSlot::wares)
     const std::vector<uint8_t>& GetInputCounts(unsigned input) const { return inputs_[input].counts; }
-    /// Number of wares the next work step takes from the input
-    unsigned GetNumNeededForStep(unsigned input) const;
+    /// True, wenn die Waren im Eingang für den nächsten Arbeitsschritt reichen (mit den Werkzeugen in Gebrauch)
+    bool InputSufficesForStep(unsigned input) const;
     /// Wares per work step of the input in hundredths with the tools in use: amount of the input plus the change of
-    /// the tools (inputRatio), at least 0 and at most what the input holds
+    /// the tools (inputRatio), at least 0 and at most what the input holds. Mit amounts: die Menge der Ware, die der
+    /// nächste Schritt nimmt (GetNextWareOfInput), bei leerem Eingang amount
     unsigned GetInputAmount(unsigned input) const;
     /// True if the wares for a work step are there
     bool WaresAvailable();

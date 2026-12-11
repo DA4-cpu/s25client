@@ -874,6 +874,42 @@ std::vector<InputSlot> Content::resolveInputs(const std::vector<InputDesc>& inpu
             throw GameDataError(context + ": input " + joinTags(input.tags)
                                 + " needs more wares per work step (amount) than it holds (storage)");
         }
+        // Menge je Tag (amounts): jede Ware des Eingangs mit dem Tag bekommt diese Menge. Ein Tag, der keine Ware des
+        // Eingangs trifft, ist ein Fehler (Tippfehler), ebenso eine Ware, die zwei Tags aus amounts hat (welche Menge
+        // gälte, wäre nicht eindeutig)
+        if(!input.amounts.empty())
+        {
+            slot.amounts.assign(slot.wares.size(), slot.amount);
+            std::vector<const std::string*> matchedBy(slot.wares.size(), nullptr);
+            for(const auto& [tag, amount] : input.amounts)
+            {
+                bool matchesAny = false;
+                for(unsigned w = 0; w < slot.wares.size(); ++w)
+                {
+                    if(!Matches(slot.wares[w], TagQuery{tag}))
+                        continue;
+                    if(matchedBy[w])
+                    {
+                        throw GameDataError(context + ": input " + joinTags(input.tags) + ": the ware '"
+                                            + getIdentifierOf(slot.wares[w]) + "' has the tags '" + *matchedBy[w]
+                                            + "' and '" + tag + "' of amounts, only one is allowed");
+                    }
+                    matchedBy[w] = &tag;
+                    slot.amounts[w] = static_cast<uint16_t>(amount);
+                    matchesAny = true;
+                }
+                if(!matchesAny)
+                {
+                    throw GameDataError(context + ": input " + joinTags(input.tags) + ": the tag '" + tag
+                                        + "' of amounts matches no ware of the input");
+                }
+                if(amount > slot.storage * 100u)
+                {
+                    throw GameDataError(context + ": input " + joinTags(input.tags) + ": amounts of '" + tag
+                                        + "' is more than the input holds (storage)");
+                }
+            }
+        }
         result.push_back(std::move(slot));
     }
     return result;

@@ -202,6 +202,9 @@ struct InputDesc
     unsigned amount = 100;
     /// Places of the input. 0: storage of the workshop
     unsigned storage = 0;
+    /// Menge je Tag (amounts = { Wool = 0.5 }): Tag und Waren je Arbeitsschritt in Hundertsteln, nach Tag sortiert.
+    /// Eine Ware des Eingangs mit diesem Tag verbraucht diese Menge statt `amount`
+    std::vector<std::pair<std::string, unsigned>> amounts = {};
 };
 
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })

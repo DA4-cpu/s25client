@@ -55,10 +55,10 @@ namespace {
         const unsigned start = std::max(from, windowStart);
         return to > start ? to - start : 0u;
     }
-    /// What `steps` work steps take of the input (its amount per step)
-    Amount amountOf(const Amount steps, const civai::RecipeInput& input)
+    /// What `steps` work steps take with this amount per step (hundredths)
+    Amount amountOf(const Amount steps, const unsigned amountPerStep)
     {
-        return steps * static_cast<Amount>(input.amount) / 100;
+        return steps * static_cast<Amount>(amountPerStep) / 100;
     }
 } // namespace
 
@@ -155,7 +155,7 @@ Diagnosis diagnose(const GamePlayer& player, const nobUsual& building, const civ
             const unsigned have = building.GetNumWares(i);
             if(have != 0)
                 anyThere = true;
-            if(workDesc.useOneWareEach ? have < building.GetNumNeededForStep(i) : have == 0)
+            if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {
                 for(const GoodType good : workDesc.inputs[i].wares)
                 {
@@ -415,7 +415,7 @@ Amount EconomyForecast::UsedPerBuilding(const BuildingType bld, const GoodType g
         for(const civai::RecipeInput& input : recipe.inputs)
         {
             if(helpers::contains(input.wares, good))
-                used += amountOf(nominalSteps_[i], input) / static_cast<Amount>(input.wares.size());
+                used += amountOf(nominalSteps_[i], input.AmountOf(good)) / static_cast<Amount>(input.wares.size());
         }
         return used;
     }
@@ -555,9 +555,9 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
             for(const civai::RecipeInput& input : recipe.inputs)
             {
                 if(input.wares.size() == 1u)
-                    consumption_[input.wares.front()] += amountOf(steps, input);
+                    consumption_[input.wares.front()] += amountOf(steps, input.AmountOf(input.wares.front()));
                 else
-                    groupConsumption_.emplace_back(sorted(input.wares), amountOf(steps, input));
+                    groupConsumption_.emplace_back(sorted(input.wares), amountOf(steps, input.AverageAmount()));
             }
         }
     }

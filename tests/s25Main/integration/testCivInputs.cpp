@@ -209,6 +209,80 @@ rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "
     }
 }
 
+BOOST_AUTO_TEST_CASE(AmountsPerTagFromLua)
+{
+    // Meat2 hat zusätzlich den Tag "Red"
+    const std::string base = R"(
+rttr:AddWare{ name = "Raw", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Product", look = "Boards", transport = "Boards" }
+rttr:AddWare{ name = "Fish2", kind = "Food2", look = "Fish", transport = "Fish" }
+rttr:AddWare{ name = "Meat2", kind = { "Food2", "Red" }, look = "Meat", transport = "Meat" }
+rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "Sawmill",
+    worker = { look = "Carpenter" }, inputs = { "Raw", { tags = "Food2", amount = 2, amounts = { Red = 0.5 } } },
+    outputs = { "Product" }, workTime = 100 }
+)";
+    const auto replaced = [&base](const std::string& from, const std::string& to) {
+        std::string result = base;
+        const auto pos = result.find(from);
+        BOOST_TEST_REQUIRE(pos != std::string::npos);
+        return result.replace(pos, from.size(), to);
+    };
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(base, desc));
+        const auto& inputs = desc.workshops[0].inputs;
+        BOOST_TEST_REQUIRE(inputs.size() == 2u);
+        BOOST_TEST(inputs[0].amounts.empty());
+        BOOST_TEST((inputs[1].amounts == std::vector<std::pair<std::string, unsigned>>{{"Red", 50u}}));
+        const civ::Content content(desc);
+        const auto& slots = content.GetBuilding(SHOP)->workDesc.inputs;
+        BOOST_TEST_REQUIRE(slots.size() == 2u);
+        // Ohne amounts bleibt die Liste leer, jede Ware verbraucht amount
+        BOOST_TEST(slots[0].amounts.empty());
+        BOOST_TEST(slots[0].GetAmount(0) == 100u);
+        // Fish2 wie amount (2 je Schritt), Meat2 mit dem Tag Red 0.5
+        BOOST_TEST((slots[1].wares == std::vector<GoodType>{FISH2, MEAT2}));
+        BOOST_TEST(slots[1].amount == 200u);
+        BOOST_TEST((slots[1].amounts == std::vector<uint16_t>{200, 50}));
+        BOOST_TEST(slots[1].GetAmount(0) == 200u);
+        BOOST_TEST(slots[1].GetAmount(1) == 50u);
+    }
+    {
+        // Der Name einer Ware ist auch ein Tag; mehrere Einträge
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(replaced("amounts = { Red = 0.5 }", "amounts = { Fish2 = 0.25, Red = 1.5 }"), desc));
+        BOOST_TEST((desc.workshops[0].inputs[1].amounts
+                    == std::vector<std::pair<std::string, unsigned>>{{"Fish2", 25u}, {"Red", 150u}}));
+        const civ::Content content(desc);
+        BOOST_TEST((content.GetBuilding(SHOP)->workDesc.inputs[1].amounts == std::vector<uint16_t>{25, 150}));
+    }
+    // Fehler beim Lesen: keine Tabelle, leer, Schlüssel kein Tag, Menge 0, negativ, über 99, kein Zahlenwert
+    for(const std::string& invalid :
+        {replaced("amounts = { Red = 0.5 }", "amounts = 0.5"), replaced("amounts = { Red = 0.5 }", "amounts = { }"),
+         replaced("amounts = { Red = 0.5 }", "amounts = { 0.5 }"),
+         replaced("amounts = { Red = 0.5 }", "amounts = { Red = 0 }"),
+         replaced("amounts = { Red = 0.5 }", "amounts = { Red = -1 }"),
+         replaced("amounts = { Red = 0.5 }", "amounts = { Red = 100 }"),
+         replaced("amounts = { Red = 0.5 }", "amounts = { Red = \"half\" }")})
+    {
+        WorldDescription invalidDesc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST(!loadLua(invalid, invalidDesc));
+    }
+    // Fehler beim Auflösen der Tags: Tag trifft keine Ware des Eingangs, eine Ware mit zwei Tags aus amounts, mehr als
+    // der Eingang hält (storage 6)
+    for(const std::string& invalid : {replaced("amounts = { Red = 0.5 }", "amounts = { Blue = 0.5 }"),
+                                      replaced("amounts = { Red = 0.5 }", "amounts = { Raw = 0.5 }"),
+                                      replaced("amounts = { Red = 0.5 }", "amounts = { Red = 0.5, Meat2 = 0.25 }"),
+                                      replaced("amounts = { Red = 0.5 }", "amounts = { Red = 7 }")})
+    {
+        WorldDescription invalidDesc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST_REQUIRE(loadLua(invalid, invalidDesc));
+        BOOST_CHECK_THROW(civ::Content{invalidDesc}, GameDataError);
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(OneWarePerStepByDefault, InputFixture)
 {
     init(makeDesc({InputDesc{{"Raw"}}}));
@@ -259,6 +333,58 @@ BOOST_FIXTURE_TEST_CASE(EveryInputIsNeeded, InputFixture)
     BOOST_TEST(inInventory(RAW) == 3u);
 }
 
+BOOST_FIXTURE_TEST_CASE(AmountPerTagForOneWare, InputFixture)
+{
+    // Meat2 0.5 je Schritt, Fish2 wie amount 1: 2 Fische sind 2 Schritte, 2 Fleisch 4 Schritte
+    init(makeDesc({InputDesc{{"Food2"}, 100, 0, {{"Meat2", 50}}}}));
+    BOOST_TEST(produce({{FISH2, 2}, {MEAT2, 2}}) == 6u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AmountPerTagBelowAndAboveOne, InputFixture)
+{
+    // Fish2 0.25 (1 Fisch deckt 4 Schritte), Meat2 2 (2 Fleisch je Schritt): 1 Fisch und 4 Fleisch sind 4 + 2 Schritte
+    init(makeDesc({InputDesc{{"Food2"}, 100, 0, {{"Fish2", 25}, {"Meat2", 200}}}}));
+    BOOST_TEST(produce({{FISH2, 1}, {MEAT2, 4}}) == 6u);
+}
+
+BOOST_FIXTURE_TEST_CASE(RestOfAWareCountsForAnyWare, InputFixture)
+{
+    // amount 2, Meat2 1: ein Fisch deckt einen halben Schritt, ein Fleisch einen ganzen. 1 Fisch und 2 Fleisch sind
+    // 2.5 Schritte: Es entstehen 2 Produkte, der halbe Schritt bleibt vorausbezahlt
+    init(makeDesc({InputDesc{{"Food2"}, 200, 0, {{"Meat2", 100}}}}));
+    BOOST_TEST(produce({{FISH2, 1}, {MEAT2, 2}}) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(PartsOfAStepAreExact, InputFixture)
+{
+    // 0.3 je Schritt: 3 Waren decken genau 10 Schritte (keine Rundung, 720720 Teile je Schritt)
+    BOOST_TEST(nobUsual::GetStepPartsOfWare(30) * 3u == 10u * nobUsual::INPUT_STEP_PARTS);
+    // 1.5 je Schritt: 3 Waren decken genau 2 Schritte
+    BOOST_TEST(nobUsual::GetStepPartsOfWare(150) * 3u == 2u * nobUsual::INPUT_STEP_PARTS);
+    BOOST_TEST(nobUsual::GetStepPartsOfWare(50) == 2u * nobUsual::INPUT_STEP_PARTS);
+    BOOST_TEST(nobUsual::GetStepPartsOfWare(100) == nobUsual::INPUT_STEP_PARTS);
+    // Geht es nicht auf (0.17), wird aufgerundet: die Ware deckt nie weniger als ihren Anteil
+    BOOST_TEST(nobUsual::GetStepPartsOfWare(17) * 17u >= 100u * nobUsual::INPUT_STEP_PARTS);
+    init(makeDesc({InputDesc{{"Raw"}, 30}}));
+    BOOST_TEST(produce({{RAW, 3}}) == 10u);
+}
+
+BOOST_FIXTURE_TEST_CASE(InputAmountShowsTheNextWare, InputFixture)
+{
+    // Ein Eingang mit Meat2 0.5: Fenster und Bestellung sehen die Menge der Ware, die der nächste Schritt nimmt
+    init(makeDesc({InputDesc{{"Food2"}, 100, 0, {{"Meat2", 50}}}}));
+    const MapPoint bldPos = placeConnectedBuilding();
+    RTTR_EXEC_TILL(4000, shop(bldPos).HasWorker());
+    // Leer: amount
+    BOOST_TEST(shop(bldPos).GetInputAmount(0) == 100u);
+    BOOST_TEST(!shop(bldPos).InputSufficesForStep(0));
+    // 2 Fleisch: Der erste Schritt nimmt eines (deckt 2 Schritte), eines bleibt eine Weile im Gebäude
+    hq().AddToInventory(GoodCounts::make(MEAT2, 2), true);
+    RTTR_EXEC_TILL(4000, shop(bldPos).GetNumWares(0) == 1u);
+    BOOST_TEST(shop(bldPos).GetInputAmount(0) == 50u);
+    BOOST_TEST(shop(bldPos).InputSufficesForStep(0));
+}
+
 BOOST_FIXTURE_TEST_CASE(InputsAreSaved, InputFixture)
 {
     // 0.5 per step: saved after the first step (1 ware taken for 2 steps), the second step needs no ware
@@ -278,6 +404,29 @@ BOOST_FIXTURE_TEST_CASE(InputsAreSaved, InputFixture)
     civ::startGame(world);
 
     // The second step uses what was taken in advance
+    RTTR_EXEC_TILL(10000, inInventory(PRODUCT) == 2u);
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(PRODUCT) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(PartsOfAStepAreSavedWithAmounts, InputFixture)
+{
+    // Meat2 0.5: 1 Fleisch deckt 2 Schritte. Nach dem ersten Schritt gespeichert, der zweite braucht keine Ware
+    init(makeDesc({InputDesc{{"Food2"}, 100, 0, {{"Meat2", 50}}}}));
+    hq().AddToInventory(GoodCounts::make(MEAT2, 1), true);
+    const MapPoint bldPos = placeConnectedBuilding();
+    RTTR_EXEC_TILL(4000, shop(bldPos).HasWorker());
+    RTTR_EXEC_TILL(10000, inInventory(PRODUCT) == 1u);
+    BOOST_TEST(inInventory(MEAT2) == 0u);
+
+    SerializedGameData sgd;
+    sgd.MakeSnapshot(*game);
+    MockLocalGameState lgs;
+    em.Clear();
+    world.Unload();
+    sgd.ReadSnapshot(*game, lgs);
+    civ::startGame(world);
+
     RTTR_EXEC_TILL(10000, inInventory(PRODUCT) == 2u);
     RTTR_SKIP_GFS(3000);
     BOOST_TEST(inInventory(PRODUCT) == 2u);

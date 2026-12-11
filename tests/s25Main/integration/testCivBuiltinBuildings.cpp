@@ -245,7 +245,8 @@ rttr:AddWare{ name = "HardPlank", kind = "Plank", properties = { "Hard" }, look 
 rttr:AddWare{ name = "CopperAxe", kind = "Axe", look = "Axe", transport = "Axe" }
 rttr:SetWare{ Axe = { name = "IronAxe", kind = { "Axe" } } }
 rttr:SetWare{ Shield = { name = "IronShield", kind = { "Shield" } } }
-rttr:SetBuilding{ name = "Sawmill", inputs = { "Material" }, outputs = { "Plank" }, inheritProperties = true }
+rttr:SetBuilding{ name = "Sawmill", inputs = { { tags = "Material", amounts = { HardRaw = 0.5 } } },
+    outputs = { "Plank" }, inheritProperties = true }
 rttr:SetBuilding{ name = "Metalworks", inputs = { "Iron", { tags = "Coal", amount = 2, storage = 4 } },
     outputs = { "IronAxe", { "CopperAxe", steps = 2 } } }
 rttr:SetBuilding{ name = "Armory", outputs = { "IronShield" } }
@@ -268,6 +269,8 @@ rttr:SetBuilding{ name = "Woodcutter", outputs = { "HardRaw" } }
     BOOST_TEST_REQUIRE(sawmill.inputs.size() == 1u);
     BOOST_TEST((sawmill.inputs[0].wares == std::vector<GoodType>{raw, hardRaw}));
     BOOST_TEST(sawmill.inputs[0].storage == 6u);
+    // Menge je Tag (amounts) auch bei eingebauten Gebäuden: HardRaw 0.5, Raw wie amount
+    BOOST_TEST((sawmill.inputs[0].amounts == std::vector<uint16_t>{100, 50}));
     const civ::Products& sawmillProducts = *content.GetProducts(BuildingType::Sawmill);
     BOOST_TEST((sawmillProducts.GetProduct(raw) == softPlank));
     BOOST_TEST((sawmillProducts.GetProduct(hardRaw) == hardPlank));

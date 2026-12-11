@@ -2678,6 +2678,65 @@ Multiplizieren um“ übernommen.
   `GeneratedMapKeepsOresObjectsAndClimate` (Zone wie im Generator), `SerializePlantsOresAndClimate` (Zone im
   Spielstand).
 
+## Menge je Ware innerhalb eines Platzes (T28, F-62, Stand 2026-12-11)
+
+Aufgabenliste: Projektdokument `claude/aufgaben.md`, T28. Wunsch (Notizen workshops.lua, SpinningMill und
+Slaughterhouse): Wolle gehört zu den Fasern (Tag „Fibers“), soll aber weniger verbraucht werden als andere Fasern;
+Schweine gehören zu den Tieren („Animal“), sollen aber weniger verbraucht werden als andere Tiere. Entscheidung des
+Nutzers (11.12., F-62): Das Prinzip gilt für alle Gebäude (Werkstätten und eingebaute Gebäude), die Umsetzung ist
+Claude überlassen, Beispielwert 0,5.
+
+- **Lua:** Feld `amounts` an einem Eingang in der Langform, in `rttr:AddWorkshop` und `rttr:SetBuilding`:
+  `inputs = { { tags = "Fibers", amount = 1, amounts = { Wool = 0.5 } } }`. Jeder Schlüssel ist ein Tag (auch der Name
+  einer Ware), jeder Wert Waren je Arbeitsschritt wie `amount` (mehr als 0 bis 99, Kommazahlen). Eine Ware des Platzes
+  mit diesem Tag verbraucht diese Menge, alle anderen `amount`.
+- **Ladefehler:** `amounts` keine Tabelle oder leer, ein Schlüssel kein Text, ein Wert keine Zahl oder außerhalb
+  (0, 99] (beim Lesen, `parseInput` in `CivContentDesc.cpp`); ein Tag, der keine Ware des Platzes trifft (Tippfehler),
+  eine Ware, die zwei Tags aus `amounts` hat (welche Menge gälte, wäre nicht eindeutig), und eine Menge über `storage`
+  (beim Auflösen der Tags, `Content::resolveInputs`).
+- **Daten im Code:** `InputDesc::amounts` (Tag, Hundertstel, nach Tag sortiert), `InputSlot::amounts` (Hundertstel je
+  Ware in der Reihenfolge von `InputSlot::wares`, leer ohne `amounts`), `InputSlot::GetAmount(Index)`.
+- **Verbrauch (`nobUsual`):** Das Vorausbezahlte (`InputStock::prepaid`) zählt jetzt **Teile eines Arbeitsschritts**
+  statt Hundertstel einer Ware: `INPUT_STEP_PARTS = 720720` Teile sind ein Schritt (720720 ist durch 1 bis 16 teilbar,
+  übliche Mengen gehen ohne Rundung auf). Eine Ware mit Menge a (Hundertstel) deckt `100 · 720720 / a` Teile
+  (`GetStepPartsOfWare`, aufgerundet, wenn es nicht aufgeht). Ein Schritt nimmt Waren, jeweils die mit den meisten
+  Stücken im Platz (Gleichstand: die zuerst definierte), bis sie zusammen mit dem Vorausbezahlten einen Schritt decken;
+  der Rest bleibt vorausbezahlt, egal welche Ware ihn gebracht hat. Ein Schritt beginnt, wenn jeder Platz mit allen
+  Waren darin einen Schritt deckt (`CalcInputSuffices`).
+  - Beispiel SpinningMill (Fasern 1, Wolle 0,5), im Platz 1 Flachs und 1 Wolle: Schritt 1 nimmt den Flachs (gleich viele,
+    Flachs zuerst definiert), deckt 1 Schritt. Schritt 2 nimmt die Wolle, deckt 2 Schritte, 1 bleibt. Schritt 3 braucht
+    keine Ware.
+  - Beispiel `amount = 2`, Fleisch 1, im Platz 1 Fisch und 2 Fleisch: Fisch deckt ½, Fleisch 1. Schritt 1 nimmt ein
+    Fleisch (die meisten Stücke). Schritt 2: Fisch und Fleisch je 1, Fisch zuerst definiert → Fisch (½), dann Fleisch
+    (1) → 1½, ½ bleibt. Danach reicht es nicht mehr für einen Schritt.
+  - Ohne `amounts` rechnet das genauso wie vorher (⌈(amount − Vorausbezahltes) / 100⌉ Waren je Schritt), solange
+    `100 · 720720` durch `amount` teilbar ist, also bei allen üblichen Mengen.
+- **Werkzeuge:** `inputRatio` ändert die Menge jeder Ware des Platzes gleich (mindestens 0, höchstens `storage`).
+  Menge 0: Haben alle Waren des Platzes 0, braucht der Schritt aus ihm nichts (wie bisher). Liegt eine Ware mit 0 im
+  Platz, braucht der Schritt aus ihm ebenfalls nichts (sie wird nicht verbraucht). Das Vorausbezahlte zählt in
+  Schritten; wechseln die Werkzeuge, behält es die Schritte, die es beim Nehmen der Ware gedeckt hat.
+- **Bestellung:** Nach dem Verbrauch bestellt ein Platz, solange weniger als (Waren eines Schritts + 1) im Gebäude
+  liegen, so viele, wie ein Schritt mit der Ware mit der höchsten Menge nimmt.
+- **Fenster (`iwBuilding`, `GetInputAmount`):** „(0.5 je Schritt)“ zeigt die Menge der Ware, die der nächste Schritt
+  nimmt; bei leerem Platz `amount`.
+- **Gesamtverteilung und KI:** `RecipeInput::wareAmounts` (Menge je Ware). Die Schätzung der Gesamtverteilung nach der
+  Arbeitszeit (Gebäude ohne gemessenen Verbrauch, `EconomyForecast::UsedPerBuilding` und stehende Gebäude) rechnet je
+  Ware mit ihrer Menge, ein gemischter Platz mit dem Durchschnitt; der gemessene Verbrauch kommt ohnehin aus der
+  Statistik. „Wartet auf Waren“ (`EconomySnapshot`, `EconomyForecast`) fragt `InputSufficesForStep`. Die KI
+  (`EconomyPlanner`) rechnet unverändert mit `amount` (Nutzer 11.12.: KI vorerst nicht ändern); für Wolle schätzt sie
+  den Verbrauch also doppelt so hoch, wie er ist.
+- **Spielstand:** Version 39 (Vorausbezahltes in Teilen, 4 Byte). Versionen 37 und 38 laden weiter: das alte
+  Vorausbezahlte (Hundertstel einer Ware) wird mit `amount` des Platzes in Teile umgerechnet.
+- **Daten:** Wool `kind = { "Fibers", "Wool" }` (vorher `{"Fiber"}`, damit nahm kein Gebäude mit „Fibers“ Wolle an).
+  SpinningMill `inputs = { { tags = "Fibers", amount = 1, amounts = { Wool = 0.5 } } }`, Slaughterhouse
+  `inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } }`. Wolle passt damit auch in die anderen Eingänge mit
+  „Fibers“ (Charburner, Pottery, AdobeProducer), dort mit Menge 1. Die erfüllten Notizen sind entfernt, ebenso die
+  erledigten Kommentare in workshops.lua (Kopf: eingebaute Gebäude anpassen, erledigt mit C1; LinFarm: Ware bleibt an
+  der Fahne liegen, behoben am 02.12.).
+- **Tests:** `CivInputsSuite/AmountsPerTagFromLua`, `AmountPerTagForOneWare`, `AmountPerTagBelowAndAboveOne`,
+  `RestOfAWareCountsForAnyWare`, `PartsOfAStepAreExact`, `InputAmountShowsTheNextWare`,
+  `PartsOfAStepAreSavedWithAmounts`; `CivBuiltinBuildingsSuite/InputsAndOutputsFromLua` (`amounts` bei `rttr:SetBuilding`).
+
 ## Gesamtverteilung (Stand 2026-11-21)
 
 Entscheidungen des Nutzers vom 18. bis 21.11.2026 (Chats „Werkzeug-Prüfung für Gebäude“ und „Gesamtverteilung“).

@@ -77,7 +77,16 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         for(uint8_t& count : input.counts)
             count = sgd.PopUnsignedChar();
         sgd.PopObjectContainer(input.ordered, GO_Type::Ware);
-        input.prepaid = sgd.PopUnsignedShort();
+        if(sgd.GetGameDataVersion() >= 39)
+            input.prepaid = sgd.PopUnsignedInt();
+        else
+        {
+            // Bis Version 38: Hundertstel einer Ware bei der Menge des Eingangs. Eine Ware deckt 100 / amount Schritte
+            const unsigned oldPrepaid = sgd.PopUnsignedShort();
+            input.prepaid = slot.amount == 0u ?
+                              0u :
+                              static_cast<uint32_t>(static_cast<uint64_t>(oldPrepaid) * INPUT_STEP_PARTS / slot.amount);
+        }
         inputs_.push_back(std::move(input));
     }
     lastConsumedWare_ = sgd.PopOptionalEnum<GoodType>();
@@ -160,7 +169,7 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
         for(const uint8_t count : input.counts)
             sgd.PushUnsignedChar(count);
         sgd.PushObjectContainer(input.ordered, true);
-        sgd.PushUnsignedShort(input.prepaid);
+        sgd.PushUnsignedInt(input.prepaid);
     }
     sgd.PushOptionalEnum<uint16_t>(lastConsumedWare_);
     helpers::pushContainer(sgd, lastProductivities);
@@ -573,38 +582,95 @@ unsigned nobUsual::GetNumStoredAndOrdered(const unsigned input) const
     return GetNumWares(input) + static_cast<unsigned>(inputs_[input].ordered.size());
 }
 
-unsigned nobUsual::CalcInputAmount(const unsigned input, const std::vector<GoodType>& tools) const
+uint32_t nobUsual::GetStepPartsOfWare(const unsigned amount)
 {
-    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    RTTR_Assert(amount > 0u);
+    // Eine Ware mit Menge a (Hundertstel je Schritt) deckt 100 / a Schritte
+    constexpr uint64_t partsOfOneWare = 100ull * INPUT_STEP_PARTS;
+    return static_cast<uint32_t>((partsOfOneWare + amount - 1u) / amount);
+}
+
+int nobUsual::CalcInputBonus(const unsigned input, const std::vector<GoodType>& tools) const
+{
     if(tools.empty() || !civ::isEnabled(*world))
-        return slot.amount;
+        return 0;
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
     const civ::Content& content = civ::getActiveContent();
-    int amount = slot.amount;
+    int bonus = 0;
     for(const GoodType tool : tools)
     {
         if(const civ::ToolInfo* info = content.GetTool(tool))
-            amount += info->GetInputBonus(slot.wares);
+            bonus += info->GetInputBonus(slot.wares);
     }
+    return bonus;
+}
+
+unsigned nobUsual::CalcWareAmount(const unsigned input, const unsigned wareIdx,
+                                  const std::vector<GoodType>& tools) const
+{
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    const int amount = static_cast<int>(slot.GetAmount(wareIdx)) + CalcInputBonus(input, tools);
     // More than the input holds: the building could never work
     return static_cast<unsigned>(std::clamp(amount, 0, slot.storage * 100));
 }
 
+unsigned nobUsual::GetNextWareOfInput(const unsigned input) const
+{
+    const std::vector<uint8_t>& counts = inputs_[input].counts;
+    unsigned best = 0;
+    for(unsigned w = 1; w < counts.size(); ++w)
+    {
+        if(counts[w] > counts[best])
+            best = w;
+    }
+    RTTR_Assert(counts[best] != 0);
+    return best;
+}
+
+bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<GoodType>& tools) const
+{
+    const InputStock& stock = inputs_[input];
+    bool allZero = true;
+    for(unsigned w = 0; w < stock.counts.size(); ++w)
+    {
+        if(CalcWareAmount(input, w, tools) != 0u)
+            allZero = false;
+        else if(stock.counts[w] != 0)
+            return true;
+    }
+    return allZero;
+}
+
+bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodType>& tools) const
+{
+    if(CalcStepNeedsNothing(input, tools))
+        return true;
+    // Alle Waren im Eingang zusammen mit dem, was schon vorausbezahlt ist (keine Ware hier hat Menge 0, sonst bräuchte
+    // der Schritt nichts)
+    const InputStock& stock = inputs_[input];
+    uint64_t parts = stock.prepaid;
+    for(unsigned w = 0; w < stock.counts.size() && parts < INPUT_STEP_PARTS; ++w)
+    {
+        if(stock.counts[w] != 0)
+            parts += static_cast<uint64_t>(stock.counts[w]) * GetStepPartsOfWare(CalcWareAmount(input, w, tools));
+    }
+    return parts >= INPUT_STEP_PARTS;
+}
+
 unsigned nobUsual::GetInputAmount(const unsigned input) const
 {
-    return CalcInputAmount(input, GetToolsInUse());
+    const std::vector<GoodType> tools = GetToolsInUse();
+    if(GetNumWares(input) != 0)
+        return CalcWareAmount(input, GetNextWareOfInput(input), tools);
+    // Leerer Eingang: die Menge ohne amounts
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    return static_cast<unsigned>(
+      std::clamp(static_cast<int>(slot.amount) + CalcInputBonus(input, tools), 0, slot.storage * 100));
 }
 
-unsigned nobUsual::CalcNumNeeded(const unsigned input, const std::vector<GoodType>& tools) const
+bool nobUsual::InputSufficesForStep(const unsigned input) const
 {
-    const unsigned amount = CalcInputAmount(input, tools);
-    const unsigned prepaid = inputs_[input].prepaid;
-    // A part of a ware counts as a whole one (it is taken now, the rest counts for the next steps)
-    return amount > prepaid ? (amount - prepaid + 99u) / 100u : 0u;
-}
-
-unsigned nobUsual::GetNumNeededForStep(const unsigned input) const
-{
-    return CalcNumNeeded(input, GetToolsInUse());
+    return CalcInputSuffices(input, GetToolsInUse());
 }
 
 bool nobUsual::WaresAvailable()
@@ -615,7 +681,7 @@ bool nobUsual::WaresAvailable()
         // Every input has the wares of a step
         for(unsigned i = 0; i < inputs_.size(); ++i)
         {
-            if(GetNumWares(i) < GetNumNeededForStep(i))
+            if(!InputSufficesForStep(i))
                 return false;
         }
         return true;
@@ -639,27 +705,27 @@ std::vector<GoodType> nobUsual::ConsumeWares()
         return consumed;
 
     GamePlayer& owner = world->GetPlayer(player);
-    // One ware of the input: the ware the input has most of, equal: the one first in the list of the input
-    const auto takeOne = [&](const unsigned i) {
+    // Diese Ware (Index in InputSlot::wares) aus dem Eingang verbrauchen
+    const auto takeWare = [&](const unsigned i, const unsigned w) {
         InputStock& input = inputs_[i];
-        unsigned best = 0;
-        for(unsigned w = 1; w < input.counts.size(); ++w)
-        {
-            if(input.counts[w] > input.counts[best])
-                best = w;
-        }
-        RTTR_Assert(input.counts[best] != 0);
-        --input.counts[best];
-        const GoodType good = workDesc.inputs[i].wares[best];
+        RTTR_Assert(input.counts[w] != 0);
+        --input.counts[w];
+        const GoodType good = workDesc.inputs[i].wares[w];
         owner.DecreaseInventoryWare(good, 1, WareUse::Production);
         owner.CountUsedBy(GetBuildingType(), good);
         consumed.push_back(good);
         return good;
     };
+    // One ware of the input: the ware the input has most of, equal: the one first in the list of the input
+    const auto takeOne = [&](const unsigned i) { return takeWare(i, GetNextWareOfInput(i)); };
     // Try to get wares from the warehouses: below the wares of one more step (at least 2 wares), as many as a step
-    // takes
+    // takes. Mit amounts: so viele, wie ein Schritt mit der Ware mit der höchsten Menge nimmt
     const auto refill = [&](const unsigned i) {
-        const unsigned perStep = std::max(1u, (GetInputAmount(i) + 99u) / 100u);
+        const std::vector<GoodType> tools = GetToolsInUse();
+        unsigned highest = 0;
+        for(unsigned w = 0; w < workDesc.inputs[i].wares.size(); ++w)
+            highest = std::max(highest, CalcWareAmount(i, w, tools));
+        const unsigned perStep = std::max(1u, (highest + 99u) / 100u);
         if(GetNumWares(i) >= perStep + 1u)
             return;
         for(unsigned n = 0; n < perStep && GetNumStoredAndOrdered(i) < workDesc.inputs[i].storage; ++n)
@@ -686,17 +752,22 @@ std::vector<GoodType> nobUsual::ConsumeWares()
     // With the tools of the work step (BeginWorkStep)
     for(unsigned i = 0; i < inputs_.size(); ++i)
     {
-        const unsigned amount = CalcInputAmount(i, stepTools_);
-        const unsigned needed = std::min(CalcNumNeeded(i, stepTools_), GetNumWares(i));
-        for(unsigned n = 0; n < needed; ++n)
+        if(!CalcStepNeedsNothing(i, stepTools_))
         {
-            const GoodType good = takeOne(i);
-            if(i == 0)
-                lastConsumedWare_ = good;
+            // Waren nehmen (jeweils die, von der am meisten da ist), bis sie mit dem Vorausbezahlten einen Schritt
+            // decken. Jede Ware deckt nach ihrer eigenen Menge (amounts) einen Teil eines Schritts
+            uint64_t parts = inputs_[i].prepaid;
+            while(parts < INPUT_STEP_PARTS && GetNumWares(i) != 0)
+            {
+                const unsigned w = GetNextWareOfInput(i);
+                parts += GetStepPartsOfWare(CalcWareAmount(i, w, stepTools_));
+                const GoodType good = takeWare(i, w);
+                if(i == 0)
+                    lastConsumedWare_ = good;
+            }
+            // What was taken beyond this step counts for the next ones
+            inputs_[i].prepaid = static_cast<uint32_t>(parts > INPUT_STEP_PARTS ? parts - INPUT_STEP_PARTS : 0u);
         }
-        // What was taken beyond this step counts for the next ones
-        const unsigned paid = inputs_[i].prepaid + needed * 100u;
-        inputs_[i].prepaid = static_cast<uint16_t>(paid > amount ? paid - amount : 0u);
         refill(i);
     }
     return consumed;

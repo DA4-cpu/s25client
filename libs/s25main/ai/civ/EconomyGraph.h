@@ -63,6 +63,15 @@ struct RecipeInput
     std::vector<GoodType> wares;
     /// Wares per work step in hundredths (50: one every 2nd step)
     unsigned amount = 100;
+    /// Menge je Ware in Hundertsteln (gleiche Reihenfolge wie wares, aus amounts in Lua). Leer: jede Ware `amount`.
+    /// Nur die Schätzung der Gesamtverteilung nach der Arbeitszeit nutzt sie (civ::EconomyForecast), die KI rechnet
+    /// mit `amount`
+    std::vector<unsigned> wareAmounts;
+
+    /// Waren je Arbeitsschritt in Hundertsteln, wenn ein Schritt diese Ware nimmt
+    unsigned AmountOf(GoodType good) const;
+    /// Durchschnitt der Mengen aller Waren (ein gemischter Eingang nimmt jede gleich oft)
+    unsigned AverageAmount() const;
 };
 
 struct Recipe
