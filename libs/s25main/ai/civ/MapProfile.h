@@ -69,6 +69,8 @@ public:
     unsigned GetRegionIdx(MapPoint pt) const;
     /// Node in the middle of the region (inside the map)
     MapPoint GetRegionCenter(unsigned idx) const;
+    /// Erster Knoten der Region (links oben). Die Region reicht REGION_SIZE Knoten weit, am Kartenrand weniger
+    MapPoint GetRegionOrigin(unsigned idx) const;
     /// Sum of all regions
     ResourceProfile GetTotal() const;
     /// Resources on the nodes owned by the player (counted while scanning, so as current as the regions)

@@ -8,6 +8,7 @@
 #include "ai/aijh/AIConstruction.h"
 #include "ai/civ/EconomyGraph.h"
 #include "civ/EconomyForecast.h"
+#include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
@@ -170,6 +171,29 @@ enum class TerritoryNeed : uint8_t
     Expansion
 };
 
+/// Woran ein Auftrag nach seiner letzten Bearbeitung wartet (Sackgassen-Analyse, Konzept „Problemlösung" vom
+/// 2026-12-05). Daraus folgt, ob er vorankommt
+enum class WaitKind : uint8_t
+{
+    /// Kann gebaut werden (offen, die Bauplatzsuche läuft) oder ist platziert
+    None,
+    /// Wartet auf die Baustelle eines Auftrags, der für ihn platziert wurde (der Befehl ist unterwegs)
+    Site,
+    /// Ein Eingang ist einem Auftrag darüber vorbehalten. Kommt der nicht voran, hält er nichts fest und gibt den
+    /// Eingang frei: kein Grund, der ihn aufhält
+    Reserved,
+    /// Wartet auf Aufträge, die für ihn bestellt sind (Erzeuger seiner Eingänge, Förster, Militärgebäude ...)
+    Children,
+    /// Eingang fehlt: wartet auf die Bedarfe seiner Eingänge
+    Inputs,
+    /// Eine Regel ist nicht erfüllt (retry.kind: Baumaterial, Bauarbeiter, Gehilfen, Werkzeug, Forschung, Soldaten)
+    Rule,
+    /// Kein Weg zu einem Eingang (inputsMissing) oder zur Ware selbst
+    NoWay,
+    /// Kein Bauplatz
+    NoPlace
+};
+
 /// What changes when the territory grows or shrinks, a technology is researched or buildings are removed
 struct Situation
 {
@@ -259,6 +283,15 @@ struct Order
     TerritoryNeed territory = TerritoryNeed::None;
     Source territorySource;
     unsigned territoryStep = 0;
+    /// Woran er nach seiner letzten Bearbeitung wartet (Sackgassen-Analyse)
+    WaitKind wait = WaitKind::None;
+    /// Regel Baumaterial oder Werkzeug: was fehlt, je Eintrag die Waren, von denen eine reicht
+    std::vector<std::vector<GoodType>> waitEntries;
+    /// Kommt nicht voran (Sackgassen-Analyse des letzten Schritts): Er wartet, direkt oder über andere Aufträge, auf
+    /// etwas, das sich ohne eine neue Entscheidung der KI nicht ändert. Er hält nichts fest (kein Baumaterial, keine
+    /// Eingänge, keine Werkzeuge und Gehilfen) und zählt für keinen anderen Bedarf als Lösung. Seine Anfragen bleiben
+    /// (sein Bedarf an Baumaterial bestellt dessen Erzeuger)
+    bool deadEnd = false;
 };
 
 /// Plans the production buildings of the civilization mode with a priority list (see DESIGN.md, "Neufassung der
@@ -367,6 +400,13 @@ public:
     /// Duration of the last step and the maximum (microseconds)
     double GetLastStepUs() const { return lastStepUs_; }
     double GetMaxStepUs() const { return maxStepUs_; }
+    /// L6, Forschung nach Bedarf: die Technologien, die einen benötigten Bedarf ohne Weg lösen würden (sie schalten
+    /// einen Erzeuger frei, oder sie sind die fehlende Voraussetzung dafür), der dringendste Bedarf zuerst. Nur
+    /// Technologien, die der Spieler jetzt erforschen kann. Leer: kein Forschungsbedarf
+    std::vector<civ::TechIdx> GetResearchWanted() const;
+    /// Sackgassen-Vermerke: wie viele es gibt, und ob der Weg (Gebäude, Ware) für einen Mangel der Gruppe einen hat
+    unsigned GetNumDeadEnds() const { return static_cast<unsigned>(deadEnds_.size()); }
+    bool HasDeadEndForShortage(const std::vector<GoodType>& groupWares, BuildingType bld, GoodType good) const;
 
     /// Trees (any size) in the radius around the point
     static unsigned CountTrees(const GamePlayer& player, MapPoint pt, unsigned radius);
@@ -394,6 +434,8 @@ private:
         std::string reason;
         /// Blocked because of these inputs (no way to make them, not enough there)
         std::vector<GoodType> missingInputs;
+        /// Der Weg hat für den Bedarf einen Sackgassen-Vermerk (er gilt dann als blockiert)
+        bool deadEnd = false;
         /// Blocked because the source of a producer (this one or one of an input) is only outside the territory: that
         /// producer, its ware and source
         bool outside = false;
@@ -421,6 +463,100 @@ private:
         double perMinute = 0;
         /// For an expanding order: the orders made for it are expanding too, expanding orders for the ware count
         bool expanding = false;
+        /// Input: alle Waren des Eingangsplatzes, wenn er mehrere hat (z. B. der Platz „Wood" des Köhlers: jedes Holz
+        /// deckt ihn). Leer: nur die Ware selbst
+        std::vector<GoodType> wares;
+    };
+    /// Ein Bedarf für die Anrechnung der Kapazität von Aufträgen (L3): Grund, Gruppe bzw. Auftrag darüber, Ware
+    using NeedKey = std::tuple<OrderCause, unsigned, GoodType>;
+    /// Was ein Sammler einer Quelle auf der Karte im Gebiet noch bekommen kann (L2, gleiche Regel wie
+    /// HasUnitsForHarvester): Knoten der Quelle im Gebiet, davon von keinem Sammler erreicht, und die geteilten Anteile
+    struct FreeSourceInfo
+    {
+        unsigned step = 0;
+        bool free = false;
+        unsigned nodes = 0, freeNodes = 0;
+        double sharedUnits = 0;
+        /// Sammler dieser Quelle (Gebäude, Baustellen, bestellte Baustellen)
+        unsigned harvesters = 0;
+    };
+    /// Ein Bedarf in diesem Schritt, wie ResolveShortage ihn vorgefunden hat (für die Sackgassen-Analyse)
+    struct NeedInfo
+    {
+        /// Die Waren des Bedarfs (eine davon reicht) und die Ware, für die bestellt wird
+        std::vector<GoodType> wares;
+        GoodType good = GoodType::Nothing;
+        /// Aufträge, die für ihn zählen: die eigenen (auch platzierte) und die angerechneten anderer Bedarfe
+        std::vector<unsigned> solutions;
+        /// Es fehlt nichts (mehr), oder stehende Gebäude mit mehreren Produkten schaffen es (Regel A)
+        bool covered = false;
+        /// Kein Weg (alle Wege blockiert oder mit Sackgassen-Vermerk), bzw. ein Weg ohne weiteres Gebäude
+        bool noWay = false, noAdd = false;
+        /// „ein X wartet schon": die wartenden Aufträge und stehenden Gebäude dieses Typs sind seine Lösung
+        std::optional<BuildingType> waitingType;
+        /// Höchstzahl der Aufträge je Gebäudetyp erreicht: die Aufträge dieses Typs sind seine Lösung
+        std::optional<BuildingType> capType;
+        /// Militärgebäude für eine Quelle nur außerhalb des Gebiets (Ware und Gebäude, für die es bestellt ist)
+        std::optional<std::pair<GoodType, BuildingType>> territory;
+        /// Warum er keinen Auftrag hat (Bericht)
+        std::string why;
+    };
+    /// Sackgassen-Vermerk (Regel 4 des Konzepts): Der Weg (Gebäude, Ware) kommt für den Bedarf nicht voran. Er fällt
+    /// weg, sobald eine seiner Bedingungen eintritt (Regel 5); geprüft in jedem Schritt, ohne Zeitgrenze
+    struct DeadEnd
+    {
+        NeedKey need;
+        /// Die Waren des Bedarfs (für den Bericht und den Neuversuch)
+        std::vector<GoodType> needWares;
+        BuildingType building = BuildingType::Headquarters;
+        GoodType ware = GoodType::Nothing;
+        /// Die Kette bis zur Ursache, z. B. „BronzeSmelter ← Coal für BronzeSmelter: PeatCollector: kein freies ..."
+        std::string cause;
+        unsigned gf = 0;
+        /// Die Lage beim Vermerk. Neuversuch, sobald etwas erforscht ist (onResearch: das Gebäude ist nicht erforscht),
+        /// das Gebiet sich ändert oder Gebäude abgerissen werden (onLand: kein Bauplatz, kein freies Vorkommen, Quelle
+        /// nur außerhalb)
+        Situation situation;
+        bool onResearch = false, onLand = false;
+        /// Aufträge mit einer kleineren Nummer gab es vor dem Vermerk; die späteren seines Bedarfs auf einem anderen
+        /// Weg sind der Ausweichweg (sie entfallen, wenn der Vermerk wegfällt und sie nicht platziert sind)
+        unsigned sequence = 0;
+        /// Neuversuch, sobald eine Ware eines Eintrags dazukommt (Baumaterial, Werkzeug: hergestellt, zurückerstattet
+        /// ...); je Eintrag, wie viel von seinen Waren bis zum Vermerk insgesamt dazugekommen war
+        std::vector<std::vector<GoodType>> made;
+        std::vector<uint64_t> madeBaseline;
+        /// Neuversuch, sobald Gehilfen bzw. Soldaten entstehen
+        bool onHelpers = false, onSoldiers = false;
+        /// Neuversuch, sobald ein Bedarf darunter wieder einen Weg hat, auf dem ein Gebäude dazukommen kann (ohne Weg
+        /// mit Sackgassen-Vermerk)
+        std::vector<std::pair<NeedKey, std::vector<GoodType>>> probes;
+    };
+    /// Worauf ein Auftrag oder ein stehendes Gebäude wartet (ein Grund; alle Gründe müssen vorankommen)
+    struct Wait
+    {
+        enum class Kind : uint8_t
+        {
+            /// Ein anderer Auftrag (Förster, Militärgebäude ...)
+            Order,
+            /// Einer dieser Bedarfe (Eingang; Mangel, aus dem die fehlende Ware kommen soll)
+            Need,
+            /// Baumaterial oder Werkzeug: eine der Waren muss entstehen (hergestellt werden oder ein Erzeuger kommt).
+            /// needs: die Mängel mit diesen Waren
+            Made,
+            Helpers,
+            Soldiers,
+            /// Das Gebäude ist nicht erforscht
+            Research,
+            /// Kein Weg zur eigenen Ware (Gebäude nicht erforscht, Quelle nicht im Gebiet ...)
+            OwnWay,
+            /// Kommt nie (kein Bauplatz ohne Militärgebäude dafür)
+            Never
+        };
+        Kind kind = Kind::Never;
+        unsigned order = 0;
+        std::vector<NeedKey> needs;
+        std::vector<GoodType> wares;
+        BuildingType building = BuildingType::Headquarters;
     };
     /// What keeps an existing building from working, checked for every building in every step (the productivity is a
     /// symptom only, it decides nothing). The first problem found (civ::diagnose)
@@ -534,8 +670,78 @@ private:
     /// of at most 20 like the worker), each node shared with the other harvesters of the source reaching it (buildings,
     /// sites, sites ordered). At least UNITS_PER_HARVESTER, 1 if no other harvester reaches its nodes
     bool HasUnitsForHarvester(const Recipe& recipe, MapPoint pt) const;
+    /// Die Sammler der Quelle und ihre Reichweite: Gebäude, Baustellen und vom Planer bestellte Baustellen
+    std::vector<std::pair<MapPoint, unsigned>> GetHarvesters(const Source& source) const;
+    /// L2: Kann ein weiterer Sammler des Rezepts im Gebiet etwas von seiner Quelle bekommen? Notwendige Bedingung der
+    /// Platzregel (HasUnitsForHarvester): ein Knoten der Quelle, den kein Sammler erreicht, oder geteilte Anteile von
+    /// zusammen mindestens UNITS_PER_HARVESTER. Je Quelle einmal je Planungsschritt gezählt
+    const FreeSourceInfo& GetFreeSource(const Recipe& recipe) const;
+    /// Das Rezept verlangt die Platzregel für seine Quelle (Sammler einer Quelle auf der Karte mit Reichweite)
+    static bool UsesFreeSource(const Recipe& recipe);
+    /// Das Gebäude des Rezepts stellt die Ware selbst her: als Produkt oder als Nebenprodukt, dessen Technologie
+    /// erforscht ist (L9)
+    bool ProducesWare(const Recipe& recipe, GoodType good) const;
+    /// Leistung eines Gebäudes des Typs für einen Bedarf an diesen Waren, Waren/min: ein Gebäude mit wählbaren
+    /// Produkten seine Kapazität über alle Produkte (Regel A), sonst die Summe seiner gemessenen Herstellung der Waren
+    double OutputFor(BuildingType bld, const std::vector<GoodType>& wares) const;
+    /// L3: Was ein Auftrag für den Bedarf noch beitragen kann (Waren/min): seine Leistung für die Waren, bei seinen
+    /// Produkten nur der Teil, den andere Bedarfe in diesem Schritt noch nicht bekommen haben (Nebenprodukte entstehen
+    /// nebenbei und werden nicht geteilt)
+    /// Ergebnis: Produkte (geteilt), Nebenprodukte
+    std::pair<double, double> FreeOutputFor(const Order& order, const std::vector<GoodType>& wares,
+                                            const NeedKey& key) const;
+    /// L3: Der Auftrag trägt `amount` seiner Produkte zum Bedarf bei (ersetzt, was er ihm vorher zugerechnet hatte)
+    void UseOutput(unsigned orderId, const NeedKey& key, double amount);
+    /// L6: Die Erzeuger der Waren, die nur nicht erforscht sind, werden für die Forschung vorgemerkt (Dringlichkeit:
+    /// Prognose des Bedarfs, niedriger ist dringender)
+    void AddResearchNeed(const std::vector<GoodType>& wares, double urgency);
     /// A clearing woodcutter with few trees left becomes one for good and gets a needed forester of the list
     void UpgradeClearingWoodcutters();
+
+    // Sackgassen erkennen und ausweichen (Konzept „Problemlösung" vom 2026-12-05, DESIGN.md)
+    /// Schlüssel eines Bedarfs: Mangel einer Gruppe, Eingang eines Auftrags (der Platz: seine kleinste Ware), Ware für
+    /// Soldaten
+    static NeedKey MakeNeedKey(OrderCause cause, unsigned groupOrParent, const std::vector<GoodType>& wares);
+    /// Schlüssel des Vermerks: wie der Bedarf, ein Eingang aber je Gebäudetyp des Verbrauchers statt je Auftrag (der
+    /// Vermerk gilt für jeden Auftrag dieses Typs und bleibt, wenn der Auftrag entfällt)
+    NeedKey ToMarkKey(const NeedKey& key) const;
+    /// Der Bedarf eines Vermerks für den Bericht
+    std::string DescribeMarkNeed(const NeedKey& markKey, const std::vector<GoodType>& wares) const;
+    /// Der Platz des Rezepts mit der Ware: seine Waren (sortiert), nur die Ware, wenn er nur sie nimmt
+    static std::vector<GoodType> GetSlotWares(const Recipe& recipe, GoodType good);
+    /// Der Bedarf, für den der Auftrag bestellt ist (Mangel, Eingang, Soldaten). Keiner bei anderen Gründen
+    std::optional<NeedKey> GetOwnNeed(const Order& order) const;
+    /// Die Waren des Bedarfs
+    std::vector<GoodType> GetNeedWares(const NeedKey& key) const;
+    /// Der Bedarf für den Bericht, z. B. „Mangel Shovel" oder „Coal für BronzeSmelter"
+    std::string DescribeNeed(const NeedKey& key) const;
+    const DeadEnd* FindDeadEnd(const NeedKey& markKey, BuildingType bld, GoodType good) const;
+    /// Der Bedarf (Schlüssel des Vermerks) hat einen Weg ohne Sackgassen-Vermerk, auf dem ein Gebäude dazukommen kann,
+    /// außer den Wegen in `excluded` (Gebäude, Ware)
+    bool HasFreeWay(const NeedKey& markKey, const std::vector<GoodType>& wares,
+                    const std::vector<std::pair<BuildingType, GoodType>>& excluded);
+    /// Ein Erzeuger einer der Waren ist nur nicht erforscht, und der Spieler kann ihn erforschen (auch über
+    /// Voraussetzungen)
+    bool CanResearchProducer(const std::vector<GoodType>& wares) const;
+    /// Die Technologien, die das Gebäude freischalten, bzw. deren erste erforschbare Voraussetzung (wie
+    /// GetResearchWanted)
+    void CollectTechsToward(BuildingType bld, std::vector<civ::TechIdx>& result) const;
+    /// Die laufende Forschung führt zum Gebäude bzw. zu einem nicht erforschten Erzeuger einer der Waren
+    bool IsResearchingToward(BuildingType bld) const;
+    bool IsResearchingProducer(const std::vector<GoodType>& wares) const;
+    /// Die Aufträge, die für den Bedarf zählen: die eigenen aus der Liste und die angerechneten dieses Schritts
+    std::vector<unsigned> GetNeedSolutions(const NeedKey& key) const;
+    /// Worauf der Auftrag wartet (aus seinem Zustand)
+    std::vector<Wait> GetWaits(const Order& order);
+    /// Wie viel von den Waren seit Spielbeginn dazugekommen ist (alle Quellen)
+    uint64_t GetTotalGained(const std::vector<GoodType>& wares) const;
+    /// Die Mängel dieses Schritts, die eine der Waren enthalten
+    std::vector<NeedKey> GetShortageNeedsWith(const std::vector<GoodType>& wares) const;
+    /// Regel 5: Vermerke, deren Ursache weg ist, fallen weg (am Anfang des Schritts)
+    void CheckDeadEndRetry();
+    /// Regeln 1 bis 4 nach der Bearbeitung der Liste: was vorankommt, welche Aufträge feststecken, Vermerke für ihre
+    /// Wege; sie selbst entfallen, der Bedarf sucht im nächsten Schritt einen anderen Weg
+    void AnalyzeProgress();
     /// Buildings and sites making an input of the recipe or using its product, the most central first (nearest to a
     /// warehouse), at most `max`
     std::vector<MapPoint> GetPartners(const Recipe& recipe, unsigned max) const;
@@ -556,8 +762,11 @@ private:
     std::vector<WayCheck> RankProducers(GoodType good, bool onlyExpanding, unsigned depth);
     /// `given`: input that is there anyway (the surplus a consumer is ordered for)
     WayCheck CheckWay(unsigned recipeIdx, GoodType good, unsigned depth, GoodType given = GoodType::Nothing);
-    /// The ware of the list which is best to make now (any of them would do). Nothing if none can be made
-    GoodType ChooseWare(const std::vector<GoodType>& wares);
+    /// The ware of the list which is best to make now (any of them would do). Nothing if none can be made. Mit Bedarf:
+    /// ohne die Wege mit Sackgassen-Vermerk für ihn
+    GoodType ChooseWare(const std::vector<GoodType>& wares, const NeedKey* need = nullptr);
+    /// RankProducers für einen Bedarf: Wege mit Sackgassen-Vermerk für ihn gelten als blockiert (Grund: die Sackgasse)
+    std::vector<WayCheck> RankProducersFor(GoodType good, const NeedKey* need);
     /// True if the input suffices for one more consumer of the recipe: it is in surplus, or its forecast stays at 0
     /// or above with what the new building uses in one balance length (measured value per building), oder das
     /// Gebäude stellt die Ware selbst her (MakesOwnInput)
@@ -682,8 +891,10 @@ private:
     /// The forecast of the tools the building needs to work and of the helpers allows it. Tools it needs: the tool to
     /// recruit its worker; tool reform: a tool of any of its slots if it does not work without tools (base speed 0),
     /// none otherwise. withList: only the planned entries of the building sites and of the orders above it in the list
-    /// count (rules of the list); otherwise all planned ones
-    std::string CheckToolsAndHelpers(const Order* order, BuildingType bld, bool withList) const;
+    /// count (rules of the list); otherwise all planned ones. lacking: die fehlenden Werkzeuge, je Eintrag die Waren,
+    /// von denen eine reicht
+    std::string CheckToolsAndHelpers(const Order* order, BuildingType bld, bool withList,
+                                     std::vector<std::vector<GoodType>>* lacking = nullptr) const;
     /// The helper part of CheckToolsAndHelpers (counted: the order is planned)
     std::string CheckHelpers(const Order* order, BuildingType bld, bool withList, bool counted) const;
     /// A needed order processed without being placed keeps its tools and helper for itself (orders below must not take
@@ -785,6 +996,27 @@ private:
     std::map<GoodType, std::string> soldierNotes_;
     /// Inputs of an order (by order id) without an order in this step: why (for the report at the order)
     std::map<unsigned, std::vector<std::string>> inputNotes_;
+    /// Überschüsse (nach Gruppe) ohne Verbraucher, weil ihre Verbraucher die Ware selbst herstellen (L9), für den
+    /// Bericht
+    std::map<unsigned, std::string> surplusNotes_;
+    /// L3: je Auftrag, wie viel seiner Produkte (Waren/min) welchem Bedarf in diesem Schritt zugerechnet ist
+    std::map<unsigned, std::map<NeedKey, double>> outputUse_;
+    /// L2: je Quelle (Art, Index), was ein weiterer Sammler bekäme (je Planungsschritt neu)
+    mutable std::map<std::pair<SourceKind, unsigned>, FreeSourceInfo> freeSourceCache_;
+    /// L6: Gebäude, die nur nicht erforscht sind und einen benötigten Bedarf ohne Weg lösen würden, mit der
+    /// Dringlichkeit (niedrigste Prognose der Bedarfe)
+    std::map<BuildingType, double> researchNeeds_;
+    /// Die benötigten Bedarfe dieses Schritts (ResolveShortage, Eingänge ohne Weg)
+    std::map<NeedKey, NeedInfo> needs_;
+    /// Sackgassen-Vermerke (bleiben, bis ihre Ursache weg ist)
+    std::vector<DeadEnd> deadEnds_;
+    /// Stehende Gebäude, die warten (Eingang, Werkzeug, Arbeiter) und deren Grund nicht vorankommt: Sie zählen nicht
+    /// als „ein X wartet schon" (CountWaitingBuildings)
+    std::vector<MapPoint> deadBuildings_;
+    /// Bericht der Analyse: neue Vermerke und Mängel ohne Aussicht (unlösbar) dieses Schritts, Aufträge ohne
+    /// Fortschritt
+    std::vector<std::string> deadEndNotes_, unsolvedNotes_;
+    unsigned numDeadOrders_ = 0;
 
     /// The calculation of the game (also for the distribution of all wares)
     std::unique_ptr<civ::EconomyForecast> forecast_;

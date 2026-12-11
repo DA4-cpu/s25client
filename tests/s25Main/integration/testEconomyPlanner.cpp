@@ -494,14 +494,15 @@ BOOST_FIXTURE_TEST_CASE(PlansWithAWarehouseFromLua, PlannerFixture)
 
 BOOST_FIXTURE_TEST_CASE(BuildingLimitDependsOnTheLand, PlannerFixture)
 {
-    // Limit base 0 + 1 per area of 331 nodes (the land of the HQ): one pit
+    // Limit base 0 + 1 per area of 331 nodes (the land of the HQ): one pit. The second deposits lie out of the reach of
+    // the first pit (a second pit gets a free deposit, L2)
     WorldDescription desc = makeDesc({"Pit"});
     desc.aiBuildingLimitBase = 0;
     desc.aiBuildingLimitPerArea = 1;
     desc.aiBuildingLimitAreaSize = 331;
     startGame(desc);
     placeDeposits();
-    placeDeposits(Position(-4, 4));
+    placeDeposits(Position(-5, -4));
     startAI();
     BOOST_TEST(planner()->GetBuildingLimit() == 1u);
     step();
@@ -563,34 +564,76 @@ BOOST_FIXTURE_TEST_CASE(NeededOrderKeepsItsMaterial, PlannerFixture)
     BOOST_TEST_REQUIRE(construction.HasMaterialFor(BuildingType::Woodcutter));
     BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
     step();
+    {
+        const civai::Order& pit = getOrder(PIT);
+        BOOST_TEST((pit.state == civai::OrderState::Blocked));
+        BOOST_TEST_INFO(pit.reason);
+        // Exactly what is missing and why
+        BOOST_TEST(pit.reason.find("Boards fehlt: 5 nötig, 3 frei (Lager 3") == 0u);
+        // It waits for material (no block): its costs are planned
+        BOOST_TEST(civai::EconomyPlanner::WaitsForResources(pit));
+        BOOST_TEST(ware(GoodType::Boards).planned == costsOfUnblockedOrders(GoodType::Boards));
+        BOOST_TEST(ware(GoodType::Boards).planned >= 5.);
+        // The 3 boards are kept for the pit: the old AI cannot use them for other buildings (e.g. military buildings)
+        BOOST_TEST(!construction.HasMaterialFor(BuildingType::Woodcutter));
+        BOOST_TEST(world.GetPlayer(curPlayer).GetBuildingRegister().GetBuildingSites().empty());
+    }
+    // Now the boards are short: the sawmill for them is blocked (no trees, no way to wood). It counts for nothing
+    // (Nutzer, 2026-11-17), its stones are not planned. The boards never come: the pit is a dead end (Konzept
+    // "Problemlösung"). It holds nothing, its way gets a mark, it is removed, the 3 boards are free again
     step();
-    const civai::Order& pit = getOrder(PIT);
-    BOOST_TEST((pit.state == civai::OrderState::Blocked));
-    BOOST_TEST_INFO(pit.reason);
-    // Exactly what is missing and why
-    BOOST_TEST(pit.reason.find("Boards fehlt: 5 nötig, 3 frei (Lager 3") == 0u);
-    // It waits for material (no block): its costs are planned. No trees: no way to more boards, both reasons are shown
     BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(civai::EconomyPlanner::WaitsForResources(pit));
-    BOOST_TEST(ware(GoodType::Boards).planned == costsOfUnblockedOrders(GoodType::Boards));
-    BOOST_TEST(ware(GoodType::Boards).planned >= 5.);
-    BOOST_TEST(pit.reason.find("kein Weg zu") != std::string::npos);
-    // The sawmill for the boards is blocked (no way to wood): it counts for nothing (Nutzer, 2026-11-17), its stones
-    // are not planned
     const civai::Order& sawmill = getOrder(BuildingType::Sawmill);
     BOOST_TEST((sawmill.state == civai::OrderState::Blocked));
     BOOST_TEST((sawmill.retry.kind == civai::RetryCondition::Kind::NoWay));
     BOOST_TEST(!civai::EconomyPlanner::IsPlanned(sawmill));
     BOOST_TEST(ware(GoodType::Stones).plannedByOrders == costsOfUnblockedOrders(GoodType::Stones));
-    BOOST_TEST(ware(GoodType::Stones).plannedByOrders == 0.);
-    // The 3 boards are kept for the pit: the old AI cannot use them for other buildings (e.g. military buildings)
-    BOOST_TEST(!construction.HasMaterialFor(BuildingType::Woodcutter));
-    BOOST_TEST(world.GetPlayer(curPlayer).GetBuildingRegister().GetBuildingSites().empty());
-    // Enough boards: placed
+    BOOST_TEST(findOrder(PIT) == -1);
+    BOOST_TEST(construction.HasMaterialFor(BuildingType::Woodcutter));
+    const std::string report = planner()->GetReport();
+    BOOST_TEST(report.find("Sackgassen:") != std::string::npos);
+    BOOST_TEST(report.find(" Vermerke") != std::string::npos);
+    // Boards come (here: put into the warehouse): the mark is gone, the pit is ordered again and placed
     hq().AddToInventory(GoodCounts::make(GoodType::Boards, 2), true);
     step();
+    BOOST_TEST_INFO(planner()->GetReport());
     BOOST_TEST((getOrder(PIT).state == civai::OrderState::Placed));
     BOOST_TEST(findSite(PIT).isValid());
+}
+
+BOOST_FIXTURE_TEST_CASE(DeadEndUsesAnotherWay, PlannerFixture)
+{
+    // Clay comes from the kiln (loam of the pit) or from the clay maker (no inputs: one new building less, the better
+    // way). The clay maker costs glass, nothing makes glass: it is never built. The planner sees the dead end (Konzept
+    // "Problemlösung"): its way gets a mark for the clay, its order goes, the clay comes from the kiln
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("Glass"));
+    WorkshopDesc maker = makeWorkshop("ClayMaker");
+    maker.outputs = {{"Clay"}};
+    maker.cost = {{{"Glass"}, 2}};
+    desc.workshops.push_back(maker);
+    const BuildingType MAKER = getCustomBuilding(2);
+    const GoodType GLASS = getCustomGood(2);
+    startGame(desc);
+    placeDeposits();
+    startAI();
+    BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(findOrder(MAKER) >= 0);
+    BOOST_TEST(findOrder(KILN) == -1);
+    for(unsigned i = 0; i < 4 && findOrder(KILN) == -1; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(findOrder(MAKER) == -1);
+    BOOST_TEST(findOrder(KILN) >= 0);
+    BOOST_TEST(planner()->HasDeadEndForShortage({CLAY}, MAKER, CLAY));
+    BOOST_TEST(planner()->GetReport().find("ClayMaker (Clay") != std::string::npos);
+    // Glass comes (here: put into the warehouse): the cause is gone, the mark goes
+    hq().AddToInventory(GoodCounts::make(GLASS, 2), true);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planner()->HasDeadEndForShortage({CLAY}, MAKER, CLAY));
 }
 
 BOOST_FIXTURE_TEST_CASE(ShortagesAreEvaluatedWithTheBuildingMaterialFactor, PlannerFixture)
@@ -634,7 +677,7 @@ BOOST_FIXTURE_TEST_CASE(PlannedDemandGoesToTheGame, PlannerFixture)
     placeDeposits();
     startAI();
     BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
-    step();
+    // One step: in the next one the boards are short and cannot be made (no trees), the pit would be a dead end
     step();
     BOOST_TEST_REQUIRE(civai::EconomyPlanner::WaitsForResources(getOrder(PIT)));
     civ::WareDistribution& distribution = world.GetPlayer(curPlayer).GetWareDistribution();
@@ -1349,10 +1392,14 @@ BOOST_FIXTURE_TEST_CASE(EntriesAreSharedOutAmongTheirWares, PlannerFixture)
 BOOST_FIXTURE_TEST_CASE(ExpandingSiteIsNoSolution, PlannerFixture)
 {
     // A clearing woodcutter is placed (expanding). Then the research needs lots of wood: the clearing site does not
-    // count as coming (an expanding order never solves a problem), a needed woodcutter is ordered
+    // count as coming (an expanding order never solves a problem), a needed woodcutter is ordered. A few trees out of
+    // the reach of the clearing woodcutter: a woodcutter for good gets a free tree (L2)
     startGame(makeDesc({}, {{"Wood", 200}}));
     hq().AddToInventory(GoodCounts::make(GoodType::Axe, 3), true);
+    // Few trees: the woodcutter for good gets a forester, he needs a shovel
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 2), true);
     placeTrees(Position(-5, 3), FOREST);
+    placeTrees(Position(5, -5), 4);
     startAI();
     step();
     const MapPoint clearingPos = findSite(BuildingType::Woodcutter);
@@ -1361,6 +1408,7 @@ BOOST_FIXTURE_TEST_CASE(ExpandingSiteIsNoSolution, PlannerFixture)
     BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
     step();
     BOOST_TEST_REQUIRE((ware(GoodType::Wood).state == civai::SupplyState::Shortage));
+    BOOST_TEST_INFO(planner()->GetReport());
     const bool needed = helpers::contains_if(list(), [](const civai::Order* order) {
         return order->building == BuildingType::Woodcutter && order->kind == civai::OrderKind::Needed
                && !order->clearing;
@@ -1709,6 +1757,66 @@ BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterWithFewTreesGetsTheForester, PlannerFi
     step();
     BOOST_TEST_INFO(planner()->GetReport());
     BOOST_TEST(renewerOf(forGood) == 1);
+}
+
+BOOST_FIXTURE_TEST_CASE(SurplusConsumerMakingTheWareIsNoConsumer, PlannerFixture)
+{
+    // L9 (Nutzer, 2026-12-05): Der Ofen verbraucht Lehm und bekommt mit jedem Ton einen Lehm zurück (Nebenprodukt).
+    // Er verkleinert den Lehm-Überschuss nicht: kein Auftrag für ihn als Verbraucher, der Bericht nennt den Grund
+    WorldDescription desc = makeDesc({"Kiln"});
+    ByproductDesc byproduct;
+    byproduct.building = "Kiln";
+    byproduct.ware = {"Loam"};
+    desc.byproducts.push_back(byproduct);
+    startGame(desc, 0);
+    hq().AddToInventory(GoodCounts::make(LOAM, 20), true);
+    startAI();
+    step();
+    BOOST_TEST((ware(LOAM).state == civai::SupplyState::Surplus));
+    BOOST_TEST((ware(CLAY).state == civai::SupplyState::Normal));
+    const std::string report = planner()->GetReport();
+    BOOST_TEST_INFO(report);
+    for(const civai::Order* order : list())
+        BOOST_TEST(!(order->building == KILN && order->usesWare == LOAM));
+    BOOST_TEST(report.find("Überschuss ohne Verbraucher") != std::string::npos);
+    BOOST_TEST(report.find("Kiln stellt") != std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoSecondHarvesterWithoutFreeSource, PlannerFixture)
+{
+    // L2: 3 deposits of 2 wares each in the reach of the first pit. A second pit would share them: 3 of
+    // UNITS_PER_HARVESTER units. The way check knows it before the place search: no order for a second pit at all
+    startGame(makeDesc(), 40);
+    placeDeposits();
+    startAI();
+    step();
+    BOOST_TEST_REQUIRE(findSite(PIT).isValid());
+    for(unsigned i = 0; i < 3; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(findOrder(PIT) == -1);
+}
+
+BOOST_FIXTURE_TEST_CASE(ResearchForANeedWithoutWay, PlannerFixture)
+{
+    // L6 (Nutzer, 2026-12-05): Ton fehlt (die Forschung „pottery" kostet ihn), der Ofen ist nur nicht erforscht. Die
+    // Technologie „kilns", die ihn freischaltet, steht in der Forschung nach Bedarf
+    WorldDescription desc = makeDesc();
+    TechnologyDesc kilns;
+    kilns.name = "kilns";
+    kilns.title = "Kilns";
+    kilns.unlockedBuildings = {"Kiln"};
+    desc.technologies.add(kilns);
+    startGame(desc);
+    hq().AddToInventory(GoodCounts::make(LOAM, 20), true);
+    startAI();
+    BOOST_TEST_REQUIRE(!world.GetPlayer(curPlayer).IsBuildingEnabled(KILN));
+    BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const std::vector<civ::TechIdx> wanted = planner()->GetResearchWanted();
+    BOOST_TEST_REQUIRE(wanted.size() == 1u);
+    BOOST_TEST(world.GetTechTree().get(wanted.front()).name == "kilns");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

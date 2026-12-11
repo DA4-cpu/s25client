@@ -170,6 +170,12 @@ MapPoint MapProfile::GetRegionCenter(const unsigned idx) const
     return MapPoint(static_cast<MapCoord>(x), static_cast<MapCoord>(y));
 }
 
+MapPoint MapProfile::GetRegionOrigin(const unsigned idx) const
+{
+    return MapPoint(static_cast<MapCoord>((idx % numRegionsX_) * REGION_SIZE),
+                    static_cast<MapCoord>((idx / numRegionsX_) * REGION_SIZE));
+}
+
 ResourceProfile MapProfile::GetTotal() const
 {
     ResourceProfile result;

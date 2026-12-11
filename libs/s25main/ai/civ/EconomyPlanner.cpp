@@ -19,6 +19,7 @@
 #include "civ/Content.h"
 #include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
@@ -345,6 +346,11 @@ void EconomyPlanner::Step()
     shortageNotes_.clear();
     inputNotes_.clear();
     soldierNotes_.clear();
+    surplusNotes_.clear();
+    outputUse_.clear();
+    freeSourceCache_.clear();
+    researchNeeds_.clear();
+    needs_.clear();
     cancelledThisStep_ = false;
     // Ways without a place are tried again when the territory changed or something was researched
     situation_ = ComputeSituation();
@@ -356,12 +362,17 @@ void EconomyPlanner::Step()
     UpdatePlacedOrders();
     UpdatePlanned();
     RecomputeForecast();
+    // Sackgassen-Vermerke, deren Ursache weg ist, fallen weg: Der bessere Weg gilt wieder (Regel 5)
+    CheckDeadEndRetry();
     CreateOrders();
     freeMaterial_ = aijh_.GetConstruction().GetFreeConstructionMaterial();
     stepFreeMaterial_ = freeMaterial_;
     reservedMaterial_ = {};
     MarkSelfSolving();
     ProcessList();
+    // Was vorankommt und was feststeckt: Aufträge in Sackgassen halten ab jetzt nichts fest, die feststeckenden
+    // entfallen mit einem Vermerk für ihren Weg, ihr Bedarf sucht im nächsten Schritt einen anderen
+    AnalyzeProgress();
     // Orders blocked in this step count for nothing from now on, orders no longer blocked count: the forecast of the
     // states the list has now (the report shows both)
     UpdatePlanned();
@@ -505,7 +516,9 @@ bool EconomyPlanner::IsPlanned(const Order& order)
     // blocked order exists for no calculation (Nutzer, 2026-11-17): it cannot be built until the situation changes
     // (not researched, no way, no place, limit of its type, storage full, its input missing or kept for another
     // order). An order waiting for resources (material, builder, tool, helpers, soldiers) counts: shown as "wartet".
-    // The state is the one of the last step (computed again at the end of a step)
+    // The state is the one of the last step (computed again at the end of a step). Ein Auftrag, der nicht vorankommt
+    // (Sackgassen-Analyse), fragt weiter an: Sein Bedarf an Baumaterial, Werkzeug und Gehilfen bestellt deren Erzeuger.
+    // Er hält nur nichts fest (ProcessOrder)
     if(order.state == OrderState::Placed)
         return false;
     return order.state != OrderState::Blocked || WaitsForResources(order);
@@ -910,8 +923,11 @@ bool EconomyPlanner::IsToolMaker(const Recipe& recipe)
 
 bool EconomyPlanner::IsMultiProduct(const Recipe& recipe)
 {
-    // Several products chosen by the distribution of all wares (not knowledge media: regulator "Wissen")
-    return recipe.outputs.size() > 1u && civ::isInDistribution(recipe.outputs.front());
+    // Several products chosen by the distribution of all wares (not knowledge media: regulator "Wissen"). Der
+    // Holzfäller hat seit den Baumarten ein Produkt je Holzart, wählt es aber nicht: Er bringt das Holz des Baums, den
+    // er fällt. Ihn begrenzen die Bäume, nicht die Wahl der Gesamtverteilung, also gilt Regel A für ihn nicht (L1)
+    return recipe.outputs.size() > 1u && civ::isInDistribution(recipe.outputs.front())
+           && recipe.source.kind != SourceKind::Trees;
 }
 
 double EconomyPlanner::GetMultiProductUnmet(const Recipe& recipe, const std::vector<GoodType>& groupWares,
@@ -1114,6 +1130,36 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
         wayCache_[key] = result;
         return result;
     }
+    // L2: Ein weiterer Sammler ist nur ein Weg, wenn er im Gebiet etwas von seiner Quelle bekommen kann (dieselbe Regel
+    // wie die Platzsuche, UNITS_PER_HARVESTER). Sonst wie „kein Bauplatz": Die vorhandenen stellen weiter her, es kommt
+    // keiner dazu. Beispiel: Das einzige Torfvorkommen liegt in Reichweite eines PeatCollectors, ein zweiter bekäme 8 ÷
+    // 2 = 4 von 28 Einheiten
+    if(UsesFreeSource(recipe))
+    {
+        const FreeSourceInfo& info = GetFreeSource(recipe);
+        if(!info.free)
+        {
+            result.reason = buildingName(recipe.building) + ": kein freies " + civAI_.GetGraph().GetSourceName(source)
+                            + " (" + std::to_string(info.nodes) + " Knoten im Gebiet, "
+                            + std::to_string(info.harvesters) + " Sammler erreichen sie)";
+            // Mehr davon liegt außerhalb des Gebiets: ein Militärgebäude kann es holen
+            if(civAI_.GetMap().GetTotal().GetAmount(source) > civAI_.GetMap().GetTotalOwned().GetAmount(source))
+            {
+                result.outside = true;
+                result.outsideBuilding = recipe.building;
+                result.outsideWare = good;
+                result.outsideSource = source;
+            }
+            if(GetNumBuildings(recipe.building) > 0)
+            {
+                result.blocked = false;
+                result.canAdd = false;
+                result.numNew = 0;
+            }
+            wayCache_[key] = result;
+            return result;
+        }
+    }
     result.blocked = false;
     result.numNew = 1;
     const unsigned loopsBefore = numLoops_;
@@ -1145,7 +1191,9 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
     };
     for(const GoodType input : recipe.inputWares)
     {
-        if(input != given && GetWareStatus(input).state == SupplyState::Surplus)
+        // Ein Eingang, den das Gebäude selbst herstellt, wird durch es nicht weniger (L9: die ReedFarm bekommt ihr
+        // ReedSeed bei der Ernte zurück)
+        if(input != given && GetWareStatus(input).state == SupplyState::Surplus && !ProducesWare(recipe, input))
             result.usesSurplus = true;
     }
     for(const RecipeInput& input : recipe.inputs)
@@ -1217,14 +1265,14 @@ std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodTy
     return result;
 }
 
-GoodType EconomyPlanner::ChooseWare(const std::vector<GoodType>& wares)
+GoodType EconomyPlanner::ChooseWare(const std::vector<GoodType>& wares, const NeedKey* need)
 {
     // The ware of the list whose best way is best (better tools first)
     GoodType best = GoodType::Nothing;
     WayCheck bestWay;
     for(const GoodType good : wares)
     {
-        const std::vector<WayCheck> ways = RankProducers(good, false, 0);
+        const std::vector<WayCheck> ways = RankProducersFor(good, need);
         if(ways.empty() || ways.front().blocked)
             continue;
         if(best == GoodType::Nothing || isBetterWay(ways.front(), bestWay))
@@ -1234,6 +1282,32 @@ GoodType EconomyPlanner::ChooseWare(const std::vector<GoodType>& wares)
         }
     }
     return best;
+}
+
+std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducersFor(const GoodType good, const NeedKey* need)
+{
+    std::vector<WayCheck> result = RankProducers(good, false, 0);
+    if(!need || deadEnds_.empty())
+        return result;
+    const NeedKey markKey = ToMarkKey(*need);
+    bool marked = false;
+    for(WayCheck& way : result)
+    {
+        const BuildingType bld = civAI_.GetGraph().GetRecipes()[way.recipe].building;
+        if(const DeadEnd* mark = FindDeadEnd(markKey, bld, good))
+        {
+            way.blocked = true;
+            way.canAdd = false;
+            way.deadEnd = true;
+            way.outside = false;
+            way.missingInputs.clear();
+            way.reason = buildingName(bld) + ": Sackgasse (" + mark->cause + ")";
+            marked = true;
+        }
+    }
+    if(marked)
+        std::stable_sort(result.begin(), result.end(), isBetterWay<WayCheck>);
+    return result;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1294,6 +1368,9 @@ unsigned EconomyPlanner::CountWaitingBuildings(const BuildingType bld)
     unsigned result = 0;
     for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(bld))
     {
+        // Sein Grund kommt nicht voran (Sackgassen-Analyse): Es zählt nicht als „ein X wartet schon"
+        if(helpers::contains(deadBuildings_, building->GetPos()))
+            continue;
         std::vector<GoodType> missing;
         const Diagnosis diagnosis = GetDiagnosis(*building, *recipe, missing);
         if(diagnosis == Diagnosis::NoInput || diagnosis == Diagnosis::NoTool || diagnosis == Diagnosis::NoWorker)
@@ -1477,16 +1554,24 @@ double EconomyPlanner::GetExpandingScore(const Order& order) const
     const Recipe* recipe = FindRecipe(order.building);
     if(!recipe || recipe->inputs.empty())
         return output;
-    // The forecast of its inputs: per input, of its group if it has several wares
+    // The forecast of its inputs: per input, of its group if it has several wares. Ein Eingang, den das Gebäude selbst
+    // herstellt, zählt nicht: es verbraucht ihn nicht weg (L9, ReedFarm und ReedSeed)
     double input = 0;
+    unsigned numInputs = 0;
     for(const RecipeInput& slot : recipe->inputs)
     {
+        if(std::all_of(slot.wares.begin(), slot.wares.end(),
+                       [&](const GoodType good) { return ProducesWare(*recipe, good); }))
+            continue;
+        ++numInputs;
         if(slot.wares.size() == 1u)
             input += GetWareStatus(slot.wares.front()).forecast;
         else if(const WareGroup* group = FindGroup(slot.wares))
             input += group->status.forecast;
     }
-    input /= recipe->inputs.size();
+    if(numInputs == 0)
+        return output;
+    input /= numInputs;
     // Weak product: up. Much of its inputs: up (it uses them). Few of its inputs: down (it would take them away)
     return (output - input) / 2;
 }
@@ -1759,7 +1844,13 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
                    < RENEW_BELOW;
         }
         case OrderCause::Expansion:
-            return order.forWare != GoodType::Nothing && GetWareStatus(order.forWare).state == SupplyState::Normal;
+        {
+            if(order.forWare == GoodType::Nothing || GetWareStatus(order.forWare).state != SupplyState::Normal)
+                return false;
+            // Für einen Überschuss bestellt, den das Gebäude selbst herstellt (L9): kein Verbraucher dafür
+            const Recipe* recipe = FindRecipe(order.building);
+            return order.usesWare == GoodType::Nothing || !recipe || !ProducesWare(*recipe, order.usesWare);
+        }
         case OrderCause::Deposits:
         {
             const Recipe* recipe = FindRecipe(order.building);
@@ -1767,7 +1858,9 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
                 return false;
             const unsigned minAmount =
               recipe->source.kind == SourceKind::Trees ? CLEARING_MIN_TREES : MIN_DEPOSITS_IN_REACH;
-            return civAI_.GetMap().GetTotalOwned().GetAmount(recipe->source) >= minAmount;
+            // Und ein weiterer Sammler bekäme etwas davon (L2)
+            return civAI_.GetMap().GetTotalOwned().GetAmount(recipe->source) >= minAmount
+                   && (!UsesFreeSource(*recipe) || GetFreeSource(*recipe).free);
         }
     }
     return false;
@@ -1814,13 +1907,18 @@ void EconomyPlanner::CreateOrders()
             });
             if(before != orders_.end())
             {
-                const std::vector<WayCheck> ways = RankProducers(before->forWare, false, 0);
+                // Ohne die Wege mit Sackgassen-Vermerk für diesen Mangel
+                const NeedKey key = MakeNeedKey(OrderCause::Shortage, i, group.wares);
+                const std::vector<WayCheck> ways = RankProducersFor(before->forWare, &key);
                 if(!ways.empty() && !ways.front().blocked)
                     good = before->forWare;
             }
         }
         if(good == GoodType::Nothing)
-            good = ChooseWare(group.wares);
+        {
+            const NeedKey key = MakeNeedKey(OrderCause::Shortage, i, group.wares);
+            good = ChooseWare(group.wares, &key);
+        }
         if(good == GoodType::Nothing)
             good = group.wares.front(); // No way to any of them: the first one shows why
         Need need;
@@ -1866,7 +1964,53 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             default: return order.parent == need.parent;
         }
     };
-    const std::vector<WayCheck> ways = RankProducers(good, false, 0);
+    // Derselbe Bedarf, gleich für welche Ware: bei einem Gruppenmangel jede Ware der Gruppe (L7)
+    const auto isSameNeed = [&](const Order& order) {
+        if(need.cause == OrderCause::Shortage)
+            return order.cause == OrderCause::Shortage && order.group == need.group;
+        return isOwn(order);
+    };
+    // The wares of the need: the group of a shortage (any of them will do), die Waren eines Eingangsplatzes mit
+    // mehreren Waren (L1), otherwise the ware
+    std::vector<GoodType> wares{good};
+    if(need.cause == OrderCause::Shortage && need.group < groups_.size())
+        wares = groups_[need.group].wares;
+    else if(!need.wares.empty())
+        wares = need.wares;
+    const NeedKey key = MakeNeedKey(need.cause, need.cause == OrderCause::Shortage ? need.group : need.parent, wares);
+    // Ein benötigter Bedarf (nicht für einen expandierenden Auftrag)
+    const Order* forOrder = need.parent ? Find(need.parent) : nullptr;
+    const bool expandingNeed = need.expanding || (forOrder && forOrder->kind == OrderKind::Expanding);
+    // Wie dringend der Bedarf ist (für die Forschung nach Bedarf, L6): die Prognose, niedriger ist dringender
+    const double urgency = need.cause == OrderCause::Shortage && need.group < groups_.size() ?
+                             groups_[need.group].status.forecast :
+                             GetWareStatus(good).forecast;
+    // Ein benötigter Bedarf: ohne die Wege mit Sackgassen-Vermerk für ihn, und was er vorfindet, für die Analyse
+    const std::vector<WayCheck> ways = expandingNeed ? RankProducers(good, false, 0) : RankProducersFor(good, &key);
+    // Why a shortage (of the statistic) gets no order in this step, for the report
+    const auto setNote = [&](const std::string& note) {
+        if(need.parent != 0)
+        {
+            // An input of an order: shown at the order (Nutzer, 2026-11-18)
+            const std::string text = wareName(good) + ": " + note;
+            std::vector<std::string>& notes = inputNotes_[need.parent];
+            if(!helpers::contains(notes, text))
+                notes.push_back(text);
+            return;
+        }
+        if(need.cause == OrderCause::Shortage)
+            shortageNotes_[need.group] = wareName(good) + ": " + note;
+        else if(need.cause == OrderCause::Soldiers)
+            soldierNotes_[good] = note;
+    };
+    NeedInfo* info = nullptr;
+    if(!expandingNeed)
+    {
+        info = &needs_[key];
+        *info = NeedInfo{};
+        info->wares = wares;
+        info->good = good;
+    }
     if(ways.empty() || ways.front().blocked)
     {
         // No way now. An order for another one: that one cannot be built. Otherwise one blocked order shows why the
@@ -1874,14 +2018,22 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         std::string reason = "kein Weg zu " + wareName(good);
         if(!ways.empty())
             reason += " (" + ways.front().reason + ")";
+        // Ein Erzeuger ist nur nicht erforscht: vormerken (L6)
+        if(!expandingNeed)
+            AddResearchNeed(wares, urgency);
+        if(info)
+        {
+            info->noWay = true;
+            info->why = reason;
+        }
         // The source is only outside the territory: a military building toward it (needed for a needed need,
         // expanding for an expanding one)
         if(!ways.empty() && ways.front().outside)
         {
-            const Order* forOrder = need.parent ? Find(need.parent) : nullptr;
-            const bool expanding = need.expanding || (forOrder && forOrder->kind == OrderKind::Expanding);
-            AddTerritoryOrder(TerritoryNeed::Source, expanding ? OrderKind::Expanding : OrderKind::Needed, 0,
+            AddTerritoryOrder(TerritoryNeed::Source, expandingNeed ? OrderKind::Expanding : OrderKind::Needed, 0,
                               ways.front().outsideWare, ways.front().outsideBuilding, ways.front().outsideSource);
+            if(info)
+                info->territory = std::make_pair(ways.front().outsideWare, ways.front().outsideBuilding);
         }
         Order* blocked = need.parent ? Find(need.parent) : nullptr;
         if(blocked)
@@ -1907,7 +2059,12 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             }
             if(own != orders_.end())
                 blocked = &*own;
-            else
+            else if(ways.front().deadEnd)
+            {
+                // Alle Wege stecken fest (Sackgassen-Vermerke): kein Auftrag, der Bericht nennt den Grund
+                setNote("unlösbar: " + reason);
+                return;
+            } else
             {
                 Order order;
                 order.building = wayBld;
@@ -1935,60 +2092,57 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             blocked->state = OrderState::Blocked;
             blocked->reason = std::move(reason);
             blocked->retry = {RetryCondition::Kind::NoWay, GetSituation()};
+            blocked->wait = WaitKind::NoWay;
         }
         return;
     }
-    // A way exists: orders of this need blocked for want of a way are made again with the best producer
+    // A way exists: orders of this need blocked for want of a way are made again with the best producer. Bei einem
+    // Gruppenmangel auch die für eine andere Ware der Gruppe (L7: z. B. „Metalworks für IronShovel, kein Weg", während
+    // der Schaufelmangel über die Bronzeworks läuft)
     std::vector<unsigned> noWay;
     for(const Order& order : orders_)
     {
-        if(isOwn(order) && order.state == OrderState::Blocked && order.retry.kind == RetryCondition::Kind::NoWay
+        if(isSameNeed(order) && order.state == OrderState::Blocked && order.retry.kind == RetryCondition::Kind::NoWay
            && !HasPlacedChild(order.id))
             noWay.push_back(order.id);
     }
     for(const unsigned id : noWay)
         Remove(id);
 
-    // Why a shortage (of the statistic) gets no order in this step, for the report
-    const auto setNote = [&](const std::string& note) {
-        if(need.parent != 0)
-        {
-            // An input of an order: shown at the order (Nutzer, 2026-11-18)
-            const std::string text = wareName(good) + ": " + note;
-            std::vector<std::string>& notes = inputNotes_[need.parent];
-            if(!helpers::contains(notes, text))
-                notes.push_back(text);
-            return;
-        }
-        if(need.cause == OrderCause::Shortage)
-            shortageNotes_[need.group] = wareName(good) + ": " + note;
-        else if(need.cause == OrderCause::Soldiers)
-            soldierNotes_[good] = note;
-    };
     // The best way where another producer can be placed. None: the existing producers make it, more do not fit now
     const auto way = std::find_if(ways.begin(), ways.end(), [](const WayCheck& w) { return !w.blocked && w.canAdd; });
     if(way == ways.end())
     {
         const BuildingType bld = civAI_.GetGraph().GetRecipes()[ways.front().recipe].building;
-        setNote(ways.front().reason + ", es kommt keiner dazu (" + std::to_string(GetNumBuildings(bld)) + " stehen)");
+        const std::string note =
+          ways.front().reason + ", es kommt keiner dazu (" + std::to_string(GetNumBuildings(bld)) + " stehen)";
+        setNote(note);
+        if(info)
+        {
+            info->noAdd = true;
+            info->why = note;
+        }
+        // Es kommt kein Erzeuger dazu: Erzeuger, die nur nicht erforscht sind, vormerken (L6), und freies Vorkommen,
+        // das nur außerhalb des Gebiets liegt, mit einem Militärgebäude holen (L2)
+        if(!expandingNeed)
+            AddResearchNeed(wares, urgency);
+        const auto outside = std::find_if(ways.begin(), ways.end(), [](const WayCheck& w) { return w.outside; });
+        if(outside != ways.end())
+        {
+            AddTerritoryOrder(TerritoryNeed::Source, expandingNeed ? OrderKind::Expanding : OrderKind::Needed, 0,
+                              outside->outsideWare, outside->outsideBuilding, outside->outsideSource);
+            if(info)
+                info->territory = std::make_pair(outside->outsideWare, outside->outsideBuilding);
+        }
         return;
     }
     const Recipe& recipe = civAI_.GetGraph().GetRecipes()[way->recipe];
-    // What a building of the type makes per minute: the measured value per building (tool makers: while they work)
-    const auto outputOf = [this](const BuildingType bld, const GoodType ware) {
-        const Recipe* producer = FindRecipe(bld);
-        return producer && IsMultiProduct(*producer) ? OutputPerWorkingMinute(bld) : ProducedPerBuilding(bld, ware);
-    };
-    // The wares of the need: the group of a shortage (any of them will do), otherwise the ware
-    std::vector<GoodType> wares{good};
-    if(need.cause == OrderCause::Shortage && need.group < groups_.size())
-        wares = groups_[need.group].wares;
     // Orders of this need, and the other orders not placed whose building makes one of the wares (needed ones; for an
     // expanding order also the expanding ones). They count with what they make: one solution for several needs. A
     // blocked order of another need counts for nothing (Nutzer, 2026-11-17). The own ones count also when blocked:
     // they are the orders of this need (otherwise the same order would be added in every step)
     std::vector<const Order*> own;
-    std::vector<std::pair<const Order*, GoodType>> others;
+    std::vector<const Order*> others;
     for(const Order& order : orders_)
     {
         if(order.state == OrderState::Placed || (order.kind == OrderKind::Expanding && !need.expanding))
@@ -1998,16 +2152,14 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             own.push_back(&order);
             continue;
         }
-        if(!IsPlanned(order))
+        // Ein Auftrag, der nicht vorankommt, ist für keinen anderen Bedarf eine Lösung (Regel 4 der Sackgassen)
+        if(!IsPlanned(order) || order.deadEnd)
             continue;
-        for(const GoodType ware : wares)
-        {
-            if(MakesWare(order.building, ware))
-            {
-                others.emplace_back(&order, ware);
-                break;
-            }
-        }
+        const Recipe* producer = FindRecipe(order.building);
+        if(producer && std::any_of(wares.begin(), wares.end(), [&](const GoodType w) {
+               return MakesWare(order.building, w) || ProducesWare(*producer, w);
+           }))
+            others.push_back(&order);
     }
     std::ostringstream coveredBy;
     coveredBy.setf(std::ios::fixed);
@@ -2018,28 +2170,48 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
     double needPerMinute = need.perMinute;
     if(multiProduct)
     {
-        const bool forGroup = need.cause == OrderCause::Shortage && need.group < groups_.size();
-        needPerMinute = GetMultiProductUnmet(
-          recipe, forGroup ? groups_[need.group].wares : std::vector<GoodType>{good},
-          forGroup ? groups_[need.group].status.evaluated : GetWareStatus(good).forecast, forGroup);
+        const bool forGroup = wares.size() > 1u;
+        const WareGroup* group = forGroup ? FindGroup(wares) : nullptr;
+        const bool evaluated = need.cause == OrderCause::Shortage;
+        const double groupForecast =
+          group ? (evaluated ? group->status.evaluated : group->status.forecast) : GetWareStatus(good).forecast;
+        needPerMinute = GetMultiProductUnmet(recipe, wares, groupForecast, evaluated);
     }
+    // L3: Die anderen Aufträge zählen mit dem Teil ihrer Leistung, den andere Bedarfe in diesem Schritt noch nicht
+    // bekommen haben (die Kapazität eines Auftrags zählt einmal über alle Bedarfe)
+    for(auto& [orderId, uses] : outputUse_)
+        uses.erase(key);
     double remaining = needPerMinute;
-    for(const auto& [other, ware] : others)
-        remaining -= outputOf(other->building, ware);
-    const double perProducer = outputOf(recipe.building, good);
+    std::vector<const Order*> counted;
+    for(const Order* other : others)
+    {
+        if(remaining <= 1e-9)
+            break;
+        const auto [product, byproduct] = FreeOutputFor(*other, wares, key);
+        const double fromByproduct = std::min(remaining, byproduct);
+        remaining -= fromByproduct;
+        const double fromProduct = std::min(std::max(0., remaining), product);
+        remaining -= fromProduct;
+        UseOutput(other->id, key, fromProduct);
+        if(fromByproduct + fromProduct > 1e-9)
+            counted.push_back(other);
+    }
+    const double perProducer = OutputFor(recipe.building, wares);
     // As many orders as the forecast needs to reach 0 (the forecast counts the coming and standing buildings already),
     // at least one for a need no other order is for
     unsigned wanted = 0;
     if(remaining > 1e-9)
         wanted = perProducer > 0 ? static_cast<unsigned>(std::ceil(remaining / perProducer - 1e-9)) : 1u;
-    if(needPerMinute > 0 && wanted == 0 && own.empty() && others.empty())
+    if(needPerMinute > 0 && wanted == 0 && own.empty() && counted.empty())
         wanted = 1;
-    coveredBy << "gedeckt: fehlen " << need.perMinute << "/min, andere Aufträge " << others.size() << " (je "
-              << perProducer << "/min)";
+    coveredBy << "gedeckt: fehlen " << need.perMinute << "/min";
+    if(multiProduct)
+        coveredBy << ", nach Regel A " << needPerMinute << "/min (stehende " << buildingName(recipe.building) << ")";
+    coveredBy << ", andere Aufträge " << counted.size() << " (je " << perProducer << "/min)";
     // An order for another one whose need the others cover: they are its solution too and stand above it
     if(need.parent != 0 && wanted == 0 && own.empty())
     {
-        for(const auto& [other, ware] : others)
+        for(const Order* other : counted)
         {
             Order* solution = Find(other->id);
             if(solution && solution->id != need.parent && !helpers::contains(solution->alsoFor, need.parent)
@@ -2057,7 +2229,7 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
       orders_.begin(), orders_.end(), [&](const Order& o) { return o.kind == OrderKind::Needed && IsPlanned(o); }));
     const unsigned builders = GetAvailableBuilders();
     const unsigned room =
-      std::max(builders > numWaiting ? builders - numWaiting : 0u, (own.empty() && others.empty()) ? 1u : 0u);
+      std::max(builders > numWaiting ? builders - numWaiting : 0u, (own.empty() && counted.empty()) ? 1u : 0u);
     wanted = std::min(wanted, static_cast<unsigned>(own.size()) + room);
     // Not more than MAX_ORDERS_PER_TYPE of the building type at the same time (the own ones of the type included). A
     // needed order replaces the same expanding one (AddOrder): those do not count
@@ -2077,6 +2249,8 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         wanted = maxOwn;
         coveredBy.str("höchstens " + std::to_string(MAX_ORDERS_PER_TYPE) + " Aufträge je Gebäudetyp ("
                       + buildingName(recipe.building) + ")");
+        if(info)
+            info->capType = recipe.building;
     }
     // Its inputs do not suffice, or the forecast of its tools or helpers does not allow one more: one waits (orders for
     // the inputs, makers for the tools and a warehouse for helpers come for it), more once they are there. A building
@@ -2086,17 +2260,27 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
     {
         const unsigned waiting =
           static_cast<unsigned>(std::count_if(others.begin(), others.end(),
-                                              [&](const auto& o) { return o.first->building == recipe.building; }))
+                                              [&](const Order* o) { return o->building == recipe.building; }))
           + CountWaitingBuildings(recipe.building);
         if(waiting > 0 && wanted > 0)
         {
             coveredBy.str("ein " + buildingName(recipe.building) + " wartet schon ("
                           + (cannotWork.empty() ? std::string("Eingang fehlt") : cannotWork) + ")");
+            if(info)
+                info->waitingType = recipe.building;
         }
         wanted = std::min(wanted, waiting > 0 ? 0u : 1u);
     }
     if(wanted == 0 && own.empty())
         setNote(coveredBy.str());
+    if(info)
+    {
+        // Nichts fehlt, oder stehende Gebäude mit mehreren Produkten schaffen es (Regel A)
+        info->covered = needPerMinute <= 1e-9;
+        info->why = coveredBy.str();
+        for(const Order* other : counted)
+            info->solutions.push_back(other->id);
+    }
     if(own.size() > wanted)
     {
         // Fewer are needed now: the newest ones go (not those with placed buildings for them)
@@ -2113,18 +2297,40 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             toRemove.push_back(removable[i]->id);
         for(const unsigned id : toRemove)
             Remove(id);
-        return;
-    }
-    for(size_t i = own.size(); i < wanted; ++i)
+    } else
     {
-        Order order;
-        order.building = recipe.building;
-        order.cause = need.cause;
-        order.forWare = good;
-        order.group = need.group;
-        order.parent = need.parent;
-        if(!AddOrder(std::move(order)))
+        for(size_t i = own.size(); i < wanted; ++i)
+        {
+            Order order;
+            order.building = recipe.building;
+            order.cause = need.cause;
+            order.forWare = good;
+            order.group = need.group;
+            order.parent = need.parent;
+            if(!AddOrder(std::move(order)))
+                break;
+        }
+    }
+    // Die eigenen Aufträge (auch platzierte) sind seine Lösung
+    if(info)
+    {
+        for(const Order& order : orders_)
+        {
+            if(isOwn(order) && !helpers::contains(info->solutions, order.id))
+                info->solutions.push_back(order.id);
+        }
+    }
+    // L3: Die eigenen Aufträge decken den Rest; was sie dafür leisten, bekommen andere Bedarfe nicht mehr
+    double rest = std::max(0., remaining);
+    for(const Order& order : orders_)
+    {
+        if(rest <= 1e-9)
             break;
+        if(!isOwn(order) || order.state == OrderState::Placed)
+            continue;
+        const double fromProduct = std::min(rest, FreeOutputFor(order, wares, key).first);
+        UseOutput(order.id, key, fromProduct);
+        rest -= fromProduct;
     }
 }
 
@@ -2146,6 +2352,8 @@ void EconomyPlanner::ResolveSurplus(const unsigned groupIdx)
         WayCheck way;
     };
     std::vector<Candidate> candidates;
+    // Verbraucher, die die Ware selbst herstellen (für den Bericht)
+    std::vector<std::string> selfMade;
     for(const GoodType good : wares)
     {
         for(const unsigned idx : consumers_[good])
@@ -2154,6 +2362,16 @@ void EconomyPlanner::ResolveSurplus(const unsigned groupIdx)
             if(!managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building)
                || !techTree.IsAIExpanding(recipe.building))
                 continue;
+            // L9 (Nutzer, 2026-12-05): Ein Gebäude, das die Ware im Überschuss selbst herstellt (als Produkt oder als
+            // Nebenprodukt), verbraucht den Überschuss nicht. Beispiel: Die ReedFarm sät ReedSeed und bekommt bei jeder
+            // Ernte eines zurück, auch bei wildem Schilf; jede weitere ReedFarm vergrößert den Überschuss
+            if(ProducesWare(recipe, good))
+            {
+                const std::string text = buildingName(recipe.building) + " stellt " + wareName(good) + " selbst her";
+                if(!helpers::contains(selfMade, text))
+                    selfMade.push_back(text);
+                continue;
+            }
             for(const GoodType output : recipe.outputs)
             {
                 if(!hasUse_[output] || IsTool(output) || GetWareStatus(output).state != SupplyState::Normal)
@@ -2166,7 +2384,16 @@ void EconomyPlanner::ResolveSurplus(const unsigned groupIdx)
         }
     }
     if(candidates.empty())
+    {
+        if(!selfMade.empty())
+        {
+            std::string note;
+            for(const std::string& text : selfMade)
+                note += (note.empty() ? "" : ", ") + text;
+            surplusNotes_[groupIdx] = note;
+        }
         return;
+    }
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const Candidate& lhs, const Candidate& rhs) { return isBetterWay(lhs.way, rhs.way); });
     const Candidate& best = candidates.front();
@@ -2257,6 +2484,9 @@ void EconomyPlanner::AddDepositOrders()
         if(helpers::contains_if(orders_, [bld](const Order& order) {
                return order.building == bld && order.cause == OrderCause::Deposits && order.state != OrderState::Placed;
            }))
+            continue;
+        // Alles Vorkommen im Gebiet ist schon unter den vorhandenen Sammlern aufgeteilt (L2)
+        if(UsesFreeSource(recipe) && !GetFreeSource(recipe).free)
             continue;
         Order order;
         order.building = bld;
@@ -2492,10 +2722,13 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         return;
     }
     const bool needed = order->kind == OrderKind::Needed;
+    // Ein benötigter Auftrag, der nicht vorankommt (Sackgassen-Analyse des letzten Schritts), hält nichts fest: keine
+    // Eingänge, kein Baumaterial, keine Werkzeuge und Gehilfen (Regel 4)
+    const bool holds = needed && !order->deadEnd;
     const BuildingType bld = order->building;
     // The inputs a needed order lacks are kept for it: no order below it gets a building using them (expanding orders
     // have no rights)
-    if(needed)
+    if(holds)
     {
         for(const GoodType input : order->inputsMissing)
             keptInputs_.emplace(input, id);
@@ -2517,7 +2750,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         // solution is ordered again if it is gone (e.g. no place for the sawmill ordered for it). A needed one keeps
         // its tools and helper too
         const RetryCondition::Kind kind = order->retry.kind;
-        if(needed)
+        if(holds)
             ClaimToolsAndHelpers(*order);
         if(kind == RetryCondition::Kind::Material || kind == RetryCondition::Kind::Builder
            || kind == RetryCondition::Kind::Helpers)
@@ -2552,6 +2785,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         {
             order->state = OrderState::Waiting;
             order->reason = "wartet auf " + buildingName(renewer->building);
+            order->wait = WaitKind::Children;
             return;
         }
         if(!order->besideRenewer)
@@ -2562,6 +2796,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 followUp_ = true;
                 order->state = OrderState::Waiting;
                 order->reason = "wartet auf die Baustelle von " + buildingName(renewer->building);
+                order->wait = WaitKind::Site;
                 return;
             }
             order->near = renewer->placedAt;
@@ -2578,6 +2813,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         {
             order->state = OrderState::Waiting;
             order->reason = "wartet auf " + buildingName(child->building);
+            order->wait = WaitKind::Children;
             return;
         }
     }
@@ -2623,6 +2859,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 order->reason = reason;
             } else
                 MoveToEnd(*order, reason, RetryCondition{});
+            order->wait = WaitKind::Reserved;
             return;
         }
         // A producer placed for an input of this order counts in the forecast: the order is checked again at once and
@@ -2682,6 +2919,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             followUp_ = true;
             order->state = OrderState::Waiting;
             order->reason = "wartet auf die Baustelle von " + waitsForSiteOf;
+            order->wait = WaitKind::Site;
             return;
         }
         order->inputsMissing = suffices ? std::vector<GoodType>() : missing;
@@ -2706,9 +2944,25 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                     noWay = "kein Weg zu " + wareName(good);
                     if(!ways.empty())
                         noWay += " (" + ways.front().reason + ")";
+                    // Ein Erzeuger ist nur nicht erforscht: vormerken (L6). Der Bedarf ohne Weg, für die Analyse
+                    NeedInfo* info = nullptr;
+                    if(needed)
+                    {
+                        AddResearchNeed({good}, GetWareStatus(good).forecast);
+                        info = &needs_[MakeNeedKey(OrderCause::Input, id, {good})];
+                        *info = NeedInfo{};
+                        info->wares = {good};
+                        info->good = good;
+                        info->noWay = true;
+                        info->why = noWay;
+                    }
                     if(!ways.empty() && ways.front().outside)
+                    {
                         AddTerritoryOrder(TerritoryNeed::Source, order->kind, 0, ways.front().outsideWare,
                                           ways.front().outsideBuilding, ways.front().outsideSource);
+                        if(info)
+                            info->territory = std::make_pair(ways.front().outsideWare, ways.front().outsideBuilding);
+                    }
                     order = Find(id);
                     break;
                 }
@@ -2716,7 +2970,21 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             for(const std::vector<GoodType>& wares : missingGroups)
             {
                 if(noWay.empty() && ChooseWare(wares) == GoodType::Nothing)
+                {
                     noWay = "kein Weg zu " + wareNames(wares);
+                    if(needed)
+                    {
+                        const WareGroup* group = FindGroup(wares);
+                        AddResearchNeed(wares, group ? group->status.forecast : 0.);
+                        const std::vector<GoodType> slotWares = GetSlotWares(*recipe, wares.front());
+                        NeedInfo& info = needs_[MakeNeedKey(OrderCause::Input, id, slotWares)];
+                        info = NeedInfo{};
+                        info.wares = slotWares;
+                        info.good = wares.front();
+                        info.noWay = true;
+                        info.why = noWay;
+                    }
+                }
             }
             if(!noWay.empty())
             {
@@ -2726,11 +2994,12 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 order->state = OrderState::Blocked;
                 order->reason = noWay;
                 order->retry = {RetryCondition::Kind::NoWay, GetSituation()};
+                order->wait = WaitKind::NoWay;
                 RemoveUnplacedChildren(id);
                 return;
             }
             // The missing inputs are the reason: kept for a needed order from now on (orders below must not use them)
-            if(needed)
+            if(holds)
             {
                 for(const GoodType input : missing)
                     keptInputs_.emplace(input, id);
@@ -2743,28 +3012,69 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 order->reason = reason;
             } else
                 MoveToEnd(*order, reason, RetryCondition{});
-            // Every missing input with one ware, of an input with several wares the one chosen
-            std::vector<GoodType> toResolve;
+            order->wait = WaitKind::Inputs;
+            // Every missing input with one ware, of an input with several wares the one chosen. Ein Platz mit mehreren
+            // Waren ist ein Bedarf an allen seinen Waren (L1: jedes Holz deckt den Platz „Wood" des Köhlers)
+            std::vector<std::pair<GoodType, std::vector<GoodType>>> toResolve;
             for(const RecipeInput& input : recipe->inputs)
             {
                 if(input.wares.size() == 1u && helpers::contains(missing, input.wares.front()))
-                    toResolve.push_back(input.wares.front());
+                    toResolve.emplace_back(input.wares.front(), std::vector<GoodType>());
             }
             for(const std::vector<GoodType>& wares : missingGroups)
-                toResolve.push_back(ChooseWare(wares));
-            for(const GoodType input : toResolve)
+            {
+                const auto isSlot = [&](const RecipeInput& in) {
+                    return in.wares.size() > 1u
+                           && std::all_of(wares.begin(), wares.end(),
+                                          [&](const GoodType good) { return helpers::contains(in.wares, good); });
+                };
+                const auto slot = std::find_if(recipe->inputs.begin(), recipe->inputs.end(), isSlot);
+                std::vector<GoodType> slotWares = slot != recipe->inputs.end() ? sorted(slot->wares) : sorted(wares);
+                // Ohne die Wege mit Sackgassen-Vermerk für diesen Eingang. Stecken alle fest: der Bedarf ohne Weg
+                const NeedKey key = MakeNeedKey(OrderCause::Input, id, slotWares);
+                const GoodType chosen = ChooseWare(wares, needed ? &key : nullptr);
+                if(chosen == GoodType::Nothing && needed)
+                {
+                    NeedInfo& info = needs_[key];
+                    info = NeedInfo{};
+                    info.wares = slotWares;
+                    info.good = wares.front();
+                    info.noWay = true;
+                    const std::vector<WayCheck> ways = RankProducersFor(wares.front(), &key);
+                    info.why = "kein Weg zu " + wareNames(wares)
+                               + (ways.empty() ? std::string() : " (" + ways.front().reason + ")");
+                    const std::string text = wareNames(wares) + ": unlösbar: " + info.why;
+                    std::vector<std::string>& notes = inputNotes_[id];
+                    if(!helpers::contains(notes, text))
+                        notes.push_back(text);
+                }
+                toResolve.emplace_back(chosen, std::move(slotWares));
+            }
+            for(const auto& [input, slotWares] : toResolve)
             {
                 // Made for an order above already: a loop (the ware is needed to make itself)
-                if(HasChildFor(id, input) || IsInChain(id, input, BuildingType::Headquarters))
+                if(input == GoodType::Nothing || HasChildFor(id, input)
+                   || IsInChain(id, input, BuildingType::Headquarters))
                     continue;
                 // What the building will use per minute (measured value per building), beyond what the forecast leaves:
-                // producers until the forecast reaches 0
+                // producers until the forecast reaches 0. Ein Platz mit mehreren Waren: alles, was das Gebäude von
+                // ihnen verbraucht, und die Prognose ihrer Gruppe
                 Need need;
                 need.cause = OrderCause::Input;
                 need.parent = id;
                 need.expanding = !needed;
-                need.perMinute =
-                  std::max(0., UsedPerBuilding(bld, input) - GetWareStatus(input).forecast / BALANCE_MINUTES);
+                need.wares = slotWares;
+                double used = 0, forecast = GetWareStatus(input).forecast;
+                if(slotWares.empty())
+                    used = UsedPerBuilding(bld, input);
+                else
+                {
+                    for(const GoodType good : slotWares)
+                        used += UsedPerBuilding(bld, good);
+                    if(const WareGroup* group = FindGroup(slotWares))
+                        forecast = group->status.forecast;
+                }
+                need.perMinute = std::max(0., used - forecast / BALANCE_MINUTES);
                 ResolveShortage(input, need); // May add orders: `order` is not valid anymore
             }
             return;
@@ -2775,6 +3085,11 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     const std::string rule = CheckRules(*order, retry);
     if(!rule.empty())
     {
+        order->wait = WaitKind::Rule;
+        order->waitEntries.clear();
+        // Werkzeug: welche fehlen (für die Analyse; Baumaterial setzt SolveRule)
+        if(retry.kind == RetryCondition::Kind::Tool)
+            CheckToolsAndHelpers(order, bld, true, &order->waitEntries);
         if(!needed)
         {
             // Expanding: to the end of the list. Its problem is worked on with expanding orders (material, helpers)
@@ -2785,7 +3100,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         order->state = order->selfSolving ? OrderState::Waiting : OrderState::Blocked;
         order->reason = rule;
         order->retry = retry;
-        ClaimToolsAndHelpers(*order);
+        if(holds)
+            ClaimToolsAndHelpers(*order);
         SolveRule(id, retry);
         return;
     }
@@ -2809,6 +3125,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                                   -1;
             placements_[pos] = Placement{currentGF_, bld, order->cause, order->kind, inReach};
         }
+        // Ein neuer Sammler teilt sich die Quelle: das freie Vorkommen neu zählen (L2)
+        freeSourceCache_.clear();
         // Placed: its costs, tools and worker are planned if it was not counted at the start of the step. What it will
         // make and use is part of the forecast from now on (a site ordered)
         const bool counted = helpers::contains(plannedOrderIds_, id);
@@ -2821,6 +3139,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         }
         order = Find(id);
         order->state = OrderState::Placed;
+        order->wait = WaitKind::None;
         RecomputeForecast();
         // Expanding orders are done with the building site. Military buildings stay until they are finished: one
         // expanding at a time, at most MAX_ORDERS_PER_TYPE of a type with their sites
@@ -2844,11 +3163,13 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     {
         order->state = OrderState::Open;
         order->reason = "suche Bauplatz";
+        order->wait = WaitKind::None;
         return;
     }
     const RetryCondition noPlace{RetryCondition::Kind::NoPlace, GetSituation()};
     const Recipe* noPlaceRecipe = FindRecipe(bld);
     const Source noPlaceSource = noPlaceRecipe && noPlaceRecipe->reach > 0 ? noPlaceRecipe->source : Source{};
+    order->wait = WaitKind::NoPlace;
     if(order->cause == OrderCause::Territory)
     {
         order->state = OrderState::Blocked;
@@ -2883,6 +3204,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             order = Find(id);
             order->state = OrderState::Waiting;
             order->reason = reason;
+            order->wait = WaitKind::Children;
             return;
         }
     }
@@ -3006,7 +3328,8 @@ unsigned EconomyPlanner::GetToolStock(const GoodType tool) const
     return result;
 }
 
-std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const BuildingType bld, const bool withList) const
+std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const BuildingType bld, const bool withList,
+                                                 std::vector<std::vector<GoodType>>* lacking) const
 {
     if(!BuildingProperties::IsUsual(bld))
         return std::string();
@@ -3023,19 +3346,13 @@ std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const Build
         // The stock of TOOLS_IN_STOCK per kind is there to be used by new buildings: it makes the makers work ahead,
         // but it does not keep a building from taking the tools
         const unsigned reserve = helpers::contains(toolKindGroup_, it->second) ? TOOLS_IN_STOCK : 0u;
-        // A maker of the tool makes it for itself once it is placed (it works slowly without it)
-        double ownMaking = 0;
-        if(const Recipe* recipe = FindRecipe(bld); recipe && IsMultiProduct(*recipe))
-        {
-            for(const GoodType good : recipe->outputs)
-            {
-                if(helpers::contains(wares, good))
-                    ownMaking = OutputPerWorkingMinute(bld) * BALANCE_MINUTES;
-            }
-        }
+        // Ein Hersteller des Werkzeugs rechnet nicht mit, was er selbst machen würde: Er wartet hier nur auf Werkzeuge,
+        // ohne die er gar nicht arbeitet, also auch keine herstellt (Kreis, Konzept „Problemlösung" vom 05.12.,
+        // Beispiel 4: die Metalworks ohne Zange). Kommt das Werkzeug nicht, erkennt die Sackgassen-Analyse den Kreis,
+        // und der Mangel weicht auf ein Werkzeug aus einem anderen Material aus
         const double byOrders = withList ? status.plannedByOrders : 0.;
         const unsigned claimed = withList && it->second < toolsClaimed_.size() ? toolsClaimed_[it->second] : 0u;
-        const double available = status.forecast + reserve + ownMaking + byOrders - claimed;
+        const double available = status.forecast + reserve + byOrders - claimed;
         // Its own tools are in the forecast if it is planned (all planned ones) or added back (rules of the list)
         const double own = (counted && !withList) ? 0. : static_cast<double>(amount);
         if(available - own >= 0)
@@ -3052,7 +3369,11 @@ std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const Build
     {
         const std::string missing = checkTools({tool}, 1);
         if(!missing.empty())
+        {
+            if(lacking)
+                *lacking = {{tool}};
             return "Werkzeug fehlt: " + missing;
+        }
     }
     // Tool reform: only a building that does not work without tools (base speed 0) waits, for a tool of any of its
     // slots giving work speed. Its other tools, and all tools of a building working slowly without them, are a bonus:
@@ -3062,13 +3383,18 @@ std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const Build
     if(!workTools.empty())
     {
         std::string missing;
+        std::vector<GoodType> anyOf;
         for(const std::vector<GoodType>& wares : workTools)
         {
             const std::string slotMissing = checkTools(wares, 1);
             if(slotMissing.empty())
                 return CheckHelpers(order, bld, withList, counted);
             missing += (missing.empty() ? "" : " oder ") + slotMissing;
+            anyOf.insert(anyOf.end(), wares.begin(), wares.end());
         }
+        // Ein Werkzeug irgendeines Platzes reicht: ein Eintrag
+        if(lacking)
+            *lacking = {anyOf};
         return "Werkzeug fehlt: " + missing;
     }
     return CheckHelpers(order, bld, withList, counted);
@@ -3132,9 +3458,11 @@ void EconomyPlanner::SolveRule(const unsigned id, const RetryCondition& retry)
             // orders are made for construction material (Nutzer, 2026-11-17): its producers come from the forecast
             if(order->kind != OrderKind::Needed)
                 break;
-            // A needed order keeps the material that is there (orders below and other buildings must not take it)
+            // A needed order keeps the material that is there (orders below and other buildings must not take it). Ein
+            // Auftrag, der nicht vorankommt, hält nichts fest (Regel 4 der Sackgassen)
             AIJH::ConstructionMaterial free = freeMaterial_;
-            KeepMaterial(*order);
+            if(!order->deadEnd)
+                KeepMaterial(*order);
             std::vector<std::pair<GoodType, unsigned>> lacking;
             // The wares of each entry lacking (any of them would do)
             std::vector<std::vector<GoodType>> lackingWares;
@@ -3157,6 +3485,8 @@ void EconomyPlanner::SolveRule(const unsigned id, const RetryCondition& retry)
                 lacking.emplace_back(good, static_cast<unsigned>(amount));
                 lackingWares.push_back(entry.wares);
             }
+            // Was fehlt, für die Sackgassen-Analyse
+            order->waitEntries = lackingWares;
             if(lacking.empty())
                 break;
             // Why it is missing, e.g. "Bretter: frei -4, Prognose -3; Sägewerk: ... -> Holz: ..."
@@ -3747,31 +4077,1299 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     return true;
 }
 
-bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint pt) const
+std::vector<std::pair<MapPoint, unsigned>> EconomyPlanner::GetHarvesters(const Source& source) const
 {
     const GameWorldBase& world = player_.GetGameWorld();
     const BuildingRegister& buildings = player_.GetBuildingRegister();
-    // The other harvesters of the source and their reach: buildings, building sites and sites ordered by the planner
-    std::vector<std::pair<MapPoint, unsigned>> others;
+    // The harvesters of the source and their reach: buildings, building sites and sites ordered by the planner
+    std::vector<std::pair<MapPoint, unsigned>> result;
     std::vector<BuildingType> types;
     for(const Recipe& other : civAI_.GetGraph().GetRecipes())
     {
-        if(other.reach == 0 || !sameSource(other.source, recipe.source) || helpers::contains(types, other.building))
+        if(other.reach == 0 || !sameSource(other.source, source) || helpers::contains(types, other.building))
             continue;
         types.push_back(other.building);
         for(const nobUsual* building : buildings.GetBuildings(other.building))
-            others.emplace_back(building->GetPos(), other.reach);
+            result.emplace_back(building->GetPos(), other.reach);
         for(const noBuildingSite* site : buildings.GetBuildingSites())
         {
             if(site->GetBuildingType() == other.building)
-                others.emplace_back(site->GetPos(), other.reach);
+                result.emplace_back(site->GetPos(), other.reach);
         }
         for(const auto& [pos, placement] : placements_)
         {
             if(placement.building == other.building && !world.GetSpecObj<noBaseBuilding>(pos))
-                others.emplace_back(pos, other.reach);
+                result.emplace_back(pos, other.reach);
         }
     }
+    return result;
+}
+
+bool EconomyPlanner::UsesFreeSource(const Recipe& recipe)
+{
+    return recipe.reach > 0 && isMapResource(recipe.source);
+}
+
+const EconomyPlanner::FreeSourceInfo& EconomyPlanner::GetFreeSource(const Recipe& recipe) const
+{
+    const auto key = std::make_pair(recipe.source.kind, recipe.source.index);
+    const auto cached = freeSourceCache_.find(key);
+    if(cached != freeSourceCache_.end())
+        return cached->second;
+    FreeSourceInfo& info = freeSourceCache_[key];
+    const GameWorldBase& world = player_.GetGameWorld();
+    const std::vector<std::pair<MapPoint, unsigned>> harvesters = GetHarvesters(recipe.source);
+    info.harvesters = static_cast<unsigned>(harvesters.size());
+    // Nur die Regionen, in denen die Quelle auf dem Land des Spielers liegt; dort jeder Knoten des Spielers mit der
+    // Quelle: wie viele Sammler ihn erreichen. Ein Knoten, den keiner erreicht, reicht (1 Einheit genügt dort, wie in
+    // HasUnitsForHarvester); sonst zählen die geteilten Anteile
+    const MapProfile& map = civAI_.GetMap();
+    const unsigned owner = player_.GetPlayerId() + 1u;
+    for(unsigned idx = 0; idx < map.GetNumRegions() && !info.free; ++idx)
+    {
+        if(map.GetRegionOwned(idx).GetAmount(recipe.source) == 0)
+            continue;
+        const MapPoint origin = map.GetRegionOrigin(idx);
+        const unsigned x1 = std::min<unsigned>(origin.x + MapProfile::REGION_SIZE, world.GetWidth());
+        const unsigned y1 = std::min<unsigned>(origin.y + MapProfile::REGION_SIZE, world.GetHeight());
+        for(unsigned y = origin.y; y < y1 && !info.free; ++y)
+        {
+            for(unsigned x = origin.x; x < x1; ++x)
+            {
+                const MapPoint pt(static_cast<MapCoord>(x), static_cast<MapCoord>(y));
+                if(world.GetNode(pt).owner != owner)
+                    continue;
+                const unsigned units = getSourceUnits(world, pt, recipe.source);
+                if(units == 0)
+                    continue;
+                ++info.nodes;
+                unsigned reachedBy = 0;
+                for(const auto& [pos, reach] : harvesters)
+                {
+                    if(world.CalcDistance(pos, pt) <= reach)
+                        ++reachedBy;
+                }
+                if(reachedBy == 0)
+                {
+                    ++info.freeNodes;
+                    info.free = true;
+                    break;
+                }
+                info.sharedUnits += static_cast<double>(units) / (reachedBy + 1);
+            }
+        }
+    }
+    if(info.sharedUnits >= UNITS_PER_HARVESTER)
+        info.free = true;
+    return info;
+}
+
+bool EconomyPlanner::ProducesWare(const Recipe& recipe, const GoodType good) const
+{
+    if(helpers::contains(recipe.outputs, good))
+        return true;
+    for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
+    {
+        const int tech = recipe.byproductTechs[i];
+        if(recipe.byproducts[i] == good
+           && (tech < 0 || player_.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech))))
+            return true;
+    }
+    return false;
+}
+
+double EconomyPlanner::OutputFor(const BuildingType bld, const std::vector<GoodType>& wares) const
+{
+    const Recipe* recipe = FindRecipe(bld);
+    if(!recipe)
+        return 0;
+    if(IsMultiProduct(*recipe))
+        return OutputPerWorkingMinute(bld);
+    // Gemessen je Gebäude: alles, was es von den Waren des Bedarfs herstellt (ein Holzfäller für den Platz „Wood":
+    // Kiefer + Birke + ..., L1)
+    double result = 0;
+    for(const GoodType good : wares)
+    {
+        if(ProducesWare(*recipe, good))
+            result += ProducedPerBuilding(bld, good);
+    }
+    return result;
+}
+
+std::pair<double, double> EconomyPlanner::FreeOutputFor(const Order& order, const std::vector<GoodType>& wares,
+                                                        const NeedKey& key) const
+{
+    const Recipe* recipe = FindRecipe(order.building);
+    if(!recipe)
+        return {0., 0.};
+    // Produkte: ein Gebäude mit wählbaren Produkten mit seiner Kapazität, sonst seine Herstellung der Waren. Alle
+    // Produkte eines Gebäudes teilen sich seine Arbeit (Holzfäller: ein Baum je Arbeitsschritt, gleich welcher Art)
+    double product = 0, byproduct = 0, capacity = 0;
+    const bool multiProduct = IsMultiProduct(*recipe);
+    for(const GoodType good : recipe->outputs)
+        capacity += multiProduct ? 0. : ProducedPerBuilding(order.building, good);
+    if(multiProduct)
+        capacity = OutputPerWorkingMinute(order.building);
+    for(const GoodType good : wares)
+    {
+        if(helpers::contains(recipe->outputs, good))
+            product += multiProduct ? 0. : ProducedPerBuilding(order.building, good);
+        else if(ProducesWare(*recipe, good))
+            byproduct += ProducedPerBuilding(order.building, good);
+    }
+    if(multiProduct
+       && std::any_of(wares.begin(), wares.end(),
+                      [&](const GoodType good) { return helpers::contains(recipe->outputs, good); }))
+        product = capacity;
+    // Was andere Bedarfe von seinen Produkten schon bekommen haben
+    double used = 0;
+    const auto uses = outputUse_.find(order.id);
+    if(uses != outputUse_.end())
+    {
+        for(const auto& [otherKey, amount] : uses->second)
+        {
+            if(otherKey != key)
+                used += amount;
+        }
+    }
+    return {std::min(product, std::max(0., capacity - used)), byproduct};
+}
+
+void EconomyPlanner::UseOutput(const unsigned orderId, const NeedKey& key, const double amount)
+{
+    if(amount > 1e-9)
+        outputUse_[orderId][key] = amount;
+    else if(const auto uses = outputUse_.find(orderId); uses != outputUse_.end())
+        uses->second.erase(key);
+}
+
+void EconomyPlanner::AddResearchNeed(const std::vector<GoodType>& wares, const double urgency)
+{
+    const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
+    for(const GoodType good : wares)
+    {
+        for(const unsigned idx : civAI_.GetGraph().GetProducers(good))
+        {
+            const Recipe& recipe = recipes[idx];
+            // Nur Gebäude, die die Ware als Produkt herstellen (ein Nebenprodukt kommt mit seinem Gebäude)
+            if(!managed_[recipe.building] || player_.IsBuildingEnabled(recipe.building)
+               || !helpers::contains(recipe.outputs, good))
+                continue;
+            const auto it = researchNeeds_.find(recipe.building);
+            if(it == researchNeeds_.end())
+                researchNeeds_.emplace(recipe.building, urgency);
+            else
+                it->second = std::min(it->second, urgency);
+        }
+    }
+}
+
+std::vector<civ::TechIdx> EconomyPlanner::GetResearchWanted() const
+{
+    // L6: Für jedes vorgemerkte Gebäude (das dringendste zuerst) die Technologien, die es freischalten, bzw. deren
+    // erste erforschbare Voraussetzung (CollectTechsToward)
+    std::vector<std::pair<double, BuildingType>> needs;
+    for(const auto& [bld, urgency] : researchNeeds_)
+        needs.emplace_back(urgency, bld);
+    std::stable_sort(needs.begin(), needs.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
+    std::vector<civ::TechIdx> result;
+    for(const auto& [urgency, bld] : needs)
+        CollectTechsToward(bld, result);
+    return result;
+}
+
+void EconomyPlanner::CollectTechsToward(const BuildingType bld, std::vector<civ::TechIdx>& result) const
+{
+    // Die Technologien, die das Gebäude freischalten. Kann der Spieler eine davon jetzt erforschen, kommt sie in die
+    // Liste; fehlt ihr eine Voraussetzung, deren erste, die er erforschen kann (auch über mehrere Stufen). Nicht
+    // verfügbare (Addon aus, exklusiv bei einem anderen Spieler) fallen weg
+    const GameWorldBase& world = player_.GetGameWorld();
+    const civ::TechTree& techTree = world.GetTechTree();
+    const unsigned playerId = player_.GetPlayerId();
+    std::function<bool(civ::TechIdx, unsigned)> addResearchable = [&](const civ::TechIdx tech, const unsigned depth) {
+        if(depth > 8)
+            return false;
+        switch(civ::getTechState(world, playerId, tech))
+        {
+            case civ::TechState::Available:
+            case civ::TechState::InProgress:
+                if(!helpers::contains(result, tech))
+                    result.push_back(tech);
+                return true;
+            case civ::TechState::MissingRequirements:
+            {
+                bool found = false;
+                for(const std::vector<civ::TechIdx>& group : techTree.get(tech).requirements)
+                {
+                    // Eine Gruppe ist erfüllt, wenn eine ihrer Technologien erforscht ist; sonst die erste, die geht
+                    if(helpers::contains_if(group, [&](const civ::TechIdx req) {
+                           return player_.GetResearch().IsResearched(req);
+                       }))
+                        continue;
+                    for(const civ::TechIdx req : group)
+                    {
+                        if(addResearchable(req, depth + 1))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                return found;
+            }
+            case civ::TechState::Researched:
+            case civ::TechState::Unavailable:
+            case civ::TechState::TakenByOther: return false;
+        }
+        return false;
+    };
+    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        if(helpers::contains(techTree.get(tech).unlockedBuildings, bld))
+            addResearchable(tech, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sackgassen erkennen und ausweichen (Konzept „Problemlösung" vom 2026-12-05, DESIGN.md „Sackgassen")
+
+EconomyPlanner::NeedKey EconomyPlanner::MakeNeedKey(const OrderCause cause, const unsigned groupOrParent,
+                                                    const std::vector<GoodType>& wares)
+{
+    if(cause == OrderCause::Shortage)
+        return NeedKey{cause, groupOrParent, GoodType::Nothing};
+    const GoodType first = wares.empty() ? GoodType::Nothing : *std::min_element(wares.begin(), wares.end());
+    return NeedKey{cause, cause == OrderCause::Input ? groupOrParent : 0u, first};
+}
+
+EconomyPlanner::NeedKey EconomyPlanner::ToMarkKey(const NeedKey& key) const
+{
+    // Ein Eingang zählt je Gebäudetyp des Verbrauchers: Der Vermerk gilt für jeden Auftrag dieses Typs und bleibt, wenn
+    // der Auftrag entfällt
+    if(std::get<0>(key) != OrderCause::Input)
+        return key;
+    const Order* parent = Find(std::get<1>(key));
+    return NeedKey{OrderCause::Input,
+                   static_cast<unsigned>(parent ? parent->building : BuildingType::Headquarters), std::get<2>(key)};
+}
+
+std::vector<GoodType> EconomyPlanner::GetSlotWares(const Recipe& recipe, const GoodType good)
+{
+    for(const RecipeInput& input : recipe.inputs)
+    {
+        if(input.wares.size() > 1u && helpers::contains(input.wares, good))
+            return sorted(input.wares);
+    }
+    return {good};
+}
+
+std::optional<EconomyPlanner::NeedKey> EconomyPlanner::GetOwnNeed(const Order& order) const
+{
+    switch(order.cause)
+    {
+        case OrderCause::Shortage:
+            if(order.group < groups_.size())
+                return MakeNeedKey(OrderCause::Shortage, order.group, {});
+            return std::nullopt;
+        case OrderCause::Soldiers:
+            if(order.forWare == GoodType::Nothing)
+                return std::nullopt;
+            return MakeNeedKey(OrderCause::Soldiers, 0, {order.forWare});
+        case OrderCause::Input:
+        {
+            const Order* parent = Find(order.parent);
+            const Recipe* recipe = parent ? FindRecipe(parent->building) : nullptr;
+            if(!recipe || order.forWare == GoodType::Nothing)
+                return std::nullopt;
+            return MakeNeedKey(OrderCause::Input, order.parent, GetSlotWares(*recipe, order.forWare));
+        }
+        default: return std::nullopt;
+    }
+}
+
+std::vector<GoodType> EconomyPlanner::GetNeedWares(const NeedKey& key) const
+{
+    const auto info = needs_.find(key);
+    if(info != needs_.end() && !info->second.wares.empty())
+        return info->second.wares;
+    const auto& [cause, idx, good] = key;
+    if(cause == OrderCause::Shortage)
+        return idx < groups_.size() ? groups_[idx].wares : std::vector<GoodType>();
+    if(cause == OrderCause::Input)
+    {
+        const Order* parent = Find(idx);
+        if(const Recipe* recipe = parent ? FindRecipe(parent->building) : nullptr)
+            return GetSlotWares(*recipe, good);
+    }
+    return {good};
+}
+
+std::string EconomyPlanner::DescribeNeed(const NeedKey& key) const
+{
+    const auto& [cause, idx, good] = key;
+    switch(cause)
+    {
+        case OrderCause::Shortage: return "Mangel " + wareNames(GetNeedWares(key));
+        case OrderCause::Soldiers: return wareName(good) + " für Soldaten";
+        case OrderCause::Input:
+        {
+            const Order* parent = Find(idx);
+            return wareNames(GetNeedWares(key)) + " für " + (parent ? buildingName(parent->building) : "-");
+        }
+        default: return wareName(good);
+    }
+}
+
+std::string EconomyPlanner::DescribeMarkNeed(const NeedKey& markKey, const std::vector<GoodType>& wares) const
+{
+    const auto& [cause, idx, good] = markKey;
+    switch(cause)
+    {
+        case OrderCause::Shortage: return "Mangel " + wareNames(wares);
+        case OrderCause::Soldiers: return wareName(good) + " für Soldaten";
+        case OrderCause::Input: return wareNames(wares) + " für " + buildingName(static_cast<BuildingType>(idx));
+        default: return wareName(good);
+    }
+}
+
+bool EconomyPlanner::HasDeadEndForShortage(const std::vector<GoodType>& groupWares, const BuildingType bld,
+                                           const GoodType good) const
+{
+    const WareGroup* group = FindGroup(groupWares);
+    return group
+           && FindDeadEnd(MakeNeedKey(OrderCause::Shortage, static_cast<unsigned>(group - groups_.data()), {}), bld,
+                          good);
+}
+
+const EconomyPlanner::DeadEnd* EconomyPlanner::FindDeadEnd(const NeedKey& markKey, const BuildingType bld,
+                                                           const GoodType good) const
+{
+    for(const DeadEnd& mark : deadEnds_)
+    {
+        if(mark.need == markKey && mark.building == bld && mark.ware == good)
+            return &mark;
+    }
+    return nullptr;
+}
+
+bool EconomyPlanner::HasFreeWay(const NeedKey& markKey, const std::vector<GoodType>& wares,
+                                const std::vector<std::pair<BuildingType, GoodType>>& excluded)
+{
+    const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
+    for(const GoodType good : wares)
+    {
+        for(const WayCheck& way : RankProducers(good, false, 0))
+        {
+            // Sortiert: nicht blockiert und „ein weiteres Gebäude möglich" zuerst
+            if(way.blocked || !way.canAdd)
+                break;
+            const BuildingType bld = recipes[way.recipe].building;
+            if(!FindDeadEnd(markKey, bld, good) && !helpers::contains(excluded, std::make_pair(bld, good)))
+                return true;
+        }
+    }
+    return false;
+}
+
+uint64_t EconomyPlanner::GetTotalGained(const std::vector<GoodType>& wares) const
+{
+    const EconomyStatistics& stats = player_.GetEconomyStatistics();
+    uint64_t result = 0;
+    for(const GoodType good : wares)
+    {
+        for(const auto source : helpers::enumRange<WareSource>())
+            result += stats.GetTotalGained(good, source);
+    }
+    return result;
+}
+
+bool EconomyPlanner::CanResearchProducer(const std::vector<GoodType>& wares) const
+{
+    const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
+    for(const GoodType good : wares)
+    {
+        for(const unsigned idx : civAI_.GetGraph().GetProducers(good))
+        {
+            const Recipe& recipe = recipes[idx];
+            if(!managed_[recipe.building] || player_.IsBuildingEnabled(recipe.building)
+               || !helpers::contains(recipe.outputs, good))
+                continue;
+            std::vector<civ::TechIdx> techs;
+            CollectTechsToward(recipe.building, techs);
+            if(!techs.empty())
+                return true;
+        }
+    }
+    return false;
+}
+
+bool EconomyPlanner::IsResearchingToward(const BuildingType bld) const
+{
+    const std::optional<civ::TechIdx>& current = player_.GetResearch().GetCurrent();
+    if(!current || player_.IsBuildingEnabled(bld))
+        return false;
+    std::vector<civ::TechIdx> techs;
+    CollectTechsToward(bld, techs);
+    return helpers::contains(techs, *current);
+}
+
+bool EconomyPlanner::IsResearchingProducer(const std::vector<GoodType>& wares) const
+{
+    if(!player_.GetResearch().GetCurrent())
+        return false;
+    const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
+    for(const GoodType good : wares)
+    {
+        for(const unsigned idx : civAI_.GetGraph().GetProducers(good))
+        {
+            const Recipe& recipe = recipes[idx];
+            if(managed_[recipe.building] && helpers::contains(recipe.outputs, good)
+               && IsResearchingToward(recipe.building))
+                return true;
+        }
+    }
+    return false;
+}
+
+std::vector<unsigned> EconomyPlanner::GetNeedSolutions(const NeedKey& key) const
+{
+    std::vector<unsigned> result;
+    const auto& [cause, idx, good] = key;
+    const std::vector<GoodType> wares = GetNeedWares(key);
+    for(const Order& order : orders_)
+    {
+        // Ein expandierender Auftrag löst nie ein Problem
+        if(order.kind != OrderKind::Needed && order.state != OrderState::Placed)
+            continue;
+        bool solution = false;
+        if(order.cause == cause)
+        {
+            const std::optional<NeedKey> own = GetOwnNeed(order);
+            solution = own && *own == key;
+        }
+        // Für einen Eingang auch die Aufträge, die für ihn mitzählen (alsoFor)
+        if(!solution && cause == OrderCause::Input && helpers::contains(order.alsoFor, idx))
+        {
+            solution = std::any_of(wares.begin(), wares.end(),
+                                   [&](const GoodType ware) { return MakesWare(order.building, ware); });
+        }
+        if(solution)
+            result.push_back(order.id);
+    }
+    const auto info = needs_.find(key);
+    if(info != needs_.end())
+    {
+        for(const unsigned id : info->second.solutions)
+        {
+            if(!helpers::contains(result, id) && Find(id))
+                result.push_back(id);
+        }
+    }
+    return result;
+}
+
+std::vector<EconomyPlanner::NeedKey> EconomyPlanner::GetShortageNeedsWith(const std::vector<GoodType>& wares) const
+{
+    std::vector<NeedKey> result;
+    for(const auto& [key, info] : needs_)
+    {
+        if(std::get<0>(key) != OrderCause::Shortage)
+            continue;
+        if(std::any_of(wares.begin(), wares.end(),
+                       [&](const GoodType good) { return helpers::contains(info.wares, good); }))
+            result.push_back(key);
+    }
+    return result;
+}
+
+std::vector<EconomyPlanner::Wait> EconomyPlanner::GetWaits(const Order& order)
+{
+    std::vector<Wait> result;
+    const Recipe* recipe = FindRecipe(order.building);
+    const auto addInputNeeds = [&](const std::vector<GoodType>& goods) {
+        for(const GoodType good : goods)
+        {
+            Wait wait;
+            wait.kind = Wait::Kind::Need;
+            wait.needs = {MakeNeedKey(OrderCause::Input, order.id,
+                                      recipe ? GetSlotWares(*recipe, good) : std::vector<GoodType>{good})};
+            // Ein Platz mit mehreren Waren ist ein Bedarf
+            if(!helpers::contains_if(result, [&](const Wait& other) { return other.needs == wait.needs; }))
+                result.push_back(std::move(wait));
+        }
+    };
+    switch(order.wait)
+    {
+        case WaitKind::None:
+        case WaitKind::Site:
+        case WaitKind::Reserved: break;
+        case WaitKind::Children:
+            for(const Order& child : orders_)
+            {
+                if(child.parent != order.id || child.state == OrderState::Placed)
+                    continue;
+                if(child.cause == OrderCause::Input && child.forWare != GoodType::Nothing)
+                    addInputNeeds({child.forWare});
+                else
+                {
+                    Wait wait;
+                    wait.kind = Wait::Kind::Order;
+                    wait.order = child.id;
+                    result.push_back(std::move(wait));
+                }
+            }
+            break;
+        case WaitKind::Inputs: addInputNeeds(order.inputsMissing); break;
+        case WaitKind::NoWay:
+            if(!order.inputsMissing.empty())
+                addInputNeeds(order.inputsMissing);
+            else
+            {
+                Wait wait;
+                wait.kind = Wait::Kind::OwnWay;
+                wait.building = order.building;
+                wait.wares = {order.forWare};
+                result.push_back(std::move(wait));
+            }
+            break;
+        case WaitKind::NoPlace:
+        {
+            // Ein Militärgebäude für mehr Land, sonst nichts
+            Wait wait;
+            for(const Order& child : orders_)
+            {
+                if(child.parent == order.id && child.cause == OrderCause::Territory)
+                {
+                    wait.kind = Wait::Kind::Order;
+                    wait.order = child.id;
+                    break;
+                }
+            }
+            result.push_back(std::move(wait));
+            break;
+        }
+        case WaitKind::Rule:
+            switch(order.retry.kind)
+            {
+                case RetryCondition::Kind::Material:
+                case RetryCondition::Kind::Tool:
+                    for(const std::vector<GoodType>& entry : order.waitEntries)
+                    {
+                        // Baumaterial, dessen Kette das Gebäude selbst angehört (Sägewerk ohne Bretter, Holzfäller ohne
+                        // Bretter, wenn das Sägewerk kein Holz hat): Es ist selbst die Lösung, bekommt das Material vor
+                        // allen anderen (MarkSelfSolving), kein Grund, der es aufhält
+                        if(order.selfSolving
+                           || (order.retry.kind == RetryCondition::Kind::Material
+                               && std::any_of(entry.begin(), entry.end(), [&](const GoodType good) {
+                                      return helpers::contains(GetChain(good), order.building);
+                                  })))
+                            continue;
+                        Wait wait;
+                        wait.kind = Wait::Kind::Made;
+                        wait.wares = entry;
+                        wait.needs = GetShortageNeedsWith(entry);
+                        result.push_back(std::move(wait));
+                    }
+                    break;
+                case RetryCondition::Kind::Builder:
+                case RetryCondition::Kind::Helpers:
+                {
+                    Wait wait;
+                    wait.kind = Wait::Kind::Helpers;
+                    result.push_back(std::move(wait));
+                    break;
+                }
+                case RetryCondition::Kind::Soldiers:
+                {
+                    Wait wait;
+                    wait.kind = Wait::Kind::Soldiers;
+                    result.push_back(std::move(wait));
+                    break;
+                }
+                case RetryCondition::Kind::Research:
+                {
+                    Wait wait;
+                    wait.kind = Wait::Kind::Research;
+                    wait.building = order.building;
+                    result.push_back(std::move(wait));
+                    break;
+                }
+                case RetryCondition::Kind::Now:
+                case RetryCondition::Kind::Limit:
+                case RetryCondition::Kind::NoWay:
+                case RetryCondition::Kind::NoPlace: break;
+            }
+            break;
+    }
+    return result;
+}
+
+void EconomyPlanner::CheckDeadEndRetry()
+{
+    // Regel 5: Ein Vermerk fällt weg, sobald seine Ursache weg ist. Ein Vermerk kann vom Weg eines Bedarfs darunter
+    // abhängen: wiederholt, bis keiner mehr wegfällt
+    const EconomyStatistics& stats = player_.GetEconomyStatistics();
+    const Situation situation = GetSituation();
+    // Eine Ware des Eintrags ist seit dem Vermerk dazugekommen (hergestellt, zurückerstattet, erbeutet ...)
+    const auto isMade = [&](const DeadEnd& mark) {
+        for(unsigned i = 0; i < mark.made.size() && i < mark.madeBaseline.size(); ++i)
+        {
+            if(GetTotalGained(mark.made[i]) > mark.madeBaseline[i])
+                return true;
+        }
+        return false;
+    };
+    for(bool removed = true; removed;)
+    {
+        removed = false;
+        for(auto it = deadEnds_.begin(); it != deadEnds_.end();)
+        {
+            const DeadEnd& mark = *it;
+            const bool retry =
+              (mark.onResearch && situation.researched != mark.situation.researched)
+              || (mark.onLand
+                  && (situation.land != mark.situation.land || situation.buildings < mark.situation.buildings))
+              || (mark.onHelpers && stats.GetHelpersCreated(BALANCE_MINUTES, currentGF_) > 0)
+              || (mark.onSoldiers && stats.GetSoldiersCreated(BALANCE_MINUTES, currentGF_) > 0)
+              || isMade(mark)
+              || std::any_of(mark.probes.begin(), mark.probes.end(),
+                             [&](const auto& probe) { return HasFreeWay(probe.first, probe.second, {}); });
+            if(!retry)
+            {
+                ++it;
+                continue;
+            }
+            // Der bessere Weg gilt wieder: Die nicht platzierten Aufträge des Ausweichwegs (seit dem Vermerk für den
+            // Bedarf bestellt, auf einem anderen Weg) entfallen, der Bedarf bestellt neu
+            std::vector<unsigned> alternatives;
+            for(const Order& order : orders_)
+            {
+                if(order.state == OrderState::Placed || order.sequence < mark.sequence
+                   || (order.building == mark.building && order.forWare == mark.ware) || HasPlacedChild(order.id))
+                    continue;
+                const std::optional<NeedKey> own = GetOwnNeed(order);
+                if(own && ToMarkKey(*own) == mark.need)
+                    alternatives.push_back(order.id);
+            }
+            it = deadEnds_.erase(it);
+            for(const unsigned id : alternatives)
+            {
+                if(Find(id))
+                    Remove(id);
+            }
+            removed = true;
+            break;
+        }
+    }
+}
+
+void EconomyPlanner::AnalyzeProgress()
+{
+    deadEndNotes_.clear();
+    unsolvedNotes_.clear();
+    deadBuildings_.clear();
+    numDeadOrders_ = 0;
+    const GameWorldBase& world = player_.GetGameWorld();
+    const EconomyStatistics& stats = player_.GetEconomyStatistics();
+    const MapProfile& map = civAI_.GetMap();
+
+    // Knoten: benötigte Aufträge, die nicht platziert sind (platzierte laufen: ihre Baustelle steht), stehende Gebäude,
+    // die warten (Eingang, Werkzeug, Arbeiter), und die Bedarfe, auf die sie warten
+    std::map<unsigned, std::vector<Wait>> orderWaits;
+    for(const Order& order : orders_)
+    {
+        if(order.kind == OrderKind::Needed && order.state != OrderState::Placed)
+            orderWaits.emplace(order.id, GetWaits(order));
+    }
+    struct Standing
+    {
+        MapPoint pos;
+        BuildingType building;
+        std::vector<Wait> waits;
+    };
+    std::vector<Standing> standing;
+    for(const auto& [pos, entry] : diagnosisCache_)
+    {
+        const Diagnosis diagnosis = entry.first;
+        if(diagnosis != Diagnosis::NoInput && diagnosis != Diagnosis::NoTool && diagnosis != Diagnosis::NoWorker)
+            continue;
+        const auto* building = world.GetSpecObj<nobUsual>(pos);
+        if(!building || building->GetPlayer() != player_.GetPlayerId() || !managed_[building->GetBuildingType()])
+            continue;
+        Standing node{pos, building->GetBuildingType(), {}};
+        if(diagnosis == Diagnosis::NoInput)
+        {
+            // Je leerem Eingangsplatz: die Mängel, aus denen eine seiner Waren kommen soll (ist keine im Mangel, kommt
+            // sie)
+            std::vector<std::vector<GoodType>> slots;
+            if(const Recipe* recipe = FindRecipe(node.building))
+            {
+                for(const RecipeInput& input : recipe->inputs)
+                {
+                    if(std::any_of(input.wares.begin(), input.wares.end(),
+                                   [&](const GoodType good) { return helpers::contains(entry.second, good); }))
+                        slots.push_back(input.wares);
+                }
+            }
+            if(slots.empty())
+                slots.push_back(entry.second);
+            for(const std::vector<GoodType>& wares : slots)
+            {
+                Wait wait;
+                wait.kind = Wait::Kind::Need;
+                wait.needs = GetShortageNeedsWith(wares);
+                if(!wait.needs.empty())
+                    node.waits.push_back(std::move(wait));
+            }
+        } else if(diagnosis == Diagnosis::NoTool)
+        {
+            Wait wait;
+            wait.kind = Wait::Kind::Made;
+            for(const std::vector<GoodType>& slot :
+                EconomyGraph::GetWorkTools(civ::getActiveContent(), node.building))
+                wait.wares.insert(wait.wares.end(), slot.begin(), slot.end());
+            wait.needs = GetShortageNeedsWith(wait.wares);
+            if(!wait.wares.empty())
+                node.waits.push_back(std::move(wait));
+        } else
+        {
+            Wait wait;
+            wait.kind = Wait::Kind::Helpers;
+            node.waits.push_back(std::move(wait));
+        }
+        standing.push_back(std::move(node));
+    }
+    std::map<NeedKey, bool> needRuns;
+    for(const auto& [key, info] : needs_)
+        needRuns.emplace(key, false);
+    const auto addNeedNodes = [&](const std::vector<Wait>& waits) {
+        for(const Wait& wait : waits)
+        {
+            for(const NeedKey& key : wait.needs)
+                needRuns.emplace(key, false);
+        }
+    };
+    for(const auto& [id, waits] : orderWaits)
+        addNeedNodes(waits);
+    for(const Standing& node : standing)
+        addNeedNodes(node.waits);
+    std::map<NeedKey, std::vector<unsigned>> solutions;
+    for(const auto& [key, runs] : needRuns)
+        solutions.emplace(key, GetNeedSolutions(key));
+
+    // Regel 1: was vorankommt. Zuerst nichts, dann wiederholt alles, dessen Bedingung erfüllt ist (ein Auftrag: alle
+    // seine Gründe; ein Bedarf: eine seiner Lösungen). Was danach nicht läuft, steckt fest; ein Kreis bekommt so von
+    // außen keinen Grund zu laufen
+    std::map<unsigned, bool> orderRuns;
+    for(const auto& [id, waits] : orderWaits)
+        orderRuns.emplace(id, false);
+    std::vector<bool> standingRuns(standing.size(), false);
+    const auto runsOrder = [&](const unsigned id) {
+        const auto it = orderRuns.find(id);
+        return it == orderRuns.end() || it->second;
+    };
+    const auto runsNeed = [&](const NeedKey& key) {
+        const auto it = needRuns.find(key);
+        return it == needRuns.end() || it->second;
+    };
+    const auto isMadeNow = [&](const std::vector<GoodType>& wares, const unsigned self) {
+        // Gemessen hergestellt, oder ein Auftrag für einen Erzeuger läuft (eine Baustelle steht)
+        if(std::any_of(wares.begin(), wares.end(), [&](const GoodType good) {
+               return stats.GetProduced(good, BALANCE_MINUTES, currentGF_) > 0;
+           }))
+            return true;
+        for(const Order& other : orders_)
+        {
+            if(other.id == self || (other.kind != OrderKind::Needed && other.state != OrderState::Placed)
+               || !runsOrder(other.id))
+                continue;
+            const Recipe* recipe = FindRecipe(other.building);
+            if(recipe && std::any_of(wares.begin(), wares.end(), [&](const GoodType good) {
+                   return ProducesWare(*recipe, good);
+               }))
+                return true;
+        }
+        return false;
+    };
+    const auto waitRuns = [&](const Wait& wait, const unsigned self) {
+        switch(wait.kind)
+        {
+            case Wait::Kind::Order: return runsOrder(wait.order);
+            case Wait::Kind::Need: return std::any_of(wait.needs.begin(), wait.needs.end(), runsNeed);
+            case Wait::Kind::Made: return isMadeNow(wait.wares, self);
+            case Wait::Kind::Helpers:
+                return stats.GetHelpersCreated(BALANCE_MINUTES, currentGF_) > 0 || helpers_.forecastProduction > 0;
+            case Wait::Kind::Soldiers:
+                return stats.GetSoldiersCreated(BALANCE_MINUTES, currentGF_) > 0 || soldiers_.forecastProduction > 0;
+            case Wait::Kind::Research: return IsResearchingToward(wait.building);
+            case Wait::Kind::OwnWay: return IsResearchingToward(wait.building) || IsResearchingProducer(wait.wares);
+            case Wait::Kind::Never: return false;
+        }
+        return true;
+    };
+    const auto typeRuns = [&](const BuildingType bld, const bool withStanding) {
+        for(const Order& order : orders_)
+        {
+            if(order.building == bld && (order.kind == OrderKind::Needed || order.state == OrderState::Placed)
+               && runsOrder(order.id))
+                return true;
+        }
+        for(unsigned i = 0; withStanding && i < standing.size(); ++i)
+        {
+            if(standing[i].building == bld && standingRuns[i])
+                return true;
+        }
+        return false;
+    };
+    const auto territoryOrder = [&](const std::pair<GoodType, BuildingType>& forWay) -> const Order* {
+        for(const Order& order : orders_)
+        {
+            if(order.cause == OrderCause::Territory && order.territory == TerritoryNeed::Source
+               && order.forWare == forWay.first && order.forBuilding == forWay.second)
+                return &order;
+        }
+        return nullptr;
+    };
+    const auto evalNeed = [&](const NeedKey& key) {
+        const std::vector<unsigned>& sols = solutions[key];
+        if(std::any_of(sols.begin(), sols.end(), runsOrder))
+            return true;
+        // Eine langsame Kette ist keine Sackgasse: Eine Ware des Bedarfs wurde in der Bilanzlänge hergestellt (z. B.
+        // die stehenden Erzeuger schaffen nicht alles, es kommt keiner dazu)
+        const std::vector<GoodType> needWares = GetNeedWares(key);
+        if(std::any_of(needWares.begin(), needWares.end(), [&](const GoodType good) {
+               return stats.GetProduced(good, BALANCE_MINUTES, currentGF_) > 0;
+           }))
+            return true;
+        const auto info = needs_.find(key);
+        if(info != needs_.end())
+        {
+            const NeedInfo& need = info->second;
+            if(need.covered || (need.waitingType && typeRuns(*need.waitingType, true))
+               || (need.capType && typeRuns(*need.capType, false)))
+                return true;
+            if(need.territory)
+            {
+                const Order* territory = territoryOrder(*need.territory);
+                if(territory && runsOrder(territory->id))
+                    return true;
+            }
+        } else if(sols.empty())
+        {
+            // Kein Bedarf dieses Schritts (die Gruppe ist nicht im Mangel) bzw. ein Eingang ohne eigenen Auftrag:
+            // kommt, außer im Kreis (der Eingang wird für den Auftrag selbst oder einen darüber gebraucht)
+            return !(std::get<0>(key) == OrderCause::Input
+                     && IsInChain(std::get<1>(key), std::get<2>(key), BuildingType::Headquarters));
+        }
+        // Die Forschung läuft auf einen Erzeuger zu
+        return IsResearchingProducer(needWares);
+    };
+    for(bool changed = true; changed;)
+    {
+        changed = false;
+        for(auto& [id, runs] : orderRuns)
+        {
+            const std::vector<Wait>& waits = orderWaits.at(id);
+            if(!runs && std::all_of(waits.begin(), waits.end(), [&](const Wait& w) { return waitRuns(w, id); }))
+                runs = changed = true;
+        }
+        for(unsigned i = 0; i < standing.size(); ++i)
+        {
+            if(!standingRuns[i] && std::all_of(standing[i].waits.begin(), standing[i].waits.end(),
+                                               [&](const Wait& w) { return waitRuns(w, 0); }))
+                standingRuns[i] = changed = true;
+        }
+        for(auto& [key, runs] : needRuns)
+        {
+            if(!runs && evalNeed(key))
+                runs = changed = true;
+        }
+    }
+
+    // Regel 3: Was nicht läuft, hat noch Aussicht, wenn darunter ein Ausweichweg möglich ist (ein anderer Weg ohne
+    // Sackgassen-Vermerk, ein anderes Gebäude oder eine andere Ware, Forschung, ein Militärgebäude) oder eine Lösung
+    // Aussicht hat. Ein Auftrag hat sie nur, wenn alle seine Gründe sie haben. Ohne Aussicht steckt er fest: an dieser
+    // Stelle wird ausgewichen. Ein Auftrag zählt dabei nie auf die Bedarfe, für die er selbst die Lösung ist (Kreis:
+    // die Metalworks wartet auf Zangen, die nur sie machen würde)
+    std::map<unsigned, std::vector<NeedKey>> selfNeeds;
+    for(const auto& [id, waits] : orderWaits)
+    {
+        std::vector<NeedKey>& keys = selfNeeds[id];
+        if(const Order* order = Find(id))
+        {
+            if(const std::optional<NeedKey> own = GetOwnNeed(*order))
+                keys.push_back(*own);
+        }
+        for(const auto& [key, sols] : solutions)
+        {
+            if(helpers::contains(sols, id) && !helpers::contains(keys, key))
+                keys.push_back(key);
+        }
+    }
+    // Die Wege der Lösungen, die nicht laufen: kein Ausweichweg
+    std::map<NeedKey, std::vector<std::pair<BuildingType, GoodType>>> deadWays;
+    for(const auto& [key, runs] : needRuns)
+    {
+        if(runs)
+            continue;
+        std::vector<std::pair<BuildingType, GoodType>>& ways = deadWays[key];
+        for(const unsigned id : solutions[key])
+        {
+            if(const Order* order = Find(id))
+                ways.emplace_back(order->building, order->forWare);
+        }
+        const auto info = needs_.find(key);
+        if(info != needs_.end())
+        {
+            if(info->second.waitingType)
+                ways.emplace_back(*info->second.waitingType, info->second.good);
+            if(info->second.capType)
+                ways.emplace_back(*info->second.capType, info->second.good);
+        }
+    }
+    std::map<NeedKey, bool> alternative;
+    for(const auto& [key, ways] : deadWays)
+    {
+        const std::vector<GoodType> wares = GetNeedWares(key);
+        alternative[key] = HasFreeWay(ToMarkKey(key), wares, ways) || CanResearchProducer(wares);
+    }
+    std::map<unsigned, bool> orderHope;
+    for(const auto& [id, runs] : orderRuns)
+        orderHope.emplace(id, runs);
+    std::map<NeedKey, bool> needHope;
+    for(const auto& [key, runs] : needRuns)
+        needHope.emplace(key, runs);
+    std::vector<bool> standingHope = standingRuns;
+    const auto hopeOrder = [&](const unsigned id) {
+        const auto it = orderHope.find(id);
+        return it == orderHope.end() || it->second;
+    };
+    const auto hopeNeed = [&](const NeedKey& key) {
+        const auto it = needHope.find(key);
+        return it == needHope.end() || it->second;
+    };
+    const auto waitHope = [&](const Wait& wait, const unsigned self) {
+        if(waitRuns(wait, self))
+            return true;
+        std::vector<NeedKey> others;
+        for(const NeedKey& key : wait.needs)
+        {
+            if(self == 0 || !helpers::contains(selfNeeds[self], key))
+                others.push_back(key);
+        }
+        switch(wait.kind)
+        {
+            case Wait::Kind::Order: return hopeOrder(wait.order);
+            case Wait::Kind::Need: return std::any_of(others.begin(), others.end(), hopeNeed);
+            case Wait::Kind::Made:
+                // Kein Mangel mit diesen Waren: Die Prognose bestellt ihre Erzeuger, sobald sie fehlen
+                if(wait.needs.empty())
+                    return true;
+                return std::any_of(others.begin(), others.end(), hopeNeed);
+            case Wait::Kind::Helpers:
+            case Wait::Kind::Soldiers: return true;
+            case Wait::Kind::Research:
+            {
+                std::vector<civ::TechIdx> techs;
+                CollectTechsToward(wait.building, techs);
+                return !techs.empty();
+            }
+            case Wait::Kind::OwnWay:
+            {
+                std::vector<civ::TechIdx> techs;
+                CollectTechsToward(wait.building, techs);
+                const Recipe* recipe = FindRecipe(wait.building);
+                return !techs.empty() || CanResearchProducer(wait.wares)
+                       || (recipe && recipe->source.kind != SourceKind::None
+                           && map.GetTotal().GetAmount(recipe->source) > map.GetTotalOwned().GetAmount(recipe->source));
+            }
+            case Wait::Kind::Never: return false;
+        }
+        return true;
+    };
+    const auto evalNeedHope = [&](const NeedKey& key) {
+        const std::vector<unsigned>& sols = solutions[key];
+        if(std::any_of(sols.begin(), sols.end(), hopeOrder) || alternative[key])
+            return true;
+        const auto info = needs_.find(key);
+        if(info == needs_.end())
+            return false;
+        const NeedInfo& need = info->second;
+        for(const Order& order : orders_)
+        {
+            if(((need.waitingType && order.building == *need.waitingType)
+                || (need.capType && order.building == *need.capType))
+               && order.kind == OrderKind::Needed && hopeOrder(order.id))
+                return true;
+        }
+        for(unsigned i = 0; need.waitingType && i < standing.size(); ++i)
+        {
+            if(standing[i].building == *need.waitingType && standingHope[i])
+                return true;
+        }
+        if(need.territory)
+        {
+            const Order* territory = territoryOrder(*need.territory);
+            if(territory && hopeOrder(territory->id))
+                return true;
+        }
+        return false;
+    };
+    for(bool changed = true; changed;)
+    {
+        changed = false;
+        for(auto& [id, hope] : orderHope)
+        {
+            const std::vector<Wait>& waits = orderWaits.at(id);
+            if(!hope && std::all_of(waits.begin(), waits.end(), [&](const Wait& w) { return waitHope(w, id); }))
+                hope = changed = true;
+        }
+        for(unsigned i = 0; i < standing.size(); ++i)
+        {
+            if(!standingHope[i] && std::all_of(standing[i].waits.begin(), standing[i].waits.end(),
+                                               [&](const Wait& w) { return waitHope(w, 0); }))
+                standingHope[i] = changed = true;
+        }
+        for(auto& [key, hope] : needHope)
+        {
+            if(!hope && evalNeedHope(key))
+                hope = changed = true;
+        }
+    }
+
+    // Regel 4: Aufträge, die nicht laufen, halten ab dem nächsten Schritt nichts fest. Stehende Gebäude ohne Aussicht
+    // zählen nicht als „ein X wartet schon"
+    for(Order& order : orders_)
+    {
+        const auto it = orderRuns.find(order.id);
+        order.deadEnd = it != orderRuns.end() && !it->second;
+        if(order.deadEnd)
+            ++numDeadOrders_;
+    }
+    for(unsigned i = 0; i < standing.size(); ++i)
+    {
+        if(!standingHope[i])
+            deadBuildings_.push_back(standing[i].pos);
+    }
+
+    // Regel 2: die Ursache. Die Kette bis zur ersten Stelle ohne Aussicht, z. B. „BronzeSmelter ← Coal für
+    // BronzeSmelter: PeatCollector ← kein Bauplatz"
+    std::function<std::string(unsigned, unsigned)> describeOrder;
+    const auto describeWait = [&](const Wait& wait, const unsigned self, const unsigned depth) -> std::string {
+        switch(wait.kind)
+        {
+            case Wait::Kind::Order: return describeOrder(wait.order, depth);
+            case Wait::Kind::Need:
+            {
+                for(const NeedKey& key : wait.needs)
+                {
+                    if(hopeNeed(key) && !helpers::contains(selfNeeds[self], key))
+                        continue;
+                    std::string text = DescribeNeed(key);
+                    for(const unsigned id : solutions[key])
+                    {
+                        if(!hopeOrder(id) && depth < 8)
+                            return text + ": " + describeOrder(id, depth + 1);
+                    }
+                    const auto info = needs_.find(key);
+                    const bool hasWhy = info != needs_.end() && !info->second.why.empty();
+                    return text + ": " + (hasWhy ? info->second.why : std::string("kein Weg"));
+                }
+                return "?";
+            }
+            case Wait::Kind::Made: return "kein " + wareNames(wait.wares) + " hergestellt";
+            case Wait::Kind::Helpers: return "keine Gehilfen";
+            case Wait::Kind::Soldiers: return "keine Soldaten";
+            case Wait::Kind::Research: return buildingName(wait.building) + " nicht erforschbar";
+            case Wait::Kind::OwnWay: return "kein Weg";
+            case Wait::Kind::Never: return "kein Bauplatz";
+        }
+        return "?";
+    };
+    describeOrder = [&](const unsigned id, const unsigned depth) -> std::string {
+        const Order* order = Find(id);
+        if(!order)
+            return "-";
+        std::string text = buildingName(order->building);
+        const auto waits = orderWaits.find(id);
+        if(waits == orderWaits.end() || depth >= 8)
+            return text;
+        for(const Wait& wait : waits->second)
+        {
+            if(!waitHope(wait, id))
+                return text + " ← " + describeWait(wait, id, depth + 1);
+        }
+        return text;
+    };
+    // Regel 5: woran der Vermerk wieder fällt (die Ursachen ohne Aussicht, bis in die Bedarfe darunter). Ein Bedarf
+    // darunter: sobald er einen Weg ohne Vermerk hat, auf dem ein Gebäude dazukommen kann (das deckt auch kein
+    // Bauplatz, kein freies Vorkommen, Quelle außerhalb, nicht erforscht ab: der Probelauf prüft sie jeden Schritt),
+    // oder sobald eine seiner Waren dazukommt
+    std::function<void(unsigned, DeadEnd&, std::vector<unsigned>&)> collectRetry;
+    const auto collectWaits = [&](const std::vector<Wait>& waits, const unsigned self, DeadEnd& mark,
+                                  std::vector<unsigned>& visited) {
+        for(const Wait& wait : waits)
+        {
+            if(waitHope(wait, self))
+                continue;
+            switch(wait.kind)
+            {
+                case Wait::Kind::Order: collectRetry(wait.order, mark, visited); break;
+                case Wait::Kind::Need:
+                    for(const NeedKey& key : wait.needs)
+                    {
+                        if(hopeNeed(key) && (self == 0 || !helpers::contains(selfNeeds[self], key)))
+                            continue;
+                        const std::vector<GoodType> wares = GetNeedWares(key);
+                        mark.probes.emplace_back(ToMarkKey(key), wares);
+                        mark.made.push_back(wares);
+                        mark.madeBaseline.push_back(GetTotalGained(wares));
+                        for(const unsigned sol : solutions[key])
+                        {
+                            if(!hopeOrder(sol))
+                                collectRetry(sol, mark, visited);
+                        }
+                    }
+                    break;
+                case Wait::Kind::Made:
+                    mark.made.push_back(wait.wares);
+                    mark.madeBaseline.push_back(GetTotalGained(wait.wares));
+                    break;
+                case Wait::Kind::Helpers: mark.onHelpers = true; break;
+                case Wait::Kind::Soldiers: mark.onSoldiers = true; break;
+                case Wait::Kind::Research: mark.onResearch = true; break;
+                case Wait::Kind::OwnWay:
+                    mark.onResearch = true;
+                    mark.onLand = true;
+                    break;
+                case Wait::Kind::Never: mark.onLand = true; break;
+            }
+        }
+    };
+    collectRetry = [&](const unsigned id, DeadEnd& mark, std::vector<unsigned>& visited) {
+        if(helpers::contains(visited, id))
+            return;
+        visited.push_back(id);
+        const auto waits = orderWaits.find(id);
+        if(waits != orderWaits.end())
+            collectWaits(waits->second, id, mark, visited);
+    };
+    const auto addMark = [&](const NeedKey& key, const BuildingType bld, const GoodType good, const DeadEnd& base) {
+        const NeedKey markKey = ToMarkKey(key);
+        if(FindDeadEnd(markKey, bld, good))
+            return;
+        DeadEnd mark = base;
+        mark.need = markKey;
+        mark.needWares = GetNeedWares(key);
+        mark.building = bld;
+        mark.ware = good;
+        deadEndNotes_.push_back(DescribeNeed(key) + ": " + buildingName(bld) + " (" + wareName(good) + ") – "
+                                + mark.cause);
+        deadEnds_.push_back(std::move(mark));
+    };
+    // Die feststeckenden Aufträge: Vermerk für ihren Weg bei ihrem Bedarf und bei den Bedarfen, für die sie zählen; sie
+    // selbst entfallen (Gebäude, die für sie platziert sind, bleiben). Nicht die Aufträge, die nur zeigen, warum ein
+    // Mangel keinen Weg hat (ihr eigener Weg ist blockiert): Für sie wird schon ein anderer Weg gesucht
+    std::vector<unsigned> stuck;
+    for(const auto& [id, hope] : orderHope)
+    {
+        if(hope)
+            continue;
+        const Order* order = Find(id);
+        if(!order || order->forWare == GoodType::Nothing || !GetOwnNeed(*order))
+            continue;
+        const std::vector<WayCheck> ways = RankProducers(order->forWare, false, 0);
+        const auto own = std::find_if(ways.begin(), ways.end(), [&](const WayCheck& way) {
+            return civAI_.GetGraph().GetRecipes()[way.recipe].building == order->building;
+        });
+        if(own == ways.end() || own->blocked)
+            continue;
+        stuck.push_back(id);
+    }
+    const Situation situation = GetSituation();
+    for(const unsigned id : stuck)
+    {
+        const Order* order = Find(id);
+        if(!order)
+            continue;
+        DeadEnd base;
+        base.cause = describeOrder(id, 0);
+        if(base.cause.size() > 400)
+            base.cause = base.cause.substr(0, 397) + "...";
+        base.gf = currentGF_;
+        base.situation = situation;
+        base.sequence = nextSequence_;
+        std::vector<unsigned> visited;
+        collectRetry(id, base, visited);
+        for(const NeedKey& key : selfNeeds[id])
+            addMark(key, order->building, order->forWare, base);
+    }
+    // Bedarfe ohne Aussicht: auch die Wege ihrer wartenden Gebäude und der Aufträge, die die Höchstzahl je Typ
+    // ausschöpfen, kommen für sie nicht voran
+    for(const auto& [key, hope] : needHope)
+    {
+        if(hope)
+            continue;
+        const auto info = needs_.find(key);
+        if(info == needs_.end())
+            continue;
+        const NeedInfo& need = info->second;
+        DeadEnd base;
+        base.gf = currentGF_;
+        base.situation = situation;
+        base.sequence = nextSequence_;
+        for(const std::optional<BuildingType>& type : {need.waitingType, need.capType})
+        {
+            if(!type)
+                continue;
+            // Neuversuch: woran die Gebäude und Aufträge dieses Typs ohne Aussicht hängen
+            std::vector<unsigned> visited;
+            base.probes.clear();
+            base.made.clear();
+            base.madeBaseline.clear();
+            base.onHelpers = base.onSoldiers = base.onResearch = base.onLand = false;
+            for(unsigned i = 0; i < standing.size(); ++i)
+            {
+                if(standing[i].building == *type && !standingHope[i])
+                    collectWaits(standing[i].waits, 0, base, visited);
+            }
+            for(const Order& order : orders_)
+            {
+                if(order.building == *type && !hopeOrder(order.id))
+                    collectRetry(order.id, base, visited);
+            }
+            base.cause = buildingName(*type) + (type == need.waitingType ? " wartet, kommt nicht voran" :
+                                                                            " ausgeschöpft, kommt nicht voran");
+            addMark(key, *type, need.good, base);
+        }
+        if(std::get<0>(key) != OrderCause::Input)
+        {
+            // Die Kette einer Lösung, die feststeckt, sonst warum er keinen Auftrag hat
+            std::string why = need.why.empty() ? "kein Weg" : need.why;
+            for(const unsigned id : solutions[key])
+            {
+                if(!hopeOrder(id))
+                {
+                    why = describeOrder(id, 0);
+                    break;
+                }
+            }
+            unsolvedNotes_.push_back(DescribeNeed(key) + ": " + why);
+        }
+    }
+    for(const unsigned id : stuck)
+    {
+        if(Find(id))
+            Remove(id);
+    }
+}
+
+bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint pt) const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    // The other harvesters of the source and their reach: buildings, building sites and sites ordered by the planner
+    const std::vector<std::pair<MapPoint, unsigned>> others = GetHarvesters(recipe.source);
     // The nodes with the source (nearest first) and their share: the units divided by the harvesters reaching them
     std::vector<std::pair<MapPoint, double>> nodes;
     double upperBound = 0;
@@ -3954,9 +5552,17 @@ bool EconomyPlanner::IsTerritoryNeeded(const Order& order) const
                 return way.ware == order.forWare && way.building == order.forBuilding;
             });
         case TerritoryNeed::Source:
-            // Asked for in the last step and the source is still not in the territory
-            return order.territoryStep + 1 >= numSteps_
-                   && civAI_.GetMap().GetTotalOwned().GetAmount(order.territorySource) == 0;
+        {
+            // Asked for in the last step and the source is still not in the territory, oder ein weiterer Sammler bekäme
+            // im Gebiet nichts davon (L2)
+            if(order.territoryStep + 1 < numSteps_)
+                return false;
+            if(civAI_.GetMap().GetTotalOwned().GetAmount(order.territorySource) == 0)
+                return true;
+            const Recipe* recipe = FindRecipe(order.forBuilding);
+            return recipe && UsesFreeSource(*recipe) && sameSource(recipe->source, order.territorySource)
+                   && !GetFreeSource(*recipe).free;
+        }
         case TerritoryNeed::Expansion: return true;
         case TerritoryNeed::None: break;
     }
@@ -4252,6 +5858,12 @@ std::string EconomyPlanner::GetReport() const
         if(group.demanded && group.status.state == SupplyState::Surplus)
             out << " " << wareNames(group.wares) << " (Prognose " << num(group.status.forecast) << ");";
     }
+    if(!surplusNotes_.empty())
+    {
+        out << "\n  Überschuss ohne Verbraucher:";
+        for(const auto& [group, note] : surplusNotes_)
+            out << " " << wareNames(groups_[group].wares) << " (" << note << ");";
+    }
     // Distribution of all wares (rule of the game): value 0..1000, number (forecast or number of wares), state
     if(civ::isDistributionActive(player_.GetGameWorld()))
     {
@@ -4275,6 +5887,32 @@ std::string EconomyPlanner::GetReport() const
             if(distribution.GetOrders(good) > 0)
                 out << ", bestellt " << distribution.GetOrders(good);
             out << ");";
+        }
+    }
+    // Forschung nach Bedarf (L6): Gebäude, die nur nicht erforscht sind, und die Technologien dafür
+    if(!researchNeeds_.empty())
+    {
+        out << "\n  Forschung nach Bedarf:";
+        for(const auto& [bld, urgency] : researchNeeds_)
+            out << " " << buildingName(bld) << " (Prognose " << num(urgency) << ");";
+        const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
+        out << " erforschen:";
+        for(const civ::TechIdx tech : GetResearchWanted())
+            out << " " << techTree.get(tech).name;
+    }
+    // Sackgassen (Konzept „Problemlösung"): Aufträge ohne Fortschritt, die Vermerke und die neuen dieses Schritts
+    if(numDeadOrders_ > 0 || !deadEnds_.empty() || !deadEndNotes_.empty() || !unsolvedNotes_.empty())
+    {
+        out << "\n  Sackgassen: " << numDeadOrders_ << " Aufträge kommen nicht voran (halten nichts fest), "
+            << deadBuildings_.size() << " wartende Gebäude ohne Aussicht, " << deadEnds_.size() << " Vermerke";
+        for(const std::string& note : unsolvedNotes_)
+            out << "\n    unlösbar: " << note;
+        for(const std::string& note : deadEndNotes_)
+            out << "\n    neuer Vermerk: " << note;
+        for(const DeadEnd& mark : deadEnds_)
+        {
+            out << "\n    " << DescribeMarkNeed(mark.need, mark.needWares) << ": " << buildingName(mark.building)
+                << " (" << wareName(mark.ware) << "), seit GF " << mark.gf << " – " << mark.cause;
         }
     }
     out << "\n  Soldaten:";
@@ -4391,6 +6029,8 @@ std::string EconomyPlanner::GetReport() const
             out << ", neben " << pointName(order->near);
         // Waiting for resources: it counts in the forecast like an open or waiting order, it is not blocked
         out << ") " << (WaitsForResources(*order) ? "wartet" : stateNames[static_cast<unsigned>(order->state)]);
+        if(order->deadEnd && order->state != OrderState::Placed)
+            out << " [kommt nicht voran]";
         if(!order->reason.empty())
             out << ": " << order->reason;
         // Its inputs without an order of their own and why (e.g. "Grain: Farm: kein Bauplatz")

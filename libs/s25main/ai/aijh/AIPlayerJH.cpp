@@ -2050,11 +2050,26 @@ void AIPlayerJH::CheckResearch(const unsigned gf)
     // Civilization mode: Always research something
     if(!civ::isEnabled(gwb))
         return;
+    // L6 (Nutzer, 2026-12-05): Forschung nach Bedarf. Der Wirtschaftsplaner nennt die Technologien, die einen
+    // benötigten Bedarf ohne Weg lösen würden (die dringendste zuerst). Sie kommen vor allen anderen; eine laufende
+    // Forschung, die keinem Bedarf dient, wird dafür gewechselt (der Fortschritt bleibt erhalten)
+    std::vector<civ::TechIdx> wanted;
+    if(economyPlanner_)
+        wanted = economyPlanner_->GetResearchWanted();
     const std::optional<unsigned> current = player.GetResearch().GetCurrent();
     if(!current)
     {
-        if(const auto tech = civ::chooseResearchForAI(gwb, playerId))
+        const std::optional<civ::TechIdx> tech =
+          wanted.empty() ? civ::chooseResearchForAI(gwb, playerId) : std::optional<civ::TechIdx>(wanted.front());
+        if(tech)
             aii.SetResearch(*tech);
+        lastResearchTech_.reset();
+        return;
+    }
+    const bool currentIsWanted = helpers::contains(wanted, *current);
+    if(!wanted.empty() && !currentIsWanted)
+    {
+        aii.SetResearch(wanted.front());
         lastResearchTech_.reset();
         return;
     }
@@ -2071,7 +2086,20 @@ void AIPlayerJH::CheckResearch(const unsigned gf)
     constexpr unsigned maxStuckGFs = 300;
     if(gf - lastResearchProgressGF_ < maxStuckGFs)
         return;
-    const auto alternative = civ::chooseResearchForAI(gwb, playerId, current);
+    // Eine Bedarfsforschung wird nur gegen eine andere Bedarfsforschung gewechselt, die sich jetzt bezahlen lässt
+    std::optional<civ::TechIdx> alternative;
+    if(currentIsWanted)
+    {
+        for(const civ::TechIdx tech : wanted)
+        {
+            if(tech != *current && civ::isAffordable(gwb, playerId, tech))
+            {
+                alternative = tech;
+                break;
+            }
+        }
+    } else
+        alternative = civ::chooseResearchForAI(gwb, playerId, current);
     if(alternative && civ::isAffordable(gwb, playerId, *alternative))
         aii.SetResearch(*alternative);
     lastResearchProgressGF_ = gf;

@@ -24,6 +24,7 @@
 #include "gameData/GameConsts.h"
 #include "s25util/colors.h"
 #include <boost/nowide/iostream.hpp>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <sstream>
@@ -160,7 +161,10 @@ void HeadlessGame::PrintCivSummary()
             const GoodType good = getCustomGood(i);
             line += " " + content.GetWare(good)->name + " " + std::to_string(player.GetInventory()[good]);
         }
-        printConsole("  %-22s%s\n", player.name.c_str(), line.c_str());
+        // Nicht über printConsole: Sein Puffer hat 512 Zeichen, längere Zeilen fielen weg
+        std::string name = player.name;
+        name.resize(std::max<size_t>(name.size(), 22u), ' ');
+        bnw::cout << "  " << name << line << '\n';
     }
 }
 

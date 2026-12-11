@@ -464,8 +464,8 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     groupConsumption_.clear();
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
     // work not in the statistic yet), by the measured value per building of their type. Standing: buildings with a
-    // problem (input, tool, worker, flag, road, fields ...) make only what is measured, but what they would use by
-    // their work time counts always
+    // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
+    // work time counts always (nicht bei voller Fahne)
     const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
     const GameWorld& world = player.GetGameWorld();
     const auto& recipes = graph_.GetRecipes();
@@ -493,7 +493,10 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
               extra.diagnose ? extra.diagnose(*building, recipe) : diagnose(player, *building, recipe, missing, [&]() {
                   return countSources(world, building->GetPos(), recipe, true);
               });
-            if(diagnosis == Diagnosis::Working || diagnosis == Diagnosis::Stopped || diagnosis == Diagnosis::Exhausted)
+            // Eine volle Fahne: Das Gebäude kann nichts abgeben und würde auch mit mehr Eingängen nichts verbrauchen
+            // (Nutzer, 2026-12-05). Sein Verbrauch nach Arbeitszeit zählt nicht
+            if(diagnosis == Diagnosis::Working || diagnosis == Diagnosis::Stopped || diagnosis == Diagnosis::Exhausted
+               || diagnosis == Diagnosis::FlagFull)
                 continue;
             standing += building->HasWorker() ?
                           AMOUNT_UNIT - std::min<Amount>(AMOUNT_UNIT, building->GetProductivity()) :

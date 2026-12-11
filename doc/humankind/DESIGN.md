@@ -1502,7 +1502,8 @@ Gebäudetyp, wie viele Gebäude welches Problem haben.
   So entsteht der Mangel, bevor das Gebäude fertig ist.
 - **Regel für jeden Auftrag:** Die Prognose jedes Werkzeugs, das das Gebäude zum Arbeiten braucht, muss mit ihm (und
   allen geplanten Werkzeugen der Baustellen und der Aufträge darüber) 0 oder mehr bleiben. Der Vorrat je Art ist für
-  neue Gebäude da und sperrt sie nicht. Ein Werkzeughersteller rechnet die Werkzeuge mit, die er selbst machen wird.
+  neue Gebäude da und sperrt sie nicht. Ein Werkzeughersteller rechnet die Werkzeuge, die er selbst machen würde, seit
+  11.12. nicht mehr mit (Kreis, Abschnitt „Sackgassen erkennen und ausweichen").
   Sonst wartet der Auftrag („Werkzeug fehlt: Saw (Prognose …)“); der Werkzeugmangel bestellt die Werkzeuge und, wenn
   die Hersteller es nicht schaffen, weitere Hersteller.
 - **Zum Arbeiten gebraucht** (Nutzer, 2026-11-18; Werkzeuge sind sonst nur ein Bonus): das Werkzeug zum Rekrutieren des
@@ -1852,9 +1853,139 @@ Baustelle mit „eins von“-Kosten jetzt die anderen Waren, wenn eine nicht ges
 - Förster: In den Testspielen vom 17.11. hatte kein Spieler einen Förster. Förster kommen nur für dauerhafte
   Holzfäller, die nur bei Holzmangel benötigt werden; mit den Baukosten nach Tags deckt meist ein Steinbruch die
   Baumaterialgruppe, die Holzfäller sind rodend.
-- Forschung (Schritt 4, nach dem Militär): wählt noch das Spiel für die KI (`civ::chooseResearchForAI`).
+- Forschung (Schritt 4, nach dem Militär): wählt das Spiel für die KI (`civ::chooseResearchForAI`), seit 05.12. mit
+  Vorrang für die Forschung nach Bedarf (L6, „Korrekturen der Planung").
 - Mangel eines Zwischenprodukts, dessen Endprodukt im Überschuss liegt: bewusst keine Regel (Nutzer, 2026-11-15).
 - Umbau der Eingänge nach Tags (ein Eingang je Tag, mehr als 3, Mischen).
+
+### Korrekturen der Planung (Stand 2026-12-05)
+
+Analyse: `claude/analyse-2026-12-05-ki-alternativen.md` (Projektdokument). Freigegeben vom Nutzer am 05.12.; L4 und L5
+abgelehnt (ersetzt durch „Sackgassen erkennen und ausweichen", unten), L8 (Kupferwerkzeuge) wartet auf eine Lösung des
+Nutzers, L10 offen.
+
+- **L1 – Holzfäller ohne Regel A.** Der Holzfäller hat seit den Baumarten ein Produkt je Holzart, wählt es aber nicht
+  (er bringt das Holz des gefällten Baums). `IsMultiProduct` gilt nur für Gebäude, die ihr Produkt wählen; Gebäude
+  mit Quelle „Bäume" fallen heraus. Vorher galt jeder Holzbedarf als „gedeckt" durch die Kapazität der stehenden
+  Holzfäller, und für einen fehlenden Holz-Eingang (Köhler, ObsidianWorkshop, WoodWorkshop) kam nie ein Holzfäller.
+  Ein Eingangsplatz mit mehreren Waren (z. B. „Wood" des Köhlers) ist ein Bedarf an allen seinen Waren: Leistung eines
+  Holzfällers dafür = Summe seiner gemessenen Herstellung dieser Waren, Bedarf = Verbrauch des Gebäudes von allen
+  Waren des Platzes minus Prognose der Gruppe ÷ Bilanzlänge. Der Bericht nennt bei Regel A den gerechneten Wert
+  („gedeckt: fehlen 0.2/min, nach Regel A 0/min (stehende Metalworks)").
+- **L2 – Probelauf mit der Platzregel der Sammler.** Für Sammler einer Quelle auf der Karte (Bäume, Steinhaufen,
+  Kartenobjekte, Erz, Fisch) prüft `CheckWay`, ob ein weiterer im Gebiet etwas bekäme: ein Knoten der Quelle, den kein
+  Sammler erreicht, oder geteilte Anteile (Einheiten ÷ (Sammler + 1)) von zusammen mindestens `UNITS_PER_HARVESTER`.
+  Sonst wie „kein Bauplatz": stehen schon welche, ist der Weg nicht blockiert, aber es kommt keiner dazu; steht keiner,
+  ist er blockiert („kein freies PeatDeposit (1 Knoten im Gebiet, 2 Sammler erreichen sie)"). Liegt mehr davon
+  außerhalb: Militärauftrag „nur außerhalb". Gilt auch für die Sammler nach Vorkommen (`AddDepositOrders`). Gezählt je
+  Quelle einmal je Planungsschritt (nach jedem platzierten Gebäude neu), nur in den Regionen mit der Quelle.
+- **L3 – Kapazität eines Auftrags zählt einmal.** Ein Auftrag zählt für einen Bedarf nur mit dem Teil seiner Leistung,
+  den andere Bedarfe in diesem Planungsschritt noch nicht bekommen haben (`outputUse_`). Seine Produkte teilen sich
+  eine Kapazität (bei wählbaren Produkten seine Kapazität über alle, sonst die Summe seiner Herstellung); Nebenprodukte
+  entstehen nebenbei und werden nicht geteilt. Zuerst bekommt ihn der Bedarf, für den er bestellt ist. Beispiel:
+  Bronzeworks 1.1/min, Schaufeln fehlen 1.4/min → für Beile und Sensen bleibt nichts, sie bekommen ihren eigenen Weg
+  (ObsidianWorkshop).
+- **L6 – Forschung nach Bedarf.** Hat ein benötigter Bedarf (Mangel, Eingang eines benötigten Auftrags, Soldaten) keinen
+  Weg, auf dem ein Gebäude dazukommen kann, merkt der Planer die Erzeuger vor, die nur nicht erforscht sind
+  (Dringlichkeit: Prognose des Bedarfs). `GetResearchWanted` nennt die Technologien, die sie freischalten, oder deren
+  erste erforschbare Voraussetzung, die dringendste zuerst. `AIPlayerJH::CheckResearch` erforscht sie vor allen
+  anderen und wechselt eine laufende Forschung, die keinem Bedarf dient (der Fortschritt bleibt). Eine
+  Bedarfsforschung wird nur gegen eine andere bezahlbare Bedarfsforschung gewechselt. Bericht: „Forschung nach Bedarf:
+  Mint (Prognose −6); erforschen: currency".
+- **L7 – Aufräumen bei Gruppen.** Hat ein Gruppenmangel wieder einen Weg, entfallen alle „kein Weg"-Aufträge dieses
+  Mangels, auch für andere Waren der Gruppe.
+- **L9 – Überschuss-Verbraucher, die die Ware selbst herstellen** (Regel des Nutzers): Ein Gebäude, das die Ware im
+  Überschuss als Produkt oder Nebenprodukt (Technologie erforscht) herstellt, ist kein Verbraucher dafür: kein Auftrag,
+  ein vorhandener „verarbeitet X" entfällt, „nutzt einen Überschuss" im Probelauf und die Sortierung expandierender
+  Aufträge zählen einen solchen Eingang nicht. Bericht: „Überschuss ohne Verbraucher: ReedSeed (ReedFarm stellt ReedSeed
+  selbst her)".
+- **L11 – Volle Fahne.** Ein stehendes Gebäude mit voller Fahne zählt in der Prognose nicht mit seinem Verbrauch nach
+  Arbeitszeit (gilt auch für die Gesamtverteilung).
+
+### Sackgassen erkennen und ausweichen (Stand 2026-12-11)
+
+Konzept: `claude/konzept-2026-12-05-problemloesung.md` (Projektdokument), vom Nutzer am 11.12. freigegeben: Sackgasse
+nur über die Abhängigkeiten, ohne Zeitgrenze (F-79); kein Überbrücken mit schlechterem Werkzeug, solange die bessere
+Kette läuft, nur bei einer Sackgasse ausweichen (F-80); Kupferbeil erst mit der Lösung des Nutzers für Schaufeln und
+Sensen (F-81). Ziel: Die KI bleibt nicht stehen, wenn sie einen Auftrag nicht erfüllen kann, sondern erkennt es selbst
+und sucht einen anderen Weg.
+
+**Ablauf je Planungsschritt** (`EconomyPlanner::Step`):
+1. `CheckDeadEndRetry`: Vermerke, deren Ursache weg ist, fallen weg (Regel 5).
+2. `CreateOrders` und `ProcessList` wie bisher; Wege mit Vermerk gelten für ihren Bedarf als blockiert.
+3. `AnalyzeProgress` (nach der Liste): was vorankommt (Regel 1), was feststeckt, Vermerke (Regeln 2 bis 4). Die
+   Ausweichwege bestellt der Bedarf im nächsten Schritt (eine Reaktionszeit später, bei „hart" 1 s). Abweichung vom
+   Konzept: Dort sollte innerhalb eines Schritts wiederholt werden. Ein zweiter Durchgang der Liste würde Baumaterial
+   doppelt festhalten; die Analyse erfasst ohnehin alle Stufen einer Kette auf einmal.
+
+**Woran ein Auftrag wartet** (`Order::wait`, gesetzt bei jeder Bearbeitung): kann gebaut werden; Baustelle eines
+Auftrags für ihn unterwegs; Eingang einem Auftrag darüber vorbehalten; Aufträge für ihn (Erzeuger seiner Eingänge,
+Förster, Militärgebäude); Eingang fehlt (die Bedarfe seiner Eingänge); eine Regel (Baumaterial, Bauarbeiter, Gehilfen,
+Werkzeug, Forschung, Soldaten); kein Weg; kein Bauplatz. Stehende Gebäude, die warten (Eingang fehlt, kein Werkzeug,
+kein Arbeiter), sind ebenfalls Knoten.
+
+**Regel 1 – läuft:** Zuerst läuft nichts; dann wird wiederholt alles auf „läuft" gesetzt, dessen Bedingung erfüllt ist,
+bis sich nichts mehr ändert. Ein Auftrag läuft, wenn alle seine Gründe laufen; ein Bedarf, wenn eine seiner Lösungen
+läuft. Endpunkte:
+- läuft: platziert; kann gebaut werden; Baustelle unterwegs; Vorbehalt (steckt der Auftrag darüber fest, gibt er den
+  Eingang frei); Baumaterial oder Werkzeug, wenn eine Ware des Eintrags in der Bilanzlänge hergestellt wurde oder ein
+  laufender Auftrag sie herstellt; Baumaterial, dessen Kette das Gebäude selbst angehört (es bekommt das Material vor
+  allen anderen, `MarkSelfSolving`); Gehilfen bzw. Soldaten, wenn welche entstehen; Forschung, wenn die laufende
+  Forschung zum Gebäude führt (auch über Voraussetzungen).
+- läuft nicht: kein Weg, kein Bauplatz ohne Militärgebäude dafür, Bedarf ohne laufende Lösung.
+- Lösungen eines Bedarfs: seine eigenen Aufträge (auch platzierte), die ihm angerechneten anderer Bedarfe (L3), „es
+  fehlt nichts" bzw. stehende Gebäude mit mehreren Produkten schaffen es (Regel A), bei „ein X wartet schon" die
+  wartenden Aufträge und Gebäude des Typs, bei „höchstens 5 Aufträge je Gebäudetyp" die Aufträge des Typs, ein
+  Militärgebäude für eine Quelle nur außerhalb, die Forschung zu einem Erzeuger. Ein Bedarf ohne Eintrag in diesem
+  Schritt (die Gruppe ist nicht im Mangel) läuft, außer ein Eingang im Kreis.
+- Eine langsame Kette ist keine Sackgasse: Ein Bedarf läuft auch, wenn eine seiner Waren in der Bilanzlänge hergestellt
+  wurde (gemessen). Beispiel: 7 SpinningMills stehen, es passt keine weitere hin, Garn fehlt weiter. Sie stellen Garn
+  her, die wartende CordageShop bekommt es langsam. Stellen die stehenden Erzeuger nichts her (z. B. Köhler ohne Holz),
+  läuft der Bedarf nicht.
+
+**Aussicht (Regel 3):** Was nicht läuft, hat Aussicht, wenn darunter ausgewichen werden kann: ein anderer Weg für eine
+Ware des Bedarfs ohne Vermerk, auf dem ein Gebäude dazukommen kann (nicht der Weg einer Lösung, die feststeckt), ein
+nicht erforschter Erzeuger, den der Spieler erforschen kann, ein Militärgebäude zu einer Quelle außerhalb, oder eine
+Lösung mit Aussicht. Ein Auftrag hat Aussicht, wenn alle seine Gründe sie haben. Baumaterial und Werkzeug haben
+Aussicht, wenn kein Mangel diese Waren enthält (die Prognose bestellt die Erzeuger, sobald sie fehlen) oder ein solcher
+Mangel Aussicht hat. **Kreis:** Ein Auftrag zählt dabei nie auf die Bedarfe, für die er selbst die Lösung ist (die
+Metalworks wartet auf Zangen, die nur sie herstellen würde). Dafür entfällt die alte Regel „Ein Werkzeughersteller
+rechnet die Werkzeuge mit, die er selbst machen wird" (Abschnitt „Werkzeuge"): Er wartet nur auf Werkzeuge, ohne die er
+gar nicht arbeitet.
+
+**Regel 4 – feststecken:** Ein benötigter Auftrag, der nicht läuft (`Order::deadEnd`), hält im nächsten Schritt nichts
+fest: kein Baumaterial (`KeepMaterial`), keine Eingänge (`keptInputs_`), keine Werkzeuge und Gehilfen; er zählt für
+keinen anderen Bedarf als Lösung. Seine Anfragen (Baukosten, Werkzeuge) bleiben in der Prognose, damit deren Erzeuger
+bestellt werden. Ein Auftrag ohne Aussicht steckt fest: Sein Weg (Gebäude, Ware) bekommt einen Vermerk für seinen Bedarf
+und für die Bedarfe, für die er angerechnet war; er selbst und seine nicht platzierten Aufträge entfallen, platzierte
+Gebäude bleiben. Nicht für Aufträge, die nur zeigen, warum ein Mangel keinen Weg hat (ihr eigener Weg ist im Probelauf
+blockiert). Hat ein Bedarf keine Aussicht, bekommen auch die Wege seiner wartenden Gebäude („ein X wartet schon") und
+der Aufträge der Höchstzahl einen Vermerk. Stehende Gebäude ohne Aussicht zählen nicht als „ein X wartet schon".
+
+**Vermerk** (`DeadEnd`): Bedarf (Mangel einer Gruppe, Ware für Soldaten; ein Eingang je **Gebäudetyp** des Verbrauchers,
+nicht je Auftrag: Er gilt für jeden Auftrag des Typs und bleibt, wenn der Auftrag entfällt), Gebäude, Ware, Ursache
+(Kette), Bedingungen für den Neuversuch. `RankProducersFor` und `ChooseWare` mit Bedarf behandeln vermerkte Wege als
+blockiert; die nächste Ware der Gruppe bzw. des Eingangsplatzes kommt dran, sonst Forschung (L6) oder Militärgebäude.
+Stecken alle Wege eines Mangels fest, gibt es keinen Auftrag; der Bericht nennt ihn unter „unlösbar".
+
+**Regel 5 – Neuversuch** (ohne Zeitgrenze, jeden Schritt): Ein Vermerk fällt weg, sobald
+- eine Ware eines fehlenden Eintrags (Baumaterial, Werkzeug) oder eines Bedarfs darunter dazukommt (hergestellt,
+  zurückerstattet, ins Lager gelegt; gezählt seit Spielbeginn, verglichen mit dem Stand beim Vermerk),
+- Gehilfen bzw. Soldaten entstehen,
+- ein Bedarf darunter wieder einen Weg ohne Vermerk hat, auf dem ein Gebäude dazukommen kann. Fällt ein Vermerk unten
+  weg, fallen so die darüber. Der Probelauf prüft dabei jeden Schritt auch „kein Bauplatz" (nach einer Änderung des
+  Gebiets wird der Weg wieder versucht, wie bisher), „kein freies Vorkommen", „nicht im Gebiet" und „nicht erforscht",
+- bei einem Auftrag ohne Bauplatz und ohne Militärgebäude dafür bzw. ohne Weg zu seiner eigenen Ware: das Gebiet sich
+  ändert oder Gebäude abgerissen werden; bei „nicht erforscht": etwas erforscht wurde.
+Bei „ein X wartet schon" und „höchstens 5 Aufträge je Gebäudetyp" gelten die Bedingungen der wartenden Gebäude und
+Aufträge dieses Typs.
+Dann gilt die normale Reihenfolge wieder (besseres Werkzeug zuerst): Die nicht platzierten Aufträge des Ausweichwegs
+(nach dem Vermerk für den Bedarf bestellt, auf einem anderen Weg, ohne platzierten Auftrag darunter) entfallen.
+
+**Bericht:** Abschnitt „Sackgassen: N Aufträge kommen nicht voran (halten nichts fest), M wartende Gebäude ohne
+Aussicht, K Vermerke" mit den Zeilen „unlösbar: Mangel X: Kette", „neuer Vermerk: Bedarf: Gebäude (Ware) – Kette" und je
+Vermerk „Bedarf: Gebäude (Ware), seit GF … – Kette". In der Liste steht bei einem Auftrag, der nicht vorankommt, „[kommt
+nicht voran]". Beispiel: „Mangel Wood: Woodcutter (Wood) – Woodcutter ← Forester ← kein Shovel hergestellt".
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 
@@ -2649,6 +2780,7 @@ können? Das passt nicht zum Spiel.“
     der angehaltenen Minuten, wie die Prognose. Beispiel: 1 Schlosserei, 2 Werkzeuge/min, in 5 min 5 Äxte
     und 5 Sägen, Axt −8, Säge +3: Äxte 5 + 8 = 13, Sägen 5 − 3 = 2, zusammen 15, Kapazität 10, es fehlen 5 → 1 neue
     Schlosserei (je Produkt gerechnet wären es 2).
+    Nicht für den Holzfäller: Er wählt sein Holz nicht (L1, „Korrekturen der Planung", 05.12.).
 
 ### Gemeinsame Rechnung
 
