@@ -141,7 +141,8 @@
 /// 35: Saved work steps per product of a building instead of one for all products
 /// 36: Baumarten aus Lua: die gefällte Art beim Holzfäller, die Art des Setzlings beim Förster
 /// 37: Gäste auf Bäumen und Kartenobjekten, Kartenobjekte mit Position
-static const unsigned currentGameDataVersion = 37;
+/// 38: Zone je Knoten im Klima des Zivilisationsmodus (Tooltip am Mauszeiger)
+static const unsigned currentGameDataVersion = 38;
 /// Oldest game data that can still be loaded (Bäume und Kartenobjekte speichern in 37 ihre Gäste)
 static const unsigned minGameDataVersion = 37;
 // clang-format on

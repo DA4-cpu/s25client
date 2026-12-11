@@ -20,6 +20,7 @@
 #include "buildings/nobStorehouse.h"
 #include "buildings/nobTemple.h"
 #include "buildings/nobUsual.h"
+#include "civ/NodeInfo.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlText.h"
 #include "driver/MouseCoords.h"
@@ -487,6 +488,48 @@ void dskGameInterface::Msg_PaintAfter()
                          COLOR_YELLOW);
         iconPos -= DrawPoint(magnifierImg->getWidth() + 4, 0);
     }
+
+    if(showNodeInfo_)
+        DrawNodeInfo();
+}
+
+void dskGameInterface::DrawNodeInfo()
+{
+    // Über einem Fenster zeigt der Mauszeiger nicht auf die Karte
+    const Position mousePos = VIDEODRIVER.GetMousePos();
+    if(WINDOWMANAGER.FindWindowAtPos(mousePos) != nullptr)
+        return;
+    // GetSelectedPt() ist der Knoten unter dem Mauszeiger, berechnet beim Zeichnen der Karte in diesem Bild
+    const std::vector<std::string> lines = civ::describeNode(worldViewer.GetWorld(), gwv.GetSelectedPt());
+    if(lines.empty())
+        return;
+
+    // Aussehen wie die Tooltips der Knöpfe (WindowManager::Tooltip): halbdunkler Kasten, gelbe Schrift
+    constexpr int borderSize = 2;
+    constexpr int cursorWidth = 32;
+    constexpr int cursorPadding = 5;
+    int width = 0;
+    for(const std::string& line : lines)
+        width = std::max(width, static_cast<int>(NormalFont->getWidth(line)));
+    width += borderSize * 2;
+    const int lineHeight = static_cast<int>(NormalFont->getHeight());
+    const int height = static_cast<int>(lines.size()) * lineHeight + borderSize * 2;
+
+    // Rechts neben dem Mauszeiger; reicht der Platz rechts nicht, links davon. Unten nicht über den Bildschirmrand
+    const DrawPoint screenSize(VIDEODRIVER.GetRenderSize());
+    DrawPoint pos(mousePos.x + cursorWidth + cursorPadding, mousePos.y);
+    if(pos.x + width > screenSize.x)
+        pos.x = mousePos.x - cursorPadding - width;
+    if(pos.y + height > screenSize.y)
+        pos.y = std::max(0, screenSize.y - height);
+
+    DrawRectangle(Rect(pos, static_cast<unsigned>(width), static_cast<unsigned>(height)), 0x9F000000);
+    pos += DrawPoint::all(borderSize);
+    for(const std::string& line : lines)
+    {
+        NormalFont->Draw(pos, line, FontStyle::TOP, COLOR_YELLOW);
+        pos.y += lineHeight;
+    }
 }
 
 bool dskGameInterface::ContextClick(const MouseCoords& mc)
@@ -918,6 +961,9 @@ bool dskGameInterface::Msg_KeyDown(const KeyEvent& ke)
             return true;
         case 'm': // Show main menu
             WINDOWMANAGER.ToggleWindow(std::make_unique<iwMainMenu>(gwv, GAMECLIENT));
+            return true;
+        case 'o': // Tooltip am Mauszeiger: Koordinaten, Klima, Zone, Ressourcen des Knotens
+            showNodeInfo_ = !showNodeInfo_;
             return true;
         case 'n': // Show message window
             WINDOWMANAGER.ToggleWindow(std::make_unique<iwPostWindow>(gwv, GetPostBox()));

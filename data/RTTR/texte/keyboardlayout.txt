@@ -17,6 +17,8 @@ I:.................... Open inventory
 SPACE:................ Switch contruction aid function
 C:.................... Check information about houses
 S:.................... Show status of houses
+O:.................... Show/hide map info at the cursor (position, temperature,
+                       humidity, height, zone, resources)
 
 Z:.................... Zoom current window
 V:.................... Game acceleration

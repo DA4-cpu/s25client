@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/MapCodes.h"
 #include "world/NodeMapBase.h"
 #include "gameTypes/MapCoordinates.h"
 #include <cstdint>
@@ -36,6 +37,10 @@ public:
     unsigned GetHeight(MapPoint pt) const { return height_[pt]; }
     /// Terrain types as bit flags of MapGenTerrain
     uint16_t GetTerrain(MapPoint pt) const { return terrain_[pt]; }
+    /// Nummer der Zone (WorldDescription::mapGen.zones, Reihenfolge von rttr:AddMapZone) oder -1, wenn sie unbekannt
+    /// ist (Karte ohne Klima, vor dem Speichern der Zonen erzeugt). Die Nummer gilt für die mapgen.lua, mit der die
+    /// Karte erzeugt wurde
+    int GetZone(MapPoint pt) const { return civ::decodeZone(zone_[pt]); }
 
     /// True if the rule of the map generator (rttr:AddMapResource) would allow its object at the node: Terrain type,
     /// climate limits and a weight > 0. Zones, amounts and the distance to the HQ do not count.
@@ -54,6 +59,8 @@ private:
     NodeMapBase<uint8_t> temperature_, humidity_, height_;
     /// WaterBits per node (see MapCodes.h)
     NodeMapBase<uint8_t> water_;
+    /// Zone je Knoten wie in Ebene 10 der Karte (encodeZone, MapCodes.h): 0 = unbekannt, sonst Nummer + 1
+    NodeMapBase<uint8_t> zone_;
     NodeMapBase<uint16_t> terrain_;
 };
 

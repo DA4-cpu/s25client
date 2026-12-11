@@ -424,7 +424,7 @@ reißt sie ab, wenn nichts mehr da ist (wie Steinbrüche).
 
 - Damit der Pflanzfilter Temperatur und Feuchtigkeit kennt, schreibt der Generator das Klima in drei Ebenen der
   .swd, die S2 nicht benutzt (`MapCodes.h`): Ebene 7 = `0x80 | Temperatur`, Ebene 9 = Feuchtigkeit, Ebene 10 =
-  Bits Süßwasser/Fluss. S2-Karten haben dort 0 / 7 / 0–1, ohne die Markierung 0x80 gibt es kein Klima.
+  Bits Süßwasser/Fluss, darüber die Zone (Bits 2 bis 7). S2-Karten haben dort 0 / 7 / 0–1, ohne die Markierung 0x80 gibt es kein Klima.
 - `civ::ClimateMap` (in `GameWorldBase`, `GetClimate()`): beim Laden einer Karte im Zivilisationsmodus aus der Datei,
   sonst beim ersten Gebrauch aus dem Terrain. Höhe in Prozent wie im Generator aus den Höhen beim Laden.
   Die Terrain-Merkmale (`land`, `shore_fresh`, …) berechnet dieselbe Funktion wie im Generator
@@ -618,7 +618,8 @@ rttr:AddMapResource{ name = "Steinhaufen", object = "stones", amount = "stonePil
 - Terrain: `land`, `mountain`, `freshwater`, `saltwater`, `river`, `shore_fresh`, `shore_salt`, `shore_river`,
   `near_fresh`, `near_salt`, `near_river` (mehrere = eines muss passen).
 - Menge: `amount` = Prozent der passenden Knoten (Mittel), oder ein Regler: `"forest"`, `"stonePiles"`, `"coal"`,
-  `"iron"`, `"gold"`, `"granite"`. Alles mal Regler „Ressourcen (in %)“. `weights` ändern die Menge je Klima.
+  `"iron"`, `"gold"`, `"granite"`. Alles mal Regler „Ressourcen (in %)“. `weights` ändern die Menge je Klima
+  (multipliziert nach Gruppen, siehe „Faktoren multiplizieren und Tooltip am Mauszeiger“).
 - Klumpen: `cluster` = Größe in Knoten (glattes Rauschen unter einer Schwelle), `density` = belegter Anteil darin.
   Bodenschätze werden gemeinsam in Klumpen verteilt (Anteile nach ihren Mengen, in der Mitte reich).
 - Optional: `temperature`/`humidity`/`height` (harte Grenzen), `zones`, `hqDistance = {min, max}`.
@@ -636,8 +637,8 @@ Böden je Landschaft (6 Bit); „world“ hat jetzt 62.
 - Neue Pflanzen und Tiere (Mahagoni, Schimpanse …) brauchen erst eigene Kartenobjekte und ein Speicherformat
   (das S2-Format kennt nur 9 Baumarten und 6 Tierarten). Bis dahin stehen vorhandene Arten in den Paketen. Lehm und
   Papyrus nutzen schon die Kartenobjekte des Zivilisationsmodus, Kupfer die Erze (siehe oben).
-- Die Zonen werden nicht in der Karte gespeichert (Plantagen ignorieren sie ohnehin), Temperatur, Feuchtigkeit und
-  Süßwasser/Flüsse schon (siehe „Klima im Spiel“).
+- Temperatur, Feuchtigkeit, Süßwasser/Flüsse und seit 11.12. auch die Zonen werden in der Karte gespeichert (siehe
+  „Klima im Spiel“ und „Faktoren multiplizieren und Tooltip am Mauszeiger“). Plantagen ignorieren die Zonen.
 - Eisbären lassen sich im Kartenformat nicht speichern.
 - Originalkarten werden nicht verändert.
 
@@ -2485,6 +2486,66 @@ Daten:
 Code: `civ/Guests.h/.cpp` (`GuestList`, `getHostGuests`, `addGuests`, `addGuestsOnMap`), `MapObjectDesc::guest/refill`,
 `MapResourceDesc::hosts`, `WorkshopDesc::collectSpare`, `BuiltinBuildingDesc::collectSpare`,
 `CustomMapObject::guest/refillGFs`, `LuaWork::spare`. Tests: `CivGuestsSuite`.
+
+## Faktoren multiplizieren und Tooltip am Mauszeiger (T2a, T1, Stand 2026-12-11)
+
+Aufgabenliste: Projektdokument `claude/aufgaben.md` (T1, T2a). Entscheidung F-30 (04.12.): Faktoren multiplizieren,
+bei allen Regeln, mit Höhe. Die Vorschläge von Claude zu F-42 bis F-46 hat der Nutzer mit „Setze den Tooltip und das
+Multiplizieren um“ übernommen.
+
+### Faktoren in `weights` (T2a, F-30, F-46)
+
+- Jeder Eintrag von `weights` (Ressourcenregeln) und `mountainWeights` (`rttr:SetMapClimate`) nennt Klimawerte:
+  `temperature`, `humidity`, `height` einzeln oder zusammen. Welche er nennt, merkt sich `MapResourceWeight::values`
+  (Bits `MAPGEN_TEMPERATURE`, `MAPGEN_HUMIDITY`, `MAPGEN_HEIGHT`, gelesen in `readWeightList`).
+- Einträge mit denselben Werten bilden eine Gruppe. Je Gruppe zählt der erste passende Eintrag (Reihenfolge der
+  Liste), passt keiner, zählt die Gruppe 1. Das Ergebnis ist das Produkt der Gruppen (`getClimateFactor`, genutzt von
+  `MapResourceDesc::getWeight` und `MapClimateDesc::getMountainFactor`). Ein Eintrag ohne Klimawerte (nur `factor`)
+  ist eine eigene Gruppe und gilt überall.
+- Grenzen gehören zu beiden Bereichen: 80 passt zu `{60, 80}` und `{80, 100}`, es gilt der obere Eintrag der Liste.
+- Beispiel Schilf: Feuchtigkeit 70 (`{60, 80}` → 0,8), Temperatur 30 (`{20, 40}` → 0,6): 0,48. Vorher galt nur 0,8,
+  weil die Feuchtigkeitseinträge 0 bis 100 abdecken und vor den Temperatureinträgen stehen.
+- Wirkt überall, wo `getWeight` gilt: Verteilung im Generator, wo Plantagen pflanzen dürfen (Faktor > 0), Gäste.
+- Daten: In der Regel „Wald“ standen drei Höhen-Einträge in einer Lua-Tabelle (`{ height = {60, 100}, factor = 0,
+  height = {40, 60}, ... }`); Lua behält davon nur den letzten (`height = {0, 40}, factor = 1`). Jetzt drei Einträge.
+- Tests: `GameData/WeightsAreMultipliedByGroups`.
+
+### Tooltip am Mauszeiger (T1, F-42 bis F-45)
+
+- Taste **O** schaltet ihn ein und aus, beim Start ist er aus (F-42). In jedem Spiel, auch ohne Zivilisationsmodus.
+- Gezeichnet in `dskGameInterface::DrawNodeInfo` (am Ende von `Msg_PaintAfter`) wie die Tooltips der Knöpfe: rechts
+  neben dem Mauszeiger, am rechten Rand links davon, nie unter den unteren Rand. Nicht, wenn der Mauszeiger über einem
+  Fenster ist. Knoten = `GameWorldView::GetSelectedPt()` (der Knoten unter dem Mauszeiger, berechnet beim Zeichnen).
+- Inhalt `civ::describeNode` (`civ/NodeInfo.cpp`), Texte auf Englisch, fehlende Werte als „-“ (F-45):
+  ```
+  Position: 123, 45
+  Temperature: 62  Humidity: 71  Height: 18 %
+  Zone: Africa
+  Surface: Oak (grown)
+  Guests: Beehive 2/3
+  Animals: Deer
+  Underground: Coal 7
+  ```
+  - Höhe in Prozent des höchsten Punkts wie in den Regeln von `mapgen.lua` (F-44).
+  - Oberfläche: Baum (Art, `grown`, `growing 1/3` bis `3/3`, `being felled`), Steinhaufen (`Stone pile 5/6`, noch
+    1 bis 6 Steine), Kartenobjekt (Anzeigename, Einheiten/voll, `growing`), Getreide- und Weinfeld (`ripe`, wenn
+    erntereif), Kohlenmeiler. Sonst „-“ (Gebäude, Fahnen, Deko zählen nicht).
+  - „Guests“ nur auf Wirten mit Gästen (Einheiten jetzt/voll), „Animals“ nur, wenn Tiere auf dem Knoten stehen.
+  - Untergrund: Eisen, Gold, Kohle, Granit, Grundwasser, Fische, Erze aus `rttr:AddOre` (Anzeigename) mit Menge.
+  - Gezeigt wird alles, auch Nebel, unerforschtes Land und Bodenschätze ohne Geologen (F-43).
+- Klima und Zone nur, wenn die Welt ein Klima hat (`GameWorldBase::HasClimate()`, damit der Tooltip außerhalb des
+  Zivilisationsmodus keins anlegt) und die Karte erzeugt ist.
+- **Zone in der Karte:** Ebene 10 der .swd, Bits 2 bis 7 = Nummer der Zone + 1 (`civ::encodeZone`/`decodeZone`,
+  `MapCodes.h`), 0 = unbekannt. Bits 0 und 1 bleiben die Wasser-Bits. Beispiel: Zone 2 an einem Fluss = `(3 << 2) | 3
+  = 15`. Bis zu 63 Zonen (Nummern 0 bis 62), weitere sind unbekannt. Der Generator schreibt sie (`Map::CreateArchiv`),
+  `civ::ClimateMap` liest sie mit dem Klima (`GetZone`, -1 = unbekannt). Die Nummer bezieht sich auf die Reihenfolge
+  von `rttr:AddMapZone` in der `mapgen.lua`, mit der die Karte erzeugt wurde; der Tooltip zeigt den Anzeigenamen
+  (`title`) aus der jetzigen `mapgen.lua`. Karten, die vor dieser Änderung erzeugt wurden, haben keine Zonen („-“).
+- Spielstände: Version 38 (Zone im Klima). Version 37 lädt weiter, dann ohne Zonen.
+- `keyboardlayout.txt`: Taste O ergänzt.
+- Tests: `CivPlantsAndOresSuite/TooltipDescribesTheNode`, Zonen in `MapCodesOfObjectsAndOres`,
+  `GeneratedMapKeepsOresObjectsAndClimate` (Zone wie im Generator), `SerializePlantsOresAndClimate` (Zone im
+  Spielstand).
 
 ## Gesamtverteilung (Stand 2026-11-21)
 

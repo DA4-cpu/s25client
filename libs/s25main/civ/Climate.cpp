@@ -41,6 +41,7 @@ void ClimateMap::Init(const World& world, const libsiedler2::ArchivItem_Map* map
     humidity_.Resize(size, 0);
     height_.Resize(size, 0);
     water_.Resize(size, 0);
+    zone_.Resize(size, 0);
     hasClimate_ = false;
     if(map && map->hasLayer(MapLayer::Unknown7) && map->hasLayer(MapLayer::Unknown9)
        && map->hasLayer(MapLayer::Unknown10) && map->getHeader().getWidth() == size.x
@@ -68,8 +69,9 @@ void ClimateMap::Init(const World& world, const libsiedler2::ArchivItem_Map* map
               100u, static_cast<unsigned>(map->getMapDataAt(MapLayer::Unknown7, pt.x, pt.y) & ~CLIMATE_MARKER)));
             humidity_[pt] = static_cast<uint8_t>(
               std::min(100u, static_cast<unsigned>(map->getMapDataAt(MapLayer::Unknown9, pt.x, pt.y))));
-            water_[pt] =
-              static_cast<uint8_t>(map->getMapDataAt(MapLayer::Unknown10, pt.x, pt.y) & (WATER_FRESH | WATER_RIVER));
+            const uint8_t layer10 = map->getMapDataAt(MapLayer::Unknown10, pt.x, pt.y);
+            water_[pt] = static_cast<uint8_t>(layer10 & (WATER_FRESH | WATER_RIVER));
+            zone_[pt] = static_cast<uint8_t>(layer10 & ~(WATER_FRESH | WATER_RIVER));
             // Like the generator: 0 = sea level, 100 = highest point of the map
             const unsigned altitude = world.GetNode(pt).altitude;
             height_[pt] = static_cast<uint8_t>(maxAltitude == 0 ? 0u : altitude * 100u / maxAltitude);
@@ -162,6 +164,7 @@ void ClimateMap::Serialize(SerializedGameData& sgd) const
     pushNodeMap(sgd, humidity_);
     pushNodeMap(sgd, height_);
     pushNodeMap(sgd, water_);
+    pushNodeMap(sgd, zone_);
 }
 
 void ClimateMap::Deserialize(SerializedGameData& sgd, const World& world)
@@ -174,12 +177,18 @@ void ClimateMap::Deserialize(SerializedGameData& sgd, const World& world)
         popNodeMap(sgd, humidity_, size);
         popNodeMap(sgd, height_, size);
         popNodeMap(sgd, water_, size);
+        // Zonen seit Version 38
+        if(sgd.GetGameDataVersion() >= 38)
+            popNodeMap(sgd, zone_, size);
+        else
+            zone_.Resize(size, 0);
     } else
     {
         temperature_.Resize(size, 0);
         humidity_.Resize(size, 0);
         height_.Resize(size, 0);
         water_.Resize(size, 0);
+        zone_.Resize(size, 0);
     }
     ComputeTerrain(world);
 }

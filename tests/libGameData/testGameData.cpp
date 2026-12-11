@@ -568,6 +568,51 @@ rttr:AddMapResource{ name = "Lehmprobe", object = "stones", amount = 4.5, terrai
     BOOST_TEST(sample.cluster == 0u);
 }
 
+BOOST_AUTO_TEST_CASE(WeightsAreMultipliedByGroups)
+{
+    // Einträge, die dieselben Klimawerte nennen, bilden eine Gruppe; je Gruppe zählt der erste passende, die Gruppen
+    // werden multipliziert. Grenzen gehören zu beiden Bereichen (80 liegt in {80, 100} und {60, 80})
+    rttr::test::TmpFolder tmp;
+    {
+        bnw::ofstream file(tmp / "default.lua");
+        file << R"(
+rttr:SetMapClimate{ mountainWeights = { { humidity = {60, 100}, factor = 0.5 }, { temperature = {60, 100}, factor = 0.5 },
+                                        { temperature = {50, 100}, factor = 0.1 } } }
+rttr:AddMapResource{ name = "Schilf", object = "stones", amount = 20, terrain = { "land" }, weights = {
+    { humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.8 }, { humidity = {0, 60}, factor = 0.4 },
+    { temperature = {60, 100}, factor = 1 }, { temperature = {20, 60}, factor = 0.6 },
+    { height = {50, 100}, factor = 0 },
+    { temperature = {0, 30}, humidity = {0, 30}, factor = 0.5 },
+    { factor = 2 } } }
+)";
+    }
+    WorldDescription desc;
+    GameDataLoader loader(desc, tmp);
+    BOOST_TEST_REQUIRE(loader.Load());
+    const MapResourceDesc& reed = desc.mapGen.resources.at(0);
+    BOOST_TEST_REQUIRE(reed.weights.size() == 8u);
+    BOOST_TEST(reed.weights[0].values == MAPGEN_HUMIDITY);
+    BOOST_TEST(reed.weights[3].values == MAPGEN_TEMPERATURE);
+    BOOST_TEST(reed.weights[5].values == MAPGEN_HEIGHT);
+    BOOST_TEST(reed.weights[6].values == (MAPGEN_TEMPERATURE | MAPGEN_HUMIDITY));
+    BOOST_TEST(reed.weights[7].values == 0u);
+    const auto weight = [&reed](unsigned temperature, unsigned humidity, unsigned height) {
+        return reed.getWeight(temperature, humidity, height);
+    };
+    // Feuchtigkeit 70 (0.8) x Temperatur 30 (0.6) x ohne Bedingung (2)
+    BOOST_TEST(weight(30, 70, 10) == 0.8 * 0.6 * 2, boost::test_tools::tolerance(1e-9));
+    // Grenze 80: der erste passende Eintrag der Gruppe ({80, 100}, Faktor 1)
+    BOOST_TEST(weight(80, 80, 10) == 2., boost::test_tools::tolerance(1e-9));
+    // Temperatur 10 passt in keinen Temperatur-Eintrag (Gruppe zählt 1); Temperatur und Feuchtigkeit zusammen: 0.5
+    BOOST_TEST(weight(10, 20, 10) == 0.4 * 0.5 * 2, boost::test_tools::tolerance(1e-9));
+    // Höhe 60: Faktor 0, egal was die anderen sagen
+    BOOST_TEST(weight(70, 90, 60) == 0.);
+    // Gebirge: Feuchtigkeit x Temperatur, in der Temperatur-Gruppe zählt der erste passende Eintrag (0.5, nicht 0.1)
+    BOOST_TEST(desc.mapGen.climate.getMountainFactor(70, 70) == 0.25, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(desc.mapGen.climate.getMountainFactor(55, 70) == 0.05, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(desc.mapGen.climate.getMountainFactor(40, 40) == 1.);
+}
+
 BOOST_AUTO_TEST_CASE(DetectInvalidMapGenerator)
 {
     const auto expectLoadFailure = [](const std::string& content) {

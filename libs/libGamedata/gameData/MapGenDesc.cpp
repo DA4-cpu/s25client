@@ -118,6 +118,13 @@ std::vector<MapResourceWeight> readWeightList(CheckedLuaTable& luaData, const st
     forEachListEntry(*weightList, listContext, [&](const kaguya::LuaTable& entry) {
         CheckedLuaTable weightData(entry);
         MapResourceWeight weight;
+        // Welche Klimawerte der Eintrag nennt, bestimmt seine Gruppe (getClimateFactor)
+        if(weightData.getOptional<kaguya::LuaRef>("temperature"))
+            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_TEMPERATURE);
+        if(weightData.getOptional<kaguya::LuaRef>("humidity"))
+            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_HUMIDITY);
+        if(weightData.getOptional<kaguya::LuaRef>("height"))
+            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_HEIGHT);
         weight.climate = readClimate(weightData, listContext);
         if(!allowHeight && (weight.climate.height.minimum != 0 || weight.climate.height.maximum != 100))
             throw GameDataError(listContext + ": only temperature and humidity are possible here");
@@ -287,24 +294,33 @@ MapResourceDesc::MapResourceDesc(const kaguya::LuaTable& luaTable)
     luaData.checkUnused();
 }
 
-double MapResourceDesc::getWeight(unsigned temperature, unsigned humidity, unsigned height) const
+double getClimateFactor(const std::vector<MapResourceWeight>& weights, unsigned temperature, unsigned humidity,
+                        unsigned height)
 {
+    // Je Gruppe (Einträge, die dieselben Klimawerte nennen) zählt der erste passende Eintrag. values hat 3 Bits, also
+    // gibt es höchstens 8 Gruppen; Bit g von groupsDone: Gruppe g hat ihren Faktor schon
+    unsigned groupsDone = 0;
+    double result = 1.;
     for(const MapResourceWeight& weight : weights)
     {
-        if(weight.climate.matches(temperature, humidity, height))
-            return weight.factor;
+        const unsigned groupBit = 1u << weight.values;
+        if((groupsDone & groupBit) != 0u || !weight.climate.matches(temperature, humidity, height))
+            continue;
+        groupsDone |= groupBit;
+        result *= weight.factor;
     }
-    return 1.;
+    return result;
+}
+
+double MapResourceDesc::getWeight(unsigned temperature, unsigned humidity, unsigned height) const
+{
+    return getClimateFactor(weights, temperature, humidity, height);
 }
 
 double MapClimateDesc::getMountainFactor(unsigned temperature, unsigned humidity) const
 {
-    for(const MapResourceWeight& weight : mountainWeights)
-    {
-        if(weight.climate.temperature.contains(temperature) && weight.climate.humidity.contains(humidity))
-            return weight.factor;
-    }
-    return 1.;
+    // Die Einträge nennen keine Höhe (Ladefehler), ihr Bereich ist also 0 bis 100
+    return getClimateFactor(mountainWeights, temperature, humidity, 0);
 }
 
 MapClimateDesc::MapClimateDesc(const kaguya::LuaTable& luaTable)

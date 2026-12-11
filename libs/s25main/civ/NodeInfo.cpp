@@ -1,0 +1,199 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "civ/NodeInfo.h"
+#include "EventManager.h"
+#include "civ/Climate.h"
+#include "civ/Content.h"
+#include "civ/Guests.h"
+#include "civ/Research.h"
+#include "civ/TechTree.h"
+#include "helpers/format.hpp"
+#include "mygettext/mygettext.h"
+#include "world/GameWorldBase.h"
+#include "nodeObjs/noAnimal.h"
+#include "nodeObjs/noDeposit.h"
+#include "nodeObjs/noGrainfield.h"
+#include "nodeObjs/noGranite.h"
+#include "nodeObjs/noGrapefield.h"
+#include "nodeObjs/noTree.h"
+#include "gameTypes/AnimalTypes.h"
+#include "gameTypes/Resource.h"
+#include "gameData/MapGenDesc.h"
+#include "gameData/WorldDescription.h"
+
+namespace civ {
+
+namespace {
+    /// Inhalt des Spiels: im Zivilisationsmodus der des Technologiebaums, sonst der leere (nur die eingebauten
+    /// Baumarten). So lädt der Tooltip außerhalb des Modus keinen Technologiebaum
+    const Content& getContent(const GameWorldBase& world)
+    {
+        return isEnabled(world) ? world.GetTechTree().GetContent() : getActiveContent();
+    }
+
+    /// Mehrere Einträge mit Komma getrennt, ohne Einträge "-"
+    std::string joinOrDash(const std::vector<std::string>& entries)
+    {
+        if(entries.empty())
+            return "-";
+        std::string result;
+        for(const std::string& entry : entries)
+            result += (result.empty() ? "" : ", ") + entry;
+        return result;
+    }
+
+    std::string describeTree(const noTree& tree, const Content& content)
+    {
+        const TreeSpecies* species = content.GetTreeSpecies(tree.GetSpecies());
+        const std::string name = species ? species->title : _("Tree");
+        if(tree.IsStanding())
+            return helpers::format(_("%1% (grown)"), name);
+        if(tree.IsFullyGrown())
+            return helpers::format(_("%1% (being felled)"), name);
+        // Wachstumsstufen 0, 1, 2 -> 1/3, 2/3, 3/3
+        return helpers::format(_("%1% (growing %2%/3)"), name, tree.GetSize() + 1u);
+    }
+
+    std::string describeDeposit(const noDeposit& deposit, const Content& content)
+    {
+        const CustomMapObject* obj = content.GetMapObject(deposit.GetObjectIdx());
+        const std::string name = obj ? obj->title : _("Map object");
+        const unsigned units = deposit.GetSize() + 1u;
+        const unsigned maxUnits = obj ? obj->sizes : units;
+        if(deposit.IsGrowing())
+            return helpers::format(_("%1% %2%/%3% (growing)"), name, units, maxUnits);
+        return helpers::format("%1% %2%/%3%", name, units, maxUnits);
+    }
+
+    /// Ressource auf der Oberfläche (Baum, Steinhaufen, Kartenobjekt, Feld, Meiler) oder leer
+    std::string describeSurface(const GameWorldBase& world, const MapPoint pt, const Content& content)
+    {
+        const noBase* obj = world.GetNode(pt).obj;
+        if(!obj)
+            return "";
+        switch(obj->GetGOT())
+        {
+            case GO_Type::Tree: return describeTree(static_cast<const noTree&>(*obj), content);
+            case GO_Type::Granite:
+                // Größe 0 bis 5: noch 1 bis 6 Steine
+                return helpers::format(_("Stone pile %1%/6"), static_cast<const noGranite&>(*obj).GetSize() + 1u);
+            case GO_Type::Deposit: return describeDeposit(static_cast<const noDeposit&>(*obj), content);
+            case GO_Type::Grainfield:
+                return static_cast<const noGrainfield&>(*obj).IsHarvestable() ? _("Grain field (ripe)") :
+                                                                                _("Grain field");
+            case GO_Type::Grapefield:
+                return static_cast<const noGrapefield&>(*obj).IsHarvestable() ? _("Grape field (ripe)") :
+                                                                                _("Grape field");
+            case GO_Type::Charburnerpile: return _("Charcoal pile");
+            default: return "";
+        }
+    }
+
+    std::vector<std::string> describeGuests(const GameWorldBase& world, const MapPoint pt, const Content& content)
+    {
+        std::vector<std::string> result;
+        const GuestList* guests = getHostGuests(world, pt);
+        if(!guests)
+            return result;
+        const unsigned currentGF = world.GetEvMgr().GetCurrentGF();
+        for(const GuestList::Guest& guest : guests->Get())
+        {
+            const CustomMapObject* obj = content.GetMapObject(guest.objIdx);
+            if(!obj)
+                continue;
+            result.push_back(
+              helpers::format("%1% %2%/%3%", obj->title, guests->GetAmount(guest.objIdx, currentGF), obj->sizes));
+        }
+        return result;
+    }
+
+    std::string getAnimalName(const Species species)
+    {
+        switch(species)
+        {
+            case Species::PolarBear: return _("Polar bear");
+            case Species::RabbitWhite: return _("White rabbit");
+            case Species::RabbitGrey: return _("Grey rabbit");
+            case Species::Fox: return _("Fox");
+            case Species::Stag: return _("Stag");
+            case Species::Deer: return _("Deer");
+            case Species::Duck: return _("Duck");
+            case Species::Sheep: return _("Sheep");
+        }
+        return _("Animal"); // LCOV_EXCL_LINE
+    }
+
+    std::vector<std::string> describeAnimals(const GameWorldBase& world, const MapPoint pt)
+    {
+        std::vector<std::string> result;
+        for(const noBase& figure : world.GetFigures(pt))
+        {
+            if(figure.GetGOT() == GO_Type::Animal)
+                result.push_back(getAnimalName(static_cast<const noAnimal&>(figure).GetSpecies()));
+        }
+        return result;
+    }
+
+    /// Bodenschatz, Fische oder Grundwasser mit Menge, sonst leer
+    std::string describeUnderground(const Resource resource, const Content& content)
+    {
+        if(resource.getAmount() == 0u)
+            return "";
+        std::string name;
+        switch(resource.getType())
+        {
+            case ResourceType::Nothing: return "";
+            case ResourceType::Iron: name = _("Iron ore"); break;
+            case ResourceType::Gold: name = _("Gold"); break;
+            case ResourceType::Coal: name = _("Coal"); break;
+            case ResourceType::Granite: name = _("Granite"); break;
+            case ResourceType::Water: name = _("Groundwater"); break;
+            case ResourceType::Fish: name = _("Fish"); break;
+            default:
+            {
+                const CustomOre* ore = content.GetOre(resource.getType());
+                name = ore ? ore->title : _("Ore");
+                break;
+            }
+        }
+        return helpers::format("%1% %2%", name, static_cast<unsigned>(resource.getAmount()));
+    }
+} // namespace
+
+std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint pt)
+{
+    const Content& content = getContent(world);
+    std::vector<std::string> lines;
+    lines.push_back(helpers::format(_("Position: %1%, %2%"), pt.x, pt.y));
+
+    // Klima und Zone nur, wenn das Spiel sie hat (erzeugte Karte im Zivilisationsmodus). HasClimate() verhindert, dass
+    // GetClimate() außerhalb des Modus ein Klima anlegt
+    const ClimateMap* climate = world.HasClimate() ? &world.GetClimate() : nullptr;
+    if(climate && climate->HasClimate())
+    {
+        lines.push_back(helpers::format(_("Temperature: %1%  Humidity: %2%  Height: %3% %%"),
+                                        climate->GetTemperature(pt), climate->GetHumidity(pt), climate->GetHeight(pt)));
+    } else
+        lines.push_back(_("Temperature: -  Humidity: -  Height: -"));
+    const auto& zones = world.GetDescription().mapGen.zones;
+    const int zone = climate && climate->HasClimate() ? climate->GetZone(pt) : -1;
+    lines.push_back(helpers::format(_("Zone: %1%"), (zone >= 0 && static_cast<unsigned>(zone) < zones.size()) ?
+                                                      zones[zone].title :
+                                                      std::string("-")));
+
+    const std::string surface = describeSurface(world, pt, content);
+    lines.push_back(helpers::format(_("Surface: %1%"), surface.empty() ? std::string("-") : surface));
+    const std::vector<std::string> guests = describeGuests(world, pt, content);
+    if(!guests.empty())
+        lines.push_back(helpers::format(_("Guests: %1%"), joinOrDash(guests)));
+    const std::vector<std::string> animals = describeAnimals(world, pt);
+    if(!animals.empty())
+        lines.push_back(helpers::format(_("Animals: %1%"), joinOrDash(animals)));
+    const std::string underground = describeUnderground(world.GetNode(pt).resources, content);
+    lines.push_back(helpers::format(_("Underground: %1%"), underground.empty() ? std::string("-") : underground));
+    return lines;
+}
+
+} // namespace civ

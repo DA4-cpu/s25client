@@ -107,7 +107,8 @@ libsiedler2::Archiv Map::CreateArchiv() const
                 water |= civ::WATER_FRESH;
             if(info[i] & TERRAIN_INFO_RIVER)
                 water |= civ::WATER_RIVER;
-            waterLayer[i] = water;
+            // Die Zone für das Spiel (Tooltip am Mauszeiger)
+            waterLayer[i] = static_cast<uint8_t>(water | civ::encodeZone(zones[i]));
         }
     }
 

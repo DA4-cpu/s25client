@@ -174,4 +174,9 @@ protected:
 
     Cheats cheats_;
     CheatCommandTracker cheatCommandTracker_;
+
+    /// Tooltip am Mauszeiger mit Koordinaten, Klima, Zone und Ressourcen des Knotens (Taste O, beim Start aus)
+    bool showNodeInfo_ = false;
+    /// Zeichnet den Tooltip neben den Mauszeiger (nur über der Karte, nicht über einem Fenster)
+    void DrawNodeInfo();
 };

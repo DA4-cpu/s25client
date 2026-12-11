@@ -72,8 +72,8 @@ rttr:SetMapClimate{
 	riverMinHeight = 25,
 	-- Kürzere Flüsse werden nicht angelegt (Schritte entlang der Kanten, etwa Knoten)
 	riverMinLength = 15,
-	-- Weniger (oder mehr) Gebirge je Klima: Faktor für den Gebirgsanteil (Regler "Gebirge %"), der erste passende
-	-- Eintrag gilt, sonst 1. Nur Temperatur und Feuchtigkeit (die Höhe gibt es da noch nicht). Der Faktor nimmt nur dort
+	-- Weniger (oder mehr) Gebirge je Klima: Faktor für den Gebirgsanteil (Regler "Gebirge %"), gerechnet wie weights
+	-- der Ressourcen (siehe dort). Nur Temperatur und Feuchtigkeit (die Höhe gibt es da noch nicht). Der Faktor nimmt nur dort
 	-- Gebirge weg, das restliche Land bleibt wie es ist. Mit dem Gebirge gibt es dort auch weniger Bauflächen und Minen.
 	-- Konzept: Im feuchten, warmen Gebiet sind Minenplätze selten, weil sie von der Vegetation verdeckt werden.
 	mountainWeights = {
@@ -209,11 +209,30 @@ rttr:AddMapZone{
 --   zones = { "Afrika" },        -- nur in diesen Zonen, optional (sonst überall)
 --   cluster = 5,                 -- Klumpengröße in Knoten, 0 = verstreut
 --   density = 80,                -- Prozent der Knoten innerhalb eines Klumpens, die belegt werden
---   weights = {                  -- Häufigkeit je Klima, optional. Der erste passende Eintrag gilt, sonst Faktor 1
---     { temperature = {60, 100}, humidity = {60, 100}, factor = 0.2 }
+--   weights = {                  -- Häufigkeit je Klima, optional (Regeln siehe "weights" unten)
+--     { humidity = {60, 80}, factor = 0.8 }, { temperature = {20, 40}, factor = 0.6 }
 --   },
 --   hqDistance = {0, 20}         -- nur in diesem Abstand (Knoten) zum nächsten Hauptquartier, optional
 -- }
+--
+-- weights: Jeder Eintrag nennt Klimawerte (temperature, humidity, height, einzeln oder zusammen) und einen Faktor.
+--   1. Einträge, die dieselben Klimawerte nennen, bilden eine Gruppe: alle nur mit humidity, alle nur mit temperature,
+--      alle nur mit height, alle mit temperature und humidity zusammen usw.
+--   2. In jeder Gruppe gilt der erste passende Eintrag (von oben nach unten). Passt keiner, zählt die Gruppe 1.
+--   3. Die Faktoren der Gruppen werden multipliziert. Das Ergebnis vervielfacht amount an diesem Knoten.
+--   Die Grenzen gehören zu beiden Bereichen: 80 passt zu {60, 80} und zu {80, 100}, es gilt der obere Eintrag.
+--   Jeder Eintrag ist eine eigene Tabelle { ... }. Mehrmals height in derselben Tabelle geht nicht (Lua behält nur
+--   den letzten Wert).
+--   Beispiel:
+--     weights = {
+--       { humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.8 }, { humidity = {0, 60}, factor = 0.4 },
+--       { temperature = {20, 40}, factor = 0.6 },
+--       { height = {60, 100}, factor = 0 },
+--     }
+--     Feuchtigkeit 70, Temperatur 30, Höhe 10: 0.8 x 0.6 = 0.48
+--     Feuchtigkeit 90, Temperatur 50, Höhe 10: 1 (kein Temperatur-Eintrag passt, die Gruppe zählt 1)
+--     Höhe 70: 0 (egal was Feuchtigkeit und Temperatur ergeben)
+--   Faktor 0 heißt auch: Eine Plantage kann das Objekt dort nicht pflanzen (siehe Mögliche Objekte).
 --
 -- Mögliche Objekte:
 --   "trees"        Bäume. Die Baumart kommt aus dem Paket der Zone (siehe oben).
@@ -258,7 +277,7 @@ rttr:AddMapResource{
 	-- In heißen, trockenen Gebieten weniger Wald. 
 	weights = {{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75}, { humidity = {40, 60}, factor = 0.5 },                           
 		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 }, 
-		{height = {60, 100}, factor = 0, height = {40, 60}, factor = 0.5, height = {0, 40}, factor = 1 }
+		{ height = {60, 100}, factor = 0 }, { height = {40, 60}, factor = 0.5 }, { height = {0, 40}, factor = 1 }
 	}
 }
 

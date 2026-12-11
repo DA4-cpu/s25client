@@ -18,6 +18,7 @@
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/MapCodes.h"
+#include "civ/NodeInfo.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "factories/AIFactory.h"
@@ -31,8 +32,11 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noGranite.h"
+#include "nodeObjs/noTree.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
@@ -218,6 +222,19 @@ BOOST_AUTO_TEST_CASE(MapCodesOfObjectsAndOres)
     }
     for(const unsigned builtin : {0x00u, 0x20u, 0x21u, 0x41u, 0x47u, 0x49u, 0x51u, 0x5Fu, 0x81u, 0x87u, 0x8Fu})
         BOOST_TEST(!civ::decodeOre(static_cast<uint8_t>(builtin)));
+
+    // Zonen in Ebene 10 neben den Wasser-Bits: 0 und die Werte der S2-Karten (0/1) sind keine Zone
+    BOOST_TEST(civ::MAX_STORED_ZONES == 63u);
+    for(const unsigned noZone : {0u, 1u, 2u, 3u})
+        BOOST_TEST(civ::decodeZone(static_cast<uint8_t>(noZone)) == -1);
+    for(unsigned zone = 0; zone < civ::MAX_STORED_ZONES; ++zone)
+    {
+        const auto value = static_cast<uint8_t>(civ::encodeZone(zone) | civ::WATER_FRESH | civ::WATER_RIVER);
+        BOOST_TEST(civ::decodeZone(value) == static_cast<int>(zone));
+        BOOST_TEST((value & (civ::WATER_FRESH | civ::WATER_RIVER)) == (civ::WATER_FRESH | civ::WATER_RIVER));
+    }
+    // Zu viele Zonen: unbekannt
+    BOOST_TEST(civ::encodeZone(civ::MAX_STORED_ZONES) == 0u);
 }
 
 BOOST_AUTO_TEST_CASE(OresMinesAndPlantationsFromLua)
@@ -667,6 +684,7 @@ BOOST_FIXTURE_TEST_CASE(SerializePlantsOresAndClimate, PlantWorldFixture)
         {
             map.setMapDataAt(libsiedler2::MapLayer::Unknown7, pt.x, pt.y, civ::CLIMATE_MARKER | 70);
             map.setMapDataAt(libsiedler2::MapLayer::Unknown9, pt.x, pt.y, 20);
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown10, pt.x, pt.y, civ::encodeZone(2));
         }
         auto climate = std::make_unique<civ::ClimateMap>();
         climate->Init(world, &map);
@@ -691,6 +709,7 @@ BOOST_FIXTURE_TEST_CASE(SerializePlantsOresAndClimate, PlantWorldFixture)
     BOOST_TEST(world.GetClimate().HasClimate());
     BOOST_TEST(world.GetClimate().GetTemperature(hqPos) == 70u);
     BOOST_TEST(world.GetClimate().GetHumidity(hqPos) == 20u);
+    BOOST_TEST(world.GetClimate().GetZone(hqPos) == 2);
     const auto* deposit = world.GetSpecObj<noDeposit>(plantPt);
     BOOST_TEST_REQUIRE(deposit);
     BOOST_TEST(deposit->IsGrowing());
@@ -714,7 +733,7 @@ struct GeneratedMap
 {
     libsiedler2::Archiv archive;
     MapExtent size;
-    NodeMapBase<uint8_t> resources, objectTypes, objectInfos, temperature, humidity, height;
+    NodeMapBase<uint8_t> resources, objectTypes, objectInfos, temperature, humidity, height, zones;
     NodeMapBase<uint16_t> terrainFlags;
 
     const libsiedler2::ArchivItem_Map& getMapFile() const
@@ -747,7 +766,7 @@ GeneratedMap generateMapWithOresAndObjects()
     // The map refers to worldDesc, so take everything needed while it exists
     const Map map = GenerateRandomMap(rnd, worldDesc, settings, {{"Papyrus", 3, false}, {"Copper", 0, true}});
     return GeneratedMap{map.CreateArchiv(), map.size,    map.resources,     map.objectTypes, map.objectInfos,
-                        map.temperature,    map.climate, map.heightPercent, map.terrainFlags};
+                        map.temperature,    map.climate, map.heightPercent, map.zones,       map.terrainFlags};
 }
 } // namespace
 
@@ -761,6 +780,7 @@ BOOST_FIXTURE_TEST_CASE(GeneratedMapKeepsOresObjectsAndClimate, UninitializedWor
     BOOST_TEST_REQUIRE(loader.Load(map.getMapFile(), Exploration::Disabled));
     BOOST_TEST_REQUIRE(world.GetSize() == map.size);
     unsigned numCopper = 0, numPapyrus = 0;
+    std::set<int> zonesOnMap;
     const civ::ClimateMap& climate = world.GetClimate();
     BOOST_TEST_REQUIRE(climate.HasClimate());
     RTTR_FOREACH_PT(MapPoint, map.size)
@@ -784,7 +804,12 @@ BOOST_FIXTURE_TEST_CASE(GeneratedMapKeepsOresObjectsAndClimate, UninitializedWor
         BOOST_TEST_REQUIRE(climate.GetHumidity(pt) == map.humidity[pt]);
         BOOST_TEST_REQUIRE(climate.GetHeight(pt) == map.height[pt]);
         BOOST_TEST_REQUIRE(climate.GetTerrain(pt) == map.terrainFlags[pt]);
+        // ... und die Zone (für den Tooltip am Mauszeiger)
+        BOOST_TEST_REQUIRE(climate.GetZone(pt) == static_cast<int>(map.zones[pt]));
+        zonesOnMap.insert(climate.GetZone(pt));
     }
+    // Die Spieldaten haben mehrere Zonen, die Karte also auch
+    BOOST_TEST(zonesOnMap.size() > 1u);
     BOOST_TEST(numCopper > 10u);
     BOOST_TEST(numPapyrus > 10u);
 }
@@ -897,6 +922,118 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsPlantationThatMakesItsOwnInput, BiggerPlantWorld
     }
     BOOST_TEST_REQUIRE(findPlantation().isValid());
     BOOST_TEST(world.CalcDistance(findPlantation(), wildPt) <= 3u);
+}
+
+namespace {
+/// makeDesc() und dazu der Gast "Resin" (Kartenobjekt 1, 2 Einheiten)
+WorldDescription makeNodeInfoDesc()
+{
+    WorldDescription desc = makeDesc();
+    MapObjectDesc resin;
+    resin.name = "Resin";
+    resin.title = "Resin";
+    resin.sizes = 2;
+    resin.look = "Granite1";
+    resin.guest = true;
+    resin.refill = 10;
+    desc.mapObjects.push_back(resin);
+    return desc;
+}
+struct NodeInfoFixture : PlantWorldFixture
+{
+    NodeInfoFixture() : PlantWorldFixture(makeNodeInfoDesc()) {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(TooltipDescribesTheNode, NodeInfoFixture)
+{
+    const auto lineStarting = [](const std::vector<std::string>& lines, const std::string& start) {
+        for(const std::string& line : lines)
+        {
+            if(line.compare(0, start.size(), start) == 0)
+                return line;
+        }
+        return std::string();
+    };
+
+    // Ohne Klima (keine erzeugte Karte): "-" für Klima und Zone
+    const MapPoint treePt = world.MakeMapPoint(hqPos + Position(-4, 4));
+    world.DestroyNO(treePt, false);
+    auto* tree = new noTree(treePt, 2, 3); // Eiche, ausgewachsen
+    world.SetNO(treePt, tree);
+    tree->GetGuests().Add(1);
+    world.SetResource(treePt, Resource(ResourceType::Coal, 7));
+    world.AddFigure(treePt, std::make_unique<noAnimal>(Species::Fox, treePt));
+    std::vector<std::string> lines = civ::describeNode(world, treePt);
+    BOOST_TEST_REQUIRE(lines.size() == 7u);
+    BOOST_TEST(lines[0] == "Position: " + std::to_string(treePt.x) + ", " + std::to_string(treePt.y));
+    BOOST_TEST(lines[1] == "Temperature: -  Humidity: -  Height: -");
+    BOOST_TEST(lines[2] == "Zone: -");
+    BOOST_TEST(lines[3] == "Surface: Oak (grown)");
+    BOOST_TEST(lines[4] == "Guests: Resin 2/2");
+    BOOST_TEST(lines[5] == "Animals: Fox");
+    BOOST_TEST(lines[6] == "Underground: Coal 7");
+
+    // Ein Gast, von dem gerade gesammelt wurde
+    BOOST_TEST_REQUIRE(tree->GetGuests().Take(1, world.GetEvMgr().GetCurrentGF()));
+    BOOST_TEST(lineStarting(civ::describeNode(world, treePt), "Guests:") == "Guests: Resin 1/2");
+
+    // Junger Baum, Kartenobjekt (voll und wachsend), Steinhaufen, Erz aus Lua, nichts
+    const MapPoint youngPt = world.MakeMapPoint(hqPos + Position(-6, 4));
+    world.DestroyNO(youngPt, false);
+    world.SetNO(youngPt, new noTree(youngPt, 1, 1));
+    BOOST_TEST(lineStarting(civ::describeNode(world, youngPt), "Surface:") == "Surface: Birch (growing 2/3)");
+    const MapPoint depositPt = world.MakeMapPoint(hqPos + Position(-4, 6));
+    world.DestroyNO(depositPt, false);
+    world.SetNO(depositPt, new noDeposit(depositPt, 0, 2));
+    world.SetResource(depositPt, Resource(COPPER, 5));
+    lines = civ::describeNode(world, depositPt);
+    BOOST_TEST(lineStarting(lines, "Surface:") == "Surface: Papyrusvorkommen 3/3");
+    BOOST_TEST(lineStarting(lines, "Underground:") == "Underground: Kupfer 5");
+    BOOST_TEST(lineStarting(lines, "Guests:").empty());
+    BOOST_TEST(lineStarting(lines, "Animals:").empty());
+    world.DestroyNO(depositPt, false);
+    world.SetNO(depositPt, noDeposit::CreatePlanted(depositPt, 0));
+    BOOST_TEST(lineStarting(civ::describeNode(world, depositPt), "Surface:")
+               == "Surface: Papyrusvorkommen 1/3 (growing)");
+    const MapPoint granitePt = world.MakeMapPoint(hqPos + Position(-6, 6));
+    world.DestroyNO(granitePt, false);
+    world.SetNO(granitePt, new noGranite(GraniteType::One, 4));
+    world.SetResource(granitePt, Resource());
+    lines = civ::describeNode(world, granitePt);
+    BOOST_TEST(lineStarting(lines, "Surface:") == "Surface: Stone pile 5/6");
+    BOOST_TEST(lineStarting(lines, "Underground:") == "Underground: -");
+    const MapPoint emptyPt = world.MakeMapPoint(hqPos + Position(-8, 6));
+    world.DestroyNO(emptyPt, false);
+    world.SetResource(emptyPt, Resource(ResourceType::Water, 3));
+    lines = civ::describeNode(world, emptyPt);
+    BOOST_TEST(lineStarting(lines, "Surface:") == "Surface: -");
+    BOOST_TEST(lineStarting(lines, "Underground:") == "Underground: Groundwater 3");
+
+    // Mit Klima und Zone aus einer erzeugten Karte
+    const auto& zones = world.GetDescription().mapGen.zones;
+    BOOST_TEST_REQUIRE(zones.size() > 2u);
+    {
+        libsiedler2::ArchivItem_Map map;
+        auto header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+        header->setWidth(world.GetWidth());
+        header->setHeight(world.GetHeight());
+        map.init(std::move(header));
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown7, pt.x, pt.y, civ::CLIMATE_MARKER | 62);
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown9, pt.x, pt.y, 71);
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown10, pt.x, pt.y, civ::encodeZone(2));
+        }
+        auto climate = std::make_unique<civ::ClimateMap>();
+        climate->Init(world, &map);
+        world.SetClimate(std::move(climate));
+    }
+    lines = civ::describeNode(world, treePt);
+    BOOST_TEST(lines[1]
+               == "Temperature: 62  Humidity: 71  Height: " + std::to_string(world.GetClimate().GetHeight(treePt))
+                    + " %");
+    BOOST_TEST(lines[2] == "Zone: " + zones[2].title);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

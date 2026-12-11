@@ -93,6 +93,8 @@ public:
     unsigned GetSpecies() const { return type; }
     /// Return if this tree is fully grown
     bool IsFullyGrown() const { return size == 3; }
+    /// Wachstumsstufe: 0 bis 2 wächst noch, 3 = ausgewachsen
+    unsigned GetSize() const { return size; }
     /// Ausgewachsen und steht (wird nicht gerade gefällt): ein Wirt für Gäste
     bool IsStanding() const { return size == 3 && state == State::Nothing; }
     civ::GuestList& GetGuests() { return guests_; }

@@ -106,8 +106,13 @@ constexpr std::optional<DecodedOre> decodeOre(uint8_t value)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Climate of generated maps in the layers S2 does not use (always 0 in layer 7, 7 in layer 9, 0/1 in layer 10):
-// layer 7 = CLIMATE_MARKER | temperature, layer 9 = humidity, layer 10 = WaterBits. Without the marker in layer 7 the
-// map has no climate.
+// layer 7 = CLIMATE_MARKER | temperature, layer 9 = humidity, layer 10 = WaterBits | zone. Without the marker in layer
+// 7 the map has no climate (and no zones).
+//
+// Zone in Ebene 10: Bits 2 bis 7 = Nummer der Zone + 1 (Reihenfolge von rttr:AddMapZone in world/mapgen.lua), 0 =
+// unbekannt (Karten, die vor dem Speichern der Zonen erzeugt wurden, oder Zone ab Nummer 63).
+//
+// Beispiel: Zone 2 (die dritte) an einem Fluss mit Süßwasser = (3 << 2) | WATER_FRESH | WATER_RIVER = 15.
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr uint8_t CLIMATE_MARKER = 0x80;
@@ -117,5 +122,20 @@ enum WaterBits : uint8_t
     WATER_FRESH = 1,
     WATER_RIVER = 2
 };
+/// Erstes Bit der Zone in Ebene 10
+constexpr unsigned ZONE_SHIFT = 2;
+/// So viele Zonen lassen sich speichern: 6 Bits, Wert 1 bis 63 = Nummer 0 bis 62
+constexpr unsigned MAX_STORED_ZONES = 0xFFu >> ZONE_SHIFT;
+
+/// Bits der Zone für Ebene 10. Zonen ab MAX_STORED_ZONES: 0 (unbekannt)
+constexpr uint8_t encodeZone(unsigned zoneIdx)
+{
+    return zoneIdx < MAX_STORED_ZONES ? static_cast<uint8_t>((zoneIdx + 1u) << ZONE_SHIFT) : 0;
+}
+/// Nummer der Zone aus einem Wert der Ebene 10 oder -1, wenn sie unbekannt ist
+constexpr int decodeZone(uint8_t layer10Value)
+{
+    return static_cast<int>(layer10Value >> ZONE_SHIFT) - 1;
+}
 
 } // namespace civ

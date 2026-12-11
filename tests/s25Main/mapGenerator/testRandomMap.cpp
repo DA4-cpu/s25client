@@ -162,7 +162,9 @@ BOOST_AUTO_TEST_CASE(GenerateRandomMap_creates_all_zones_and_places_objects)
     RandomUtility rnd(6);
     WorldDescription worldDesc;
     loadGameData(worldDesc);
-    BOOST_TEST_REQUIRE(worldDesc.mapGen.zones.size() == 7u);
+    // Wie viele Zonen es gibt, legt world/mapgen.lua fest (rttr:AddMapZone)
+    const auto numZones = worldDesc.mapGen.zones.size();
+    BOOST_TEST_REQUIRE(numZones >= 2u);
     BOOST_TEST_REQUIRE(!worldDesc.mapGen.resources.empty());
     MapSettings settings;
     settings.size = MapExtent(96, 96);
@@ -170,7 +172,7 @@ BOOST_AUTO_TEST_CASE(GenerateRandomMap_creates_all_zones_and_places_objects)
 
     Map map = GenerateRandomMap(rnd, worldDesc, settings);
     std::set<unsigned> zones(map.zones.begin(), map.zones.end());
-    BOOST_TEST(zones.size() == 7u);
+    BOOST_TEST(zones.size() == numZones);
     unsigned numTrees = 0, numStones = 0, numAnimals = 0, numMineRes = 0;
     RTTR_FOREACH_PT(MapPoint, map.size)
     {

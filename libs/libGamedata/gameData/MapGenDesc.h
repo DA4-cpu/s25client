@@ -98,12 +98,32 @@ const std::vector<std::string>& getMapGenTreeNames();
 /// Names of the animal species usable in zone packages
 const std::vector<std::string>& getMapGenAnimalNames();
 
+/// Klimawerte, die ein Eintrag von weights nennt (Bits für MapResourceWeight::values)
+enum MapGenClimateValue : uint8_t
+{
+    MAPGEN_TEMPERATURE = 1 << 0,
+    MAPGEN_HUMIDITY = 1 << 1,
+    MAPGEN_HEIGHT = 1 << 2,
+};
+
 /// Factor for the amount of a resource in a part of the climate
 struct MapResourceWeight
 {
     MapGenClimate climate;
     double factor = 1.;
+    /// Welche Klimawerte der Eintrag nennt (Bits von MapGenClimateValue), z.B. nur humidity oder temperature und
+    /// humidity zusammen. Einträge, die dieselben Werte nennen, bilden eine Gruppe (siehe getClimateFactor)
+    uint8_t values = 0;
 };
+
+/// Faktor einer Liste von weights für ein Klima: Die Einträge bilden Gruppen nach den Klimawerten, die sie nennen
+/// (nur Temperatur, nur Feuchtigkeit, nur Höhe, Temperatur und Feuchtigkeit zusammen ...). In jeder Gruppe zählt der
+/// erste passende Eintrag (in der Reihenfolge der Liste); passt keiner, zählt die Gruppe 1. Das Ergebnis ist das
+/// Produkt der Gruppen.
+/// Beispiel: { humidity = {60, 80}, factor = 0.8 }, { temperature = {20, 40}, factor = 0.6 }: Feuchtigkeit 70,
+/// Temperatur 30 -> 0.8 * 0.6 = 0.48; Feuchtigkeit 70, Temperatur 50 -> 0.8
+double getClimateFactor(const std::vector<MapResourceWeight>& weights, unsigned temperature, unsigned humidity,
+                        unsigned height);
 
 /// Rule for distributing a resource on generated maps as read from lua (rttr:AddMapResource)
 struct MapResourceDesc
@@ -126,7 +146,7 @@ struct MapResourceDesc
     unsigned cluster = 0;
     /// Percentage of the nodes inside a cluster that get the object
     unsigned density = 100;
-    /// Factors for parts of the climate, the first matching one is used (otherwise 1)
+    /// Faktoren für Teile des Klimas, multipliziert nach Gruppen (siehe getClimateFactor)
     std::vector<MapResourceWeight> weights;
     /// Allowed distance to the nearest headquarters in nodes [minimum, maximum]
     std::optional<std::pair<unsigned, unsigned>> hqDistance;
@@ -138,7 +158,7 @@ struct MapResourceDesc
 
     MapResourceDesc() = default;
     explicit MapResourceDesc(const kaguya::LuaTable& luaData);
-    /// Factor for the given climate according to weights
+    /// Factor for the given climate according to weights (getClimateFactor)
     double getWeight(unsigned temperature, unsigned humidity, unsigned height) const;
 };
 
@@ -169,13 +189,13 @@ struct MapClimateDesc
     unsigned riverMinLength = 15;
     /// Distance in nodes between the small building sites in the mountains, 0 = none
     unsigned mountainBuildSpacing = 6;
-    /// Factors for the share of mountains in parts of the climate (temperature and humidity only), the first matching
-    /// one is used (otherwise 1). E.g. 0.5 = half as many mountains there
+    /// Factors for the share of mountains in parts of the climate (temperature and humidity only), multiplied by groups
+    /// like weights of the resources (getClimateFactor). E.g. 0.5 = half as many mountains there
     std::vector<MapResourceWeight> mountainWeights;
 
     MapClimateDesc() = default;
     explicit MapClimateDesc(const kaguya::LuaTable& luaData);
-    /// Factor for the share of mountains at the given climate according to mountainWeights
+    /// Factor for the share of mountains at the given climate according to mountainWeights (getClimateFactor)
     double getMountainFactor(unsigned temperature, unsigned humidity) const;
 };
 
