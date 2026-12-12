@@ -655,7 +655,7 @@ rttr:AddMapResource{
 -- Gäste auf Wirten (Zivilisationsmodus, Gäste in civ/mapobjects.lua)
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Harz an jeder Kiefer und Tanne (Fichte und Pinie gibt es nicht)
-rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "Fir" }, amount = 100 }
+rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "Fir" }, amount = 20 }
 -- Wilde Bienenstöcke in Laubbäumen, nur in warmem und nicht zu trockenem oder nassem Klima
 rttr:AddMapResource{ name = "Wildbienen", object = "Beehive", host = { "Oak", "Linden", "Cherry" }, amount = 5,
 	temperature = {40, 100}, humidity = {30, 80} }

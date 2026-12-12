@@ -147,7 +147,7 @@ void BuildJob::TryToBuild()
                 const std::vector<BuildingType>& militaryTypes = BuildingProperties::GetMilitaryBuildings();
                 if(type != militaryTypes.back() && aiInterface.GetBuildingQuality(foundPos) != BuildingQuality::Mine
                    && aiInterface.GetBuildingQuality(foundPos) > BUILDING_SIZE[type]
-                   && aijh.BQsurroundcheck(foundPos, 6, true, 10) < 10)
+                   && aijh.BQsurroundcheck(foundPos, 6, true, 10) < 15)
                 {
                     // more than 80% is unbuildable in range 7 -> upgrade
                     for(BuildingType bld : militaryTypes)

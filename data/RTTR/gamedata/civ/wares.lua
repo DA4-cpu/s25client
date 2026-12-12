@@ -173,26 +173,26 @@ rttr:AddWare{ name = "Yarn", title = "Yarn", look = "Flour", transport = "Flour"
 rttr:AddWare{ name = "Rope", title = "Rope", look = "Wood", transport = "Wood" } 
 
 -- Seeds
-rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, look = "Grapes", transport = "Grain"} 
-rttr:AddWare{ name = "ReedSeed", title = "ReedSeed", kind = { "Seed" }, look = "Grapes", transport = "Grain"} 
-rttr:AddWare{ name = "HempSeed", title = "HempSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "FlaxSeed", title = "FlaxSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "LinSeed", title = "LinSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "WheatSeed", title = "WheatSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "CabbageSeed", title = "CabbageSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "CornSeed", title = "CornSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "TomatoSeed", title = "TomatoSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
-rttr:AddWare{ name = "PotatoSeed", title = "PotatoSeed", kind = "Seed", look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, properties = { "compostable"}, look = "Grapes", transport = "Grain"} 
+rttr:AddWare{ name = "ReedSeed", title = "ReedSeed", kind = { "Seed" }, properties = { "compostable"}, look = "Grapes", transport = "Grain"} 
+rttr:AddWare{ name = "HempSeed", title = "HempSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "FlaxSeed", title = "FlaxSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "LinSeed", title = "LinSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "WheatSeed", title = "WheatSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "CabbageSeed", title = "CabbageSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "CornSeed", title = "CornSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "TomatoSeed", title = "TomatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "PotatoSeed", title = "PotatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 
 -- pflanzliche Waren
-rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = "Fibers", look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
-rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "BasicRoofMaterial" }, look = "Grain", transport = "Grain"} 
-rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMaterial" }, look = "Grain", transport = "Grain"} 
-rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", transport = "Grain"}
-rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", transport = "Grain"}
-rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", transport = "Grain"}
-rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
-rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
+rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
+rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} 
+rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} 
+rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
+rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
+rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
+rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
+rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
 
 
 rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- Nebenprodukt des HoneyCollector (byproducts.lua). Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
@@ -241,13 +241,16 @@ rttr:AddWare{ name = "CherryLog", title = "CherryLog", kind = { "Wood", "Hardwoo
 rttr:AddWare{ name = "FirLog", title = "FirLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "LindenLog", title = "LindenLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
 
-rttr:AddWare{ name = "PineSapling", title = "PineSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "BirchSapling", title = "BirchSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "OakSapling", title = "OakSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "Palm1Sapling", title = "Palm1Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "Palm2Sapling", title = "Palm2Sapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "PineappleSapling", title = "PineappleSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "CypressSapling", title = "CypressSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "CherrySapling", title = "CherrySapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "FirSapling", title = "FirSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
-rttr:AddWare{ name = "LindenSapling", title = "LindenSapling", kind = "Sapling", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PineSapling", title = "PineSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BirchSapling", title = "BirchSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "OakSapling", title = "OakSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "Palm1Sapling", title = "Palm1Sapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "Palm2Sapling", title = "Palm2Sapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PineappleSapling", title = "PineappleSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CypressSapling", title = "CypressSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CherrySapling", title = "CherrySapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "FirSapling", title = "FirSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "LindenSapling", title = "LindenSapling", kind = "Sapling", properties = { "compostable"}, look = "Grain", transport = "Grain" }
+
+
+rttr:AddWare{ name = "Compost", title = "Compost", kind = "Fertilizer", properties = { "compostable"}, look = "Coal", transport = "Grain" }

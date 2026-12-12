@@ -22,7 +22,7 @@ rttr:SetAIExpandingBuildings{
     "LoamPit", "CopperMine", 
     -- Verarbeitung
     "Sawmill", "Charburner", "Brewery", "Armory", "Mint", "Metalworks", "Copperworks", "BoneCarver", "LeatherWorks", "PigFarm", "Bakery", "Ironsmelter",
-    "AdobeProducer", "Brickworks", "SpinningMill", 
+    "AdobeProducer", "Brickworks", "SpinningMill", "Composter",
     -- Werkzeughersteller
     "ObsidianWorkshop", "Bronzeworks", "WoodWorkshop",
     -- Plantagen bzw. Erzeuger
