@@ -249,6 +249,7 @@ namespace {
             case OrderCause::Renewal: return "erneuert";
             case OrderCause::Expansion: return "Expansion";
             case OrderCause::Deposits: return "nach Vorkommen";
+            case OrderCause::Need: return "Bedarf";
         }
         return "-";
     }
@@ -344,6 +345,7 @@ void EconomyPlanner::Step()
     diagnosisCache_.clear();
     followUp_ = false;
     shortageNotes_.clear();
+    needNotes_.clear();
     inputNotes_.clear();
     soldierNotes_.clear();
     surplusNotes_.clear();
@@ -358,10 +360,20 @@ void EconomyPlanner::Step()
     helpers::erase_if(failedWays_, [&](const FailedWay& way) {
         return way.situation.land != situation.land || way.situation.researched != situation.researched;
     });
+    // Bedarfe, für die ein Auftrag ohne Pflicht wegfiel: wieder Aufträge, sobald sich die Lage ändert
+    for(auto it = needCaps_.begin(); it != needCaps_.end();)
+    {
+        const bool changed = it->second.land != situation.land || it->second.researched != situation.researched;
+        it = changed ? needCaps_.erase(it) : std::next(it);
+    }
+    droppedNotes_.clear();
     UpdateWorkingBuildings();
     UpdatePlacedOrders();
     UpdatePlanned();
     RecomputeForecast();
+    // Bedarf (Nutzer, 2026-12-14): was verbraucht oder verplant wird und nicht herstellbar ist
+    UpdateProducible();
+    ComputeNeeds();
     // Sackgassen-Vermerke, deren Ursache weg ist, fallen weg: Der bessere Weg gilt wieder (Regel 5)
     CheckDeadEndRetry();
     CreateOrders();
@@ -1168,7 +1180,7 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
     const auto inputCost = [&](const GoodType input) -> std::pair<bool, unsigned> {
         if(input == given || InputSuffices(input, recipe))
             return {true, 0u};
-        const std::vector<WayCheck> ways = RankProducers(input, false, depth + 1);
+        const std::vector<WayCheck> ways = RankProducers(input, depth + 1);
         if(ways.empty() || ways.front().blocked)
         {
             if(inputReason.empty())
@@ -1234,16 +1246,14 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
     return result;
 }
 
-std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodType good, const bool onlyExpanding,
-                                                                    const unsigned depth)
+std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodType good, const unsigned depth)
 {
     const EconomyGraph& graph = civAI_.GetGraph();
-    const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
     std::vector<WayCheck> result;
     for(const unsigned idx : graph.GetProducers(good))
     {
         const Recipe& recipe = graph.GetRecipes()[idx];
-        if(!managed_[recipe.building] || (onlyExpanding && !techTree.IsAIExpanding(recipe.building)))
+        if(!managed_[recipe.building])
             continue;
         // A byproduct is only a way once its technology is researched
         if(!helpers::contains(recipe.outputs, good))
@@ -1286,7 +1296,7 @@ GoodType EconomyPlanner::ChooseWare(const std::vector<GoodType>& wares, const Ne
 
 std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducersFor(const GoodType good, const NeedKey* need)
 {
-    std::vector<WayCheck> result = RankProducers(good, false, 0);
+    std::vector<WayCheck> result = RankProducers(good, 0);
     if(!need || deadEnds_.empty())
         return result;
     const NeedKey markKey = ToMarkKey(*need);
@@ -1410,18 +1420,27 @@ const Order* EconomyPlanner::Find(const unsigned id) const
 
 Order* EconomyPlanner::AddOrder(Order order)
 {
+    // Benötigt ist nur, was einen Bedarf löst (Nutzer, 2026-12-14): der Bedarf selbst, Lager voll (Lagerplatz) und der
+    // Erneuerer eines Vorkommens. Alle anderen Anlässe kommen aus Verbrauch und Produktion und sind expandierend.
     // Military buildings: needed or expanding like the order they are for (set by AddTerritoryOrder)
     if(order.cause != OrderCause::Territory)
-        order.kind = (order.cause == OrderCause::Expansion || order.cause == OrderCause::Deposits) ?
-                       OrderKind::Expanding :
-                       OrderKind::Needed;
-    // Orders made to solve a problem of an expanding order are expanding too
-    if(order.parent != 0)
+    {
+        const bool solvesNeed =
+          order.cause == OrderCause::Need || order.cause == OrderCause::Storage || order.cause == OrderCause::Renewal;
+        order.kind = solvesNeed ? OrderKind::Needed : OrderKind::Expanding;
+    }
+    // Orders made to solve a problem of an expanding order are expanding too. Ein Bedarfsauftrag bleibt benötigt, auch
+    // wenn ein expandierender Auftrag das verplant, was nicht herstellbar ist (Nutzer: „Ja, auf jeden Fall können
+    // expandierende Aufträge auch Bedarf erzeugen.")
+    if(order.parent != 0 && order.cause != OrderCause::Need)
     {
         const Order* parent = Find(order.parent);
         if(parent && parent->kind == OrderKind::Expanding)
             order.kind = OrderKind::Expanding;
     }
+    // Lager voll und Erneuerer: der einzige Auftrag ihres Bedarfs, also Pflicht
+    if(order.cause == OrderCause::Storage || order.cause == OrderCause::Renewal)
+        order.mandatory = order.kind == OrderKind::Needed;
     const auto isSame = [&](const Order& other) {
         return other.state != OrderState::Placed && other.building == order.building && other.forWare == order.forWare;
     };
@@ -1527,7 +1546,8 @@ double EconomyPlanner::GetUrgency(const Order& root) const
     };
     switch(root.cause)
     {
-        case OrderCause::Shortage: return groups_[root.group].status.forecast;
+        case OrderCause::Shortage:
+        case OrderCause::Need: return groups_[root.group].status.forecast;
         case OrderCause::Soldiers: return soldiers_.forecast;
         case OrderCause::Renewal:
         {
@@ -1806,6 +1826,335 @@ void EconomyPlanner::UpdatePlacedOrders()
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Bedarf (Nutzer, 2026-12-14, DESIGN.md „Bedarf"): Ein Bedarf entsteht, wenn etwas verbraucht oder verplant wird und
+// nicht herstellbar ist. Er beantwortet „Läuft es überhaupt?" und erzeugt die benötigten Aufträge. Wie gut es läuft,
+// regeln Verbrauch und Produktion (Prognose, Mangel, Überschuss): daraus entstehen nur expandierende Aufträge
+
+void EconomyPlanner::UpdateProducible()
+{
+    // Herstellbar (Nutzer, 2026-12-14): Ein fertiges Gebäude, das die Ware herstellen kann, arbeitet oder ist nur von
+    // der Gesamtverteilung angehalten (vom Spieler angehalten zählt nicht). Es arbeitet auch mit einem Problem, das es
+    // nicht aufhält (Werkzeugplatz leer, schlechtes Werkzeug, Vorkommen weit, wenige Felder) oder bei voller Fahne
+    // (seine Waren liegen dort). Ein Nebenprodukt ist herstellbar, wenn sein Gebäude so Waren herstellen kann und seine
+    // Technologie erforscht ist
+    producible_ = {};
+    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    {
+        if(!managed_[recipe.building])
+            continue;
+        bool works = false;
+        for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
+        {
+            std::vector<GoodType> missing;
+            switch(GetDiagnosis(*building, recipe, missing))
+            {
+                case Diagnosis::Stopped:
+                    works = building->IsPausedByDistribution() && !building->IsProductionDisabled();
+                    break;
+                case Diagnosis::Working:
+                case Diagnosis::MissingTool:
+                case Diagnosis::BadTool:
+                case Diagnosis::SourceFar:
+                case Diagnosis::FewFields:
+                case Diagnosis::FlagFull: works = true; break;
+                case Diagnosis::NoRoad:
+                case Diagnosis::NoWorker:
+                case Diagnosis::WorkerComing:
+                case Diagnosis::NoTool:
+                case Diagnosis::NoInput:
+                case Diagnosis::Exhausted: break;
+            }
+            if(works)
+                break;
+        }
+        if(!works)
+            continue;
+        for(const GoodType good : recipe.outputs)
+            producible_[good] = true;
+        for(const GoodType good : recipe.byproducts)
+        {
+            if(ProducesWare(recipe, good))
+                producible_[good] = true;
+        }
+    }
+}
+
+bool EconomyPlanner::IsGroupProducible(const std::vector<GoodType>& wares) const
+{
+    return std::any_of(wares.begin(), wares.end(), [this](const GoodType good) { return producible_[good]; });
+}
+
+unsigned EconomyPlanner::GetSoldiersWanted() const
+{
+    // Die freien Plätze der Militärgebäude (das Spiel fragt sie an), der Militärbaustellen, der bestellten
+    // Militärbaustellen und der Militäraufträge der Liste, dazu die Reserve. Die Soldaten im Lager zählen nicht ab
+    const civ::Content& content = civ::getActiveContent();
+    const AIJH::AIConstruction& construction = aijh_.GetConstruction();
+    unsigned result = snapshot_.openSoldiers + SOLDIER_RESERVE;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsMilitary(bld))
+            continue;
+        const unsigned coming = snapshot_.buildings[bld].numSites + construction.GetNumPendingSites(bld);
+        result += coming * content.GetMilitaryValues(bld, player_.nation).soldiers;
+    }
+    for(const Order& order : orders_)
+    {
+        if(order.cause == OrderCause::Territory && IsPlanned(order))
+            result += content.GetMilitaryValues(order.building, player_.nation).soldiers;
+    }
+    return result;
+}
+
+void EconomyPlanner::ComputeNeeds()
+{
+    // Was verbraucht oder verplant wird, je Gruppe (genau die Waren, die ein Verbraucher nimmt), in Waren je Minute.
+    // Der Lagerbestand zählt nicht (Nutzer: „Richtig. Die KI sollte dann eigentlich selbstständig alles nötige dafür
+    // tun, um eine laufende Soldatenproduktion zu bekommen."), Baukosten zählen voll
+    const double length = BALANCE_MINUTES;
+    std::vector<double> amount(groups_.size(), 0.);
+    const auto add = [&](std::vector<GoodType> wares, const double perMinute) {
+        wares = sorted(std::move(wares));
+        helpers::erase(wares, GoodType::Nothing);
+        if(wares.empty() || perMinute <= 0)
+            return;
+        const unsigned idx = GetGroupIdx(wares, true);
+        if(idx >= amount.size())
+            amount.resize(groups_.size(), 0.);
+        amount[idx] += perMinute;
+    };
+    // Baukosten der Baustellen und Warenkosten der Forschung (das Spiel fragt sie an). Nicht: Eingänge (sie stehen im
+    // Verbrauch der Gebäude unten), Werkzeuge (Gebäude arbeiten ohne sie), Münzen und Rüstung (Militärgebäude arbeiten
+    // ohne sie, Nutzer 2026-12-14)
+    for(const OpenDemand& demand : snapshot_.openDemand)
+    {
+        if(demand.purpose == WareUse::Construction || demand.purpose == WareUse::Research)
+            add(demand.wares, demand.amount / length);
+    }
+    // Baukosten der bestellten Baustellen und der Aufträge der Liste
+    for(const OpenDemand& entry : planned_)
+    {
+        if(entry.purpose == WareUse::Construction)
+            add(entry.wares, entry.amount / length);
+    }
+    // Eingänge: was die Gebäude verbrauchen. Arbeitende, Baustellen, bestellte Baustellen und Aufträge der Liste mit
+    // dem Wert je Gebäude ihres Typs (gemessen, sonst nach Arbeitszeit), wartende nach Arbeitszeit. Nicht: angehaltene
+    // (sie nehmen ihre Eingänge erst, wenn sie wieder arbeiten), volle Fahne, nichts mehr in Reichweite
+    const AIJH::AIConstruction& construction = aijh_.GetConstruction();
+    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    {
+        if(!managed_[recipe.building] || recipe.inputs.empty())
+            continue;
+        const BuildingType bld = recipe.building;
+        unsigned byValue = snapshot_.buildings[bld].numSites + construction.GetNumPendingSites(bld);
+        unsigned byWorkTime = 0;
+        for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(bld))
+        {
+            std::vector<GoodType> missing;
+            switch(GetDiagnosis(*building, recipe, missing))
+            {
+                case Diagnosis::Working:
+                case Diagnosis::MissingTool:
+                case Diagnosis::BadTool:
+                case Diagnosis::SourceFar:
+                case Diagnosis::FewFields: ++byValue; break;
+                case Diagnosis::NoRoad:
+                case Diagnosis::NoWorker:
+                case Diagnosis::WorkerComing:
+                case Diagnosis::NoTool:
+                case Diagnosis::NoInput: ++byWorkTime; break;
+                case Diagnosis::Stopped:
+                case Diagnosis::FlagFull:
+                case Diagnosis::Exhausted: break;
+            }
+        }
+        for(const Order& order : orders_)
+        {
+            if(order.building == bld && IsPlanned(order))
+                ++byValue;
+        }
+        if(byValue + byWorkTime == 0)
+            continue;
+        for(const RecipeInput& input : recipe.inputs)
+        {
+            // Ein Eingang, den das Gebäude selbst herstellt (Selbstversorger: die CornFarm sät CornSeed und erntet es
+            // mit), hat seinen Erzeuger schon: kein Bedarf daraus (wie L9)
+            if(std::any_of(input.wares.begin(), input.wares.end(),
+                           [&](const GoodType good) { return ProducesWare(recipe, good); }))
+                continue;
+            double perBuilding = 0;
+            for(const GoodType good : input.wares)
+                perBuilding += UsedPerBuilding(bld, good);
+            const unsigned perStep =
+              input.wares.size() == 1u ? input.AmountOf(input.wares.front()) : input.AverageAmount();
+            const double byTime = recipe.nominalStepsPerMinute * perStep / 100.;
+            add(input.wares, byValue * perBuilding + byWorkTime * byTime);
+        }
+    }
+    // Soldaten: je Soldat 1 Ware jeder Waffe der Rekrutierung
+    const unsigned soldiers = GetSoldiersWanted();
+    for(const GoodType good : SOLDIER_RECRUIT_WARES)
+        add({good}, soldiers / length);
+    // Berufe, die ihr Werkzeug zum Rekrutieren brauchen (Bauarbeiter, Planierer, Geologe, Späher): Fehlen Leute, ist
+    // ihr Werkzeug verplant. Bauarbeiter fehlen auch, wenn ein Auftrag an der Regel „kein Bauarbeiter" wartet
+    const auto recruitTool = [](const Job job) {
+        if(isCustomJob(job) || civ::getActiveContent().IsRecruitedWithoutTool(job))
+            return GoodType::Nothing;
+        return JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
+    };
+    for(const auto job : helpers::enumRange<Job>())
+    {
+        unsigned missing = snapshot_.jobsWanted[job];
+        if(job == Job::Builder)
+        {
+            missing += static_cast<unsigned>(std::count_if(orders_.begin(), orders_.end(), [](const Order& order) {
+                return order.state == OrderState::Blocked && order.retry.kind == RetryCondition::Kind::Builder;
+            }));
+        }
+        const GoodType tool = missing > 0 ? recruitTool(job) : GoodType::Nothing;
+        if(tool != GoodType::Nothing)
+            add({tool}, missing / length);
+    }
+    // Bedarf: verbraucht oder verplant und nicht herstellbar. Wissensmedien sind kein Bedarf (Nutzer, 2026-12-14)
+    const std::vector<GoodType>& media = civ::getActiveContent().GetKnowledgeMedia();
+    needPerMinute_.assign(groups_.size(), 0.);
+    for(unsigned i = 0; i < groups_.size() && i < amount.size(); ++i)
+    {
+        const std::vector<GoodType>& wares = groups_[i].wares;
+        if(amount[i] <= 1e-9 || IsGroupProducible(wares)
+           || std::all_of(wares.begin(), wares.end(),
+                          [&](const GoodType good) { return helpers::contains(media, good); }))
+            continue;
+        needPerMinute_[i] = amount[i];
+    }
+}
+
+double EconomyPlanner::GetNeedPerMinute(std::vector<GoodType> wares) const
+{
+    const auto it = groupIndex_.find(sorted(std::move(wares)));
+    if(it == groupIndex_.end() || it->second >= needPerMinute_.size())
+        return 0;
+    return needPerMinute_[it->second];
+}
+
+bool EconomyPlanner::NeedHasProducer(const unsigned group)
+{
+    // Ein Gebäude (außer einem, bei dem nichts mehr in Reichweite ist), eine Baustelle oder eine bestellte Baustelle
+    // eines Erzeugers einer Ware der Gruppe. Ein Erzeuger, der wartet, ist einer: Für ihn kommt kein zweiter, der
+    // Bedarf liegt bei dem, worauf er wartet
+    const EconomyGraph& graph = civAI_.GetGraph();
+    const AIJH::AIConstruction& construction = aijh_.GetConstruction();
+    for(const GoodType good : groups_[group].wares)
+    {
+        for(const unsigned idx : graph.GetProducers(good))
+        {
+            const Recipe& recipe = graph.GetRecipes()[idx];
+            if(!managed_[recipe.building] || !ProducesWare(recipe, good))
+                continue;
+            if(snapshot_.buildings[recipe.building].numSites + construction.GetNumPendingSites(recipe.building) > 0)
+                return true;
+            for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
+            {
+                std::vector<GoodType> missing;
+                if(GetDiagnosis(*building, recipe, missing) != Diagnosis::Exhausted)
+                    return true;
+            }
+        }
+    }
+    return helpers::contains_if(orders_, [group](const Order& order) {
+        return order.cause == OrderCause::Need && order.group == group && order.state == OrderState::Placed;
+    });
+}
+
+void EconomyPlanner::UpdateMandatory(const unsigned group)
+{
+    // Pflicht ist der älteste nicht platzierte Auftrag des Bedarfs, solange es keinen Erzeuger gibt
+    Order* first = nullptr;
+    for(Order& order : orders_)
+    {
+        if(order.cause != OrderCause::Need || order.group != group || order.state == OrderState::Placed)
+            continue;
+        order.mandatory = false;
+        if(!first || order.id < first->id)
+            first = &order;
+    }
+    if(first && !NeedHasProducer(group))
+        first->mandatory = true;
+}
+
+void EconomyPlanner::ResolveNeeds()
+{
+    // Die kleinsten Gruppen zuerst: Ihre Aufträge zählen für die größeren Gruppen mit ihren Waren
+    std::vector<unsigned> needGroups;
+    for(unsigned i = 0; i < needPerMinute_.size(); ++i)
+    {
+        if(needPerMinute_[i] > 0)
+            needGroups.push_back(i);
+    }
+    std::stable_sort(needGroups.begin(), needGroups.end(), [this](const unsigned lhs, const unsigned rhs) {
+        return groups_[lhs].wares.size() < groups_[rhs].wares.size();
+    });
+    for(const unsigned i : needGroups)
+    {
+        const std::vector<GoodType> wares = groups_[i].wares;
+        const NeedKey key = MakeNeedKey(OrderCause::Need, i, wares);
+        // Eine Gruppe: die Ware, die schon gewählt ist, solange sie einen Weg hat, sonst die beste
+        GoodType good = wares.size() == 1u ? wares.front() : GoodType::Nothing;
+        if(good == GoodType::Nothing)
+        {
+            const auto before = std::find_if(orders_.begin(), orders_.end(), [i](const Order& order) {
+                return order.cause == OrderCause::Need && order.group == i;
+            });
+            if(before != orders_.end())
+            {
+                const std::vector<WayCheck> ways = RankProducersFor(before->forWare, &key);
+                if(!ways.empty() && !ways.front().blocked)
+                    good = before->forWare;
+            }
+        }
+        if(good == GoodType::Nothing)
+            good = ChooseWare(wares, &key);
+        if(good == GoodType::Nothing)
+            good = wares.front(); // Kein Weg zu einer davon: Die erste zeigt, warum
+        Need need;
+        need.cause = OrderCause::Need;
+        need.group = i;
+        need.perMinute = needPerMinute_[i];
+        ResolveShortage(good, need);
+        UpdateMandatory(i);
+    }
+}
+
+bool EconomyPlanner::DropOptional(const unsigned id, const std::string& why)
+{
+    const Order* order = Find(id);
+    if(!order || order->cause != OrderCause::Need || order->mandatory || order->state == OrderState::Placed)
+        return false;
+    // Kein Zwang (Nutzer, 2026-12-14): „wenn 3 Erzeuger gebraucht werden um den Bedarf zu decken, aber nur 2 Gebaut
+    // werden können, dann muss der dritte nicht gebaut werden"
+    needCaps_[order->group] = GetSituation();
+    droppedNotes_.push_back(buildingName(order->building) + " für " + wareNames(groups_[order->group].wares) + ": "
+                            + why);
+    Remove(id);
+    return true;
+}
+
+bool EconomyPlanner::NeedInputSuffices(const RecipeInput& input, const Recipe& recipe, const GoodType given) const
+{
+    if(InputSlotSuffices(input, recipe, given))
+        return true;
+    // Ein herstellbarer Eingang kommt: Der Erzeuger läuft dann überhaupt; wie viel kommt, regeln Verbrauch und
+    // Produktion
+    return IsGroupProducible(input.wares);
+}
+
+bool EconomyPlanner::NeedInputsSuffice(const Recipe& recipe, const GoodType given) const
+{
+    return std::all_of(recipe.inputs.begin(), recipe.inputs.end(),
+                       [&](const RecipeInput& input) { return NeedInputSuffices(input, recipe, given); });
+}
+
 bool EconomyPlanner::IsCauseValid(const Order& order)
 {
     switch(order.cause)
@@ -1862,6 +2211,9 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
             return civAI_.GetMap().GetTotalOwned().GetAmount(recipe->source) >= minAmount
                    && (!UsesFreeSource(*recipe) || GetFreeSource(*recipe).free);
         }
+        // Der Bedarf besteht noch: verbraucht oder verplant und nicht herstellbar. Er endet, sobald eine Ware der
+        // Gruppe herstellbar ist (Nutzer, 2026-12-14: Antwort „A)")
+        case OrderCause::Need: return order.group < needPerMinute_.size() && needPerMinute_[order.group] > 0;
     }
     return false;
 }
@@ -1881,8 +2233,10 @@ void EconomyPlanner::CreateOrders()
             Remove(id);
     }
 
-    // 2. Problems: needed orders. Shortages of the groups consumers take (the best ware of the group), soldiers, tools,
-    //    helpers. Smaller groups first: the orders for them count for the larger groups containing their wares
+    // 2. Bedarf: die benötigten Aufträge (Nutzer, 2026-12-14). Danach Verbrauch und Produktion wie bisher, nur
+    //    expandierend: Mängel der Gruppen, die Verbraucher nehmen (die beste Ware der Gruppe), Soldaten, Gehilfen.
+    //    Smaller groups first: the orders for them count for the larger groups containing their wares
+    ResolveNeeds();
     std::vector<unsigned> shortGroups;
     for(unsigned i = 0; i < groups_.size(); ++i)
     {
@@ -1925,6 +2279,7 @@ void EconomyPlanner::CreateOrders()
         need.cause = OrderCause::Shortage;
         need.group = i;
         need.perMinute = groups_[i].status.evaluatedMissingPerMinute;
+        need.expanding = true;
         ResolveShortage(good, need);
     }
     ResolveSoldiers();
@@ -1959,34 +2314,39 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             return false;
         switch(need.cause)
         {
-            case OrderCause::Shortage: return order.group == need.group;
+            case OrderCause::Shortage:
+            case OrderCause::Need: return order.group == need.group;
             case OrderCause::Soldiers: return true;
             default: return order.parent == need.parent;
         }
     };
     // Derselbe Bedarf, gleich für welche Ware: bei einem Gruppenmangel jede Ware der Gruppe (L7)
+    // Mangel und Bedarf gehören zu einer Gruppe
+    const bool byGroup = need.cause == OrderCause::Shortage || need.cause == OrderCause::Need;
     const auto isSameNeed = [&](const Order& order) {
-        if(need.cause == OrderCause::Shortage)
-            return order.cause == OrderCause::Shortage && order.group == need.group;
+        if(byGroup)
+            return order.cause == need.cause && order.group == need.group;
         return isOwn(order);
     };
-    // The wares of the need: the group of a shortage (any of them will do), die Waren eines Eingangsplatzes mit
-    // mehreren Waren (L1), otherwise the ware
+    // The wares of the need: the group of a shortage or a Bedarf (any of them will do), die Waren eines Eingangsplatzes
+    // mit mehreren Waren (L1), otherwise the ware
     std::vector<GoodType> wares{good};
-    if(need.cause == OrderCause::Shortage && need.group < groups_.size())
+    if(byGroup && need.group < groups_.size())
         wares = groups_[need.group].wares;
     else if(!need.wares.empty())
         wares = need.wares;
-    const NeedKey key = MakeNeedKey(need.cause, need.cause == OrderCause::Shortage ? need.group : need.parent, wares);
+    const NeedKey key = MakeNeedKey(need.cause, byGroup ? need.group : need.parent, wares);
+    // Bedarf ohne Zwang (Nutzer, 2026-12-14): Gibt es schon einen Erzeuger, ist kein weiterer Auftrag Pflicht. Für sie
+    // keine Forschung, kein Militärgebäude
+    const bool optionalNeed = need.cause == OrderCause::Need && NeedHasProducer(need.group);
     // Ein benötigter Bedarf (nicht für einen expandierenden Auftrag)
     const Order* forOrder = need.parent ? Find(need.parent) : nullptr;
     const bool expandingNeed = need.expanding || (forOrder && forOrder->kind == OrderKind::Expanding);
     // Wie dringend der Bedarf ist (für die Forschung nach Bedarf, L6): die Prognose, niedriger ist dringender
-    const double urgency = need.cause == OrderCause::Shortage && need.group < groups_.size() ?
-                             groups_[need.group].status.forecast :
-                             GetWareStatus(good).forecast;
+    const double urgency =
+      byGroup && need.group < groups_.size() ? groups_[need.group].status.forecast : GetWareStatus(good).forecast;
     // Ein benötigter Bedarf: ohne die Wege mit Sackgassen-Vermerk für ihn, und was er vorfindet, für die Analyse
-    const std::vector<WayCheck> ways = expandingNeed ? RankProducers(good, false, 0) : RankProducersFor(good, &key);
+    const std::vector<WayCheck> ways = expandingNeed ? RankProducers(good, 0) : RankProducersFor(good, &key);
     // Why a shortage (of the statistic) gets no order in this step, for the report
     const auto setNote = [&](const std::string& note) {
         if(need.parent != 0)
@@ -2000,6 +2360,8 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         }
         if(need.cause == OrderCause::Shortage)
             shortageNotes_[need.group] = wareName(good) + ": " + note;
+        else if(need.cause == OrderCause::Need)
+            needNotes_[need.group] = wareName(good) + ": " + note;
         else if(need.cause == OrderCause::Soldiers)
             soldierNotes_[good] = note;
     };
@@ -2019,7 +2381,7 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         if(!ways.empty())
             reason += " (" + ways.front().reason + ")";
         // Ein Erzeuger ist nur nicht erforscht: vormerken (L6)
-        if(!expandingNeed)
+        if(!expandingNeed && !optionalNeed)
             AddResearchNeed(wares, urgency);
         if(info)
         {
@@ -2028,7 +2390,7 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         }
         // The source is only outside the territory: a military building toward it (needed for a needed need,
         // expanding for an expanding one)
-        if(!ways.empty() && ways.front().outside)
+        if(!ways.empty() && ways.front().outside && !optionalNeed)
         {
             AddTerritoryOrder(TerritoryNeed::Source, expandingNeed ? OrderKind::Expanding : OrderKind::Needed, 0,
                               ways.front().outsideWare, ways.front().outsideBuilding, ways.front().outsideSource);
@@ -2063,6 +2425,11 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             {
                 // Alle Wege stecken fest (Sackgassen-Vermerke): kein Auftrag, der Bericht nennt den Grund
                 setNote("unlösbar: " + reason);
+                return;
+            } else if(optionalNeed)
+            {
+                // Es gibt schon einen Erzeuger: kein weiterer Auftrag, der nur zeigt, warum
+                setNote(reason);
                 return;
             } else
             {
@@ -2123,11 +2490,12 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
             info->why = note;
         }
         // Es kommt kein Erzeuger dazu: Erzeuger, die nur nicht erforscht sind, vormerken (L6), und freies Vorkommen,
-        // das nur außerhalb des Gebiets liegt, mit einem Militärgebäude holen (L2)
-        if(!expandingNeed)
+        // das nur außerhalb des Gebiets liegt, mit einem Militärgebäude holen (L2). Nicht für einen Bedarf, der schon
+        // einen Erzeuger hat (kein Zwang)
+        if(!expandingNeed && !optionalNeed)
             AddResearchNeed(wares, urgency);
         const auto outside = std::find_if(ways.begin(), ways.end(), [](const WayCheck& w) { return w.outside; });
-        if(outside != ways.end())
+        if(outside != ways.end() && !optionalNeed)
         {
             AddTerritoryOrder(TerritoryNeed::Source, expandingNeed ? OrderKind::Expanding : OrderKind::Needed, 0,
                               outside->outsideWare, outside->outsideBuilding, outside->outsideSource);
@@ -2166,7 +2534,8 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
     coveredBy.precision(1);
     // A building with several products (Regel A, Nutzer 2026-11-21): what its buildings cannot make of all their
     // products together. The distribution of all wares moves their work to the missing ware first
-    const bool multiProduct = IsMultiProduct(recipe);
+    // Ein Bedarf: Keine Ware der Gruppe ist herstellbar, auch nicht von stehenden Gebäuden mit mehreren Produkten
+    const bool multiProduct = IsMultiProduct(recipe) && need.cause != OrderCause::Need;
     double needPerMinute = need.perMinute;
     if(multiProduct)
     {
@@ -2181,6 +2550,39 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
     // bekommen haben (die Kapazität eines Auftrags zählt einmal über alle Bedarfe)
     for(auto& [orderId, uses] : outputUse_)
         uses.erase(key);
+    // Ein Bedarf: Erzeuger, die es schon gibt (wartende Gebäude, Baustellen, bestellte Baustellen), zählen mit ihrer
+    // Leistung ab; sie stellen her, sobald sie laufen
+    if(need.cause == OrderCause::Need)
+    {
+        const AIJH::AIConstruction& construction = aijh_.GetConstruction();
+        std::vector<BuildingType> seen;
+        for(const GoodType ware : wares)
+        {
+            for(const unsigned idx : civAI_.GetGraph().GetProducers(ware))
+            {
+                const Recipe& producer = civAI_.GetGraph().GetRecipes()[idx];
+                if(!managed_[producer.building] || helpers::contains(seen, producer.building)
+                   || !ProducesWare(producer, ware))
+                    continue;
+                seen.push_back(producer.building);
+                const auto& buildings = player_.GetBuildingRegister().GetBuildings(producer.building);
+                const unsigned existing = static_cast<unsigned>(buildings.size())
+                                          + snapshot_.buildings[producer.building].numSites
+                                          + construction.GetNumPendingSites(producer.building);
+                // Je Gebäude mindestens, was es nach Arbeitszeit herstellt: Ein wartendes hat gemessen wenig
+                double perBuilding = 0;
+                for(unsigned k = 0; k < producer.outputs.size(); ++k)
+                {
+                    if(helpers::contains(wares, producer.outputs[k]))
+                        perBuilding += producer.nominalStepsPerMinute * producer.outputRatio
+                                       / (producer.outputs.size() * std::max(1u, producer.outputSteps[k]));
+                }
+                perBuilding = std::max(perBuilding, OutputFor(producer.building, wares));
+                needPerMinute -= existing * perBuilding;
+            }
+        }
+        needPerMinute = std::max(0., needPerMinute);
+    }
     double remaining = needPerMinute;
     std::vector<const Order*> counted;
     for(const Order* other : others)
@@ -2204,6 +2606,10 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
         wanted = perProducer > 0 ? static_cast<unsigned>(std::ceil(remaining / perProducer - 1e-9)) : 1u;
     if(needPerMinute > 0 && wanted == 0 && own.empty() && counted.empty())
         wanted = 1;
+    // Kein Zwang: Fiel ein Auftrag dieses Bedarfs weg, weil er nicht gebaut werden konnte, kommt bis zur nächsten
+    // Änderung der Lage keiner dazu (der Pflichtauftrag bleibt möglich, solange es keinen Erzeuger gibt)
+    if(need.cause == OrderCause::Need && needCaps_.count(need.group))
+        wanted = std::min(wanted, std::max(static_cast<unsigned>(own.size()), optionalNeed ? 0u : 1u));
     coveredBy << "gedeckt: fehlen " << need.perMinute << "/min";
     if(multiProduct)
         coveredBy << ", nach Regel A " << needPerMinute << "/min (stehende " << buildingName(recipe.building) << ")";
@@ -2256,7 +2662,8 @@ void EconomyPlanner::ResolveShortage(const GoodType good, const Need& need)
     // the inputs, makers for the tools and a warehouse for helpers come for it), more once they are there. A building
     // of the type standing still for an input, a tool or a worker counts as the one waiting
     std::string cannotWork;
-    if(!InputsSuffice(recipe) || !CanWorkWhenBuilt(recipe.building, &cannotWork))
+    const bool inputsSuffice = need.cause == OrderCause::Need ? NeedInputsSuffice(recipe) : InputsSuffice(recipe);
+    if(!inputsSuffice || !CanWorkWhenBuilt(recipe.building, &cannotWork))
     {
         const unsigned waiting =
           static_cast<unsigned>(std::count_if(others.begin(), others.end(),
@@ -2343,8 +2750,7 @@ void EconomyPlanner::ResolveSurplus(const unsigned groupIdx)
         return;
     // The consumer whose product is normal (a short product gets its producer from the shortage, preferring those
     // using a surplus; a product in surplus needs no more). Then like the producers: not blocked, fewest new buildings,
-    // productivity, costs. Expanding: only buildings of ai.lua
-    const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
+    // productivity, costs. Jedes Gebäude darf expandierend sein (Expansionsliste entfallen, Nutzer 2026-12-14)
     const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
     struct Candidate
     {
@@ -2359,8 +2765,7 @@ void EconomyPlanner::ResolveSurplus(const unsigned groupIdx)
         for(const unsigned idx : consumers_[good])
         {
             const Recipe& recipe = recipes[idx];
-            if(!managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building)
-               || !techTree.IsAIExpanding(recipe.building))
+            if(!managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building))
                 continue;
             // L9 (Nutzer, 2026-12-05): Ein Gebäude, das die Ware im Überschuss selbst herstellt (als Produkt oder als
             // Nebenprodukt), verbraucht den Überschuss nicht. Beispiel: Die ReedFarm sät ReedSeed und bekommt bei jeder
@@ -2426,6 +2831,7 @@ void EconomyPlanner::ResolveSoldiers()
         Need need;
         need.cause = OrderCause::Soldiers;
         need.perMinute = std::max(0., missing);
+        need.expanding = true;
         if(missing > 0 || helpers::contains_if(orders_, [good](const Order& order) {
                return order.cause == OrderCause::Soldiers && order.forWare == good;
            }))
@@ -2438,7 +2844,7 @@ void EconomyPlanner::ResolveSoldiers()
 
 void EconomyPlanner::AddExpandingOrder(const GoodType good)
 {
-    const std::vector<WayCheck> ways = RankProducers(good, true, 0);
+    const std::vector<WayCheck> ways = RankProducers(good, 0);
     // Kein weiteres Gebäude möglich (kein Bauplatz, verbraucht die Ware selbst): keine Vergrößerung
     if(ways.empty() || ways.front().blocked || !ways.front().canAdd)
         return;
@@ -2722,6 +3128,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         return;
     }
     const bool needed = order->kind == OrderKind::Needed;
+    // Ein Bedarfsauftrag: Seine Eingänge fehlen nur, wenn sie weder reichen noch herstellbar sind
+    const bool isNeed = order->cause == OrderCause::Need;
     // Ein benötigter Auftrag, der nicht vorankommt (Sackgassen-Analyse des letzten Schritts), hält nichts fest: keine
     // Eingänge, kein Baumaterial, keine Werkzeuge und Gehilfen (Regel 4)
     const bool holds = needed && !order->deadEnd;
@@ -2750,6 +3158,9 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         // solution is ordered again if it is gone (e.g. no place for the sawmill ordered for it). A needed one keeps
         // its tools and helper too
         const RetryCondition::Kind kind = order->retry.kind;
+        // Kein Zwang: Ein Bedarfsauftrag ohne Pflicht, der nicht erforscht ist, fällt weg
+        if(kind == RetryCondition::Kind::Research && DropOptional(id, "nicht erforscht"))
+            return;
         if(holds)
             ClaimToolsAndHelpers(*order);
         if(kind == RetryCondition::Kind::Material || kind == RetryCondition::Kind::Builder
@@ -2890,11 +3301,13 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             if(input.wares.size() == 1u)
             {
                 const GoodType good = input.wares.front();
-                if(good == order->usesWare || InputSuffices(good, *recipe))
+                if(good == order->usesWare
+                   || (isNeed ? NeedInputSuffices(input, *recipe) : InputSuffices(good, *recipe)))
                     continue;
                 missing.push_back(good);
                 missingNames.push_back(good);
-            } else if(!InputSlotSuffices(input, *recipe, order->usesWare))
+            } else if(!(isNeed ? NeedInputSuffices(input, *recipe, order->usesWare) :
+                                 InputSlotSuffices(input, *recipe, order->usesWare)))
             {
                 std::vector<GoodType> wares;
                 for(const GoodType good : input.wares)
@@ -2907,7 +3320,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 missingGroups.push_back(std::move(wares));
             }
         }
-        const bool suffices = InputsSuffice(*recipe, order->usesWare);
+        const bool suffices =
+          isNeed ? NeedInputsSuffice(*recipe, order->usesWare) : InputsSuffice(*recipe, order->usesWare);
         if(!suffices)
         {
             for(const GoodType input : missing)
@@ -2938,7 +3352,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 if(input.wares.size() != 1u || !helpers::contains(missing, input.wares.front()))
                     continue;
                 const GoodType good = input.wares.front();
-                const std::vector<WayCheck> ways = RankProducers(good, false, 0);
+                const std::vector<WayCheck> ways = RankProducers(good, 0);
                 if(ways.empty() || ways.front().blocked)
                 {
                     noWay = "kein Weg zu " + wareName(good);
@@ -2956,7 +3370,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                         info->noWay = true;
                         info->why = noWay;
                     }
-                    if(!ways.empty() && ways.front().outside)
+                    // Ein Bedarfsauftrag ohne Pflicht bekommt kein Militärgebäude (er fällt unten weg)
+                    if(!ways.empty() && ways.front().outside && !(isNeed && !order->mandatory))
                     {
                         AddTerritoryOrder(TerritoryNeed::Source, order->kind, 0, ways.front().outsideWare,
                                           ways.front().outsideBuilding, ways.front().outsideSource);
@@ -2988,6 +3403,9 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             }
             if(!noWay.empty())
             {
+                // Kein Zwang: Ein Bedarfsauftrag ohne Pflicht fällt weg
+                if(DropOptional(id, noWay))
+                    return;
                 // It cannot be built: it keeps none of its inputs
                 for(auto it = keptInputs_.begin(); it != keptInputs_.end();)
                     it = it->second == id ? keptInputs_.erase(it) : std::next(it);
@@ -3059,11 +3477,6 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                 // What the building will use per minute (measured value per building), beyond what the forecast leaves:
                 // producers until the forecast reaches 0. Ein Platz mit mehreren Waren: alles, was das Gebäude von
                 // ihnen verbraucht, und die Prognose ihrer Gruppe
-                Need need;
-                need.cause = OrderCause::Input;
-                need.parent = id;
-                need.expanding = !needed;
-                need.wares = slotWares;
                 double used = 0, forecast = GetWareStatus(input).forecast;
                 if(slotWares.empty())
                     used = UsedPerBuilding(bld, input);
@@ -3074,6 +3487,27 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                     if(const WareGroup* group = FindGroup(slotWares))
                         forecast = group->status.forecast;
                 }
+                const std::vector<GoodType> needWares = slotWares.empty() ? std::vector<GoodType>{input} : slotWares;
+                if(!IsGroupProducible(needWares))
+                {
+                    // Bedarf (Nutzer, 2026-12-14): Der Auftrag verplant den Eingang, und er ist nicht herstellbar.
+                    // Benötigt, auch für einen expandierenden Auftrag, gleich in diesem Schritt (ComputeNeeds zählt
+                    // den Auftrag ab dem nächsten). Wie viel: was das Gebäude verbraucht, ohne den Lagerbestand
+                    Need need;
+                    need.cause = OrderCause::Need;
+                    need.group = GetGroupIdx(needWares, true);
+                    need.parent = id;
+                    need.perMinute = std::max(used, GetNeedPerMinute(needWares));
+                    ResolveShortage(input, need); // May add orders: `order` is not valid anymore
+                    UpdateMandatory(need.group);
+                    continue;
+                }
+                // Herstellbar, aber es reicht nicht: Verbrauch und Produktion, expandierend (Nutzer, 2026-12-14)
+                Need need;
+                need.cause = OrderCause::Input;
+                need.parent = id;
+                need.expanding = true;
+                need.wares = slotWares;
                 need.perMinute = std::max(0., used - forecast / BALANCE_MINUTES);
                 ResolveShortage(input, need); // May add orders: `order` is not valid anymore
             }
@@ -3083,6 +3517,9 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
 
     RetryCondition retry;
     const std::string rule = CheckRules(*order, retry);
+    // Kein Zwang: Ein Bedarfsauftrag ohne Pflicht, der nicht erforscht ist, fällt weg
+    if(retry.kind == RetryCondition::Kind::Research && DropOptional(id, rule))
+        return;
     if(!rule.empty())
     {
         order->wait = WaitKind::Rule;
@@ -3166,6 +3603,10 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         order->wait = WaitKind::None;
         return;
     }
+    // Kein Zwang: Ein Bedarfsauftrag ohne Pflicht ohne Bauplatz fällt weg (kein Militärgebäude, kein Erneuerer für
+    // ihn)
+    if(DropOptional(id, "kein Bauplatz"))
+        return;
     const RetryCondition noPlace{RetryCondition::Kind::NoPlace, GetSituation()};
     const Recipe* noPlaceRecipe = FindRecipe(bld);
     const Source noPlaceSource = noPlaceRecipe && noPlaceRecipe->reach > 0 ? noPlaceRecipe->source : Source{};
@@ -3211,7 +3652,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     // No place for this way: the next way to the ware is tried, this one again when the situation changed
     if(order->forWare != GoodType::Nothing && !order->clearing
        && (order->cause == OrderCause::Shortage || order->cause == OrderCause::Input
-           || order->cause == OrderCause::Soldiers))
+           || order->cause == OrderCause::Soldiers || order->cause == OrderCause::Need))
     {
         failedWays_.push_back({order->forWare, bld, GetSituation()});
         // A military building for the way (needed like the order; it is for the way, the order goes)
@@ -3586,7 +4027,7 @@ std::string EconomyPlanner::ExplainWare(const GoodType good, const unsigned dept
     const WareStatus& status = GetWareStatus(good);
     std::ostringstream out;
     out << wareName(good) << ": frei " << num(status.free) << ", Prognose " << num(status.forecast);
-    const std::vector<WayCheck> ways = RankProducers(good, false, 0);
+    const std::vector<WayCheck> ways = RankProducers(good, 0);
     if(ways.empty())
         return out.str() + ", kein Erzeuger";
     if(ways.front().blocked)
@@ -3629,7 +4070,7 @@ std::vector<BuildingType> EconomyPlanner::GetChain(const GoodType good)
         if(helpers::contains(seen, current))
             continue;
         seen.push_back(current);
-        const std::vector<WayCheck> ways = RankProducers(current, false, 0);
+        const std::vector<WayCheck> ways = RankProducers(current, 0);
         if(ways.empty() || ways.front().blocked)
             continue;
         const Recipe& recipe = recipes[ways.front().recipe];
@@ -4337,7 +4778,7 @@ void EconomyPlanner::CollectTechsToward(const BuildingType bld, std::vector<civ:
 EconomyPlanner::NeedKey EconomyPlanner::MakeNeedKey(const OrderCause cause, const unsigned groupOrParent,
                                                     const std::vector<GoodType>& wares)
 {
-    if(cause == OrderCause::Shortage)
+    if(cause == OrderCause::Shortage || cause == OrderCause::Need)
         return NeedKey{cause, groupOrParent, GoodType::Nothing};
     const GoodType first = wares.empty() ? GoodType::Nothing : *std::min_element(wares.begin(), wares.end());
     return NeedKey{cause, cause == OrderCause::Input ? groupOrParent : 0u, first};
@@ -4369,8 +4810,9 @@ std::optional<EconomyPlanner::NeedKey> EconomyPlanner::GetOwnNeed(const Order& o
     switch(order.cause)
     {
         case OrderCause::Shortage:
+        case OrderCause::Need:
             if(order.group < groups_.size())
-                return MakeNeedKey(OrderCause::Shortage, order.group, {});
+                return MakeNeedKey(order.cause, order.group, {});
             return std::nullopt;
         case OrderCause::Soldiers:
             if(order.forWare == GoodType::Nothing)
@@ -4394,7 +4836,7 @@ std::vector<GoodType> EconomyPlanner::GetNeedWares(const NeedKey& key) const
     if(info != needs_.end() && !info->second.wares.empty())
         return info->second.wares;
     const auto& [cause, idx, good] = key;
-    if(cause == OrderCause::Shortage)
+    if(cause == OrderCause::Shortage || cause == OrderCause::Need)
         return idx < groups_.size() ? groups_[idx].wares : std::vector<GoodType>();
     if(cause == OrderCause::Input)
     {
@@ -4411,6 +4853,7 @@ std::string EconomyPlanner::DescribeNeed(const NeedKey& key) const
     switch(cause)
     {
         case OrderCause::Shortage: return "Mangel " + wareNames(GetNeedWares(key));
+        case OrderCause::Need: return "Bedarf " + wareNames(GetNeedWares(key));
         case OrderCause::Soldiers: return wareName(good) + " für Soldaten";
         case OrderCause::Input:
         {
@@ -4427,6 +4870,7 @@ std::string EconomyPlanner::DescribeMarkNeed(const NeedKey& markKey, const std::
     switch(cause)
     {
         case OrderCause::Shortage: return "Mangel " + wareNames(wares);
+        case OrderCause::Need: return "Bedarf " + wareNames(wares);
         case OrderCause::Soldiers: return wareName(good) + " für Soldaten";
         case OrderCause::Input: return wareNames(wares) + " für " + buildingName(static_cast<BuildingType>(idx));
         default: return wareName(good);
@@ -4437,9 +4881,11 @@ bool EconomyPlanner::HasDeadEndForShortage(const std::vector<GoodType>& groupWar
                                            const GoodType good) const
 {
     const WareGroup* group = FindGroup(groupWares);
-    return group
-           && FindDeadEnd(MakeNeedKey(OrderCause::Shortage, static_cast<unsigned>(group - groups_.data()), {}), bld,
-                          good);
+    if(!group)
+        return false;
+    const auto idx = static_cast<unsigned>(group - groups_.data());
+    return FindDeadEnd(MakeNeedKey(OrderCause::Shortage, idx, {}), bld, good)
+           || FindDeadEnd(MakeNeedKey(OrderCause::Need, idx, {}), bld, good);
 }
 
 const EconomyPlanner::DeadEnd* EconomyPlanner::FindDeadEnd(const NeedKey& markKey, const BuildingType bld,
@@ -4459,7 +4905,7 @@ bool EconomyPlanner::HasFreeWay(const NeedKey& markKey, const std::vector<GoodTy
     const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
     for(const GoodType good : wares)
     {
-        for(const WayCheck& way : RankProducers(good, false, 0))
+        for(const WayCheck& way : RankProducers(good, 0))
         {
             // Sortiert: nicht blockiert und „ein weiteres Gebäude möglich" zuerst
             if(way.blocked || !way.canAdd)
@@ -4574,7 +5020,7 @@ std::vector<EconomyPlanner::NeedKey> EconomyPlanner::GetShortageNeedsWith(const 
     std::vector<NeedKey> result;
     for(const auto& [key, info] : needs_)
     {
-        if(std::get<0>(key) != OrderCause::Shortage)
+        if(std::get<0>(key) != OrderCause::Shortage && std::get<0>(key) != OrderCause::Need)
             continue;
         if(std::any_of(wares.begin(), wares.end(),
                        [&](const GoodType good) { return helpers::contains(info.wares, good); }))
@@ -5279,7 +5725,7 @@ void EconomyPlanner::AnalyzeProgress()
         const Order* order = Find(id);
         if(!order || order->forWare == GoodType::Nothing || !GetOwnNeed(*order))
             continue;
-        const std::vector<WayCheck> ways = RankProducers(order->forWare, false, 0);
+        const std::vector<WayCheck> ways = RankProducers(order->forWare, 0);
         const auto own = std::find_if(ways.begin(), ways.end(), [&](const WayCheck& way) {
             return civAI_.GetGraph().GetRecipes()[way.recipe].building == order->building;
         });
@@ -5840,7 +6286,38 @@ std::string EconomyPlanner::GetReport() const
             out << "; bewertet " << num(status.evaluated);
         out << ");";
     };
-    out << "  Mangel:";
+    // Bedarf (Nutzer, 2026-12-14): verbraucht oder verplant, nicht herstellbar
+    out << "  Bedarf:";
+    for(unsigned i = 0; i < needPerMinute_.size(); ++i)
+    {
+        if(needPerMinute_[i] <= 0)
+            continue;
+        unsigned numOrders = 0;
+        bool mandatory = false;
+        for(const Order& order : orders_)
+        {
+            if(order.cause == OrderCause::Need && order.group == i)
+            {
+                ++numOrders;
+                mandatory |= order.mandatory;
+            }
+        }
+        out << " " << wareNames(groups_[i].wares) << " (" << num(needPerMinute_[i]) << "/min, nicht herstellbar, "
+            << numOrders << " Aufträge" << (mandatory ? ", einer Pflicht" : "") << ");";
+    }
+    if(!needNotes_.empty())
+    {
+        out << "\n  Bedarf ohne eigenen Auftrag:";
+        for(const auto& [group, note] : needNotes_)
+            out << " " << wareNames(groups_[group].wares) << " (" << note << ");";
+    }
+    if(!droppedNotes_.empty())
+    {
+        out << "\n  Ohne Zwang weggefallen:";
+        for(const std::string& note : droppedNotes_)
+            out << " " << note << ";";
+    }
+    out << "\n  Mangel (Verbrauch und Produktion, expandierend):";
     for(const WareGroup& group : groups_)
     {
         if(group.demanded && group.status.state == SupplyState::Shortage)
@@ -6021,8 +6498,11 @@ std::string EconomyPlanner::GetReport() const
             if(order->near.isValid())
                 out << ", Ziel " << pointName(order->near);
         }
-        if(order->cause == OrderCause::Shortage && groups_[order->group].wares.size() > 1u)
+        if((order->cause == OrderCause::Shortage || order->cause == OrderCause::Need)
+           && groups_[order->group].wares.size() > 1u)
             out << " (Gruppe " << wareNames(groups_[order->group].wares) << ")";
+        if(order->mandatory && order->state != OrderState::Placed)
+            out << ", Pflicht";
         if(order->clearing)
             out << ", rodend";
         if(order->besideRenewer)

@@ -113,8 +113,10 @@ struct WareGroup
     WareStatus status;
 };
 
-/// Needed: there is a measured problem and the building is its solution. Expanding: there is no problem, the building
-/// makes the economy bigger (only buildings of the list of ai.lua, and harvesters of deposits)
+/// Needed (benötigt): Der Auftrag löst einen Bedarf (DESIGN.md, „Bedarf"): Etwas wird verbraucht oder verplant und ist
+/// nicht herstellbar. Er hat Vorrechte (vorn in der Liste, hält Material fest, keine Höchstzahl je Gebäudetyp nach
+/// Fläche, auch bei vollem Lager). Expanding (expandierend): Alle anderen Aufträge (Mangel und Überschuss aus Verbrauch
+/// und Produktion, Vorkommen, mehr Land ...). Sie haben keine Vorrechte; jedes Gebäude darf expandierend sein
 enum class OrderKind : uint8_t
 {
     Needed,
@@ -124,17 +126,18 @@ enum class OrderKind : uint8_t
 /// Why an order exists. It is removed when its cause is gone (not placed yet, no building of it placed)
 enum class OrderCause : uint8_t
 {
-    /// Needed: makes a ware of a group in shortage (Order::group). May use a surplus (Order::usesWare)
+    /// Expandierend: makes a ware of a group in shortage (Order::group). May use a surplus (Order::usesWare)
     Shortage,
-    /// Needed: makes an input the order above (Order::parent) lacks
+    /// Expandierend: makes an input the order above (Order::parent) lacks
     Input,
-    /// Needed: a ware the warehouses need to recruit the soldiers that are missing
+    /// Expandierend: a ware the warehouses need to recruit the soldiers that are missing
     Soldiers,
-    /// Needed: a warehouse which creates helpers (none free)
+    /// Expandierend: a warehouse which creates helpers (none free)
     Helpers,
-    /// Needed: a warehouse, the storage is full
+    /// Benötigt (Bedarf an Lagerplatz, Nutzer 2026-12-14): a warehouse, the storage is full
     Storage,
-    /// Needed: renews the source around a harvester for good (Order::near), e.g. a forester
+    /// Benötigt (Bedarf an Vorkommen): renews the source around a harvester for good (Order::near), e.g. a forester.
+    /// Für einen expandierenden Auftrag expandierend
     Renewal,
     /// Needed or expanding (like the order it is for): a military building for more land (Schritt 3). For an order
     /// without a place, for a source only outside the territory, or (expanding) for the region the scarcest wares come
@@ -143,7 +146,10 @@ enum class OrderCause : uint8_t
     /// Expanding: makes a ware in normal state
     Expansion,
     /// Expanding: harvests deposits on the map (trees, stone piles, map objects of lua), independent of the stock
-    Deposits
+    Deposits,
+    /// Benötigt: Bedarf der Gruppe (Order::group): Ihre Waren werden verbraucht oder verplant, und keine ist
+    /// herstellbar (DESIGN.md, „Bedarf"). Der erste Auftrag eines Bedarfs ist Pflicht (Order::mandatory)
+    Need
 };
 
 enum class OrderState : uint8_t
@@ -292,6 +298,11 @@ struct Order
     /// Eingänge, keine Werkzeuge und Gehilfen) und zählt für keinen anderen Bedarf als Lösung. Seine Anfragen bleiben
     /// (sein Bedarf an Baumaterial bestellt dessen Erzeuger)
     bool deadEnd = false;
+    /// Bedarf (OrderCause::Need): der Pflichtauftrag. Es gibt noch keinen Erzeuger der Gruppe (Gebäude, Baustelle,
+    /// platzierter Auftrag), und er ist der erste Auftrag des Bedarfs. Für ihn tut die KI alles Nötige (Forschung,
+    /// Militärgebäude für Land oder Vorkommen, Erneuerer). Die weiteren Aufträge des Bedarfs kommen ohne Zwang: Können
+    /// sie jetzt nicht gebaut werden (nicht erforscht, kein Bauplatz, kein Weg zu einem Eingang), fallen sie weg
+    bool mandatory = false;
 };
 
 /// Plans the production buildings of the civilization mode with a priority list (see DESIGN.md, "Neufassung der
@@ -378,6 +389,10 @@ public:
     bool IsClearingWoodcutter(MapPoint pt) const;
     /// The planner decides about this building type (the old AI does not build it)
     bool IsManaged(BuildingType bld) const { return managed_[bld]; }
+    /// Reserve an Soldaten (Nutzer, 2026-12-14): Sie zählt beim Bedarf als verplant, zusätzlich zu den freien Plätzen
+    /// der Militärgebäude, Militärbaustellen und Militäraufträge
+    static constexpr unsigned SOLDIER_RESERVE = 16;
+
     /// Most buildings of one type for expanding orders: base + perArea * areas (ai.lua, rttr:SetAIBuildingLimit). The
     /// land is counted in whole areas of areaSize nodes
     unsigned GetBuildingLimit() const;
@@ -404,6 +419,12 @@ public:
     /// einen Erzeuger frei, oder sie sind die fehlende Voraussetzung dafür), der dringendste Bedarf zuerst. Nur
     /// Technologien, die der Spieler jetzt erforschen kann. Leer: kein Forschungsbedarf
     std::vector<civ::TechIdx> GetResearchWanted() const;
+    /// Bedarf der Gruppe mit genau diesen Waren in diesem Schritt, Waren je Minute (0: kein Bedarf, auch wenn es die
+    /// Gruppe nicht gibt)
+    double GetNeedPerMinute(std::vector<GoodType> wares) const;
+    /// Herstellbar (Nutzer, 2026-12-14): Ein fertiges Gebäude, das die Ware herstellen kann, arbeitet oder ist nur von
+    /// der Gesamtverteilung bzw. vom Spieler angehalten. Ein Nebenprodukt, wenn sein Gebäude so Waren herstellen kann
+    bool IsProducible(GoodType good) const { return producible_[good]; }
     /// Sackgassen-Vermerke: wie viele es gibt, und ob der Weg (Gebäude, Ware) für einen Mangel der Gruppe einen hat
     unsigned GetNumDeadEnds() const { return static_cast<unsigned>(deadEnds_.size()); }
     bool HasDeadEndForShortage(const std::vector<GoodType>& groupWares, BuildingType bld, GoodType good) const;
@@ -615,6 +636,31 @@ private:
     void UpdateWorkingBuildings();
     void UpdatePlacedOrders();
 
+    // Bedarf (DESIGN.md, „Bedarf", Nutzer 2026-12-14)
+    /// Herstellbar je Ware in diesem Schritt (aus der Diagnose der Gebäude)
+    void UpdateProducible();
+    /// Eine Ware der Gruppe ist herstellbar
+    bool IsGroupProducible(const std::vector<GoodType>& wares) const;
+    /// Bedarf je Gruppe: verbraucht oder verplant (Waren je Minute) und nicht herstellbar. Der Lagerbestand zählt nicht
+    void ComputeNeeds();
+    /// Soldaten, die verplant sind: freie Plätze der Militärgebäude, der Militärbaustellen und der Militäraufträge der
+    /// Liste, dazu SOLDIER_RESERVE
+    unsigned GetSoldiersWanted() const;
+    /// Bedarfsaufträge für jede Gruppe mit Bedarf (die kleinsten Gruppen zuerst)
+    void ResolveNeeds();
+    /// Es gibt einen Erzeuger einer Ware der Gruppe: ein Gebäude (außer erschöpften), eine Baustelle, eine bestellte
+    /// Baustelle. Dann ist kein Auftrag des Bedarfs mehr Pflicht
+    bool NeedHasProducer(unsigned group);
+    /// Der erste nicht platzierte Auftrag des Bedarfs wird Pflichtauftrag, solange es keinen Erzeuger gibt
+    void UpdateMandatory(unsigned group);
+    /// Ein Bedarfsauftrag, der nicht Pflicht ist und jetzt nicht gebaut werden kann, fällt weg (kein Zwang). Der Bedarf
+    /// bekommt bis zur nächsten Änderung der Lage (Land, Forschung) keine weiteren Aufträge. True: entfernt
+    bool DropOptional(unsigned id, const std::string& why);
+    /// Für Bedarfsaufträge: Ein Eingang fehlt nur, wenn er weder reicht noch herstellbar ist (ein herstellbarer Eingang
+    /// kommt; wie viel, regeln Verbrauch und Produktion)
+    bool NeedInputSuffices(const RecipeInput& input, const Recipe& recipe, GoodType given = GoodType::Nothing) const;
+    bool NeedInputsSuffice(const Recipe& recipe, GoodType given = GoodType::Nothing) const;
+
     // Creating orders
     void CreateOrders();
     /// The cause of the order still holds (it is removed otherwise)
@@ -757,9 +803,8 @@ private:
 
     // Ways and buildings
     /// Producers of the ware usable as a way, the best first: not blocked, better tool, fewest new buildings, uses a
-    /// surplus, highest measured output per building, lowest construction costs. onlyExpanding: only buildings of
-    /// ai.lua
-    std::vector<WayCheck> RankProducers(GoodType good, bool onlyExpanding, unsigned depth);
+    /// surplus, highest measured output per building, lowest construction costs
+    std::vector<WayCheck> RankProducers(GoodType good, unsigned depth);
     /// `given`: input that is there anyway (the surplus a consumer is ordered for)
     WayCheck CheckWay(unsigned recipeIdx, GoodType good, unsigned depth, GoodType given = GoodType::Nothing);
     /// The ware of the list which is best to make now (any of them would do). Nothing if none can be made. Mit Bedarf:
@@ -961,6 +1006,15 @@ private:
     /// Inputs kept for an order higher in the list that cannot be built without them (ware -> order). Orders further
     /// down using one of them are not built in this step
     std::map<GoodType, unsigned> keptInputs_;
+    /// Bedarf: herstellbar je Ware, Bedarf je Gruppe (Waren je Minute, 0: keiner) und je Gruppe die Lage, in der ein
+    /// Auftrag ohne Pflicht wegfiel (bis zur nächsten Änderung keine weiteren Aufträge für den Bedarf)
+    helpers::EnumArray<bool, GoodType> producible_{};
+    std::vector<double> needPerMinute_;
+    std::map<unsigned, Situation> needCaps_;
+    /// Bedarfsaufträge, die in diesem Schritt ohne Zwang wegfielen, mit Grund (für den Bericht)
+    std::vector<std::string> droppedNotes_;
+    /// Bedarfe (nach Gruppe) ohne Auftrag in diesem Schritt: warum (für den Bericht)
+    std::map<unsigned, std::string> needNotes_;
 
     /// Construction material in the current step: free in the warehouses, minus what the orders processed so far took
     /// (placed or kept for needed orders waiting for material)

@@ -282,55 +282,19 @@ bool loadLua(const std::string& content, WorldDescription& desc)
 }
 } // namespace
 
-BOOST_AUTO_TEST_CASE(ExpandingBuildingsFromLua)
+BOOST_AUTO_TEST_CASE(ExpandingBuildingsListIsRemoved)
 {
-    const std::string workshop = R"(
-rttr:AddWare{ name = "Loam", look = "Stones", transport = "Stones" }
-rttr:AddWorkshop{ name = "Pit", size = "small", cost = { Boards = 2 }, look = "Quarry",
-    worker = { look = "Stonemason" }, outputs = { "Loam" }, workTime = 100 }
-)";
+    // Die Expansionsliste ist entfallen (Nutzer, 2026-12-14): Jedes Gebäude darf expandierend sein. Ein alter Aufruf
+    // ist ein Ladefehler
     WorldDescription desc;
-    BOOST_TEST_REQUIRE(loadLua(workshop + R"(rttr:SetAIExpandingBuildings{ "Woodcutter", "Pit", "Barracks" })", desc));
-    BOOST_TEST((desc.aiExpandingBuildings == std::vector<std::string>{"Woodcutter", "Pit", "Barracks"}));
-    const civ::TechTree techTree(desc);
-    BOOST_TEST(techTree.IsAIExpanding(BuildingType::Woodcutter));
-    BOOST_TEST(techTree.IsAIExpanding(BuildingType::Custom0));
-    BOOST_TEST(techTree.IsAIExpanding(BuildingType::Barracks));
-    BOOST_TEST(!techTree.IsAIExpanding(BuildingType::Forester));
-    BOOST_TEST(!techTree.IsAIExpanding(BuildingType::Well));
-
-    for(const std::string& invalid :
-        {std::string(R"(rttr:SetAIExpandingBuildings{ "Woodcutter", "Woodcutter" })"),
-         std::string(R"(rttr:SetAIExpandingBuildings{ "Woodcutter", 3 })"),
-         std::string(R"(rttr:SetAIExpandingBuildings{ Woodcutter = true })"),
-         std::string(R"(rttr:SetAIExpandingBuildings{ })"), std::string(R"(rttr:SetAIExpandingBuildings{ "Woodcutter" }
-rttr:SetAIExpandingBuildings{ "Quarry" })")})
-    {
-        WorldDescription invalidDesc;
-        BOOST_TEST_INFO(invalid);
-        BOOST_TEST(!loadLua(workshop + invalid, invalidDesc));
-    }
-    WorldDescription unknownDesc;
-    BOOST_TEST_REQUIRE(loadLua(workshop + R"(rttr:SetAIExpandingBuildings{ "Woodcuter" })", unknownDesc));
-    BOOST_CHECK_THROW(civ::TechTree{unknownDesc}, GameDataError);
+    BOOST_TEST(!loadLua(R"(rttr:SetAIExpandingBuildings{ "Woodcutter" })", desc));
 }
 
 BOOST_AUTO_TEST_CASE(ExpandingBuildingsOfTheGameData)
 {
     const civ::TechTree techTree = civ::loadDefaultTechTree();
-    for(const BuildingType bld :
-        {BuildingType::Woodcutter, BuildingType::Quarry, BuildingType::Sawmill, BuildingType::Armory,
-         BuildingType::Mint, BuildingType::Barracks, BuildingType::Storehouse, BuildingType::HarborBuilding})
-        BOOST_TEST(techTree.IsAIExpanding(bld));
-    for(const BuildingType bld :
-        {BuildingType::Farm, BuildingType::PigFarm, BuildingType::Bakery, BuildingType::Ironsmelter})
-        BOOST_TEST(techTree.IsAIExpanding(bld));
-    for(const BuildingType bld : {BuildingType::Forester, BuildingType::Well, BuildingType::Shipyard,
-                                  BuildingType::Catapult, BuildingType::Mill})
-        BOOST_TEST(!techTree.IsAIExpanding(bld));
     const auto copperworks = techTree.GetContent().FindBuilding("Copperworks");
     BOOST_TEST_REQUIRE(copperworks.has_value());
-    BOOST_TEST(techTree.IsAIExpanding(*copperworks));
     // Basic economy of the user (2026-11-18): the woodcutter first, the coal mine second
     BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Woodcutter) == 1u);
     BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::CoalMine) == 2u);

@@ -1104,6 +1104,7 @@ Ausprobieren. Schwelle `S = max(8, 10 × Verbrauch/min)` (8 ist der Mindestbesta
 - **Überschuss:** Bilanz ≥ 0 und Bestand > S. Folge: benötigter Auftrag für Verbraucher. Liegengebliebene Waren
   belegen Lager und haben Arbeit gekostet; die Verarbeitung ist dann der Engpass.
 - **Normal:** Bilanz ≥ 0 und Bestand ≤ S. Folge: expandierender Auftrag, nur für Gebäude der Expansionsliste.
+  (Die Expansionsliste ist seit 2026-12-14 entfallen, siehe „Bedarf (Stand 2026-12-14)“.)
 
 **Reicht ein Eingang für einen weiteren Verbraucher?**
 - Bilanz > 0: ja, der Bestand ist egal.
@@ -1219,7 +1220,9 @@ Statistik läuft in allen Spielen mit, nicht nur im Zivilisationsmodus.
   (Produkte und Nebenprodukte) und was sie als Eingang genommen haben, je Minute (`GetProducedBy`, `GetUsedBy`).
 - Freie Gehilfen und Arbeiter liefert die Momentaufnahme.
 - **Expansionsliste:** `data/RTTR/gamedata/civ/ai.lua` mit `rttr:SetAIExpandingBuildings{ ... }` (Liste von
-  Gebäudenamen, auch Werkstätten aus Lua), abfragbar mit `civ::TechTree::IsAIExpanding`.
+  Gebäudenamen, auch Werkstätten aus Lua), abfragbar mit `civ::TechTree::IsAIExpanding`. **Entfallen am 2026-12-14**
+  (Nutzer): Jedes Gebäude darf expandierend sein. `rttr:SetAIExpandingBuildings` ist seitdem ein Ladefehler,
+  `IsAIExpanding` gibt es nicht mehr.
 - **Momentaufnahme** (`takeEconomySnapshot`): offene Nachfrage (angefragt, aber noch nicht geschickt). Sie umfasst:
   - Baustellen,
   - Eingänge der Gebäude, bei „eins von“ als ein Eintrag,
@@ -1271,7 +1274,9 @@ Prognose, auch bei Werkzeugherstellern.
 - In `data/RTTR/gamedata/civ/ai.lua`: Expansionsliste, Grundwirtschaft, Startvorräte ohne Überschuss, Höchstzahl je
   Gebäudetyp, Lager voll.
 
-**Benötigt und expandierend** hängen allein vom Anlass ab, nie vom Gebäudetyp:
+**Benötigt und expandierend** hängen allein vom Anlass ab, nie vom Gebäudetyp (die folgende Aufzählung ist der Stand
+vor 2026-12-14; seitdem gilt „Bedarf (Stand 2026-12-14)“: Benötigt sind nur Bedarf, Lager und Erneuerung, alle anderen
+Anlässe sind expandierend):
 - **Benötigt:** Es gibt ein gemessenes Problem, und das Gebäude ist seine Lösung. Jedes Gebäude kann benötigt sein.
   Jeder Auftrag nennt seinen Anlass (`OrderCause`, im Log nach „benötigt:“):
   - Mangel einer Warengruppe (Prognose unter 0): Erzeuger, auch als Verbraucher eines Überschusses, wenn dessen
@@ -1986,6 +1991,86 @@ Dann gilt die normale Reihenfolge wieder (besseres Werkzeug zuerst): Die nicht p
 Aussicht, K Vermerke" mit den Zeilen „unlösbar: Mangel X: Kette", „neuer Vermerk: Bedarf: Gebäude (Ware) – Kette" und je
 Vermerk „Bedarf: Gebäude (Ware), seit GF … – Kette". In der Liste steht bei einem Auftrag, der nicht vorankommt, „[kommt
 nicht voran]". Beispiel: „Mangel Wood: Woodcutter (Wood) – Woodcutter ← Forester ← kein Shovel hergestellt".
+
+### Bedarf (Stand 2026-12-14)
+
+Konzept: `claude/konzept-2026-12-14-bedarf.md` (Projektdokument), vom Nutzer am 14.12. mit „Schreib den Code.“
+freigegeben. Die Zielebene (T43) ist verworfen: Es gibt keine Ziele, nur Aufträge.
+
+**Begriffe.**
+- **Bedarf:** Eine Warengruppe hat Bedarf, wenn sie verbraucht oder verplant wird und nicht herstellbar ist. Der
+  Lagerbestand zählt nicht. Beispiel: 200 Bretter im Lager, eine Baustelle braucht Bretter, kein Sawmill steht → Bedarf
+  an Brettern, ein benötigtes Sawmill.
+- **Herstellbar:** Ein fertiges Gebäude des Planers, das die Ware herstellt, hat eine dieser Diagnosen: arbeitet,
+  angehalten (vom Spieler oder von der Gesamtverteilung), Werkzeugplatz leer, schlechtes Werkzeug, Vorkommen weit,
+  wenige Felder, Fahne voll. Ein Nebenprodukt ist herstellbar, wenn sein Gebäude so herstellbar ist und seine
+  Technologie erforscht ist (`ProducesWare`). „Fahne voll“ und „wenige Felder“ zählen als herstellbar (Entscheidung von
+  Claude: Das Gebäude stellt her, nur langsamer). Nicht herstellbar: keine Straße, kein Arbeiter, Arbeiter unterwegs,
+  kein Werkzeug (Grundgeschwindigkeit 0), Eingang fehlt, erschöpft.
+- **Hergestellt** (Nutzer): Eine Ware gilt als hergestellt, wenn das Gebäude sie an seine Fahne legt (wie die
+  Statistik zählt). Der Bedarf fragt nicht „hergestellt“, sondern „herstellbar“.
+
+**Quellen des Bedarfs** (`EconomyPlanner::ComputeNeeds`, je Planungsschritt nach der Prognose), je Minute über die
+Bilanzlänge (`BALANCE_MINUTES`):
+- offene Baukosten der Baustellen, Warenkosten der laufenden Forschung, verplante Baukosten der Aufträge und der
+  bestellten Baustellen (Baukosten zählen voll, nicht mit `BUILDING_MATERIAL_FACTOR`);
+- Verbrauch der Gebäude, Baustellen, bestellten Baustellen und Aufträge je Eingangsplatz (Gruppe des Platzes).
+  Arbeitende Gebäude, Baustellen und Aufträge mit `UsedPerBuilding`, wartende Gebäude (keine Straße, kein Arbeiter,
+  Arbeiter unterwegs, kein Werkzeug, Eingang fehlt) nach Arbeitszeit. Angehaltene, erschöpfte Gebäude und Gebäude mit
+  voller Fahne zählen nicht. Ein Eingang, den das Gebäude selbst herstellt (Selbstversorger, z. B. CornFarm und
+  CornSeed), zählt nicht;
+- Soldaten: freie Plätze der Militärgebäude (`openSoldiers`) + Militärbaustellen + bestellte Militärbaustellen +
+  geplante Militäraufträge (je mit ihrer Soldatenzahl) + Reserve `SOLDIER_RESERVE` = 16, je Soldat 1 Ware jeder
+  Rekrutierungsware (Bier, Schwert, Schild);
+- Werkzeuge zum Rekrutieren: nur für Berufe, die ohne ihr Werkzeug nicht rekrutiert werden (mit Werkzeugreform:
+  Bauarbeiter/Hammer, Planierer/Schaufel, Geologe/Hammer, Späher/Bogen), je fehlender Person (`jobsWanted`, beim
+  Bauarbeiter auch je Auftrag, der an der Regel „kein Bauarbeiter“ wartet).
+
+**Kein Bedarf:** Werkzeugplätze und Werkzeugvorrat (die Gebäude arbeiten ohne Werkzeug), Wissensmedien, Münzen und
+Rüstungen (Nutzer, F-103), Gehilfen (Lager stellen sie her).
+
+**Menge und Anzahl.** Je Bedarfsgruppe so viele Aufträge, wie die Menge je Minute verlangt: ⌈Rest ÷ Leistung je
+Gebäude⌉. Erzeuger, die es schon gibt (fertige Gebäude, Baustellen, bestellte Baustellen), zählen mit ihrer Leistung ab
+(je Gebäude das Größere aus Leistung nach Arbeitszeit und gemessener Leistung). Es gelten weiter die Grenze der
+Bauarbeiter und `MAX_ORDERS_PER_TYPE` = 5.
+
+**Pflicht und kein Zwang** (Nutzer: „so viele wie der Bedarf verlangt, aber kein Zwang“).
+- Der erste nicht platzierte Bedarfsauftrag einer Gruppe (kleinste Nummer) ist Pflicht (`Order::mandatory`), solange
+  es keinen Erzeuger gibt (`NeedHasProducer`: nicht erschöpfte Gebäude, Baustellen, bestellte Baustellen, platzierte
+  Bedarfsaufträge). Er bekommt wie bisher Militärgebäude, Forschung und Lösungsaufträge.
+- Weitere Bedarfsaufträge kommen nur, wenn sie jetzt gebaut werden können. Sie fallen weg (`DropOptional`, im Bericht
+  „Ohne Zwang weggefallen“) bei: nicht erforscht, kein Bauplatz, kein Weg zu einem Eingang. Für sie gibt es kein
+  Militärgebäude und keine Forschung. Bis sich Land oder Forschung ändern, kommt kein weiterer dazu (`needCaps_`).
+- Lager voll (Nutzer, F-104) und Erneuerung (Förster) bleiben benötigte Pflichtaufträge.
+
+**Ende des Bedarfs (Antwort A).** Ein Bedarfsauftrag gilt nur, solange seine Gruppe Bedarf hat. Wird die Ware
+herstellbar, fallen die nicht platzierten Bedarfsaufträge weg; platzierte (Baustellen) bleiben und werden fertig gebaut.
+Danach entscheidet die alte Logik nach Verbrauch und Produktion (expandierend).
+
+**Benötigt und expandierend.**
+- Benötigt: Bedarf, Lager voll, Erneuerung; ein Militärauftrag hat die Art des Auftrags, für den er ist.
+- Expandierend: alle anderen Anlässe (Mangel, Eingang, Soldaten, Gehilfen, Expansion, nach Vorkommen). Ihre
+  Lösungsaufträge sind expandierend, außer Bedarf. Die Höchstzahl je Gebäudetyp nach Fläche gilt für sie.
+- Ein expandierender Auftrag kann Bedarf erzeugen (Nutzer): Er verplant Baukosten und Eingänge. Ist ein Eingang nicht
+  herstellbar, legt `ProcessOrder` sofort einen Bedarfsauftrag für ihn an (Kind des Auftrags).
+- Für die Eingänge eines Bedarfsauftrags fehlt ein Eingang nur, wenn er weder reicht noch herstellbar ist
+  (`NeedInputSuffices`): Wie viel kommt, regeln Verbrauch und Produktion.
+
+**Spielregel Baumaterial** (nur im Zivilisationsmodus, `GamePlayer::MayTakeFromWarehouses`): Ein Verbrauchergebäude
+(`nobUsual`) bekommt eine Ware, die auch Baumaterial ist, aus den Lagerhäusern nur, wenn danach für jeden
+Baukosten-Eintrag mit dieser Ware (über alle Gebäude, `Content::GetCostEntriesWith`) noch mindestens 1 passende Ware in
+allen Lagerhäusern zusammen liegt. Baustellen bekommen auch das letzte Stück. Beispiel: 1 Stein im Lager, eine Pottery
+verbraucht Steine → sie bekommt ihn nicht; 2 Steine → sie bekommt einen.
+
+**Bericht.** „Bedarf:“ je Gruppe (Menge je Minute, Zahl der Aufträge, ob einer Pflicht ist), „Bedarf ohne eigenen
+Auftrag“, „Ohne Zwang weggefallen“, „Mangel (Verbrauch und Produktion, expandierend)“; in der Liste „Pflicht“.
+
+**Tests** (`EconomyPlannerSuite`): `NeedOrdersTheChainFromTheBottom`, `EnoughStockIsNoShortageButANeed`,
+`ProducibleWareHasNoNeed`, `StoppedBuildingsCountWithTheirFullWork`, `SoldiersAreAWare`, `SoldierReserveIsANeed`,
+`SlowBuildingDoesNotWaitForItsTool` (Werkzeug kein Bedarf), `RecruitmentToolIsANeed`,
+`OnlyTheFirstNeedOrderIsMandatory`, `ExpandingSiteCountsForTheNeed`, `NeedEndsOnceProducible`,
+`ExpandingOrderCreatesANeed`, `OldCausesAreExpanding`, `EveryBuildingMayExpand`; Spielregel:
+`CivBuildingCostsSuite/ConsumerLeavesTheLastBuildingMaterial`; Ladefehler: `CivAISuite/ExpandingBuildingsListIsRemoved`.
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 

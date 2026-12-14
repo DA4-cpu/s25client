@@ -375,6 +375,10 @@ public:
 
     /// Construction costs of the building (in the order the builder uses them). Original costs unless set in lua
     const BuildingCosts& GetBuildingCost(BuildingType bld) const { return costs_[bld]; }
+    /// Baukosten-Einträge aller Gebäude, zu denen die Ware passt (über ihren Namen oder einen Tag): je Eintrag seine
+    /// Waren (sortiert), jeder Eintrag einmal. Für die Spielregel „1 Ware je Baukosten-Eintrag bleibt im Lager"
+    /// (GamePlayer::OrderWare). Leer: Die Ware ist kein Baumaterial
+    const std::vector<std::vector<GoodType>>& GetCostEntriesWith(GoodType good) const;
 
     /// Tool reform: True if tools are used in the buildings (tool materials are defined). Then workers of buildings
     /// are recruited without tools, the buildings order their tools, the tools wear out and set the work speed
@@ -508,6 +512,8 @@ private:
     helpers::EnumArray<BuildingTools, BuildingType> buildingTools_;
     helpers::EnumArray<uint16_t, BuildingType> outputRatios_;
     helpers::EnumArray<BuildingCosts, BuildingType> costs_;
+    /// Je Ware die Baukosten-Einträge mit ihr (GetCostEntriesWith), beim ersten Aufruf aus costs_ bestimmt
+    mutable std::optional<helpers::EnumArray<std::vector<std::vector<GoodType>>, GoodType>> costEntriesWith_;
     bool fromLua_ = false;
     unsigned toolReorderPercent_ = 10;
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};

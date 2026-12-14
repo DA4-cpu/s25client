@@ -245,7 +245,8 @@ BOOST_FIXTURE_TEST_CASE(BuildingChoosesByTheValues, OutputChoiceFixture)
     placeConnectedBuilding(POTTERY);
     setValue(JUG, 1000);
     setValue(POT, 0);
-    hq().AddToInventory(GoodCounts::make(GoodType::Stones, 4), true);
+    // 1 Stein mehr: Der letzte bleibt für Baustellen im Lager (Baumaterial, Spielregel)
+    hq().AddToInventory(GoodCounts::make(GoodType::Stones, 5), true);
     // Highest value 100 %, lowest 0 %
     RTTR_EXEC_TILL(8000, countInHQ(JUG) == 4u);
     BOOST_TEST(countInHQ(POT) == 0u);
@@ -272,7 +273,8 @@ BOOST_FIXTURE_TEST_CASE(OrdersFirst, OutputChoiceFixture)
     postbox.Clear();
     this->ChangeWareOrders(POT, 2);
     BOOST_TEST(distribution().GetOrders(POT) == 2u);
-    hq().AddToInventory(GoodCounts::make(GoodType::Stones, 4), true);
+    // 1 Stein mehr: Der letzte bleibt für Baustellen im Lager (Baumaterial, Spielregel)
+    hq().AddToInventory(GoodCounts::make(GoodType::Stones, 5), true);
     RTTR_EXEC_TILL(8000, countInHQ(POT) == 2u);
     BOOST_TEST(distribution().GetOrders(POT) == 0u);
     BOOST_TEST_REQUIRE(postbox.GetNumMsgs() == 1u);
@@ -482,8 +484,10 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsToolWorkshop, BiggerCivWorldFixture)
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);
     addStartResources();
-    // Its input in stock (it cannot be made here)
-    world.GetPlayer(curPlayer).GetHQ()->AddToInventory(GoodCounts::make(GoodType::Coal, 30), true);
+    // Sein Eingang liegt im Lager (er kann hier nicht hergestellt werden). Genug auch für den Iron smelter: Die Reserve
+    // der Soldaten ist ein Bedarf (Nutzer, 2026-12-14), die Schwerter brauchen Eisen, der Iron smelter verbraucht auch
+    // Kohle
+    world.GetPlayer(curPlayer).GetHQ()->AddToInventory(GoodCounts::make(GoodType::Coal, 100), true);
     world.InitAfterLoad();
     const BuildingRegister& buildings = world.GetPlayer(curPlayer).GetBuildingRegister();
     const auto hasCopperworks = [&buildings]() {

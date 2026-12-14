@@ -71,14 +71,6 @@ TechTree::TechTree(const WorldDescription& desc)
         for(const auto type : helpers::enumRange<KnowledgeType>())
             buildingKnowledge_[*bld][type] = entry.second[static_cast<unsigned>(type)];
     }
-    std::fill(aiExpanding_.begin(), aiExpanding_.end(), false);
-    for(const std::string& name : desc.aiExpandingBuildings)
-    {
-        const auto bld = content_->FindBuilding(name, true);
-        if(!bld)
-            throw GameDataError("Expanding building of the AI is an invalid building '" + name + "'");
-        aiExpanding_[*bld] = true;
-    }
     std::fill(aiBasicLevel_.begin(), aiBasicLevel_.end(), 0u);
     for(unsigned level = 0; level < desc.aiBasicEconomy.size(); ++level)
     {

@@ -397,6 +397,12 @@ public:
     static BuildOrders GetStandardBuildOrder();
 
 private:
+    /// Spielregel des Zivilisationsmodus (Nutzer, 2026-12-12 und 2026-12-14): Ein Gebäude, das die Ware als Eingang
+    /// verbraucht, bekommt Baumaterial aus den Lagerhäusern nur, wenn danach für jeden Baukosten-Eintrag mit dieser
+    /// Ware noch mindestens 1 passende Ware in allen Lagerhäusern zusammen liegt. Baustellen und alle anderen Ziele
+    /// bekommen die Ware immer
+    bool MayTakeFromWarehouses(GoodType ware, const noBaseBuilding& goal) const;
+
     /// Access to the world
     GameWorld& world;
     /// List of all buildings

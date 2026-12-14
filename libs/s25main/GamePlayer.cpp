@@ -1021,10 +1021,31 @@ void GamePlayer::FindWarehouseForAllJobs(const Job job)
     }
 }
 
+bool GamePlayer::MayTakeFromWarehouses(const GoodType ware, const noBaseBuilding& goal) const
+{
+    if(!civ::isEnabled(world) || !dynamic_cast<const nobUsual*>(&goal))
+        return true;
+    // Je Baukosten-Eintrag mit der Ware (z. B. BasicBuildingMaterial, Rope): alle passenden Waren in allen
+    // Lagerhäusern zusammen. Nach dem Herausgeben muss noch 1 übrig sein, also vorher mindestens 2
+    for(const std::vector<GoodType>& entry : civ::getActiveContent().GetCostEntriesWith(ware))
+    {
+        unsigned inWarehouses = 0;
+        for(const nobBaseWarehouse* wh : buildings.GetStorehouses())
+        {
+            for(const GoodType good : entry)
+                inWarehouses += wh->GetNumRealWares(good);
+        }
+        if(inWarehouses < 2)
+            return false;
+    }
+    return true;
+}
+
 Ware* GamePlayer::OrderWare(const GoodType ware, noBaseBuilding& goal)
 {
-    /// Gibt es ein Lagerhaus mit dieser Ware?
-    nobBaseWarehouse* wh = FindWarehouse(goal, FW::HasMinWares(ware, 1), false, true);
+    /// Gibt es ein Lagerhaus mit dieser Ware? Baumaterial nur, solange 1 Stück je Baukosten-Eintrag übrig bleibt
+    nobBaseWarehouse* wh =
+      MayTakeFromWarehouses(ware, goal) ? FindWarehouse(goal, FW::HasMinWares(ware, 1), false, true) : nullptr;
 
     if(wh)
     {

@@ -19,6 +19,7 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "factories/AIFactory.h"
+#include "factories/BuildingFactory.h"
 #include "files.h"
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
@@ -280,6 +281,54 @@ BOOST_FIXTURE_TEST_CASE(AIKnowsTheMaterial, CostFixture)
     const auto free = construction.GetFreeConstructionMaterial();
     BOOST_TEST(free[LEAF_BOARDS] + free[NEEDLE_BOARDS] == 0);
     BOOST_TEST(!construction.HasMaterialFor(BuildingType::Woodcutter));
+}
+
+BOOST_FIXTURE_TEST_CASE(ConsumerLeavesTheLastBuildingMaterial, CostFixture)
+{
+    // Spielregel (Nutzer, 2026-12-12 und 2026-12-14): Ein Verbrauchergebäude bekommt Baumaterial aus den Lagerhäusern
+    // nur, wenn danach je Baukosten-Eintrag mit dieser Ware noch 1 passende Ware liegt. Hier: Die Joinery verbraucht
+    // NeedleBoards, NeedleBoards passt zum Eintrag "Bretter" (Woodcutter) und zum Eintrag "NeedleBoards" (Sawmill)
+    WorldDescription desc = makeDesc();
+    WorkshopDesc joinery;
+    joinery.name = "Joinery";
+    joinery.title = "JoineryTitle";
+    joinery.size = "small";
+    joinery.cost = {{{"Bretter"}, 1}};
+    joinery.look = "Sawmill";
+    joinery.worker.title = "Joiner";
+    joinery.worker.look = "Carpenter";
+    joinery.inputs = {InputDesc{{"NeedleBoards"}}};
+    joinery.outputs = {{"LeafBoards"}};
+    desc.workshops.push_back(joinery);
+    world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+    civ::startGame(world);
+    GamePlayer& player = world.GetPlayer(0);
+    const std::vector<std::vector<GoodType>> entries = civ::getActiveContent().GetCostEntriesWith(NEEDLE_BOARDS);
+    BOOST_TEST(entries.size() == 2u);
+    BOOST_TEST(civ::getActiveContent().GetCostEntriesWith(GoodType::Fish).empty());
+
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    BuildingFactory::CreateBuilding(world, getCustomBuilding(0), pos, 0, Nation::Romans);
+    auto* building = world.GetSpecObj<nobUsual>(pos);
+    BOOST_TEST_REQUIRE(building);
+    this->BuildRoadForBlds(pos, hqPos);
+
+    // 1 NeedleBoards: das letzte beider Einträge, es bleibt liegen
+    hq().AddToInventory(GoodCounts::make(NEEDLE_BOARDS, 1), true);
+    BOOST_TEST(!player.OrderWare(NEEDLE_BOARDS, *building));
+    // 1 LeafBoards dazu: "Bretter" behält das LeafBoards, aber für "NeedleBoards" (Sawmill) bliebe keines
+    hq().AddToInventory(GoodCounts::make(LEAF_BOARDS, 1), true);
+    BOOST_TEST(!player.OrderWare(NEEDLE_BOARDS, *building));
+    // 2 NeedleBoards: eines geht, eines bleibt
+    hq().AddToInventory(GoodCounts::make(NEEDLE_BOARDS, 1), true);
+    BOOST_TEST(player.OrderWare(NEEDLE_BOARDS, *building));
+    BOOST_TEST(hq().GetNumRealWares(NEEDLE_BOARDS) == 1u);
+    BOOST_TEST(!player.OrderWare(NEEDLE_BOARDS, *building));
+
+    // Eine Baustelle bekommt auch das letzte
+    const MapPoint sitePos = placeSite(BuildingType::Sawmill, Position(-4, 2));
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
+    BOOST_TEST(hq().GetNumRealWares(NEEDLE_BOARDS) == 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

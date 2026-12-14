@@ -1472,10 +1472,9 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsWorkshopsAndLibraries, BiggerCivWorldFixture)
 {
     ggs.setSelection(AddonId::CIVILIZATION, 1);
     WorldDescription desc = makeLibraryDesc(20);
-    // The research needs knowledge only media can give: the planner of the new AI wants a carver (bones in surplus, the
-    // media are normal: it expands with it like ai.lua allows), the old rule for libraries one library for the media
-    // waiting in the warehouse
-    desc.aiExpandingBuildings = {"Carver"};
+    // Die Forschung braucht Wissen, das nur Medien geben: Der Planer der neuen KI will einen Carver (Knochen im
+    // Überschuss, die Medien sind normal: Er expandiert damit, jedes Gebäude darf expandierend sein), die alte Regel
+    // für Bibliotheken eine Bibliothek für die Medien, die im Lager warten
     TechnologyDesc tech;
     tech.name = "tech";
     tech.title = "Tech";

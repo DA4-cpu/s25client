@@ -30,6 +30,7 @@ private:
     void AddTerrainEdge(const kaguya::LuaTable& data);
     void AddTerrain(const kaguya::LuaTable& data);
     void AddTechnology(const kaguya::LuaTable& data);
+    /// Entfallen (2026-12-14): wirft einen Ladefehler mit Hinweis
     void SetAIExpandingBuildings(const kaguya::LuaTable& data);
     void SetAIBasicEconomy(const kaguya::LuaTable& data);
     void SetAIStartStockNoSurplus(const kaguya::LuaTable& data);

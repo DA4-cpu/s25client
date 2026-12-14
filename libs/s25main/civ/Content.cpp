@@ -763,6 +763,32 @@ Content::Content(const WorldDescription& desc) : Content()
     }
 }
 
+const std::vector<std::vector<GoodType>>& Content::GetCostEntriesWith(const GoodType good) const
+{
+    // Die Baukosten stehen nach dem Laden fest: einmal bestimmen
+    if(!costEntriesWith_)
+    {
+        costEntriesWith_.emplace();
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            for(const CostEntry& entry : costs_[bld])
+            {
+                std::vector<GoodType> wares = entry.wares;
+                std::sort(wares.begin(), wares.end());
+                wares.erase(std::unique(wares.begin(), wares.end()), wares.end());
+                helpers::erase(wares, GoodType::Nothing);
+                for(const GoodType ware : wares)
+                {
+                    std::vector<std::vector<GoodType>>& entries = (*costEntriesWith_)[ware];
+                    if(!helpers::contains(entries, wares))
+                        entries.push_back(wares);
+                }
+            }
+        }
+    }
+    return (*costEntriesWith_)[good];
+}
+
 const ToolInfo* Content::GetTool(const GoodType good) const
 {
     return tools_[good] ? &*tools_[good] : nullptr;

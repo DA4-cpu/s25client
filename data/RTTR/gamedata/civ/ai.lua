@@ -4,30 +4,10 @@
 
 -- KI des Zivilisationsmodus.
 --
--- rttr:SetAIExpandingBuildings{ ... }
---   Gebäude, die die KI ohne Problem bauen darf, um ihre Wirtschaft zu vergrößern ("expandierende" Aufträge, maximale
---   Ausbeutung): für eine Ware im Zustand "normal" oder als Verbraucher eines Überschusses, dessen Produkt "normal" ist.
---   Die Liste ist eine Erlaubnis, keine Eigenschaft des Gebäudes: Gibt es ein gemessenes Problem (Mangel, fehlender
---   Eingang oder fehlendes Baumaterial eines benötigten Auftrags, stehende Gebäude, fehlende Soldaten, Werkzeuge,
---   Gehilfen, volles Lager, wenige Bäume am Holzfäller), baut die KI jedes Gebäude als "benötigten" Auftrag. Ein
---   expandierender Auftrag löst nie ein Problem; ein benötigter ersetzt den gleichen expandierenden (gleiches Gebäude,
---   gleiche Ware). Unabhängig von der Liste expandieren die Sammler von Vorkommen (Holzfäller, Steinbruch, Sammler aus
---   workshops.lua), sobald genug Vorkommen im Gebiet sind (EconomyPlanner.h: CLEARING_MIN_TREES, MIN_DEPOSITS_IN_REACH).
---   Namen wie in workshops.lua (rttr:SetBuilding bzw. rttr:AddWorkshop).
-rttr:SetAIExpandingBuildings{
-    -- Militär und Lager
-    "Barracks", "Guardhouse", "Watchtower", "Fortress", "Storehouse", "HarborBuilding",
-    -- Rohstoffe
-    "Woodcutter", "Quarry", "Fishery", "Hunter", "GoldMine", "CoalMine", "IronMine",
-    "LoamPit", "CopperMine", 
-    -- Verarbeitung
-    "Sawmill", "Charburner", "Brewery", "Armory", "Mint", "Metalworks", "Copperworks", "BoneCarver", "LeatherWorks", "PigFarm", "Bakery", "Ironsmelter",
-    "AdobeProducer", "Brickworks", "SpinningMill", "Composter",
-    -- Werkzeughersteller
-    "ObsidianWorkshop", "Bronzeworks", "WoodWorkshop",
-    -- Plantagen bzw. Erzeuger
-    "Farm", "ReedFarm", "CabbageFarm","PapyrusFarm", "CornFarm", "LinFarm", "HempFarm" 
-}
+-- Expansionsliste (rttr:SetAIExpandingBuildings) entfallen (2026-12-14): Jedes Gebäude darf ein expandierender Auftrag
+--   sein. Benötigte Aufträge entstehen nur noch aus dem Bedarf (etwas wird verbraucht oder verplant und ist nicht
+--   herstellbar), alle anderen Aufträge sind expandierend (DESIGN.md, „Bedarf"). Ein Aufruf von
+--   rttr:SetAIExpandingBuildings ist ein Ladefehler.
 
 -- rttr:SetAIBasicEconomy{ { ... }, { ... } }
 --   Grundwirtschaft in Stufen, die erste Stufe am wichtigsten. Innerhalb der benötigten und innerhalb der

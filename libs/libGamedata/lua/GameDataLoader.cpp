@@ -405,12 +405,12 @@ std::vector<std::string> readNameList(const kaguya::LuaTable& data, const std::s
 }
 } // namespace
 
-void GameDataLoader::SetAIExpandingBuildings(const kaguya::LuaTable& data)
+void GameDataLoader::SetAIExpandingBuildings(const kaguya::LuaTable&)
 {
-    const std::string context = "Expanding buildings of the AI (rttr:SetAIExpandingBuildings)";
-    if(!worldDesc_.aiExpandingBuildings.empty())
-        throw GameDataError(context + " are defined twice");
-    worldDesc_.aiExpandingBuildings = readNameList(data, context, "building", "{ \"Woodcutter\", \"Quarry\" }");
+    // Die Expansionsliste ist entfallen (Nutzer, 2026-12-14): Jedes Gebäude darf ein expandierender Auftrag sein. Ein
+    // alter Aufruf ist ein Ladefehler mit Hinweis statt eines unbekannten Befehls
+    throw GameDataError("rttr:SetAIExpandingBuildings was removed: the AI may build every building to make the economy "
+                        "bigger. Delete the call (ai.lua)");
 }
 
 void GameDataLoader::SetAIBasicEconomy(const kaguya::LuaTable& data)
