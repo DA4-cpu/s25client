@@ -717,7 +717,7 @@ rttr:SetBuilding{
     worker = { title = "Farmer", look = "Farmer" },
     inputs = {"WheatSeed"},
     plant = { object = "WheatDeposit", radius = 2 }, -- pflanzt und erntet WheatDeposit statt Getreidefeldern
-    outputs = { "Grain" },
+    outputs = { "Wheat" },
     outputRatio = 2,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
     workTime = 117,

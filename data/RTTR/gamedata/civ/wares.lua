@@ -194,12 +194,11 @@ rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", prop
 rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
 rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
 
-
 rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- Nebenprodukt des HoneyCollector (byproducts.lua). Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
-rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient", "Grain"}, look = "Gold", transport = "Gold"} 
 rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {"Food", "Ingredient"}, look = "IronOre", transport = "Gold"} 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
 
