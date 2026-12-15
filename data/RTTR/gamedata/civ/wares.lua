@@ -170,7 +170,7 @@ rttr:AddWare{ name = "WoodenPress", title = "Wooden Press", kind = "Press", look
 rttr:AddWare{ name = "WoodenWheelbarrows", title = "Wooden Wheelbarrows", kind = "Wheelbarrows", look = "Boards", transport = "Water" } 
 
 rttr:AddWare{ name = "Yarn", title = "Yarn", look = "Flour", transport = "Flour"}
-rttr:AddWare{ name = "Rope", title = "Rope", look = "Wood", transport = "Wood" } 
+rttr:AddWare{ name = "Rope", title = "Rope", kind ={"fastener"}, look = "Wood", transport = "Wood" } 
 
 -- Seeds
 rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, properties = { "compostable"}, look = "Grapes", transport = "Grain"} 
@@ -183,6 +183,9 @@ rttr:AddWare{ name = "CabbageSeed", title = "CabbageSeed", kind = "Seed", proper
 rttr:AddWare{ name = "CornSeed", title = "CornSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "TomatoSeed", title = "TomatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "PotatoSeed", title = "PotatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "KangarooGrassSeed", title = "KangarooGrassSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "OldWorldCottonSeed", title = "OldWorldCottonSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "NewWorldCottonSeed", title = "NewWorldCottonSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 
 -- pflanzliche Waren
 rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
@@ -191,6 +194,7 @@ rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMateri
 rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
+rttr:AddWare{ name = "Cotton", title = "Cotton", kind = {"Fibers", "Wool"}, look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
 rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
 
@@ -198,9 +202,12 @@ rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins",
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
-rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient", "Grain"}, look = "Gold", transport = "Gold"} 
 rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {"Food", "Ingredient"}, look = "IronOre", transport = "Gold"} 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
+
+--Getreide
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient", "Grain"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain"}, look = "Gold", transport = "Gold"} 
 
 rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", transport = "Meat"} 
 
@@ -211,10 +218,10 @@ rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "St
 
 
 -- Klebstoffe
-rttr:AddWare{ name = "Resin", title = "Resin", kind ="adhesive", look = "Gold", transport = "Gold"} -- vom ResinTapper an Kiefern und Tannen gesammelt (Gast ResinDeposit in mapobjects.lua, Regel Harz in world/mapgen.lua), die Bäume bleiben stehen. Fichte und Pinie gibt es noch nicht als Baumart (rttr:AddTree)
-rttr:AddWare{ name = "Pitch", title = "Pitch", kind ="adhesive", look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
-rttr:AddWare{ name = "Tar", title = "Tar", kind ="adhesive", look = "Coal", transport = "Coal"}
-rttr:AddWare{ name = "Bitumen", title = "Bitumen", kind ="adhesive", look = "Coal", transport = "Coal"}
+rttr:AddWare{ name = "Resin", title = "Resin", kind ={"adhesive", "fastener"}, look = "Gold", transport = "Gold"} -- vom ResinTapper an Kiefern und Tannen gesammelt (Gast ResinDeposit in mapobjects.lua, Regel Harz in world/mapgen.lua), die Bäume bleiben stehen. Fichte und Pinie gibt es noch nicht als Baumart (rttr:AddTree)
+rttr:AddWare{ name = "Pitch", title = "Pitch", kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
+rttr:AddWare{ name = "Tar", title = "Tar", kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"}
+rttr:AddWare{ name = "Bitumen", title = "Bitumen",  kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"}
 
 rttr:AddWare{ name = "Asphalt", title = "Asphalt", look = "Water", transport = "Water"}
 

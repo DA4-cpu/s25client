@@ -52,16 +52,19 @@ rttr:AddMapObject{ name = "IronDeposit", title = "IronDeposit", sizes = 6, look 
 
 rttr:AddMapObject{ name = "AsphaltLake", title = "AsphaltLake", sizes = 16, look = "Granite2", tint = 0x111111 }
 
-rttr:AddMapObject{ name = "ReedDeposit", title = "ReedDeposit", sizes = 3, look = "Granite1", tint = 0x1133ff, growTime = 300, plantSize = 3}
-rttr:AddMapObject{ name = "HempDeposit", title = "HempDeposit", sizes = 2, look = "Granite1", tint = 0x198035, growTime = 400, plantSize = 2}
-rttr:AddMapObject{ name = "LinDeposit", title = "LinDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3}
-rttr:AddMapObject{ name = "PapyrusDeposit", title = "Papyrusvorkommen", sizes = 2, look = "Granite1", tint = 0xc0ba10, growTime = 200, plantSize = 2 }
+rttr:AddMapObject{ name = "ReedDeposit", title = "ReedDeposit", sizes = 3, look = "Granite1", tint = 0x1133ff, growTime = 200, plantSize = 3}
+rttr:AddMapObject{ name = "HempDeposit", title = "HempDeposit", sizes = 2, look = "Granite1", tint = 0x198035, growTime = 300, plantSize = 2}
+rttr:AddMapObject{ name = "LinDeposit", title = "LinDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 100, plantSize = 3}
+rttr:AddMapObject{ name = "PapyrusDeposit", title = "Papyrusvorkommen", sizes = 2, look = "Granite1", tint = 0xc0ba10, growTime = 100, plantSize = 2 }
 
-rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 400, plantSize = 3}
-rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 200, plantSize = 2}
-rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 200, plantSize = 4}
-rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 200, plantSize = 2}
-rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 200, plantSize = 2}
+rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 300, plantSize = 3}
+rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 100, plantSize = 2}
+rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 100, plantSize = 4}
+rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 100, plantSize = 2}
+rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2}
+rttr:AddMapObject{ name = "KangarooGrassDeposit", title = "KangarooGrassDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2}
+rttr:AddMapObject{ name = "OldWorldCottonDeposit", title = "OldWorldCottonDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3}
+rttr:AddMapObject{ name = "NewWorldCottonDeposit", title = "NewWorldCottonDeposit", sizes = 2, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 2}
 
 -- Gäste (guest = true): Harz an Nadelbäumen, wilde Bienenstöcke in Laubbäumen (Regeln mit host in world/mapgen.lua)
 rttr:AddMapObject{ name = "ResinDeposit", title = "ResinDeposit", sizes = 1, look = "Granite1", tint = 0xD09030, guest = true, refill = 180 }

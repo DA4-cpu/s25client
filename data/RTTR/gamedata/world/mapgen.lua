@@ -187,8 +187,8 @@ rttr:AddMapZone{
 }
 
 rttr:AddMapZone{
-	name = "Australien",
-	title = "Australien",
+	name = "Australia",
+	title = "Australia",
 	color = 0xA040C0,
 	packages = standardPakete()
 }
@@ -412,6 +412,40 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
+	name = "OldWorldCottonDeposit",
+	object = "OldWorldCottonDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 50},
+	zones = { "Africa", "Asia", "Orient" },
+	cluster = 5, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.66 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.66 },                           
+		{ humidity = {20, 40}, factor = 0.33 },  	{ humidity = {0, 20}, factor = 0 },       
+		{ temperature = {80, 100}, factor = 0.66 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
+		{ temperature = {20, 40}, factor = 0.33 },  { temperature = {0, 20}, factor = 0 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "NewWorldCottonDeposit",
+	object = "NewWorldCottonDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 50},
+	zones = { "Northamerica", "Southamerica" },
+	cluster = 5, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0.66 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.66 },                           
+		{ humidity = {20, 40}, factor = 0.33 },  	{ humidity = {0, 20}, factor = 0 },       
+		{ temperature = {80, 100}, factor = 0.66 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
+		{ temperature = {20, 40}, factor = 0.33 },  { temperature = {0, 20}, factor = 0 },                          
+	}
+}
+
+rttr:AddMapResource{
 	name = "WheatDeposit",
 	object = "WheatDeposit",
 	amount = 3, 
@@ -497,6 +531,24 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
+	name = "KangarooGrassDeposit",
+	object = "KangarooGrassDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	zones = { "Australia", "Africa", "Asia" },
+	cluster = 4, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 0 }, { humidity = {60, 80}, factor = 0.33}, { humidity = {40, 60}, factor = 0.66 },                           
+		{ humidity = {20, 40}, factor = 1 }, { humidity = {0, 20}, factor = 0.66 },       
+		{ temperature = {80, 100}, factor = 0 }, { temperature = {60, 80}, factor = 0 }, { temperature = {40, 60}, factor = 0.5 },                          
+		{ temperature = {20, 40}, factor = 1 }, { temperature = {0, 20}, factor = 1 },  
+		{ height = {80, 100}, factor = 0 }, { height = {60, 80}, factor = 0 }, {height = {40, 60}, factor = 0.5}, 
+		{ height = {20, 40}, factor = 1}, {height = {0, 20}, factor = 1}
+	}
+}
+
+rttr:AddMapResource{
 	name = "CopperDeposit",
 	object = "CopperDeposit",
 	amount = 4, 
@@ -568,10 +620,12 @@ rttr:AddMapResource{
 	cluster = 2, 
 	density = 70, 
 	weights = {
-		{ humidity = {80, 100}, factor = 1 }, 		{ humidity = {60, 80}, factor = 0.8}, 		{ humidity = {40, 60}, factor = 0.6 },                           
+		{ humidity = {80, 100}, factor = 0.2 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.6 },                           
 		{ humidity = {20, 40}, factor = 0.4 },  	{ humidity = {0, 20}, factor = 0.2 },       
 		{ temperature = {80, 100}, factor = 0.8 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.8 },                          
 		{ temperature = {20, 40}, factor = 0.6 },  { temperature = {0, 20}, factor = 0.4 },                          
+		{ height = {80, 100}, factor = 0 },  { height = {60, 80}, factor = 0 }, { height = {40, 60}, factor = 0.5 },                          
+		{ height = {20, 40}, factor = 1 },  { height = {0, 20}, factor = 1 },                          
 	}
 }
 
