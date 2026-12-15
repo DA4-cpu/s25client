@@ -2337,6 +2337,8 @@ void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const doub
 
 void EconomyPlanner::PlanGoals()
 {
+    // Die Zielwirtschaft des letzten Schritts (für das Werkzeug-Ziel: Gebäude der Kette der Soldaten)
+    const std::vector<PlanLine> lastPlan = plan_;
     plan_.clear();
     goalNotes_.clear();
     planBlocked_.clear();
@@ -2367,18 +2369,41 @@ void EconomyPlanner::PlanGoals()
                     ++lacking[sorted(entry)];
             }
         }
-        for(const auto& [pos, entry] : diagnosisCache_)
+        // Jedes fertige Gebäude der verwalteten Typen wird angesehen (die Diagnosen dieses Schritts sind hier noch
+        // nicht alle berechnet)
+        for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
         {
-            if(entry.first != Diagnosis::NoTool)
+            if(!managed_[recipe.building] || !BuildingProperties::IsUsual(recipe.building))
                 continue;
-            const auto* building = player_.GetGameWorld().GetSpecObj<nobUsual>(pos);
-            if(!building || building->GetPlayer() != player_.GetPlayerId())
-                continue;
-            std::vector<GoodType> anyOf;
-            for(const std::vector<GoodType>& slot : EconomyGraph::GetWorkTools(content, building->GetBuildingType()))
-                anyOf.insert(anyOf.end(), slot.begin(), slot.end());
-            if(!anyOf.empty())
-                ++lacking[sorted(anyOf)];
+            // Ein Gebäude, das ohne Werkzeug nur langsamer arbeitet (Werkzeugplatz leer), zählt nur in der Kette der
+            // Soldaten (Zielwirtschaft des letzten Schritts; Beispiel: die KangarooGrassFarm ohne Sense liefert nur
+            // einen Teil des Getreides der Brauerei)
+            const bool soldierChain = std::any_of(lastPlan.begin(), lastPlan.end(), [&](const PlanLine& line) {
+                return line.building == recipe.building && line.goal == PlanGoal::Soldiers;
+            });
+            for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
+            {
+                std::vector<GoodType> missing;
+                const Diagnosis diagnosis = GetDiagnosis(*building, recipe, missing);
+                if(diagnosis != Diagnosis::NoTool && !(diagnosis == Diagnosis::MissingTool && soldierChain))
+                    continue;
+                // Die Werkzeuge seiner Plätze (auch eines Gebäudes, das ohne Werkzeug langsamer arbeitet)
+                std::vector<GoodType> anyOf;
+                if(content.HasToolReform())
+                {
+                    for(const civ::BuildingTools::Slot& slot : content.GetBuildingTools(recipe.building).slots)
+                    {
+                        for(const GoodType good : slot.wares)
+                        {
+                            const civ::ToolInfo* info = content.GetTool(good);
+                            if(info && info->speed > 0 && !helpers::contains(anyOf, good))
+                                anyOf.push_back(good);
+                        }
+                    }
+                }
+                if(!anyOf.empty())
+                    ++lacking[sorted(anyOf)];
+            }
         }
         unsigned buildersMissing = snapshot_.jobsWanted[Job::Builder];
         buildersMissing += static_cast<unsigned>(std::count_if(orders_.begin(), orders_.end(), [](const Order& order) {
