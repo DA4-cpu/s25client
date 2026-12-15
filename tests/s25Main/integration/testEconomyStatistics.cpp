@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "BuildingRegister.h"
 #include "EconomySnapshot.h"
 #include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "SerializedGameData.h"
+#include "buildings/WorkTimeMeasure.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -234,6 +236,12 @@ BOOST_FIXTURE_TEST_CASE(StatisticIsSaved, EconomyFixture)
     const unsigned savedGf = gf();
     const unsigned producedBefore = stats().GetProduced(GoodType::Boards, 10, savedGf);
     const int balanceBefore = stats().GetBalance(GoodType::Wood, 10, savedGf);
+    // Die Messung der Arbeitszeit des Sägewerks (F-111): 4 Bretter hergestellt, dann wartet es auf Holz
+    const WorkTimeMeasure::Totals totalsBefore =
+      player().GetBuildingRegister().GetBuildings(BuildingType::Sawmill).front()->GetWorkTotals();
+    BOOST_TEST(totalsBefore.produced == 4u);
+    BOOST_TEST(totalsBefore.workedGFs > 0u);
+    BOOST_TEST(totalsBefore.targetGFs >= totalsBefore.workedGFs + totalsBefore.inputWaitGFs);
 
     SerializedGameData sgd;
     sgd.MakeSnapshot(*game);
@@ -250,6 +258,13 @@ BOOST_FIXTURE_TEST_CASE(StatisticIsSaved, EconomyFixture)
     BOOST_TEST(stats().GetProducedBy(BuildingType::Sawmill, GoodType::Boards, 10, savedGf) == producedBefore);
     BOOST_TEST(stats().GetUsedBy(BuildingType::Sawmill, GoodType::Wood, 10, savedGf) == 4u);
     BOOST_TEST(stats().GetStoppedBy(BuildingType::Sawmill, 10, savedGf) == 300u);
+    const nobUsual& sawmill = *player().GetBuildingRegister().GetBuildings(BuildingType::Sawmill).front();
+    const WorkTimeMeasure::Totals totalsAfter = sawmill.GetWorkTotals();
+    BOOST_TEST(totalsAfter.targetGFs == totalsBefore.targetGFs);
+    BOOST_TEST(totalsAfter.workedGFs == totalsBefore.workedGFs);
+    BOOST_TEST(totalsAfter.inputWaitGFs == totalsBefore.inputWaitGFs);
+    BOOST_TEST(totalsAfter.inputMissingCount == totalsBefore.inputMissingCount);
+    BOOST_TEST(totalsAfter.produced == 4u);
     checkStockMatchesCounts(player());
 }
 
@@ -301,6 +316,53 @@ BOOST_FIXTURE_TEST_CASE(SoldiersRecruitedAndSentAreCounted, EconomyFixture)
     sgd.ReadSnapshot(*game, lgs);
     BOOST_TEST(stats().GetSoldiersCreated(10, savedGf) == 3u);
     BOOST_TEST(stats().GetSoldiersUsed(10, savedGf) == used);
+}
+
+BOOST_AUTO_TEST_CASE(WorkTimeMeasureComparesTargetAndWorkedTime)
+{
+    // F-111 (Nutzer, 2026-12-15): Produktivität = Ist-Arbeitszeit / Soll-Arbeitszeit über die Bilanzlänge. Angehalten
+    // (oder ohne Arbeiter) zählt nicht zur Soll-Arbeitszeit. Die Wartezeit auf Eingänge und wie oft sie anfing werden
+    // gezählt, die hergestellten Waren auch
+    using Mode = WorkTimeMeasure::Mode;
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    WorkTimeMeasure measure;
+    BOOST_TEST(measure.Get(gfsPerMinute).targetGFs == 0u);
+    measure.SetMode(Mode::Working, 0);                     // Minute 0: gearbeitet
+    measure.SetMode(Mode::WaitingForInputs, gfsPerMinute); // Minute 1: auf Eingänge gewartet
+    measure.SetMode(Mode::WaitingOther, 2 * gfsPerMinute); // Minute 2: Fahne voll
+    measure.SetMode(Mode::Off, 3 * gfsPerMinute);          // Minuten 3 und 4: angehalten
+    measure.SetMode(Mode::Working, 5 * gfsPerMinute);      // ab Minute 5: gearbeitet
+    measure.AddProduced(2, 5 * gfsPerMinute + 10);
+    // Bei Minute 6: Soll 4 Minuten (ohne die angehaltenen), Ist 2 (die laufende Minute 5 zählt mit)
+    WorkTimeMeasure::Totals totals = measure.Get(6 * gfsPerMinute);
+    BOOST_TEST(totals.targetGFs == 4 * gfsPerMinute);
+    BOOST_TEST(totals.workedGFs == 2 * gfsPerMinute);
+    BOOST_TEST(totals.inputWaitGFs == gfsPerMinute);
+    BOOST_TEST(totals.inputMissingCount == 1u);
+    BOOST_TEST(totals.produced == 2u);
+    BOOST_TEST(totals.GetProductivity() == 50u);
+    BOOST_TEST(totals.GetInputWaitPercent() == 25u);
+    // Ein neuer Zustand, der gleich ist, ändert nichts
+    measure.SetMode(Mode::Working, 6 * gfsPerMinute);
+    BOOST_TEST(measure.Get(6 * gfsPerMinute).targetGFs == 4 * gfsPerMinute);
+    // Bei Minute 12 sind nur noch die Minuten 3 bis 12 in der Messung: 7 Minuten gearbeitet, nichts gewartet
+    totals = measure.Get(12 * gfsPerMinute);
+    BOOST_TEST(totals.targetGFs == 7 * gfsPerMinute);
+    BOOST_TEST(totals.workedGFs == 7 * gfsPerMinute);
+    BOOST_TEST(totals.inputWaitGFs == 0u);
+    BOOST_TEST(totals.inputMissingCount == 0u);
+    BOOST_TEST(totals.produced == 2u);
+    BOOST_TEST(totals.GetProductivity() == 100u);
+    // Ein langes Warten auf Eingänge über die ganze Messung: 0 %. Zu Beginn der Minute 40 sind das die 9 ganzen
+    // Minuten 31 bis 39 (die laufende Minute 40 hat noch keinen GF)
+    measure.SetMode(Mode::WaitingForInputs, 12 * gfsPerMinute);
+    totals = measure.Get(40 * gfsPerMinute);
+    BOOST_TEST(totals.targetGFs == 9 * gfsPerMinute);
+    BOOST_TEST(totals.workedGFs == 0u);
+    BOOST_TEST(totals.inputWaitGFs == 9 * gfsPerMinute);
+    BOOST_TEST(totals.GetProductivity() == 0u);
+    BOOST_TEST(totals.GetInputWaitPercent() == 100u);
+    BOOST_TEST(totals.produced == 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

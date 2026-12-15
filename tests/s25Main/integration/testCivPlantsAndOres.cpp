@@ -28,6 +28,7 @@
 #include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
 #include "mapGenerator/RandomMap.h"
+#include "pathfinding/PathConditionHuman.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "worldFixtures/terrainHelpers.h"
@@ -450,6 +451,56 @@ BOOST_FIXTURE_TEST_CASE(PlantationPlantsWaterAndHarvests, PlantWorldFixture)
     BOOST_TEST(findDeposits().empty());
 }
 
+BOOST_FIXTURE_TEST_CASE(PlantationUsesWaterOnlyWhenPlanting, PlantWorldFixture)
+{
+    // F-109 (Nutzer, 2026-12-15): Das Saatgut (hier das Wasser) wird erst beim Pflanzen verbraucht. Auf dem Weg bleibt
+    // es im Gebäude. Wird der Punkt unbrauchbar, während der Arbeiter hingeht, pflanzt er nicht und das Wasser bleibt:
+    // Er pflanzt es danach woanders (früher war es verloren)
+    hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Water, 1), true);
+    const MapPoint bldPos = placeConnectedBuilding(PLANTATION);
+    const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(4000, bld.HasWorker() && bld.GetNumWares(0) == 1u);
+    const auto findReserved = [&]() {
+        for(const MapPoint pt : world.GetPointsInRadius(bldPos, 3))
+        {
+            if(world.GetNode(pt).reserved)
+                return pt;
+        }
+        return MapPoint::Invalid();
+    };
+    RTTR_EXEC_TILL(2000, findReserved().isValid());
+    const MapPoint dest = findReserved();
+    BOOST_TEST(bld.GetNumWares(0) == 1u);
+    BOOST_TEST(findDeposits().empty());
+    // Eine Fahne auf dem Punkt: Dort kann er nicht pflanzen
+    BOOST_TEST_REQUIRE(this->SetFlag(dest));
+    RTTR_EXEC_TILL(4000, !findDeposits().empty());
+    BOOST_TEST(findDeposits().size() == 1u);
+    BOOST_TEST(findDeposits().front() != dest);
+    BOOST_TEST(bld.GetNumWares(0) == 0u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory().goods[GoodType::Water] == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FiguresWalkThroughMapObjects, PlantWorldFixture)
+{
+    // F-109 (Nutzer, 2026-12-15): Kartenobjekte versperren Figuren nicht mehr, sie laufen hindurch wie durch Bäume.
+    // Straßen und Gebäude bleiben darauf verboten. Ein Punkt, um den herum nur Kartenobjekte stehen, ist erreichbar
+    const MapPoint center = world.MakeMapPoint(hqPos + Position(5, 5));
+    for(const MapPoint pt : world.GetNeighbours(center))
+    {
+        world.DestroyNO(pt, false);
+        world.SetNO(pt, new noDeposit(pt, 0, 1));
+        world.RecalcBQAroundPointBig(pt);
+    }
+    const MapPoint objectPt = world.GetNeighbour(center, Direction::East);
+    BOOST_TEST(PathConditionHuman(world).IsNodeOk(objectPt));
+    BOOST_TEST(!world.IsRoadAvailable(false, objectPt));
+    BOOST_TEST((world.GetBQ(objectPt, 0) == BuildingQuality::Nothing));
+    const MapPoint start = world.MakeMapPoint(hqPos + Position(1, 5));
+    BOOST_TEST(world.FindHumanPath(start, center).has_value());
+}
+
 BOOST_FIXTURE_TEST_CASE(CollectorWaitsTillPlantsAreGrown, PlantWorldFixture)
 {
     // A planted object can not be collected (or harvested) while it grows
@@ -594,7 +645,8 @@ BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
 
 BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)
 {
-    // Like next to stones flags are allowed next to planted objects, buildings and other planted objects are not
+    // Like next to stones flags are allowed next to planted objects, buildings are not. Andere Kartenobjekte dürfen
+    // direkt daneben stehen: Figuren laufen durch sie hindurch (Nutzer, 2026-12-15, F-109)
     const civ::CustomBuilding& plantation = *world.GetTechTree().GetContent().GetBuilding(PLANTATION);
     const MapPoint pt = world.MakeMapPoint(hqPos + Position(-4, 4));
     BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, pt, plantation));
@@ -604,12 +656,13 @@ BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)
     BOOST_TEST_REQUIRE(
       this->BuildRoad(world.GetNeighbour(pt, Direction::East), false, std::vector<Direction>(2, Direction::West)));
     BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, pt, plantation));
-    // Next to it: allowed, but not next to another planted object
+    // Next to it: allowed, also next to another planted object (F-109), but not on it
     const MapPoint nextPt = world.GetNeighbour(pt, Direction::NorthEast);
     BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
-    world.SetNO(world.GetNeighbour(nextPt, Direction::NorthEast),
-                noDeposit::CreatePlanted(world.GetNeighbour(nextPt, Direction::NorthEast), 0));
-    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
+    const MapPoint objectPt = world.GetNeighbour(nextPt, Direction::NorthEast);
+    world.SetNO(objectPt, noDeposit::CreatePlanted(objectPt, 0));
+    BOOST_TEST(nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, objectPt, plantation));
     // Not next to buildings
     const MapPoint nextToHQ = world.GetNeighbour(hqPos, Direction::East);
     BOOST_TEST_REQUIRE((world.GetNO(nextToHQ)->GetType() == NodalObjectType::Nothing));

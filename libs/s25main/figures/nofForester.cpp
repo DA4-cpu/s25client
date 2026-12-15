@@ -107,6 +107,11 @@ void nofForester::WorkFinished()
     // Wenn Objekt ein Zierobjekt ist, dann löschen, ansonsten den Baum NICHT einsetzen!
     if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
     {
+        // Zivilisationsmodus: Die Eingänge (Setzlinge) werden erst beim Pflanzen verbraucht (Nutzer, 2026-12-15,
+        // F-109). Liegen sie nicht mehr im Gebäude, wird nichts gepflanzt
+        if(!ConsumePlantWares())
+            return;
+
         world->DestroyNO(pos, false);
 
         unsigned char species = plantSpecies_;
@@ -131,12 +136,19 @@ void nofForester::WorkFinished()
     }
 }
 
-/// Returns the quality of this working point or determines if the worker can work here at all
 void nofForester::WalkingStarted()
 {
+    // Die Setzlinge bleiben im Gebäude, bis er pflanzt (ConsumePlantWares)
     plantSpecies_ = 0xFF;
-    if(BLD_WORK_DESC[workplace->GetBuildingType()].inputs.empty())
-        return;
+}
+
+bool nofForester::ConsumePlantWares()
+{
+    plantSpecies_ = 0xFF;
+    if(!workplace || BLD_WORK_DESC[workplace->GetBuildingType()].inputs.empty())
+        return true;
+    if(!workplace->WaresAvailable())
+        return false;
     // Ist unter den verbrauchten Waren ein Setzling (sapling in rttr:SetTree, rttr:AddTree), pflanzt er dessen Art
     for(const GoodType ware : workplace->ConsumeWares())
     {
@@ -146,6 +158,7 @@ void nofForester::WalkingStarted()
             break;
         }
     }
+    return true;
 }
 
 nofFarmhand::PointQuality nofForester::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const

@@ -140,8 +140,8 @@ struct TypeMeasure
     /// GetStoppedBy). They do not count for the measured values per building, and the buildings count with what they
     /// would have made in them (Nutzer, 2026-11-22)
     unsigned stoppedGFs = 0;
-    /// GFs their workers were there, weighted by the productivity (percent)
-    uint64_t workingGFsPercent = 0;
+    /// GFs their workers worked (measured Ist-Arbeitszeit, WorkTimeMeasure, of the buildings standing now)
+    uint64_t workedGFs = 0;
     /// A building of the type worked (has a worker, or made or used anything)
     bool worked = false;
 };

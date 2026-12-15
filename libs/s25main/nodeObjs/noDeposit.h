@@ -41,6 +41,8 @@ public:
 
     void Draw(DrawPoint drawPt) override;
 
+    /// Nur Fahnen daneben, keine Straße und kein Gebäude darauf. Figuren laufen trotzdem hindurch wie durch Bäume
+    /// (PathConditionHuman, Nutzer 2026-12-15, F-109)
     BlockingManner GetBM() const override { return BlockingManner::FlagsAround; }
 
     std::unique_ptr<FOWObject> CreateFOWObject() const override;

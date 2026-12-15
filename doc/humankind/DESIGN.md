@@ -400,11 +400,17 @@ reißt sie ab, wenn nichts mehr da ist (wie Steinbrüche).
 - Werkstatt mit `plant = { object = "PapyrusDeposit", radius = 4 }` = **Plantage** (`nofCustomPlanter`, Mischung aus
   Bauer, Förster und Köhler): Mit `output` erntet der Arbeiter ausgewachsene Objekte dieser Art im Umkreis (auch
   natürliche, eine Ware pro Gang, Klasse 1) und pflanzt sonst ein neues (Klasse 2). Ohne `output` pflanzt er nur.
-  Die Eingänge (`inputs`, `consume` wie bisher, z. B. Wasser) werden beim Losgehen zum Pflanzen verbraucht (wie beim
-  Köhler); Ernten braucht nichts. Wird die Stelle unterwegs unbrauchbar, sind die Waren verloren.
+  Die Eingänge (`inputs`, `consume` wie bisher, z. B. Wasser) müssen beim Losgehen im Gebäude liegen und werden erst
+  **beim Pflanzen** verbraucht (Nutzer, 2026-12-15, F-109; vorher beim Losgehen). Ernten braucht nichts. Wird die
+  Stelle unterwegs unbrauchbar (z. B. ein anderer Arbeiter hat daneben gepflanzt, eine Fahne steht darauf), pflanzt er
+  nicht und verbraucht nichts: Das Saatgut bleibt im Gebäude, nur der Weg war umsonst. Gleiches gilt für den Bauern
+  (Saatgut) und den Förster (Setzlinge).
 - **Wo gepflanzt wird** (`nofCustomPlanter::CanPlantAt`): freier Platz (nur Deko/Schilder werden entfernt), kein
-  Grenzstein, keine Straße, kein Gebäude, keine Baustelle, kein Feld, Köhlerhaufen oder anderes Kartenobjekt
-  direkt daneben (damit Wege frei bleiben, da Objekte Wege sperren). Fahnen dürfen daneben stehen wie bei Steinen
+  Grenzstein, keine Straße, kein Gebäude, keine Baustelle, kein Feld oder Köhlerhaufen direkt daneben. **Kartenobjekte
+  dürfen direkt nebeneinander stehen** (Nutzer, 2026-12-15, F-109): Figuren laufen durch Kartenobjekte hindurch wie
+  durch Bäume (`PathConditionHuman`); Straßen, Fahnen und Gebäude bleiben auf ihnen verboten, Geologen stellen dort keine
+  Schilder auf. Beispiel: Zwei ReedFarmer säen auf zwei benachbarten Punkten, beide Saaten gehen auf (vorher ging die
+  zweite verloren). Fahnen dürfen daneben stehen wie bei Steinen
   (`BlockingManner::FlagsAround`); sonst bleibt bei den dichten Straßennetzen (vor allem der KI) im Umkreis kaum ein
   Platz (seit 2026-11-11). Das Objekt muss dort **natürlich wachsen** (`GrowsNaturallyAt`): eine Regel in
   `world/mapgen.lua` mit diesem Objekt passt mit `terrain`, `temperature`, `humidity`, `height` und hat dort ein
@@ -2002,11 +2008,15 @@ freigegeben. Die Zielebene (T43) ist verworfen: Es gibt keine Ziele, nur Aufträ
   Lagerbestand zählt nicht. Beispiel: 200 Bretter im Lager, eine Baustelle braucht Bretter, kein Sawmill steht → Bedarf
   an Brettern, ein benötigtes Sawmill.
 - **Herstellbar:** Ein fertiges Gebäude des Planers, das die Ware herstellt, hat eine dieser Diagnosen: arbeitet,
-  angehalten (vom Spieler oder von der Gesamtverteilung), Werkzeugplatz leer, schlechtes Werkzeug, Vorkommen weit,
-  wenige Felder, Fahne voll. Ein Nebenprodukt ist herstellbar, wenn sein Gebäude so herstellbar ist und seine
-  Technologie erforscht ist (`ProducesWare`). „Fahne voll“ und „wenige Felder“ zählen als herstellbar (Entscheidung von
-  Claude: Das Gebäude stellt her, nur langsamer). Nicht herstellbar: keine Straße, kein Arbeiter, Arbeiter unterwegs,
-  kein Werkzeug (Grundgeschwindigkeit 0), Eingang fehlt, erschöpft.
+  von der Gesamtverteilung angehalten (vom Spieler angehalten zählt nicht, F-105), Werkzeugplatz leer, schlechtes
+  Werkzeug, Vorkommen weit, wenige Felder, Fahne voll. Ein Nebenprodukt ist herstellbar, wenn sein Gebäude so
+  herstellbar ist und seine Technologie erforscht ist (`ProducesWare`). „Fahne voll“ und „wenige Felder“ zählen als
+  herstellbar (Entscheidung von Claude: Das Gebäude stellt her, nur langsamer). Bei keine Straße, kein Arbeiter,
+  Arbeiter unterwegs, kein Werkzeug (Grundgeschwindigkeit 0) und Eingang fehlt ist es **trotzdem herstellbar, wenn das
+  Gebäude in der Bilanzlänge mindestens eine Ware hergestellt hat** (Nutzer, 2026-12-15, F-111: „arbeitet“ heißt
+  arbeitet gerade oder hat in den letzten 10 Minuten etwas hergestellt; gemessen mit `WorkTimeMeasure`). Beispiel: Eine
+  SpinningMill hat vor 3 Minuten Yarn hergestellt und wartet jetzt auf Fasern: Yarn bleibt herstellbar, kein Bedarf.
+  Nicht herstellbar: erschöpft (nichts mehr in Reichweite), sonst die genannten Diagnosen ohne hergestellte Ware.
 - **Hergestellt** (Nutzer): Eine Ware gilt als hergestellt, wenn das Gebäude sie an seine Fahne legt (wie die
   Statistik zählt). Der Bedarf fragt nicht „hergestellt“, sondern „herstellbar“.
 
@@ -2041,7 +2051,23 @@ Bauarbeiter und `MAX_ORDERS_PER_TYPE` = 5.
 - Weitere Bedarfsaufträge kommen nur, wenn sie jetzt gebaut werden können. Sie fallen weg (`DropOptional`, im Bericht
   „Ohne Zwang weggefallen“) bei: nicht erforscht, kein Bauplatz, kein Weg zu einem Eingang. Für sie gibt es kein
   Militärgebäude und keine Forschung. Bis sich Land oder Forschung ändern, kommt kein weiterer dazu (`needCaps_`).
-- Lager voll (Nutzer, F-104) und Erneuerung (Förster) bleiben benötigte Pflichtaufträge.
+- Lager voll (Nutzer, F-104) bleibt ein benötigter Pflichtauftrag.
+- **Erneuerung (Förster und andere Erneuerer aus Lua), Nutzer 2026-12-15, F-110:** Nur der erste Erneuerer-Auftrag
+  eines Typs ist benötigt und Pflicht, und nur solange der Spieler keinen Erneuerer dieses Typs hat (fertig, Baustelle
+  oder platziert; `IsFirstRenewerOrder`). Alle weiteren sind expandierend: keine Vorrechte, Höchstzahl je Gebäudetyp nach
+  Fläche, ohne Bauplatz nur ein expandierendes Militärgebäude. Die Arten werden in jedem Schritt neu verteilt
+  (`UpdateRenewalKinds`): Fällt der benötigte weg, wird der älteste nicht platzierte benötigt; wird ein Erneuerer
+  platziert, werden alle nicht platzierten expandierend. Beispiel: 6 Holzfäller mit wenigen Bäumen, kein Förster → der
+  erste Förster-Auftrag ist benötigt und Pflicht, die anderen 5 expandierend. Ein platzierter expandierender Erneuerer
+  bleibt wie ein benötigter in der Liste, bis er eine Bilanzlänge gearbeitet hat (sonst bekäme sein Sammler im nächsten
+  Schritt den nächsten). Ein Erneuerer für einen Sammler ohne Bauplatz (Kind dieses Auftrags) hat dessen Art.
+- **Ein Bedarfsauftrag zählt für alle Bedarfsgruppen, die sein Gebäude herstellt** (Nutzer, 2026-12-15, F-112):
+  Beispiel Armory, die IronSword und IronShield herstellt: Der Bedarf an Schwertern bestellt eine Armory, der Bedarf an
+  Schilden zählt diese Armory mit (mit dem, was ein Gebäude von seinen Waren nach Arbeitszeit herstellt) und bestellt
+  keine zweite. Ist der Auftrag blockiert (z. B. kein Weg zu Iron), zeigt er für beide Bedarfe, warum. Pflicht ist nur
+  der älteste dieser Aufträge (für beide Gruppen zusammen, `HasSharedNeedOrder`); verlangt die Menge mehr Armories,
+  kommen weitere ohne Zwang (sie fallen weg, wenn sie jetzt nicht gebaut werden können). Im Bericht: „… aus dem Bedarf an
+  IronSword stellt es mit her“.
 
 **Ende des Bedarfs (Antwort A).** Ein Bedarfsauftrag gilt nur, solange seine Gruppe Bedarf hat. Wird die Ware
 herstellbar, fallen die nicht platzierten Bedarfsaufträge weg; platzierte (Baustellen) bleiben und werden fertig gebaut.
@@ -2053,6 +2079,19 @@ Danach entscheidet die alte Logik nach Verbrauch und Produktion (expandierend).
   Lösungsaufträge sind expandierend, außer Bedarf. Die Höchstzahl je Gebäudetyp nach Fläche gilt für sie.
 - Ein expandierender Auftrag kann Bedarf erzeugen (Nutzer): Er verplant Baukosten und Eingänge. Ist ein Eingang nicht
   herstellbar, legt `ProcessOrder` sofort einen Bedarfsauftrag für ihn an (Kind des Auftrags).
+- **Vergrößerung (Anlass „Expansion“) nur, wenn die Eingänge des Gebäudes reichen** (Nutzer, 2026-12-15, F-111),
+  `InputsSuffice`. Das gilt für beide Wege einer Vergrößerung: für eine Ware im normalen Zustand (`AddExpandingOrder`)
+  und für einen Verbraucher eines Überschusses (`ResolveSurplus`: der Überschuss reicht, seine anderen Eingänge müssen
+  reichen, sonst kommt der nächste Verbraucher in Frage). Ein Vergrößerungsauftrag, dessen Eingänge nicht mehr reichen,
+  fällt weg (`IsCauseValid`). Beispiel: Kitchen braucht Water und Firewood, Firewood ist im Überschuss, Water ist knapp
+  oder nicht herstellbar → keine Kitchen zur Vergrößerung (sie stünde nur da und wartete auf Water).
+- **„Ein X wartet schon“ und Vergrößerung zählen Gebäude, die auf Eingang warten, nach der Messung**
+  (`CountWaitingBuildings`, `WaitsForInput`, Nutzer 2026-12-15, F-111): Ein Gebäude wartet auf Eingang, wenn seine
+  Produktivität der Bilanzlänge unter `WAITING_BELOW_PRODUCTIVITY` = 50 % liegt und mindestens die Hälfte der Zeit, die
+  an der Soll-Arbeitszeit fehlt, Wartezeit auf Eingänge war. Beispiel: Soll 10 min, Ist 4 min (40 %), 4 der 6 fehlenden
+  Minuten auf Eingänge gewartet → wartet auf Eingang; Fahne 5 min voll und 1 min auf Eingänge gewartet → wartet nicht
+  auf Eingang. Mit weniger als 1 Minute Soll-Arbeitszeit (gerade erst besetzt) entscheidet der Augenblick („Eingang
+  fehlt“). Kein Werkzeug und kein Arbeiter zählen weiter nach dem Augenblick.
 - Für die Eingänge eines Bedarfsauftrags fehlt ein Eingang nur, wenn er weder reicht noch herstellbar ist
   (`NeedInputSuffices`): Wie viel kommt, regeln Verbrauch und Produktion.
 
@@ -2064,12 +2103,54 @@ verbraucht Steine → sie bekommt ihn nicht; 2 Steine → sie bekommt einen.
 
 **Bericht.** „Bedarf:“ je Gruppe (Menge je Minute, Zahl der Aufträge, ob einer Pflicht ist), „Bedarf ohne eigenen
 Auftrag“, „Ohne Zwang weggefallen“, „Mangel (Verbrauch und Produktion, expandierend)“; in der Liste „Pflicht“.
+„Auslastung (10 min):“ je Gebäudetyp die gemessene Produktivität mit Soll- und Ist-Arbeitszeit in Minuten, wie viel
+Prozent der Soll-Arbeitszeit Eingänge fehlten und wie oft, die hergestellten Waren und wie viele Gebäude nach
+`WaitsForInput` auf Eingang warten. Beispiel: „SpinningMill (4): 38 % (Soll 36.0 min, Ist 13.7 min), Eingänge fehlten
+55 % (21-mal), 14 Waren, 3 wartet auf Eingang;“.
+
+### Produktivität: Soll- und Ist-Arbeitszeit (Stand 2026-12-15, F-111)
+
+Vorher maß das Spiel die Produktivität als Anteil der Zeit, in der der Arbeiter nicht „nicht arbeitete“, gemittelt über
+7 × 400 GF (etwa 2,3 Minuten). Angehaltene Gebäude (vom Spieler oder der Gesamtverteilung) zählten als nicht arbeitend,
+ein neues Gebäude begann mit der halben mittleren Produktivität seines Typs, und der Wert sprang mit kurzen Wartezeiten.
+Der Planer entschied „steht still“ nur nach dem Augenblick (Diagnose). Nutzer: „Produktivität wird im Spiel seltsam
+gemessen und liegt oft daneben. … Dazu sollte am besten die Soll-Arbeitszeit mit der Ist-Arbeitszeit verglichen werden
+und auch ob die Inputs reichen bzw. wie oft sie fehlen.“
+
+Jetzt misst jedes Gebäude mit Arbeiter (`WorkTimeMeasure`, gespeichert in `nobUsual`, Spielstand-Version 40) je
+Spielminute der letzten Bilanzlänge (10 Minuten: die laufende Minute und die 9 davor):
+- **Soll-Arbeitszeit:** Zeit, in der das Gebäude arbeiten sollte: Sein Arbeiter ist da, und weder der Spieler noch die
+  Gesamtverteilung hat es angehalten.
+- **Ist-Arbeitszeit:** Zeit davon, in der ein Arbeitsschritt lief (vom Beginn des Schritts mit Warten, Arbeit, Gang
+  nach draußen bis zum Ablegen der Ware an der Fahne).
+- **Wartezeit auf Eingänge:** Zeit davon, in der es nicht arbeiten konnte, weil die Waren für einen Arbeitsschritt
+  fehlten (auch eine Plantage ohne Saatgut, die nichts zu ernten findet), und **wie oft** das anfing.
+- **Andere Wartezeit:** Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen (Soll, aber kein Ist).
+- **Hergestellte Waren:** an die Fahne gelegt (Produkte und Nebenprodukte).
+- **Produktivität = Ist-Arbeitszeit ÷ Soll-Arbeitszeit**, alle 400 GF neu berechnet. Ohne Soll-Arbeitszeit (z. B. die
+  ganze Bilanzlänge angehalten) bleibt der letzte Wert; ein neues Gebäude zeigt bis zur ersten Messung die halbe
+  mittlere Produktivität seines Typs. „Nichts mehr in Reichweite“ setzt sie wie bisher auf 0.
+
+Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht angehalten (Soll 9 min). 3 Minuten wartete er auf
+Eingänge, 1,5 Minuten war die Fahne voll, 4,5 Minuten arbeitete er: Produktivität 50 %, Eingänge fehlten 33 % der
+Soll-Arbeitszeit. Langsame Werkzeuge senken die Produktivität nicht (der Arbeiter arbeitet die ganze Zeit), sie senken die
+gemessene Herstellung je Arbeitsminute (`OutputPerWorkingMinute`).
+
+Wer den Wert nutzt: die Anzeige im Gebäudefenster, die Prognose (`EconomyForecast`: stehende Gebäude mit Problem
+verbrauchen nach Arbeitszeit × (1 − Produktivität), Herstellung je Arbeitsminute = hergestellt ÷ gemessene
+Ist-Arbeitszeit) und der Planer (Herstellbar, „ein X wartet schon“, Vergrößerung, Bericht „Auslastung“). Der Grund des
+Nichtarbeitens wird bestimmt, wenn der Arbeiter anhält (`nobUsual::StartNotWorking`), und alle 400 GF sowie bei jeder
+Änderung durch die Gesamtverteilung neu geprüft (`RefreshWorkMode`).
 
 **Tests** (`EconomyPlannerSuite`): `NeedOrdersTheChainFromTheBottom`, `EnoughStockIsNoShortageButANeed`,
 `ProducibleWareHasNoNeed`, `StoppedBuildingsCountWithTheirFullWork`, `SoldiersAreAWare`, `SoldierReserveIsANeed`,
 `SlowBuildingDoesNotWaitForItsTool` (Werkzeug kein Bedarf), `RecruitmentToolIsANeed`,
 `OnlyTheFirstNeedOrderIsMandatory`, `ExpandingSiteCountsForTheNeed`, `NeedEndsOnceProducible`,
-`ExpandingOrderCreatesANeed`, `OldCausesAreExpanding`, `EveryBuildingMayExpand`; Spielregel:
+`ExpandingOrderCreatesANeed`, `OldCausesAreExpanding`, `EveryBuildingMayExpand`; seit 2026-12-15:
+`ExpansionOnlyWhenTheInputsSuffice`, `ProducibleWhileItMadeSomethingInTheBalanceLength`, `OnlyTheFirstRenewerIsNeeded`,
+`NoNeededRenewerWhenOneStands`, `OneNeedOrderForAllProductsOfItsBuilding`, `EconomyStatisticsSuite/
+WorkTimeMeasureComparesTargetAndWorkedTime`, `CivContentSuite/WorkTimeIsMeasured`, `CivPlantsAndOresSuite/
+PlantationUsesWaterOnlyWhenPlanting`, `CivPlantsAndOresSuite/FiguresWalkThroughMapObjects`; Spielregel:
 `CivBuildingCostsSuite/ConsumerLeavesTheLastBuildingMaterial`; Ladefehler: `CivAISuite/ExpandingBuildingsListIsRemoved`.
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)

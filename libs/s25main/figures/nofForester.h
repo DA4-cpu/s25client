@@ -12,7 +12,7 @@ class nobUsual;
 class nofForester : public nofFarmhand
 {
 private:
-    /// Baumart des Setzlings, den er für diesen Gang verbraucht hat (Zivilisationsmodus). 0xFF: keiner, dann wie im
+    /// Baumart des Setzlings, den er beim Pflanzen verbraucht hat (Zivilisationsmodus). 0xFF: keiner, dann wie im
     /// Original eine zufällige Art der Landschaft
     uint8_t plantSpecies_ = 0xFF;
 
@@ -28,8 +28,11 @@ private:
 
     /// Returns the quality of this working point or determines if the worker can work here at all
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
-    /// Zivilisationsmodus: Jedes Pflanzen verbraucht die Eingänge (inputs in rttr:SetBuilding)
+    /// Zivilisationsmodus: Jedes Pflanzen verbraucht die Eingänge (inputs in rttr:SetBuilding), erst beim Pflanzen
     void WalkingStarted() override;
+    /// Verbraucht beim Pflanzen die Eingänge und merkt sich die Art des Setzlings. False, wenn das Gebäude Eingänge hat
+    /// und ihre Waren für einen Schritt nicht mehr da sind (dann wird nicht gepflanzt)
+    bool ConsumePlantWares();
 
 public:
     nofForester(MapPoint pos, unsigned char player, nobUsual* workplace);

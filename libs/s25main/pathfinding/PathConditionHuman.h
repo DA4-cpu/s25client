@@ -18,10 +18,13 @@ struct PathConditionHuman : PathConditionReachable
     // Called for every node but the start & goal and should return true, if this point is usable
     BOOST_FORCEINLINE bool IsNodeOk(const MapPoint& pt) const
     {
-        // Node blocked -> Can't go there
+        // Node blocked -> Can't go there. Kartenobjekte (noDeposit, Zivilisationsmodus) versperren Figuren nicht: Sie
+        // laufen hindurch wie durch Bäume (Nutzer, 2026-12-15, F-109). Für Gebäude, Fahnen und Straßen bleiben sie
+        // ein Hindernis (GetBM)
         const auto* no = world.GetNode(pt).obj;
         const BlockingManner bm = no ? no->GetBM() : BlockingManner::None;
-        if(bm != BlockingManner::None && bm != BlockingManner::Tree && bm != BlockingManner::Flag)
+        if(bm != BlockingManner::None && bm != BlockingManner::Tree && bm != BlockingManner::Flag
+           && no->GetType() != NodalObjectType::Deposit)
             return false;
         return PathConditionReachable::IsNodeOk(pt);
     }

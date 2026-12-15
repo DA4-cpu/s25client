@@ -31,17 +31,14 @@
 #include <algorithm>
 #include <numeric>
 
-/// Number of GFs after which the productivity is recalculated, i.e. productivity is averaged over intervals of this
-/// length
+/// Number of GFs after which the productivity is recalculated (from the measured work time of the last balance length,
+/// WorkTimeMeasure)
 constexpr unsigned numProductivityGFs = 400u;
-/// Marker for sinceNotWorking to mark the working state for productivity purposes
-constexpr unsigned isWorkingMarker = 0xFFFFFFFF;
 
 nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation nation)
     : noBuilding(type, pos, player, nation), worker(nullptr), disableProduction(false), disableProductionVirtual(false),
-      lastOrderedWare(0), orderware_ev(nullptr), productivity_ev(nullptr), numGfNotWorking(0),
-      sinceNotWorking(isWorkingMarker), outOfRessourcesMsgSent(false), ordertool_ev(nullptr), stepSpeed_(100),
-      is_working(false)
+      lastOrderedWare(0), orderware_ev(nullptr), productivity_ev(nullptr), outOfRessourcesMsgSent(false),
+      ordertool_ev(nullptr), stepSpeed_(100), is_working(false)
 {
     toolSlots_.resize(GetToolsDesc().slots.size());
     for(const InputSlot& slot : BLD_WORK_DESC[bldType_].inputs)
@@ -52,19 +49,25 @@ nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation
 
     finishedGF_ = GetEvMgr().GetCurrentGF();
     GamePlayer& owner = world->GetPlayer(player);
-    // New building gets half the average productivity from all buildings of the same type
+    // New building gets half the average productivity from all buildings of the same type (until it is measured)
     productivity = owner.GetBuildingRegister().CalcAverageProductivity(type) / 2u;
-    // Set last productivities to current to avoid resetting it on first recalculation event
-    std::fill(lastProductivities.begin(), lastProductivities.end(), productivity);
 }
 
 nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     : noBuilding(sgd, obj_id), worker(sgd.PopObject<nofBuildingWorker>()), productivity(sgd.PopUnsignedShort()),
       disableProduction(sgd.PopBool()), disableProductionVirtual(disableProduction),
       lastOrderedWare(sgd.PopUnsignedChar()), orderware_ev(sgd.PopEvent()), productivity_ev(sgd.PopEvent()),
-      numGfNotWorking(sgd.PopUnsignedShort()), sinceNotWorking(sgd.PopUnsignedInt()),
-      outOfRessourcesMsgSent(sgd.PopBool()), ordertool_ev(nullptr), stepSpeed_(100), is_working(sgd.PopBool())
+      outOfRessourcesMsgSent(false), ordertool_ev(nullptr), stepSpeed_(100), is_working(false)
 {
+    if(sgd.GetGameDataVersion() < 40)
+    {
+        // Bis Version 39: GFs ohne Arbeit seit der letzten Berechnung und seit wann (die Produktivität wird jetzt
+        // gemessen, WorkTimeMeasure; die Messung beginnt leer)
+        sgd.PopUnsignedShort();
+        sgd.PopUnsignedInt();
+    }
+    outOfRessourcesMsgSent = sgd.PopBool();
+    is_working = sgd.PopBool();
     const auto& slots = BLD_WORK_DESC[bldType_].inputs;
     if(sgd.PopUnsignedChar() != slots.size())
         throw SerializedGameData::Error("Inputs of a building in the savegame do not fit the lua files");
@@ -90,7 +93,13 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         inputs_.push_back(std::move(input));
     }
     lastConsumedWare_ = sgd.PopOptionalEnum<GoodType>();
-    helpers::popContainer(sgd, lastProductivities);
+    if(sgd.GetGameDataVersion() < 40)
+    {
+        // Bis Version 39: die letzten 6 Produktivitäten
+        std::array<uint16_t, 6> lastProductivities;
+        helpers::popContainer(sgd, lastProductivities);
+    } else
+        workMeasure_.Deserialize(sgd);
 
     // Civilization mode: library
     if(sgd.GetGameDataVersion() >= 19 && sgd.PopBool())
@@ -157,8 +166,6 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedChar(lastOrderedWare);
     sgd.PushEvent(orderware_ev);
     sgd.PushEvent(productivity_ev);
-    sgd.PushUnsignedShort(numGfNotWorking);
-    sgd.PushUnsignedInt(sinceNotWorking);
     sgd.PushBool(outOfRessourcesMsgSent);
     sgd.PushBool(is_working);
 
@@ -172,7 +179,7 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(input.prepaid);
     }
     sgd.PushOptionalEnum<uint16_t>(lastConsumedWare_);
-    helpers::pushContainer(sgd, lastProductivities);
+    workMeasure_.Serialize(sgd);
 
     // Civilization mode: library
     const bool hasLibraryData = !libraryMedia_.empty() || !libraryOrderedMedia_.empty();
@@ -408,15 +415,18 @@ void nobUsual::HandleEvent(const unsigned id)
         ordertool_ev = GetEvMgr().AddEvent(this, 210, 2);
     } else if(id)
     {
-        const unsigned short currentProductivity = CalcCurrentProductivity();
-        // Sum over all last productivities and current (as start value)
-        productivity = std::accumulate(lastProductivities.begin(), lastProductivities.end(), currentProductivity);
-        // And average over those N+1 values
-        productivity /= lastProductivities.size() + 1u;
-
-        // Move productivities to the right (removing the last element)
-        std::copy_backward(lastProductivities.begin(), lastProductivities.end() - 1, lastProductivities.end());
-        lastProductivities.front() = currentProductivity;
+        // Produktivität aus der Messung der Arbeitszeit (Nutzer, 2026-12-15, F-111): Ist-Arbeitszeit / Soll-Arbeitszeit
+        // der letzten Bilanzlänge. Vorher den Grund des Nichtarbeitens neu bestimmen (die Gesamtverteilung kann das
+        // Gebäude angehalten oder freigegeben haben, ohne dass der Arbeiter etwas tat)
+        RefreshWorkMode();
+        if(outOfRessourcesMsgSent)
+            productivity = 0;
+        else
+        {
+            const WorkTimeMeasure::Totals totals = GetWorkTotals();
+            if(totals.targetGFs > 0)
+                productivity = static_cast<unsigned short>(totals.GetProductivity());
+        }
 
         // Add next event
         productivity_ev = GetEvMgr().AddEvent(this, numProductivityGFs, 1);
@@ -552,6 +562,8 @@ void nobUsual::GotWorker(Job /*job*/, noFigure& worker)
 void nobUsual::WorkerLost()
 {
     workerSinceGF_ = NO_GF;
+    // Ohne Arbeiter zählt keine Soll-Arbeitszeit
+    workMeasure_.SetMode(WorkTimeMeasure::Mode::Off, GetEvMgr().GetCurrentGF());
     // Check if worker is or was here (e.g. hunter could currently be outside)
     if(HasWorker())
     {
@@ -673,7 +685,7 @@ bool nobUsual::InputSufficesForStep(const unsigned input) const
     return CalcInputSuffices(input, GetToolsInUse());
 }
 
-bool nobUsual::WaresAvailable()
+bool nobUsual::WaresAvailable() const
 {
     const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
     if(workDesc.useOneWareEach)
@@ -1142,6 +1154,8 @@ void nobUsual::WorkerArrived()
 {
     productivity_ev = GetEvMgr().AddEvent(this, numProductivityGFs, 1);
     workerSinceGF_ = GetEvMgr().GetCurrentGF();
+    // Ab jetzt zählt die Soll-Arbeitszeit. Er versucht gleich zu arbeiten (TryToWork setzt den genauen Zustand)
+    workMeasure_.SetMode(GetNotWorkingMode(false), workerSinceGF_);
 }
 
 bool nobUsual::IsPausedByDistribution() const
@@ -1190,7 +1204,6 @@ void nobUsual::OnOutOfResources()
         return;
     outOfRessourcesMsgSent = true;
     productivity = 0;
-    std::fill(lastProductivities.begin(), lastProductivities.end(), 0);
 
     std::string error;
     // Arbeitsweise aus Lua (Werkstatt oder eingebautes Gebäude mit rttr:SetBuilding): sie entscheidet, nicht der Typ.
@@ -1225,43 +1238,51 @@ void nobUsual::OnOutOfResources()
     }
 }
 
-void nobUsual::StartNotWorking()
+void nobUsual::StartNotWorking(const bool flagFull)
 {
-    // If we haven't stopped working already, then this is the GF since we are not working anymore
-    if(sinceNotWorking == isWorkingMarker)
-        sinceNotWorking = GetEvMgr().GetCurrentGF();
+    workMeasure_.SetMode(GetNotWorkingMode(flagFull), GetEvMgr().GetCurrentGF());
 }
 
 void nobUsual::StopNotWorking()
 {
-    // Record the number of GFs we haven't worked, if any
-    if(sinceNotWorking != isWorkingMarker)
-    {
-        numGfNotWorking += static_cast<unsigned short>(GetEvMgr().GetCurrentGF() - sinceNotWorking);
-        sinceNotWorking = isWorkingMarker;
-    }
+    workMeasure_.SetMode(WorkTimeMeasure::Mode::Working, GetEvMgr().GetCurrentGF());
 }
 
-unsigned short nobUsual::CalcCurrentProductivity()
+WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
 {
-    if(outOfRessourcesMsgSent)
-        return 0;
-    // Possibly add the number of GFs we haven't worked until now
-    if(sinceNotWorking != isWorkingMarker)
+    // Angehalten (vom Spieler oder der Gesamtverteilung): Es soll nicht arbeiten, das zählt nicht zur Soll-Arbeitszeit
+    if(IsProductionStopped())
+        return WorkTimeMeasure::Mode::Off;
+    // Eine volle Fahne hält es auf, auch wenn zugleich Eingänge fehlen (es hält eine fertige Ware in der Hand)
+    if(flagFull)
+        return WorkTimeMeasure::Mode::WaitingOther;
+    // Die Waren für einen Arbeitsschritt fehlen (auch eine Plantage ohne Saatgut, die nichts zu ernten findet)
+    if(!inputs_.empty() && !WaresAvailable())
+        return WorkTimeMeasure::Mode::WaitingForInputs;
+    return WorkTimeMeasure::Mode::WaitingOther;
+}
+
+void nobUsual::RefreshWorkMode()
+{
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    if(workerSinceGF_ == NO_GF || !worker)
     {
-        const auto currentGF = GetEvMgr().GetCurrentGF();
-        numGfNotWorking += static_cast<unsigned short>(currentGF - sinceNotWorking);
-        // Reset marker
-        sinceNotWorking = currentGF;
+        workMeasure_.SetMode(WorkTimeMeasure::Mode::Off, gf);
+        return;
     }
+    // Ein Arbeitsschritt läuft: Er wird zu Ende gebracht, auch wenn das Gebäude inzwischen angehalten wurde
+    if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working)
+        return;
+    const bool flagFull = worker->GetState() == nofBuildingWorker::State::WaitForWareSpace;
+    workMeasure_.SetMode(GetNotWorkingMode(flagFull), gf);
+}
 
-    RTTR_Assert(numGfNotWorking <= numProductivityGFs);
-    // Calculate the productivity
-    static_assert(numProductivityGFs / 100u == 4u, "Cannot use simplified percentage calculation");
-    const unsigned short curProductivity = (numProductivityGFs - numGfNotWorking) / 4u;
+void nobUsual::CountProduced(const unsigned count)
+{
+    workMeasure_.AddProduced(count, GetEvMgr().GetCurrentGF());
+}
 
-    // Reset counter
-    numGfNotWorking = 0;
-
-    return curProductivity;
+WorkTimeMeasure::Totals nobUsual::GetWorkTotals() const
+{
+    return workMeasure_.Get(GetEvMgr().GetCurrentGF());
 }

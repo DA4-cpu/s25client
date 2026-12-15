@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "WorkTimeMeasure.h"
 #include "helpers/OptionalEnum.h"
 #include "noBuilding.h"
 #include "gameTypes/GoodTypes.h"
@@ -75,12 +76,9 @@ protected:
     const GameEvent* orderware_ev;
     /// Rechne-Produktivität-aus-Event
     const GameEvent* productivity_ev;
-    /// Letzte Produktivitäten (Durchschnitt = Gesamt produktivität), vorne das neuste !
-    std::array<uint16_t, 6> lastProductivities;
-    /// How many GFs he did not work since the last productivity calculation
-    unsigned short numGfNotWorking;
-    /// Since which GF he did not work (0xFFFFFFFF = currently working)
-    unsigned sinceNotWorking;
+    /// Messung der Arbeitszeit für die Produktivität (Soll- und Ist-Arbeitszeit, Wartezeit auf Eingänge, hergestellte
+    /// Waren der letzten Bilanzlänge; Nutzer 2026-12-15, F-111)
+    WorkTimeMeasure workMeasure_;
     /// Did we notify the player that we are out of resources?
     bool outOfRessourcesMsgSent;
     /// Ware consumed last from the first input (built-in mines: the ware consumed last). Decides the product of a
@@ -179,7 +177,7 @@ public:
     /// nächste Schritt nimmt (GetNextWareOfInput), bei leerem Eingang amount
     unsigned GetInputAmount(unsigned input) const;
     /// True if the wares for a work step are there
-    bool WaresAvailable();
+    bool WaresAvailable() const;
     /// Use the wares of a work step. Returns the wares used (the forester plants the species of a sapling among them)
     std::vector<GoodType> ConsumeWares();
     /// Ware consumed last from the first input (built-in mines: the ware consumed last), nothing if none yet
@@ -241,7 +239,14 @@ public:
 
     /// Gibt Pointer auf Produktivität zurück
     const unsigned short* GetProductivityPointer() const { return &productivity; }
+    /// Produktivität in Prozent: Ist-Arbeitszeit / Soll-Arbeitszeit der letzten Bilanzlänge (WorkTimeMeasure), alle
+    /// numProductivityGFs neu berechnet. Ohne Soll-Arbeitszeit bleibt der letzte Wert (ein neues Gebäude: die halbe
+    /// mittlere Produktivität seines Typs). 0, wenn nichts mehr in Reichweite ist
     unsigned short GetProductivity() const { return productivity; }
+    /// Die Messung der Arbeitszeit bis jetzt (Soll, Ist, Wartezeit auf Eingänge, hergestellte Waren)
+    WorkTimeMeasure::Totals GetWorkTotals() const;
+    /// Was das Gebäude laut Messung gerade tut
+    WorkTimeMeasure::Mode GetWorkMode() const { return workMeasure_.GetMode(); }
     const nofBuildingWorker* GetWorker() const { return worker; }
     /// The worker, to tell him the production is allowed or stopped (distribution of all wares)
     nofBuildingWorker* GetWorkerToNotify() { return worker; }
@@ -264,14 +269,22 @@ public:
     unsigned GetWorkerSinceGF() const { return workerSinceGF_; }
     /// Called when there are no more resources
     void OnOutOfResources();
-    /// Fängt an NICHT zu arbeiten (wird gemessen fürs Ausrechnen der Produktivität)
-    void StartNotWorking();
+    /// Fängt an NICHT zu arbeiten (wird gemessen fürs Ausrechnen der Produktivität). Der Grund wird hier bestimmt:
+    /// angehalten (zählt nicht zur Soll-Arbeitszeit), Eingänge fehlen, oder ein anderer (`flagFull`: die Fahne ist
+    /// voll)
+    void StartNotWorking(bool flagFull = false);
     /// Hört auf, nicht zu arbeiten, sprich fängt an zu arbeiten (fürs Ausrechnen der Produktivität)
     void StopNotWorking();
+    /// Bestimmt den Grund, warum das Gebäude nicht arbeitet, neu (das Anhalten durch die Gesamtverteilung oder ein
+    /// fehlender Eingang kann sich ändern, ohne dass der Arbeiter etwas tut). Ändert nichts, solange es arbeitet
+    void RefreshWorkMode();
+    /// Der Arbeiter hat `count` Waren an die Fahne gelegt (für die Messung)
+    void CountProduced(unsigned count);
 
 private:
-    /// Calculates the productivity and resets the counter
-    unsigned short CalcCurrentProductivity();
+    /// Warum das Gebäude jetzt nicht arbeitet (Zustand der Messung): angehalten, Eingänge fehlen, oder ein anderer
+    /// Grund
+    WorkTimeMeasure::Mode GetNotWorkingMode(bool flagFull) const;
     /// Library: Order a knowledge medium from a warehouse if there is space left
     void OrderLibraryMedium();
     /// Library: True if the ware is a knowledge medium

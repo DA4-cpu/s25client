@@ -317,8 +317,10 @@ bool nofGeologist::IsNodeGood(const MapPoint pt) const
 {
     // Es dürfen auch keine bestimmten Objekte darauf stehen und auch keine Schilder !!
     const noBase& obj = *world->GetNO(pt);
+    // Auch kein Kartenobjekt (noDeposit): Figuren laufen hindurch, ein Schild kann dort aber nicht stehen
     return PathConditionHuman(*world).IsNodeOk(pt) && obj.GetGOT() != GO_Type::Sign
-           && obj.GetType() != NodalObjectType::Flag && obj.GetType() != NodalObjectType::Tree;
+           && obj.GetType() != NodalObjectType::Flag && obj.GetType() != NodalObjectType::Tree
+           && obj.GetType() != NodalObjectType::Deposit;
 }
 
 void nofGeologist::LookForNewNodes()

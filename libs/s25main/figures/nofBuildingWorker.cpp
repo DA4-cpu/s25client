@@ -178,8 +178,10 @@ void nofBuildingWorker::Walked()
                 state = State::WaitForWareSpace;
                 if(HasSpaceForWaresAtFlag())
                     FreePlaceAtFlag();
-                // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht für die Produktivität
-                workplace->StartNotWorking();
+                // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht für die Produktivität (Grund: Fahne voll).
+                // Ging er gleich wieder hinaus (Platz frei), arbeitet er weiter
+                if(state == State::WaitForWareSpace)
+                    workplace->StartNotWorking(true);
             } else
             {
                 // Anfangen zu Arbeiten
@@ -272,6 +274,8 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
     GoodType ware_type = ConvertShields(real_ware->type);
     world->GetPlayer(player).IncreaseInventoryWare(ware_type, 1, WareSource::Production);
     world->GetPlayer(player).CountProducedBy(workplace->GetBuildingType(), ware_type);
+    // Messung der Arbeitszeit des Gebäudes: hergestellte Waren (F-111)
+    workplace->CountProduced(1);
     // Abnehmer für Ware finden
     real_ware->SetGoal(world->GetPlayer(player).FindClientForWare(*real_ware));
     // Ware soll ihren weiteren Weg berechnen
@@ -322,7 +326,8 @@ void nofBuildingWorker::GotWareOrProductionAllowed()
     {
         // anfangen zu arbeiten
         TryToWork();
-    }
+    } else if(workplace)
+        workplace->RefreshWorkMode(); // Messung: Der Grund des Wartens kann sich geändert haben
 }
 
 void nofBuildingWorker::GoalReached()
@@ -426,7 +431,8 @@ void nofBuildingWorker::ProductionStopped()
         current_ev = nullptr;
         state = State::WaitingForWaresOrProductionStopped;
         workplace->StartNotWorking();
-    }
+    } else if(workplace)
+        workplace->RefreshWorkMode(); // Messung: Wartet er, zählt die Zeit ab jetzt nicht mehr zur Soll-Arbeitszeit
 }
 
 void nofBuildingWorker::WorkAborted() {}

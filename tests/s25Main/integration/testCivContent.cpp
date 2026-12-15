@@ -13,6 +13,7 @@
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/aijh/AIConstruction.h"
+#include "buildings/WorkTimeMeasure.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -1006,6 +1007,44 @@ BOOST_FIXTURE_TEST_CASE(WorkshopProducesWares, ContentWorldFixture)
     BOOST_TEST(countInHQ(GoodType::Custom0) == 0u);
     BOOST_TEST(world.GetPlayer(0).GetInventory()[GoodType::Custom0] == 0u);
     BOOST_TEST(world.GetPlayer(0).GetInventory()[product] >= 3u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkTimeIsMeasured, ContentWorldFixture)
+{
+    // F-111 (Nutzer, 2026-12-15): Die Produktivität vergleicht die Soll- mit der Ist-Arbeitszeit. Ohne Eingänge wartet
+    // die Werkstatt auf sie (gezählt, auch wie oft), mit Eingängen arbeitet sie, angehalten zählt nicht
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
+    const MapPoint bldPos = placeConnectedBuilding(BuildingType::Custom0);
+    auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(4000, bld.HasWorker());
+    RTTR_SKIP_GFS(1000);
+    WorkTimeMeasure::Totals totals = bld.GetWorkTotals();
+    BOOST_TEST((bld.GetWorkMode() == WorkTimeMeasure::Mode::WaitingForInputs));
+    BOOST_TEST(totals.targetGFs >= 1000u);
+    BOOST_TEST(totals.workedGFs == 0u);
+    BOOST_TEST(totals.inputWaitGFs == totals.targetGFs);
+    BOOST_TEST(totals.inputMissingCount == 1u);
+    BOOST_TEST(totals.GetProductivity() == 0u);
+    // Mit Eingängen arbeitet sie und stellt her
+    hq().AddToInventory(GoodCounts::make(GoodType::Custom0, 3), true);
+    const GoodType product = getCustomGood(1);
+    RTTR_EXEC_TILL(8000, countInHQ(product) >= 3u);
+    totals = bld.GetWorkTotals();
+    BOOST_TEST(totals.workedGFs > 0u);
+    BOOST_TEST(totals.produced == 3u);
+    BOOST_TEST(totals.targetGFs >= totals.workedGFs + totals.inputWaitGFs);
+    BOOST_TEST(totals.GetProductivity() > 0u);
+    BOOST_TEST(totals.GetProductivity() < 100u);
+    // Fertig, die Eingänge fehlen wieder (zwischendurch auch, wenn die nächste Ware noch unterwegs war)
+    RTTR_EXEC_TILL(2000, bld.GetWorkMode() == WorkTimeMeasure::Mode::WaitingForInputs);
+    BOOST_TEST(bld.GetWorkTotals().inputMissingCount >= 2u);
+    // Angehalten: Die Soll-Arbeitszeit wächst nicht mehr
+    bld.SetProductionEnabled(false);
+    RTTR_SKIP_GFS(1);
+    BOOST_TEST((bld.GetWorkMode() == WorkTimeMeasure::Mode::Off));
+    const unsigned targetStopped = bld.GetWorkTotals().targetGFs;
+    RTTR_SKIP_GFS(500);
+    BOOST_TEST(bld.GetWorkTotals().targetGFs <= targetStopped);
 }
 
 struct BuiltinInputWorldFixture : public ContentWorldFixture

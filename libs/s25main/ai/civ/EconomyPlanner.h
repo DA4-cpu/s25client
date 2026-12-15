@@ -136,8 +136,9 @@ enum class OrderCause : uint8_t
     Helpers,
     /// Benötigt (Bedarf an Lagerplatz, Nutzer 2026-12-14): a warehouse, the storage is full
     Storage,
-    /// Benötigt (Bedarf an Vorkommen): renews the source around a harvester for good (Order::near), e.g. a forester.
-    /// Für einen expandierenden Auftrag expandierend
+    /// Renews the source around a harvester for good (Order::near), e.g. a forester. Benötigt (Bedarf an Vorkommen) nur
+    /// der erste, solange der Spieler keinen Erneuerer dieses Typs hat; alle weiteren expandierend (Nutzer, 2026-12-15,
+    /// F-110). Für einen Sammler ohne Bauplatz (Order::parent): benötigt oder expandierend wie dieser
     Renewal,
     /// Needed or expanding (like the order it is for): a military building for more land (Schritt 3). For an order
     /// without a place, for a source only outside the territory, or (expanding) for the region the scarcest wares come
@@ -392,6 +393,12 @@ public:
     /// Reserve an Soldaten (Nutzer, 2026-12-14): Sie zählt beim Bedarf als verplant, zusätzlich zu den freien Plätzen
     /// der Militärgebäude, Militärbaustellen und Militäraufträge
     static constexpr unsigned SOLDIER_RESERVE = 16;
+    /// F-111 (Nutzer, 2026-12-15): Ein Gebäude wartet auf Eingang, wenn es in der Bilanzlänge weniger als diesen Anteil
+    /// (Prozent) seiner Soll-Arbeitszeit gearbeitet hat und mindestens die Hälfte der fehlenden Zeit auf Eingänge
+    /// gewartet hat (WaitsForInput)
+    static constexpr unsigned WAITING_BELOW_PRODUCTIVITY = 50;
+    /// Mit weniger Soll-Arbeitszeit (gerade erst besetzt) entscheidet der Augenblick (Diagnose „Eingang fehlt")
+    static constexpr unsigned MIN_MEASURED_MINUTES = 1;
 
     /// Most buildings of one type for expanding orders: base + perArea * areas (ai.lua, rttr:SetAIBuildingLimit). The
     /// land is counted in whole areas of areaSize nodes
@@ -653,6 +660,12 @@ private:
     bool NeedHasProducer(unsigned group);
     /// Der erste nicht platzierte Auftrag des Bedarfs wird Pflichtauftrag, solange es keinen Erzeuger gibt
     void UpdateMandatory(unsigned group);
+    /// F-112 (Nutzer, 2026-12-15): Ein nicht platzierter Bedarfsauftrag einer anderen Gruppe, dessen Gebäude eine Ware
+    /// dieser Gruppe herstellt (eine Armory für IronSword stellt auch IronShield her), und der älter ist als der
+    /// älteste nicht platzierte eigene Auftrag der Gruppe. Er ist der Pflichtauftrag auch für diese Gruppe: Ihre
+    /// eigenen Aufträge sind dann ohne Zwang. Von zwei Gruppen, die einander so decken, hat so genau eine den
+    /// Pflichtauftrag
+    bool HasSharedNeedOrder(unsigned group) const;
     /// Ein Bedarfsauftrag, der nicht Pflicht ist und jetzt nicht gebaut werden kann, fällt weg (kein Zwang). Der Bedarf
     /// bekommt bis zur nächsten Änderung der Lage (Land, Forschung) keine weiteren Aufträge. True: entfernt
     bool DropOptional(unsigned id, const std::string& why);
@@ -668,6 +681,9 @@ private:
     /// More of the ware: choose a producer and add orders until the forecast is 0 or above (the orders of other needs
     /// for the wares count)
     void ResolveShortage(GoodType good, const Need& need);
+    /// Bedarf: was ein Gebäude des Erzeugers von den Waren je Minute herstellt, mindestens nach Arbeitszeit (ein
+    /// wartendes hat gemessen wenig)
+    double GetNeedOutputPerBuilding(const Recipe& producer, const std::vector<GoodType>& wares) const;
     /// Use the surplus of a group: a needed producer if the product of its consumer is short, an expanding consumer
     /// if it is normal
     void ResolveSurplus(unsigned groupIdx);
@@ -684,6 +700,13 @@ private:
     void AddDepositOrders();
     /// Harvesters for good with few of their source in reach get a renewer
     void AddRenewalOrders();
+    /// F-110 (Nutzer, 2026-12-15): Ein neuer Erneuerer-Auftrag für einen vorhandenen Sammler ist benötigt, wenn der
+    /// Spieler keinen Erneuerer dieses Typs hat (fertig, Baustelle oder platziert) und kein anderer nicht platzierter
+    /// Auftrag dieses Typs schon der benötigte ist
+    bool IsFirstRenewerOrder(BuildingType renewer) const;
+    /// Verteilt die Arten der Erneuerer-Aufträge für vorhandene Sammler neu (höchstens einer je Typ benötigt, nur ohne
+    /// Erneuerer dieses Typs)
+    void UpdateRenewalKinds();
     /// A military building for the need (Schritt 3). Needed or expanding like the order it is for; one per need
     void AddTerritoryOrder(TerritoryNeed need, OrderKind kind, unsigned parent, GoodType ware, BuildingType bld,
                            const Source& source);
@@ -842,8 +865,15 @@ private:
     /// A building of the type can work once finished: the forecasts of the tools it needs to work
     /// (CheckToolsAndHelpers) and of the helpers allow one more (all planned ones counted). `reason`: why not
     bool CanWorkWhenBuilt(BuildingType bld, std::string* reason = nullptr) const;
-    /// Buildings of the type that wait (input or worker missing, no tool and not working without) and are not working
+    /// Buildings of the type that wait (input or worker missing, no tool and not working without) and are not working.
+    /// Auf Eingang wartet ein Gebäude nach der Messung über die Bilanzlänge (WaitsForInput), nicht nach dem Augenblick
     unsigned CountWaitingBuildings(BuildingType bld);
+    /// F-111 (Nutzer, 2026-12-15): Das Gebäude wartet auf Eingang. Gemessen über die Bilanzlänge (WorkTimeMeasure):
+    /// Produktivität (Ist- / Soll-Arbeitszeit) unter WAITING_BELOW_PRODUCTIVITY Prozent, und die Wartezeit auf Eingänge
+    /// ist mindestens die Hälfte der Zeit, die an der Soll-Arbeitszeit fehlt. Beispiel: Soll 10 min, Ist 4 min (40 %),
+    /// auf Eingänge gewartet 4 min von 6 fehlenden: wartet. Fahne 5 min voll, auf Eingänge 1 min: wartet nicht auf
+    /// Eingang. Mit weniger als MIN_MEASURED_MINUTES Soll-Arbeitszeit: die Diagnose des Augenblicks („Eingang fehlt")
+    bool WaitsForInput(const nobUsual& building, Diagnosis diagnosis) const;
     /// Buildings of the chain that makes the ware now: the best producer, the best producers of its inputs ... (and
     /// the renewer of a source it uses)
     std::vector<BuildingType> GetChain(GoodType good);

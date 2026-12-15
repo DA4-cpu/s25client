@@ -129,6 +129,14 @@ void nofFarmer::WorkFinished()
         // Nur Zierobjekte und Schilder dürfen weggerissen werden
         if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
         {
+            // Zivilisationsmodus: Die Eingänge (Saatgut) werden erst beim Säen verbraucht (Nutzer, 2026-12-15,
+            // F-109). Liegen sie nicht mehr im Gebäude, wird nicht gesät
+            if(HasInputs())
+            {
+                if(!workplace->WaresAvailable())
+                    return;
+                workplace->ConsumeWares();
+            }
             world->DestroyNO(pos, false);
             // neues Getreidefeld setzen
             world->SetNO(pos, new noGrainfield(pos));
@@ -169,8 +177,7 @@ bool nofFarmer::HasInputs() const
 
 void nofFarmer::WalkingStarted()
 {
-    if(HasInputs() && world->GetNO(dest)->GetType() != NodalObjectType::Grainfield)
-        workplace->ConsumeWares();
+    // Das Saatgut bleibt im Gebäude, bis er sät (WorkFinished, Nutzer 2026-12-15, F-109)
 }
 
 bool nofFarmer::AreWaresAvailable() const

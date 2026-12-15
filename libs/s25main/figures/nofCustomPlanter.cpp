@@ -106,7 +106,8 @@ bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt,
             return false;
     }
     // Not next to buildings or other fields and objects which block the way: There must stay a way between them.
-    // Flags are allowed next to it like next to stones
+    // Flags are allowed next to it like next to stones. Kartenobjekte (noDeposit) dürfen direkt nebeneinander stehen:
+    // Figuren laufen durch sie hindurch wie durch Bäume (PathConditionHuman, Nutzer 2026-12-15, F-109)
     for(const MapPoint nb : world.GetNeighbours(pt))
     {
         switch(world.GetNO(nb)->GetType())
@@ -115,8 +116,7 @@ bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt,
             case NodalObjectType::Buildingsite:
             case NodalObjectType::Grainfield:
             case NodalObjectType::Grapefield:
-            case NodalObjectType::CharburnerPile:
-            case NodalObjectType::Deposit: return false;
+            case NodalObjectType::CharburnerPile: return false;
             default: break;
         }
     }
@@ -145,7 +145,8 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
             return PointQuality::Class1;
         return PointQuality::NotPossible;
     }
-    // Plant: The wares (if any) are consumed when leaving
+    // Pflanzen: Die Waren (falls es welche gibt) müssen beim Losgehen im Gebäude liegen, verbraucht werden sie erst
+    // beim Pflanzen (WorkFinished)
     if(isBeforeWork && !HasWaresToPlant())
         return PointQuality::NotPossible;
     if(!CanPlantAt(*world, pt, work))
@@ -155,9 +156,8 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
 
 void nofCustomPlanter::WalkingStarted()
 {
+    // Das Saatgut bleibt im Gebäude, bis gepflanzt wird (Nutzer, 2026-12-15, F-109)
     harvest_ = world->GetSpecObj<noDeposit>(dest) != nullptr;
-    if(!harvest_ && HasInputs())
-        workplace->ConsumeWares();
 }
 
 void nofCustomPlanter::DrawWorking(DrawPoint drawPt)
@@ -216,9 +216,17 @@ void nofCustomPlanter::WorkFinished()
             ware = GetProduct();
     } else
     {
-        // The point may have become unusable meanwhile (e.g. a flag next to it): Then the wares are lost
+        // Der Punkt kann inzwischen unbrauchbar geworden sein (z. B. eine Fahne daneben): Dann wird nichts gepflanzt
+        // und nichts verbraucht, das Saatgut bleibt im Gebäude, nur der Weg war umsonst (Nutzer, 2026-12-15, F-109).
+        // Das Saatgut wird erst jetzt verbraucht; liegt es nicht mehr im Gebäude, wird auch nicht gepflanzt
         if(!CanPlantAt(*world, pos, work))
             return;
+        if(HasInputs())
+        {
+            if(!workplace || !workplace->WaresAvailable())
+                return;
+            workplace->ConsumeWares();
+        }
         const auto objIdx = static_cast<unsigned>(work.plantObject);
         world->DestroyNO(pos, false);
         world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx));

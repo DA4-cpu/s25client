@@ -11,6 +11,7 @@
 #include "ai/aijh/AIConstruction.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "ai/civ/EconomyPlanner.h"
+#include "buildings/WorkTimeMeasure.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -655,14 +656,15 @@ BOOST_FIXTURE_TEST_CASE(DeadEndUsesAnotherWay, PlannerFixture)
 
 BOOST_FIXTURE_TEST_CASE(ShortagesAreEvaluatedWithTheBuildingMaterialFactor, PlannerFixture)
 {
-    // Eine Baustelle der Grube ohne Straße fragt ihre 8 Bretter an, 7 liegen im Lager. Prognose 7 - 8 = -1: Mangel. Die
-    // Bewertung der Mängel zählt alle Baukosten x BUILDING_MATERIAL_FACTOR (0,5): 7 - 4 = 3, kein Mangel, kein Sawmill
-    // aus dem Mangel (Nutzer, 2026-11-21). Die Prognose selbst bleibt (Bericht, Liste, Gesamtverteilung). Den Bedarf
-    // kümmert das nicht: Bretter werden verbraucht und nichts stellt sie her, ein Sawmill für den Bedarf (Nutzer,
-    // 2026-12-14: Baukosten zählen voll)
+    // Eine Baustelle der Grube ohne Straße fragt ihre 8 Bretter an, 9 liegen im Lager. Dazu verplanen die
+    // expandierenden Aufträge Bretter (der Brennofen für den Lehm-Überschuss der kommenden Grube, die Farm, ein
+    // Militärgebäude: 7). Prognose 9 - 8 - 7 = -6: Mangel. Die Bewertung der Mängel zählt alle Baukosten x
+    // BUILDING_MATERIAL_FACTOR (0,5): 9 - 7,5 = 1,5, kein Mangel, kein Sawmill aus dem Mangel (Nutzer, 2026-11-21). Die
+    // Prognose selbst bleibt (Bericht, Liste, Gesamtverteilung). Den Bedarf kümmert das nicht: Bretter werden
+    // verbraucht und nichts stellt sie her, ein Sawmill für den Bedarf (Nutzer, 2026-12-14: Baukosten zählen voll)
     WorldDescription desc = makeDesc();
     desc.workshops[0].cost = {{{"Boards"}, 8}};
-    startGame(desc, 7);
+    startGame(desc, 9);
     startAI();
     bool sitePlaced = false;
     for(const Position offset : {Position(5, -3), Position(6, 2), Position(3, 5), Position(-3, -4)})
@@ -680,9 +682,9 @@ BOOST_FIXTURE_TEST_CASE(ShortagesAreEvaluatedWithTheBuildingMaterialFactor, Plan
     BOOST_TEST_INFO(planner()->GetReport());
     const civai::WareStatus& boards = ware(GoodType::Boards);
     BOOST_TEST(boards.openDemand == 8.);
-    BOOST_TEST(std::abs(boards.forecast - (7. - boards.openDemand - boards.planned)) < 0.01);
+    BOOST_TEST(std::abs(boards.forecast - (9. - boards.openDemand - boards.planned)) < 0.01);
     constexpr double factor = civai::EconomyPlanner::BUILDING_MATERIAL_FACTOR;
-    BOOST_TEST(std::abs(boards.evaluated - (7. - factor * (boards.openDemand + boards.planned))) < 0.01);
+    BOOST_TEST(std::abs(boards.evaluated - (9. - factor * (boards.openDemand + boards.planned))) < 0.01);
     BOOST_TEST((boards.state == civai::SupplyState::Shortage));
     BOOST_TEST(!boards.evaluatedShortage);
     BOOST_TEST(!helpers::contains_if(list(), [](const civai::Order* order) {
@@ -1174,6 +1176,73 @@ BOOST_FIXTURE_TEST_CASE(RenewerWhenTheSourceGetsFew, PlannerFixture)
     for(const civai::Order* order : list())
         numForesters += order->building == BuildingType::Forester ? 1u : 0u;
     BOOST_TEST(numForesters == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(OnlyTheFirstRenewerIsNeeded, PlannerFixture)
+{
+    // F-110 (Nutzer, 2026-12-15): Nur der erste Förster ist benötigt (und Pflicht), solange der Spieler keinen Förster
+    // hat (fertig, Baustelle oder platziert). Zwei Holzfäller ohne Bäume: ein Förster benötigt, der zweite expandierend
+    startGame(makeDesc());
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
+    std::vector<MapPoint> woodcutters;
+    for(const Position offset : {Position(5, -3), Position(-5, 3), Position(6, 2), Position(-3, -4), Position(3, 5)})
+    {
+        const MapPoint pt = world.MakeMapPoint(hqPos + offset);
+        if(woodcutters.size() < 2u && world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut
+           && std::none_of(woodcutters.begin(), woodcutters.end(),
+                           [&](MapPoint other) { return world.CalcDistance(pt, other) < 4; }))
+        {
+            BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, pt, curPlayer, Nation::Romans);
+            woodcutters.push_back(pt);
+        }
+    }
+    BOOST_TEST_REQUIRE(woodcutters.size() == 2u);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    unsigned numNeeded = 0, numExpanding = 0, numMandatory = 0;
+    for(const civai::Order* order : list())
+    {
+        if(order->cause != civai::OrderCause::Renewal)
+            continue;
+        BOOST_TEST(helpers::contains(woodcutters, order->near));
+        numNeeded += order->kind == civai::OrderKind::Needed ? 1u : 0u;
+        numExpanding += order->kind == civai::OrderKind::Expanding ? 1u : 0u;
+        numMandatory += order->mandatory ? 1u : 0u;
+    }
+    BOOST_TEST(numNeeded == 1u);
+    BOOST_TEST(numExpanding == 1u);
+    BOOST_TEST(numMandatory == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoNeededRenewerWhenOneStands, PlannerFixture)
+{
+    // F-110: Steht schon ein Förster, ist der Förster für einen Holzfäller ohne Bäume expandierend (keine Vorrechte,
+    // nicht Pflicht)
+    startGame(makeDesc());
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
+    const MapPoint pos = placeWoodcutter(*this);
+    BOOST_TEST_REQUIRE(pos.isValid());
+    bool foresterPlaced = false;
+    for(const Position offset : {Position(5, -3), Position(6, 2), Position(3, 5), Position(-3, -4)})
+    {
+        const MapPoint pt = world.MakeMapPoint(hqPos + offset);
+        if(!foresterPlaced && world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut && world.CalcDistance(pt, pos) >= 4)
+        {
+            BuildingFactory::CreateBuilding(world, BuildingType::Forester, pt, curPlayer, Nation::Romans);
+            foresterPlaced = true;
+        }
+    }
+    BOOST_TEST_REQUIRE(foresterPlaced);
+    startAI();
+    planner()->Step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::Order& forester = getOrder(BuildingType::Forester);
+    BOOST_TEST((forester.cause == civai::OrderCause::Renewal));
+    BOOST_TEST((forester.kind == civai::OrderKind::Expanding));
+    BOOST_TEST(!forester.mandatory);
 }
 
 BOOST_FIXTURE_TEST_CASE(NoRenewerWithEnoughOfTheSource, PlannerFixture)
@@ -1721,22 +1790,38 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, PlannerFixture)
 
 BOOST_FIXTURE_TEST_CASE(ExpandingOrderCreatesANeed, PlannerFixture)
 {
-    // Der Brennofen expandiert, Ton ist normal. Er verplant Lehm, nichts stellt Lehm her: Bedarf (Nutzer, 2026-12-14:
-    // "Ja, auf jeden Fall können expandierende Aufträge auch Bedarf erzeugen."). Die Grube ist benötigt und Pflicht,
-    // der Brennofen bleibt expandierend. Keine Bretter: Nichts wird platziert
+    // Der Brennofen expandiert für den normalen Ton, der Lehm im Lager reicht für ihn. Keine Bretter: Er wartet auf sie
+    // und verplant seine Baukosten. Nichts stellt Bretter her: Bedarf (Nutzer, 2026-12-14: "Ja, auf jeden Fall können
+    // expandierende Aufträge auch Bedarf erzeugen."). Der Sawmill ist benötigt und Pflicht, der Brennofen bleibt
+    // expandierend. Im ersten Schritt entsteht der Brennofen, im zweiten zählen seine Baukosten zum Bedarf
     startGame(makeDesc(), 0);
-    placeDeposits();
+    hq().AddToInventory(GoodCounts::make(LOAM, 20), true);
     startAI();
     step();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
     const civai::Order& kiln = getOrder(KILN);
     BOOST_TEST((kiln.kind == civai::OrderKind::Expanding));
-    BOOST_TEST_INFO(kiln.reason);
-    BOOST_TEST(kiln.reason.find("Eingang fehlt") == 0u);
-    const civai::Order& pit = getOrder(PIT);
-    BOOST_TEST(pit.parent == kiln.id);
-    BOOST_TEST((pit.cause == civai::OrderCause::Need));
-    BOOST_TEST((pit.kind == civai::OrderKind::Needed));
-    BOOST_TEST(pit.mandatory);
+    BOOST_TEST(planner()->GetNeedPerMinute({GoodType::Boards}) > 0.);
+    const civai::Order& sawmill = getOrder(BuildingType::Sawmill);
+    BOOST_TEST((sawmill.cause == civai::OrderCause::Need));
+    BOOST_TEST((sawmill.kind == civai::OrderKind::Needed));
+    BOOST_TEST(sawmill.mandatory);
+}
+
+BOOST_FIXTURE_TEST_CASE(ExpansionOnlyWhenTheInputsSuffice, PlannerFixture)
+{
+    // F-111 (Nutzer, 2026-12-15): Vergrößerung nur, wenn die Eingänge des Gebäudes reichen. Ton ist normal, Lehm gibt
+    // es nicht und nichts kann ihn herstellen (keine Vorkommen): kein Brennofen zur Vergrößerung (er stünde nur da und
+    // wartete auf Lehm), also auch kein Bedarf an Lehm aus ihm. Mit Lehm im Lager expandiert er
+    // (EveryBuildingMayExpand)
+    startGame(makeDesc());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(findOrder(KILN) == -1);
+    BOOST_TEST(!findSite(KILN).isValid());
+    BOOST_TEST(planner()->GetNeedPerMinute({LOAM}) == 0.);
 }
 
 namespace {
@@ -1780,6 +1865,68 @@ BOOST_FIXTURE_TEST_CASE(ProducibleWareHasNoNeed, PlannerFixture)
     {
         if(order->building == KILN)
             BOOST_TEST((order->kind == civai::OrderKind::Expanding));
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(ProducibleWhileItMadeSomethingInTheBalanceLength, PlannerFixture)
+{
+    // F-111 (Nutzer, 2026-12-15): „Arbeitet" heißt für herstellbar: arbeitet gerade oder hat in der Bilanzlänge eine
+    // Ware hergestellt. Der Brennofen hat aus 2 Lehm 2 Ton gemacht und wartet jetzt lange auf Lehm: Ton bleibt
+    // herstellbar, kein Bedarf. Nach der Messung wartet er auf Eingang (Produktivität unter 50 %, die fehlende Zeit
+    // fast ganz auf Lehm gewartet)
+    startGame(makeDesc());
+    hq().AddToInventory(GoodCounts::make(LOAM, 2), true);
+    const MapPoint kilnPos = placeKiln(*this);
+    BOOST_TEST_REQUIRE(kilnPos.isValid());
+    this->BuildRoadForBlds(kilnPos, hqPos);
+    const nobUsual& kiln = *world.GetSpecObj<nobUsual>(kilnPos);
+    for(unsigned gf = 0; gf < 6000 && kiln.GetWorkTotals().produced < 2u; ++gf)
+        em.ExecuteNextGF();
+    BOOST_TEST_REQUIRE(kiln.GetWorkTotals().produced == 2u);
+    for(unsigned gf = 0; gf < 6000; ++gf)
+        em.ExecuteNextGF();
+    BOOST_TEST_REQUIRE((kiln.GetWorkMode() == WorkTimeMeasure::Mode::WaitingForInputs));
+    BOOST_TEST_REQUIRE(kiln.GetWorkTotals().GetProductivity() < civai::EconomyPlanner::WAITING_BELOW_PRODUCTIVITY);
+    startAI();
+    BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
+    step();
+    const std::string report = planner()->GetReport();
+    BOOST_TEST_INFO(report);
+    BOOST_TEST(planner()->IsProducible(CLAY));
+    BOOST_TEST_INFO(report);
+    BOOST_TEST(planner()->GetNeedPerMinute({CLAY}) == 0.);
+    BOOST_TEST_INFO(report);
+    BOOST_TEST(report.find("1 wartet auf Eingang") != std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(OneNeedOrderForAllProductsOfItsBuilding, PlannerFixture)
+{
+    // F-112 (Nutzer, 2026-12-15): Ein Bedarfsauftrag zählt für alle Bedarfsgruppen, die sein Gebäude herstellt. Die
+    // Schmiede stellt Klingen und Griffe her, die Forschung fragt beide an, nichts stellt sie her: Bedarf an beiden,
+    // aber nur eine Schmiede (wie eine Armory für Schwert und Schild)
+    WorldDescription desc = makeDesc({{"Blade", 5}, {"Guard", 5}});
+    desc.wares.push_back(makeWare("Blade"));
+    desc.wares.push_back(makeWare("Guard"));
+    WorkshopDesc smithy = makeWorkshop("Smithy");
+    smithy.outputs = {{"Blade"}, {"Guard"}};
+    desc.workshops.push_back(smithy);
+    startGame(desc, 0);
+    const BuildingType SMITHY = getCustomBuilding(2);
+    const GoodType BLADE = getCustomGood(2);
+    const GoodType GUARD = getCustomGood(3);
+    startAI();
+    BOOST_TEST_REQUIRE(civ::setResearch(world, curPlayer, 0));
+    for(unsigned i = 0; i < 2; ++i)
+    {
+        step();
+        BOOST_TEST_INFO(planner()->GetReport());
+        BOOST_TEST(planner()->GetNeedPerMinute({BLADE}) > 0.);
+        BOOST_TEST(planner()->GetNeedPerMinute({GUARD}) > 0.);
+        const std::vector<const civai::Order*> orders = list();
+        BOOST_TEST_INFO(planner()->GetReport());
+        BOOST_TEST(std::count_if(orders.begin(), orders.end(),
+                                 [&](const civai::Order* order) { return order->building == SMITHY; })
+                   == 1);
     }
 }
 

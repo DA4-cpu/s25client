@@ -31,6 +31,9 @@
 
 namespace civ {
 
+// Die Messung der Arbeitszeit eines Gebäudes läuft über die Bilanzlänge
+static_assert(WorkTimeMeasure::NUM_MINUTES == BALANCE_MINUTES, "WorkTimeMeasure must measure the balance length");
+
 namespace {
     std::vector<GoodType> sorted(std::vector<GoodType> wares)
     {
@@ -329,8 +332,8 @@ void EconomyForecast::ComputeMeasures(const GamePlayer& player)
             if(building->GetWorkerSinceGF() == nobUsual::NO_GF)
                 continue;
             measure.worked = true;
-            measure.workingGFsPercent += static_cast<uint64_t>(gfsIn(building->GetWorkerSinceGF(), now, windowStart_))
-                                         * building->GetProductivity();
+            // Gemessene Ist-Arbeitszeit der Bilanzlänge (WorkTimeMeasure, Nutzer 2026-12-15, F-111)
+            measure.workedGFs += building->GetWorkTotals().workedGFs;
         }
     }
     // Buildings gone: their minutes count until they are older than the balance length
@@ -431,13 +434,13 @@ Amount EconomyForecast::OutputPerWorkingMinute(const BuildingType bld) const
     const TypeMeasure& measure = measures_[bld];
     const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
     // At least half a minute worked
-    if(player_ && measure.workingGFsPercent * 2 >= static_cast<uint64_t>(gfsPerMinute) * 100u)
+    if(player_ && measure.workedGFs * 2 >= static_cast<uint64_t>(gfsPerMinute))
     {
         Amount made = 0;
         for(const GoodType good : recipe->outputs)
             made += player_->GetEconomyStatistics().GetProducedBy(bld, good, BALANCE_MINUTES, gf_);
         if(made > 0)
-            return made * AMOUNT_UNIT * gfsPerMinute * 100 / static_cast<Amount>(measure.workingGFsPercent);
+            return made * AMOUNT_UNIT * gfsPerMinute / static_cast<Amount>(measure.workedGFs);
     }
     const auto& recipes = graph_.GetRecipes();
     return nominalProducts_[static_cast<size_t>(recipe - recipes.data())];
