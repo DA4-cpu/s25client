@@ -1089,6 +1089,10 @@ Schritt 5 aus dem aktuellen Bedarf plus kleinen Vorräten, die Gewichte stehen i
 
 ### Neufassung der Planung (Entscheidungen des Nutzers 2026-11-13)
 
+> **Ersetzt (2026-12-15):** Die Aufträge entstehen jetzt aus der Zielplanung (Abschnitt „Zielplanung“ weiter unten).
+> Was dieser Abschnitt über die Entstehung der Aufträge sagt, gilt nicht mehr. Platzsuche, Regeln beim Platzieren und
+> Bericht gelten weiter, soweit „Zielplanung“ nichts anderes sagt.
+
 Grundsätze:
 - **Maximale Ausbeutung und Expansion.** Es gewinnt, wer die Rohstoffe am besten ausnutzt.
 - **Nur natürliche Grenzen**, keine künstlichen Regeln oder Timer. Bei fehlenden Spielregeln den Nutzer fragen.
@@ -1245,6 +1249,10 @@ Statistik läuft in allen Spielen mit, nicht nur im Zivilisationsmodus.
 - Tests: `EconomyStatisticsSuite`.
 
 ### Stand Schritt 2: Prioritätenliste (Neufassung 2026-11-15 nach Prüfung mit dem Nutzer)
+
+> **Ersetzt (2026-12-15):** Die Aufträge entstehen jetzt aus der Zielplanung (Abschnitt „Zielplanung“ weiter unten).
+> Was dieser Abschnitt über die Entstehung der Aufträge sagt, gilt nicht mehr. Platzsuche, Regeln beim Platzieren und
+> Bericht gelten weiter, soweit „Zielplanung“ nichts anderes sagt.
 
 Code: `ai/civ/EconomyPlanner.*`, Tests `EconomyPlannerSuite`. Der Planer läuft im Zivilisationsmodus in jeder
 AIJH-KI. Diese Fassung ersetzt die vom 13./14.11.: Die Prüfung am 14.11. fand Fehler gegen das Konzept, die Regeln
@@ -1871,6 +1879,10 @@ Baustelle mit „eins von“-Kosten jetzt die anderen Waren, wenn eine nicht ges
 
 ### Korrekturen der Planung (Stand 2026-12-05)
 
+> **Ersetzt (2026-12-15):** Die Aufträge entstehen jetzt aus der Zielplanung (Abschnitt „Zielplanung“ weiter unten).
+> Was dieser Abschnitt über die Entstehung der Aufträge sagt, gilt nicht mehr. Platzsuche, Regeln beim Platzieren und
+> Bericht gelten weiter, soweit „Zielplanung“ nichts anderes sagt.
+
 Analyse: `claude/analyse-2026-12-05-ki-alternativen.md` (Projektdokument). Freigegeben vom Nutzer am 05.12.; L4 und L5
 abgelehnt (ersetzt durch „Sackgassen erkennen und ausweichen", unten), L8 (Kupferwerkzeuge) wartet auf eine Lösung des
 Nutzers, L10 offen.
@@ -1914,6 +1926,10 @@ Nutzers, L10 offen.
   Arbeitszeit (gilt auch für die Gesamtverteilung).
 
 ### Sackgassen erkennen und ausweichen (Stand 2026-12-11)
+
+> **Ersetzt (2026-12-15):** Die Aufträge entstehen jetzt aus der Zielplanung (Abschnitt „Zielplanung“ weiter unten).
+> Was dieser Abschnitt über die Entstehung der Aufträge sagt, gilt nicht mehr. Platzsuche, Regeln beim Platzieren und
+> Bericht gelten weiter, soweit „Zielplanung“ nichts anderes sagt.
 
 Konzept: `claude/konzept-2026-12-05-problemloesung.md` (Projektdokument), vom Nutzer am 11.12. freigegeben: Sackgasse
 nur über die Abhängigkeiten, ohne Zeitgrenze (F-79); kein Überbrücken mit schlechterem Werkzeug, solange die bessere
@@ -1999,6 +2015,10 @@ Vermerk „Bedarf: Gebäude (Ware), seit GF … – Kette". In der Liste steht b
 nicht voran]". Beispiel: „Mangel Wood: Woodcutter (Wood) – Woodcutter ← Forester ← kein Shovel hergestellt".
 
 ### Bedarf (Stand 2026-12-14)
+
+> **Ersetzt (2026-12-15):** Die Aufträge entstehen jetzt aus der Zielplanung (Abschnitt „Zielplanung“ weiter unten).
+> Was dieser Abschnitt über die Entstehung der Aufträge sagt, gilt nicht mehr. Platzsuche, Regeln beim Platzieren und
+> Bericht gelten weiter, soweit „Zielplanung“ nichts anderes sagt.
 
 Konzept: `claude/konzept-2026-12-14-bedarf.md` (Projektdokument), vom Nutzer am 14.12. mit „Schreib den Code.“
 freigegeben. Die Zielebene (T43) ist verworfen: Es gibt keine Ziele, nur Aufträge.
@@ -2152,6 +2172,175 @@ Nichtarbeitens wird bestimmt, wenn der Arbeiter anhält (`nobUsual::StartNotWork
 WorkTimeMeasureComparesTargetAndWorkedTime`, `CivContentSuite/WorkTimeIsMeasured`, `CivPlantsAndOresSuite/
 PlantationUsesWaterOnlyWhenPlanting`, `CivPlantsAndOresSuite/FiguresWalkThroughMapObjects`; Spielregel:
 `CivBuildingCostsSuite/ConsumerLeavesTheLastBuildingMaterial`; Ladefehler: `CivAISuite/ExpandingBuildingsListIsRemoved`.
+
+### Zielplanung (Stand 2026-12-15, ersetzt „Bedarf“, „Sackgassen“ und die Aufträge aus Mangel, Überschuss, Expansion und Vorkommen)
+
+Der Nutzer hat Claude am 2026-12-15 freie Hand gegeben: „Vergiss meine Regeln und überlege dir selbst, warum die KI
+scheitert und wie man sie besser machen kann.“ Ziel: Nach 2 Stunden produziert die KI durchgängig Soldaten.
+
+#### Warum die KI vorher scheiterte
+
+1. **Sie baute ohne Abnehmer und ohne Zulieferer.** Expandierende Aufträge entstanden für jede Ware im Zustand
+   „normal“ (Jäger, Fischer, CornFarm), für jeden Überschuss einen Verbraucher (z. B. FirewoodSplitter für den
+   Überschuss an Hämmern im Startvorrat) und für jedes Vorkommen auf der Karte einen Sammler (ResinTapper, LoamPit,
+   IronCollector). Keine dieser Regeln fragte, ob jemand die Ware braucht. Seit die Expansionsliste (ai.lua) am
+   2026-12-14 entfallen war, durfte jedes Gebäude so ein Auftrag sein.
+2. **Das Log zeigte es nicht.** Der Bericht kam einmal je Spielminute. Ein expandierender Auftrag, der zwischen zwei
+   Berichten angelegt und platziert wurde, verschwand sofort aus der Liste und stand nie im Log.
+3. **Soldaten verbrauchten die Gehilfen.** Das Hauptquartier rekrutierte mit dem Startvorrat an Waffen und Bier sofort
+   alle Gehilfen zu Soldaten (Regler Rekrutierung 100 %). Gehilfen sind aber die Arbeiter aller Werkstätten. Danach
+   warteten die ersten Gebäude auf Arbeiter.
+4. **Bedarf an Soldaten ab Spielbeginn.** Die Reserve von 16 Soldaten zählte als verbraucht, der Lagerbestand nicht.
+   Dadurch waren Brauerei und Waffenschmiede ab der ersten Sekunde Pflichtaufträge.
+5. **Kreise über Baukosten.** Der Brunnen kostet Rope. Rope entsteht aus Garn, Garn aus Fasern, und die Fasern kamen
+   aus der Schaffarm, die Wasser braucht. Ohne Rope im Lager kam so nie ein Brunnen, also nie Bier.
+
+#### Grundsatz
+
+**Die KI baut nur, was einem Ziel dient.** Ein Ziel ist eine Menge Waren je Minute. Aus den Zielen folgt über die
+Rezepte (Gebäude, Eingänge, Produkte aus Lua), welche Gebäude wie oft gebraucht werden, mit allen Zulieferern bis zu
+den Rohstoffen. Das ist die **Zielwirtschaft**. Fehlt ein Gebäude der Zielwirtschaft, wird es ein Auftrag. Steht ein
+Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
+
+#### Die Ziele (in dieser Reihenfolge, das wichtigste zuerst)
+
+| Ziel | Menge je Minute | Beispiel |
+|---|---|---|
+| Baumaterial | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
+| Werkzeuge | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute |
+| Soldaten | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
+| Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
+| Wissen | nur für die Technologie, die die Zielwirtschaft braucht: ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
+
+Das Soldatenziel gilt ab Spielbeginn. Es baut aber nichts, solange Brauerei und Waffenschmiede nicht erforscht sind: Es
+lenkt nur die Forschung dorthin. Gebaut wird die Kette erst, wenn ihr Erzeuger erforscht ist.
+
+#### Von der Ware zum Gebäude (PlanDemand)
+
+Für jede Menge einer Ware (oder einer Gruppe, von der jede Ware reicht) wählt die KI einen Erzeuger
+(`ChoosePlanWay`). Reihenfolge der Regeln, die erste entscheidet:
+
+1. baubar (erforscht, Quelle im Gebiet, jedes Baumaterial vorhanden oder herstellbar, siehe unten),
+2. es kann noch eins dazukommen (freies Vorkommen),
+3. kein neues Gebäude des Wegs braucht Baumaterial, das jetzt fehlt (weniger im Lager als nötig und kein Gebäude
+   stellt es her), auch nicht die Erzeuger seiner Eingänge. Beispiel: Ohne Rope gehen Fasern von der ReedFarm vor
+   Fasern von der SheepFarm, denn die SheepFarm braucht Wasser, und der Brunnen kostet Rope,
+4. die Ware ist sein Produkt (kein Nebenprodukt: der Holzfäller bringt LindenBast nur von Linden),
+5. die Ware ist kein Baumaterial, wenn sie für etwas anderes gebraucht wird (Reed ist Faser und Dachmaterial; die
+   Baustellen nähmen es den Spinnereien weg),
+6. die kürzeste Kette bis zu den Rohstoffen (`GetPlanChainSize`: das Gebäude und je Eingang die kürzeste Kette eines
+   Erzeugers; hängt nicht vom Lager ab),
+7. die meisten vorhandenen Gebäude dieses Typs,
+8. die geringsten Baukosten.
+
+**Zahl der Gebäude:** Menge ÷ Leistung je Gebäude. Die Leistung ist gemessen (alle Waren der Gruppe, die die Gebäude
+des Typs in den letzten 10 Minuten hergestellt haben, je arbeitendem Gebäude; mindestens 2 arbeiten seit mindestens 5
+Minuten), begrenzt auf die Hälfte bis das Dreifache des Werts aus den Spieldaten. Sonst nach den Spieldaten:
+Arbeitsschritte je Minute × Ausbeute je Schritt × Wirkungsgrad (Sammler und Plantagen 0,5, weil ihre Wege in den
+Spieldaten fehlen; Werkstätten 0,8). Gebäude mit mehreren Produkten (Waffenschmiede) rechnen immer nach den
+Spieldaten, weil sie ihre Zeit auf die Produkte aufteilen.
+
+**Eingänge:** Was diese Menge an Eingängen verbraucht (Schritte × Menge je Schritt), wird als neuer Bedarf
+weitergegeben, eine Stufe tiefer. Ein Eingang, den das Gebäude selbst herstellt (Saatgut der Plantagen), entfällt.
+Eine Ware, die weiter oben in derselben Kette schon geplant wird, entfällt (Kreis).
+
+**Kein Erzeuger:** Ist einer nur nicht erforscht, wird die Forschung dahin vorgemerkt (die billigste nach
+Wissenspunkten zuerst, das wichtigere Ziel vor dem weniger wichtigen). Liegt seine Quelle nur außerhalb des Gebiets,
+kommt ein Militärgebäude dafür, und die Ausdehnung zieht in Regionen mit dieser Quelle (bis 60 Felder weit). Gibt es
+mehrere solche Quellen (ein Eingang mit Auswahl: die Brauerei nimmt Wheat, Corn oder Kangaroo Grass, und WheatDeposit,
+CornDeposit und KangarooGrassDeposit liegen nur außerhalb), zieht die Ausdehnung zu allen. Das Militärgebäude kommt
+für die erste Quelle, für die nicht schon eines ohne Bauplatz an der Grenze wartet. Der Bericht nennt alles unter
+„Ohne Erzeuger“.
+
+Beispiel (Seed 5, Spieler 1, Minute 90): Soldaten 0,5 je Minute → IronSword 0,5 und IronShield 0,5 → Armory 1,6
+Gebäude → Iron 1 je Minute → Iron smelter 1,4 Gebäude → Coal 2 je Minute (Coal mine 1,9 Gebäude) und Iron ore
+1 je Minute (Iron mine 1 Gebäude) → Nahrung für die Minen (Fishery 3,4 Gebäude). Beer 0,5 → Brewery 0,5 Gebäude →
+Grain (KangarooGrassFarm 1) und Water (Well 1,6) → Wooden Bucket für die Brunnen (WoodWorkshop) → Resin (ResinTapper).
+
+#### Aufträge aus der Zielwirtschaft
+
+- Soll = Gebäude der Zielwirtschaft, aufgerundet ab einem Viertel (1,2 → 1; 1,3 → 2). Ist = fertige Gebäude außer
+  erschöpften, Baustellen und bestellte Baustellen.
+- Fehlen welche, kommen Aufträge dazu (Ursache „Ziel“, benötigt), höchstens 2 neue je Gebäudetyp und Schritt. Sind
+  mehr Aufträge da als fehlen, fallen die neuesten weg.
+- Reihenfolge der Liste: das wichtigere Ziel zuerst, innerhalb eines Ziels der Zulieferer vor dem Abnehmer (tiefere
+  Stufe zuerst). Förster und Militärgebäude stehen zwischen Baumaterial und Werkzeugen. Lager (für Gehilfen und bei
+  vollem Lager) stehen ganz oben.
+- Ein Auftrag der Zielwirtschaft wartet nicht auf seine Eingänge: Seine Zulieferer stehen selbst in der
+  Zielwirtschaft und weiter oben in der Liste.
+- Findet ein Auftrag keinen Bauplatz, gilt dieser Weg als gescheitert, bis sich Land oder Forschung ändern; die
+  Zielwirtschaft wählt dann einen anderen Erzeuger, und ein Militärgebäude holt Land für diesen.
+
+#### Baumaterial: Rücklage und Kreise
+
+- **Baumaterial ohne Weg:** Ein Gebäude ist kein Weg zu einer Ware, wenn eins seiner Baumaterialien fehlt, kein
+  fertiges Gebäude es herstellt und es keinen Weg dazu gibt, der ohne dieses Gebäude auskommt. Der Brunnen ist so kein
+  Weg zu Wasser, solange es kein Rope gibt und alle Wege zu Rope über Wasser führen. Die Zielwirtschaft nimmt dann
+  Fasern ohne Wasser (Lein, Hanf, Baumwolle) oder dehnt sich zu ihnen aus.
+- **Rücklage:** Von einem Baumaterial, das kein fertiges Gebäude herstellt, bekommen 3 Stück im Lager nur Aufträge
+  der Kette, die es herstellt. So nimmt keine Mine das letzte Rope, das der Brunnen der Schaffarm braucht.
+- **Platzieren vor dem Material:** Manches Baumaterial wird hergestellt, kommt aber nie ins Lager. Beispiel Rope: Die
+  WoodWorkshop nimmt es als Befestigung, sobald die CordageShop es fertig hat; der Brunnen wartete deshalb 70 Minuten
+  auf 1 Rope. Ein Auftrag darf darum ohne das Material platziert werden, wenn (a) jede fehlende Kostengruppe eine Ware
+  hat, die ein fertiges Gebäude herstellt, (b) keine Baustelle des Spielers noch auf eine Ware dieser Gruppe wartet und
+  (c) in diesem Schritt kein anderer Auftrag dafür früh platziert wurde. Die Baustelle fragt das Material an und
+  bekommt es wie ein Gebäude seinen Eingang. So wartet höchstens eine Baustelle je Ware. Das Log schreibt dann
+  „ohne Rope (wird hergestellt, die Baustelle fragt es an)“.
+- **Werkzeugmacher anhalten:** Ein Werkzeugmacher (mindestens ein Produkt ist ein Werkzeug, keines ist Baumaterial),
+  der fehlendes Baumaterial als Eingang nimmt, wird angehalten, solange ein Auftrag oder eine Baustelle darauf wartet
+  (bei der Baustelle: nichts davon im Lager) und keines seiner Werkzeuge fehlt (Werkzeug-Ziel). Danach läuft er wieder.
+  Log: „ANGEHALTEN WoodWorkshop bei (366,138): nimmt Baumaterial, auf das Aufträge warten (Rope/…)“ und „WIEDER AN …“.
+
+#### Überzählige Gebäude anhalten
+
+Stehen mehr fertige Gebäude eines Typs, als die Zielwirtschaft braucht (Ist > Soll), und liegen seine Produkte
+zusammen reichlich im Lager (mindestens 2 × 16 = 32; der Holzfäller bringt je Baumart eine andere Holzart, darum
+zählen alle zusammen), werden die überzähligen angehalten, die neuesten zuerst. Sie behalten ihre Wissenspunkte (es zählt, dass sie besetzt sind), bringen aber keine Waren mehr auf
+die Straßen. Beispiel (Seed 3, Spieler 0, Minute 110): 18 Holzfäller, Soll 7, Hunderte Stämme im Lager: 11 werden
+angehalten. Sinkt das Lager unter 32 oder steigt das Soll, laufen sie wieder. Log: „ANGEHALTEN Woodcutter bei (x,y):
+mehr als die Zielwirtschaft braucht, genug im Lager“.
+
+#### Förster
+
+- Es gibt keine rodenden Holzfäller mehr. Jeder Holzfäller ist dauerhaft; alte rodende werden dauerhaft gemacht.
+- Jeder Holzfäller bekommt einen Förster, sobald keiner in 8 Feldern steht (fertig, Baustelle, bestellt oder als
+  Auftrag), nicht erst, wenn die Bäume knapp werden: Bäume wachsen langsam. Ein Förster deckt so meist 2 Holzfäller.
+  Höchstens 2 Förster-Aufträge warten gleichzeitig.
+- Der Förster sucht seinen Platz in Reichweite seines Holzfällers. Gemieden wird nur noch die Reichweite eines Köhlers
+  (dessen Meiler brauchen den Platz), nicht mehr die eines rodenden Holzfällers.
+- Findet ein Förster keinen Platz, gibt es kein Militärgebäude dafür. Er wird nach 5 Minuten wieder versucht (bis
+  dahin sind Bäume gefällt und Platz frei).
+
+#### Militär und Rekrutierung
+
+- Ausdehnung: höchstens 2 Militärbaustellen gleichzeitig (3, wenn militärische Wissenspunkte fehlen), benötigt.
+- Je Anlass (kein Bauplatz für ein Gebäude, Quelle außerhalb) nur ein Militärgebäude, auch solange es platziert und
+  noch nicht fertig ist. Vorher kam in jedem Schritt ein weiteres für denselben Anlass.
+- Ein Militärgebäude wird nie im Umkreis von 4 um ein anderes gesetzt (Regel des Spiels). Vorher schlug der Bauauftrag
+  fehl, und derselbe Platz wurde immer wieder gewählt.
+- Der Bauplatz zu einer Zielregion wird an bis zu 5 Ankerpunkten gesucht: die eigenen Felder nächst der Region, je
+  mindestens 5 Felder auseinander, der nächste zuerst. Am nächsten Feld ist oft kein Platz (Berg, Wasser, ein anderes
+  Militärgebäude in 4 Feldern), ein paar Felder daneben schon.
+- Rekrutiert wird nur, solange mehr als 30 Gehilfen im Lager sind oder weniger als 5 Soldaten frei sind. Die Gehilfen
+  bleiben so für die Werkstätten.
+
+#### Log
+
+- **Jede Platzierung sofort:** `ENTSCHEIDUNG player 1, GF 54593 (0:45:29): PLATZIERT CordageShop bei (83,402) – Ziel
+  Baumaterial: Rope für Baumaterial (Soll 1, vorher 0)`. Bei einem Militärgebäude steht der Anlass dabei
+  (Ausdehnung, Bauplatz für …, Quelle für …), bei einem Förster der Holzfäller.
+- **Bericht je Spielminute:** `STAND` (eine Zeile mit Land, Gebäuden, Militär, Soldaten, Gehilfen, Forschung,
+  Wissenspunkten), `Ziele`, `Zielwirtschaft (Soll / Ist / Aufträge)` mit Kette und Leistung je Gebäude, `Ohne
+  Erzeuger`, `Platziert seit dem letzten Bericht`, `Forschung` (was gebraucht wird und wie viele Wissenspunkte bis
+  dahin fehlen), danach wie bisher Soldaten, Gehilfen, Probleme, Auslastung, Baustellen, Lager, Liste.
+
+#### Was nicht mehr entscheidet
+
+Bedarf (verbraucht oder verplant und nicht herstellbar), Mangel und Überschuss der Prognose, Expansion für Waren im
+Zustand „normal“, Sammler nach Vorkommen, die Sackgassen-Analyse, die Stufen der Grundwirtschaft
+(`rttr:SetAIBasicEconomy`), die Höchstzahl je Typ für expandierende Aufträge (`rttr:SetAIBuildingLimit`) und der
+Startvorrat ohne Überschuss (`rttr:SetAIStartStockNoSurplus`). Die Prognose bleibt für die Gesamtverteilung und den
+Bericht.
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 

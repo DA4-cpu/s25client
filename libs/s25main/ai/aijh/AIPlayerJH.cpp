@@ -1204,8 +1204,12 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
         case BuildingType::Guardhouse:
         case BuildingType::Watchtower:
         case BuildingType::Fortress:
-            foundPos =
-              FindBestPosition(around, AIResource::Borderland, BUILDING_SIZE[type], searchRadius, 1, borderReserve);
+            // Nicht im Umkreis von 4 um ein anderes Militärgebäude (Regel des Spiels: der Bauauftrag schlüge fehl, und
+            // derselbe Platz würde immer wieder gewählt)
+            foundPos = FindBestPositionWhere(around, AIResource::Borderland, BUILDING_SIZE[type], searchRadius,
+                                             borderReserve, [&](const MapPoint pos) {
+                                                 return !gwb.IsMilitaryBuildingNearNode(pos, playerId);
+                                             });
             break;
         case BuildingType::GoldMine:
         case BuildingType::CoalMine:
@@ -3186,6 +3190,17 @@ void AIPlayerJH::AdjustSettings()
     // Set military settings to some currently required values
     MilitarySettings milSettings;
     milSettings[0] = 10;
+    // Zivilisationsmodus (2026-12-15): Gehilfen sind die Arbeiter aller Werkstätten. Rekrutiert wird nur, solange
+    // Gehilfen übrig sind (mehr als RECRUIT_HELPER_RESERVE im Lager) oder Soldaten für die Militärgebäude fehlen. Sonst
+    // machte das Hauptquartier zu Spielbeginn aus allen Gehilfen Soldaten, und für die ersten Gebäude fehlten Arbeiter
+    if(economyPlanner_)
+    {
+        constexpr unsigned RECRUIT_HELPER_RESERVE = 30;
+        const civai::WareStatus& soldiers = economyPlanner_->GetSoldierStatus();
+        const bool soldiersMissing = soldiers.free < 5;
+        const bool helpersLeft = inventory.people[Job::Helper] > RECRUIT_HELPER_RESERVE;
+        milSettings[0] = (soldiersMissing || helpersLeft) ? 10 : 0;
+    }
     milSettings[1] = HasFrontierBuildings() ?
                        5 :
                        0; // if we have a front send strong soldiers first else weak first to make upgrading easier
@@ -3202,7 +3217,8 @@ void AIPlayerJH::AdjustSettings()
       ggs.isEnabled(AddonId::SEA_ATTACK) ? 8 : 0; // harbor flag: no sea attacks?->no soldiers else 50% to 100%
     milSettings[5] = CalcMilSettings(); // inland 1bar min 50% max 100% depending on how many soldiers are available
     milSettings[7] = 8;                 // front: 100%
-    if(player.GetMilitarySetting(5) != milSettings[5] || player.GetMilitarySetting(6) != milSettings[6]
+    if(player.GetMilitarySetting(0) != milSettings[0] || player.GetMilitarySetting(5) != milSettings[5]
+       || player.GetMilitarySetting(6) != milSettings[6]
        || player.GetMilitarySetting(4) != milSettings[4]
        || player.GetMilitarySetting(1) != milSettings[1]) // only send the command if we want to change something
         aii.ChangeMilitary(milSettings);

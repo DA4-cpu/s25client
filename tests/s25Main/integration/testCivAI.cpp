@@ -295,11 +295,12 @@ BOOST_AUTO_TEST_CASE(ExpandingBuildingsOfTheGameData)
     const civ::TechTree techTree = civ::loadDefaultTechTree();
     const auto copperworks = techTree.GetContent().FindBuilding("Copperworks");
     BOOST_TEST_REQUIRE(copperworks.has_value());
-    // Basic economy of the user (2026-11-18): the woodcutter first, the coal mine second
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Woodcutter) == 1u);
+    // Die Werte aus ai.lua werden noch gelesen, haben aber seit der Zielplanung (2026-12-15) keine Wirkung mehr.
+    // Grundwirtschaft der Datei: die Waffenschmiede zuerst, die Kohlemine als zweites
+    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Armory) == 1u);
     BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::CoalMine) == 2u);
-    for(const BuildingType bld :
-        {BuildingType::Sawmill, BuildingType::Quarry, BuildingType::Metalworks, BuildingType::Mill})
+    for(const BuildingType bld : {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Quarry,
+                                  BuildingType::Metalworks, BuildingType::Mill})
         BOOST_TEST(techTree.GetAIBasicEconomyLevel(bld) == 0u);
     BOOST_TEST(techTree.GetAIBasicEconomyLevel(*copperworks) == 0u);
     // "BasicBuildingMaterial" is a tag of wood, boards and stones
@@ -307,9 +308,9 @@ BOOST_AUTO_TEST_CASE(ExpandingBuildingsOfTheGameData)
         {GoodType::Wood, GoodType::Boards, GoodType::Stones, GoodType::Fish, GoodType::Bread, GoodType::Meat})
         BOOST_TEST(techTree.IsAIStartStockNoSurplus(good));
     BOOST_TEST(!techTree.IsAIStartStockNoSurplus(GoodType::IronOre));
-    BOOST_TEST(techTree.GetAIBuildingLimitBase() == 5u);
+    BOOST_TEST(techTree.GetAIBuildingLimitBase() == 8u);
     BOOST_TEST(techTree.GetAIBuildingLimitPerArea() == 1u);
-    BOOST_TEST(techTree.GetAIBuildingLimitAreaSize() == 331u);
+    BOOST_TEST(techTree.GetAIBuildingLimitAreaSize() == 631u);
 }
 
 BOOST_AUTO_TEST_CASE(BasicEconomyAndStartStockFromLua)

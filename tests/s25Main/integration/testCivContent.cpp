@@ -1511,9 +1511,9 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsWorkshopsAndLibraries, BiggerCivWorldFixture)
 {
     ggs.setSelection(AddonId::CIVILIZATION, 1);
     WorldDescription desc = makeLibraryDesc(20);
-    // Die Forschung braucht Wissen, das nur Medien geben: Der Planer der neuen KI will einen Carver (Knochen im
-    // Überschuss, die Medien sind normal: Er expandiert damit, jedes Gebäude darf expandierend sein), die alte Regel
-    // für Bibliotheken eine Bibliothek für die Medien, die im Lager warten
+    // Die Forschung braucht Wissen, das nur Medien geben. Die alte Regel für Bibliotheken baut eine Bibliothek für die
+    // Medien, die im Lager warten. Einen Carver baut der Planer nicht: Seit der Zielplanung (2026-12-15) bekommt nur
+    // Forschung, die die Zielwirtschaft braucht, Gebäude für Wissenspunkte, und diese Technologie schaltet nichts frei
     TechnologyDesc tech;
     tech.name = "tech";
     tech.title = "Tech";
@@ -1534,7 +1534,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsWorkshopsAndLibraries, BiggerCivWorldFixture)
                                        [bld](const noBuildingSite* site) { return site->GetBuildingType() == bld; });
     };
     auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), curPlayer, world);
-    for(unsigned gf = 0; gf < 12000 && !(hasBld(BuildingType::Custom0) && hasBld(getCustomBuilding(1)));)
+    for(unsigned gf = 0; gf < 12000 && !hasBld(getCustomBuilding(1));)
     {
         std::vector<gc::GameCommandPtr> aiGcs = ai->FetchGameCommands();
         for(unsigned i = 0; i < 5; i++, gf++)
@@ -1545,7 +1545,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsWorkshopsAndLibraries, BiggerCivWorldFixture)
         for(gc::GameCommandPtr& gc : aiGcs)
             gc->Execute(world, curPlayer);
     }
-    BOOST_TEST(hasBld(BuildingType::Custom0));
+    BOOST_TEST(!hasBld(BuildingType::Custom0));
     BOOST_TEST(hasBld(getCustomBuilding(1)));
 }
 

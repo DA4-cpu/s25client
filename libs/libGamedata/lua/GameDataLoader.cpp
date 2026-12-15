@@ -317,9 +317,11 @@ void GameDataLoader::SetToolMaterialPriorities(const kaguya::LuaTable& data)
         const kaguya::LuaRef value = data[material];
         if(value.type() != kaguya::LuaRef::TYPE_NUMBER)
             throw GameDataError(context + ": the value of '" + material + "' must be a number in [0, 10]");
-        const int priority = value.get<int>();
-        if(priority < 0 || priority > 10)
+        // Kommazahlen wie 3.5 werden abgeschnitten (wie Lua 5.2 unter Windows): Lua 5.3/5.4 wandeln sie nicht in int
+        const double number = value.get<double>();
+        if(number < 0 || number > 10)
             throw GameDataError(context + ": the value of '" + material + "' must be in [0, 10]");
+        const int priority = static_cast<int>(number);
         worldDesc_.toolMaterialPriorities[material] = static_cast<unsigned>(priority);
     }
     if(worldDesc_.toolMaterialPriorities.empty())
