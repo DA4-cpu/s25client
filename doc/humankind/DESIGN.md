@@ -2266,8 +2266,9 @@ Grain (KangarooGrassFarm 1) und Water (Well 1,6) → Wooden Bucket für die Brun
 - Reihenfolge der Liste: das wichtigere Ziel zuerst, innerhalb eines Ziels der Zulieferer vor dem Abnehmer (tiefere
   Stufe zuerst). Förster und Militärgebäude stehen zwischen Baumaterial und Werkzeugen. Lager (für Gehilfen und bei
   vollem Lager) stehen ganz oben.
-- Ein Auftrag der Zielwirtschaft wartet nicht auf seine Eingänge: Seine Zulieferer stehen selbst in der
-  Zielwirtschaft und weiter oben in der Liste.
+- Seit 2026-12-16 wartet ein Auftrag der Zielwirtschaft auf seine Eingänge, bis jeder verfügbar ist (siehe „Walddichte,
+  Eingänge vor dem Bau, Überschuss verwerten (Stand 2026-12-16)“). Vorher wurde er gleich platziert, weil seine
+  Zulieferer selbst in der Zielwirtschaft und weiter oben in der Liste stehen.
 - Findet ein Auftrag keinen Bauplatz, gilt dieser Weg als gescheitert, bis sich Land oder Forschung ändern; die
   Zielwirtschaft wählt dann einen anderen Erzeuger, und ein Militärgebäude holt Land für diesen.
 
@@ -2302,14 +2303,9 @@ mehr als die Zielwirtschaft braucht, genug im Lager“.
 
 #### Förster
 
-- Es gibt keine rodenden Holzfäller mehr. Jeder Holzfäller ist dauerhaft; alte rodende werden dauerhaft gemacht.
-- Jeder Holzfäller bekommt einen Förster, sobald keiner in 8 Feldern steht (fertig, Baustelle, bestellt oder als
-  Auftrag), nicht erst, wenn die Bäume knapp werden: Bäume wachsen langsam. Ein Förster deckt so meist 2 Holzfäller.
-  Höchstens 2 Förster-Aufträge warten gleichzeitig.
-- Der Förster sucht seinen Platz in Reichweite seines Holzfällers. Gemieden wird nur noch die Reichweite eines Köhlers
-  (dessen Meiler brauchen den Platz), nicht mehr die eines rodenden Holzfällers.
-- Findet ein Förster keinen Platz, gibt es kein Militärgebäude dafür. Er wird nach 5 Minuten wieder versucht (bis
-  dahin sind Bäume gefällt und Platz frei).
+Ersetzt am 2026-12-16: Es gibt wieder rodende und dauerhafte Holzfäller, nur dauerhafte bekommen einen Förster, und
+die Walddichte entscheidet (siehe „Walddichte, Eingänge vor dem Bau, Überschuss verwerten (Stand 2026-12-16)“). Stand
+2026-12-15 war: jeder Holzfäller dauerhaft und sofort mit einem Förster, sobald keiner in 8 Feldern stand.
 
 #### Militär und Rekrutierung
 
@@ -2341,6 +2337,192 @@ Zustand „normal“, Sammler nach Vorkommen, die Sackgassen-Analyse, die Stufen
 (`rttr:SetAIBasicEconomy`), die Höchstzahl je Typ für expandierende Aufträge (`rttr:SetAIBuildingLimit`) und der
 Startvorrat ohne Überschuss (`rttr:SetAIStartStockNoSurplus`). Die Prognose bleibt für die Gesamtverteilung und den
 Bericht.
+
+### Walddichte, Eingänge vor dem Bau, Überschuss verwerten (Stand 2026-12-16)
+
+Auftrag des Nutzers vom 2026-12-16 (nach seiner Testpartie mit der Zielplanung): Förster nur noch für dauerhafte
+Holzfäller, neue Regeln für den Aufstieg rodend → dauerhaft, die Walddichte im Gebiet des Försters soll zählen („am Ende
+rund doppelt so viel Wald im Gebiet der KI wie vorher“); keine Gebäude mehr, deren Eingang nicht verfügbar ist; der
+Composter soll gestaute Saat und Setzlinge verwerten, dafür in Lua ein Eingang „nur Überschuss“. Volle Gestaltungsfreiheit,
+„solange die KI besser läuft als jetzt“.
+
+#### Holzfäller: rodend und dauerhaft
+
+Ein **rodender** Holzfäller fällt einen vorhandenen Wald und bekommt keinen Förster. Ist in seiner Reichweite nichts mehr
+zu fällen, reißt die KI ihn ab (alte Regel `AIPlayerJH::HandleNoMoreResourcesReachable`); sein Platz wird frei. Ein
+**dauerhafter** Holzfäller bleibt stehen und bekommt einen Förster, sobald sein Wald knapp wird.
+
+Grenze `WOOD_LOW_TREES` = 12 Bäume in der Reichweite des Holzfällers (Bäume, die der Holzfäller fällen kann, jede
+Größe):
+
+- **Neuer Holzfäller:** Stehen an seinem Platz mindestens 12 Bäume in seiner Reichweite, ist er rodend (die KI setzt die
+  Markierung „rodend“ gleich nach dem Platzieren). Mit weniger ist er dauerhaft. Ein Holzfäller, der neben seinem
+  Förster gebaut wird (es gab keinen Platz mit genug Bäumen), ist immer dauerhaft.
+- **Aufstieg rodend → dauerhaft** (`PromoteClearingWoodcutters`, alle 400 GF): Ein fertiger rodender Holzfäller wird
+  dauerhaft, wenn alle drei Bedingungen gelten:
+  1. In seiner Reichweite stehen weniger als 12 Bäume (sein Wald ist bald gefällt).
+  2. Die Zielwirtschaft braucht mehr Holzfäller (Soll der Zeile Woodcutter), als dauerhafte da sind (fertig, Baustelle
+     oder bestellt).
+  3. Ein Förster steht schon in 8 Feldern, oder ein Platz für einen Förster passt in seine Reichweite (dieselbe Suche
+     wie für einen Förster, siehe unten).
+
+  Mehrere Kandidaten: der nächste an einem Lager zuerst; höchstens 2 Platzsuchen je Prüfung. Log:
+  `AUFSTIEG rodender Holzfäller bei (x,y) wird dauerhaft: 9 Bäume in Reichweite, die Zielwirtschaft braucht 7
+  Holzfäller, dauerhaft 4`. Gilt eine Bedingung nicht, bleibt er rodend und wird abgerissen, wenn nichts mehr da ist.
+
+Beispiel: Die Zielwirtschaft braucht 6 Holzfäller. Die KI baut 6 in einen großen Wald, alle rodend (je 20 bis 40
+Bäume), keiner bekommt einen Förster. Nach 20 Minuten hat der erste nur noch 10 Bäume: Er wird dauerhaft (0 von 6
+dauerhaft) und bekommt einen Förster. So geht es weiter, bis 6 dauerhaft sind. Sinkt der Bedarf auf 4, werden die
+beiden letzten nicht mehr dauerhaft und nach dem Fällen ihres Walds abgerissen.
+
+#### Förster
+
+- **Wann:** Nur ein dauerhafter Holzfäller bekommt einen Förster, und erst, wenn in seiner Reichweite weniger als 12 Bäume
+  stehen und noch kein Förster in 8 Feldern steht (fertig, Baustelle, bestellt oder als Auftrag). Ein Förster-Auftrag
+  entfällt, solange er nicht platziert ist, wenn um seinen Holzfäller wieder mindestens 12 Bäume stehen. Höchstens 2
+  Förster-Aufträge warten gleichzeitig; ohne Platz neuer Versuch nach 5 Minuten, kein Militärgebäude dafür (wie bisher).
+- **Wo:** in der Reichweite seines Holzfällers, der Platz mit der besten Pflanzfläche (alte Regel
+  `AIPlayerJH::FindForesterPosition`), nicht in der Reichweite eines Köhlers, und **nur, wo in der Reichweite des
+  Försters weniger als `FORESTER_RESUME_TREES` = 20 Bäume stehen** (in einen dichten Wald pflanzt er nichts Nützliches).
+- **Anhalten** (`StopForesters`, alle 400 GF): Ein Förster wird angehalten, wenn
+  - in seiner Reichweite mindestens `FORESTER_STOP_TREES` = 28 Bäume stehen (er bleibt angehalten, bis es weniger als
+    20 sind), oder
+  - kein dauerhafter, laufender Holzfäller (fertig oder Baustelle) in 8 Feldern steht: Er pflanzte Wald, den keiner
+    fällt. Ein Holzfäller, den die KI als überzählig angehalten hat, zählt nicht.
+
+  Log: `ANGEHALTEN Forester bei (x,y): Wald dicht genug (29 Bäume in Reichweite)` bzw. `…: kein laufender dauerhafter
+  Holzfäller in der Nähe`, und `WIEDER AN Forester bei (x,y)`.
+
+Warum vorher so viel Wald entstand: Seit dem 2026-12-15 bekam jeder Holzfäller sofort einen Förster, auch mitten im Wald.
+Förster pflanzen ohne Ende, und überzählige Holzfäller wurden angehalten, ihre Förster nicht.
+
+#### Eingänge vor dem Bau
+
+Vorher wartete ein Auftrag der Zielwirtschaft nicht auf seine Eingänge: Er wurde im selben Schritt platziert wie seine
+Zulieferer, auch wenn diese keinen Platz fanden, auf Material warteten oder gar nicht gebaut werden konnten. Jetzt
+(`CheckInputs`, vor den anderen Regeln) wird ein Gebäude nur gebaut, wenn **jeder Eingang verfügbar** ist. Ein Eingang
+(ein Platz in `inputs`, bei mehreren Waren reicht eine davon) ist verfügbar, wenn eines gilt:
+
+1. ein fertiges Gebäude stellt ihn her (herstellbar: es arbeitet oder hat in den letzten 10 Minuten eine Ware
+   hergestellt),
+2. er ist Überschuss,
+3. das Lager reicht für ein weiteres Gebäude (Prognose minus 10 Minuten Verbrauch des neuen Gebäudes bleibt bei 0 oder
+   darüber), oder
+4. ein Erzeuger ist im Bau (Baustelle, bestellte Baustelle oder in diesem Schritt platziert).
+
+Ein Eingang, den das Gebäude selbst herstellt (Saatgut der Plantagen), zählt nicht. Zusätzlich: Wartet schon ein Gebäude
+desselben Typs auf Eingänge (gemessen über 10 Minuten: unter 50 % gearbeitet und mindestens die Hälfte der fehlenden
+Zeit auf Eingänge gewartet), kommt kein weiteres, solange der Eingang kein Überschuss ist.
+
+Ein wartender Auftrag ist blockiert (`RetryCondition::Kind::Input`, jeden Schritt neu geprüft) und fragt kein
+Baumaterial an. Im Bericht: `Brewery … blockiert: Eingang Grain fehlt: nicht im Lager, kein Gebäude stellt ihn her, kein
+Erzeuger im Bau` bzw. `Eingang Grain: ein Brewery wartet schon auf Eingänge`.
+
+Beispiel: Soldaten brauchen Bier. Die Zielwirtschaft will eine Brauerei, zwei Getreidefarmen und einen Brunnen. Die
+Farmen und der Brunnen stehen weiter oben in der Liste. Solange keine Farm im Bau ist (z. B. weil Bretter fehlen), wartet
+die Brauerei. Sobald die Baustelle der ersten Farm und die des Brunnens stehen, kommt auch die Brauerei.
+
+#### Überschuss verwerten (Composter)
+
+**Spielregel** (alle Spieler): Ein Eingang kann in Lua `surplusOnly = true` haben, z. B.
+`inputs = { { tags = "compostable", surplusOnly = true } }` beim Composter. So ein Eingang
+
+- bestellt und nimmt nur Waren, die die Gesamtverteilung des Spielers gerade nicht will (Zustand „Überschuss“ oder vom
+  Spieler angehalten), und nie ein Produkt oder Nebenprodukt des Gebäudes selbst (der Composter nimmt keinen Kompost),
+- fragt nichts an (zählt nicht als offene Anfrage) und ist kein fehlender Eingang (Diagnose, Bericht),
+- und ein Gebäude mit so einem Eingang hält die Gesamtverteilung nie an, auch wenn sein Produkt nicht gewollt ist.
+
+Im Gebäudefenster steht hinter dem Eingang „(surplus only)“. Für die KI ist so ein Eingang kein Eingang
+(`Recipe::surplusInputs`): Er erzeugt keinen Bedarf, und das Gebäude wartet nicht auf ihn.
+
+**KI, Ziel 6 „Überschuss verwerten“** (`PlanDisposal`): Für jeden Gebäudetyp mit einem Eingang „nur Überschuss“ zählt
+die KI die Waren dieses Eingangs, die die Gesamtverteilung nicht will und die über der Schwelle eines Überschusses
+liegen (Lager minus max(16, 10 × Verbrauch je Minute)). Sind es zusammen mindestens 32 Waren, braucht die Zielwirtschaft
+so viele dieser Gebäude, dass der Überschuss in 20 Minuten verwertet ist, dazu was netto hinzukommt (Bilanz der letzten 10
+Minuten, wenn positiv), höchstens 3 je Typ. Findet keiner einen Bauplatz, kommt kein Militärgebäude dafür. Diese Gebäude
+werden nie als überzählig angehalten.
+
+Beispiel: 80 Setzlinge und 40 Saatkörner liegen im Lager, alle Überschuss, Schwelle je Ware 16: Überschuss 64 + 24 = 88.
+Ein Composter schafft etwa 3 Schritte je Minute (je Schritt eine Ware): 88 ÷ 20 = 4,4 je Minute → 2 Composter.
+
+#### Fehler, die dabei behoben wurden
+
+- **Tempo 1179123338 %:** `Content::GetTool(GoodType::Nothing)` las für einen leeren Werkzeugplatz Speicher hinter dem
+  Feld der Werkzeuge. Je nach Speicherinhalt bekam das Gebäude ein riesiges Tempo (und arbeitete entsprechend schnell)
+  oder keins. Jetzt ist ein leerer Platz kein Werkzeug.
+- **Gebäude hören auf zu arbeiten (Weizenfarmen):** Ein Arbeiter, der wartet, weil die Gesamtverteilung sein Gebäude
+  angehalten hat, wurde nur geweckt, wenn eine Ware kam oder die Gesamtverteilung den Wechsel bei ihrer Berechnung sah.
+  Gibt eine Forschung ein noch gebrauchtes Nebenprodukt frei (Bauernhof: WheatSeed und Thatch nach „agriculture“), ist
+  das Gebäude sofort frei, ohne dass es jemand merkt; mit vollen Eingängen kam keine Ware mehr, und der Arbeiter wartete
+  für immer. Jetzt prüft jedes Gebäude alle 400 GF, ob sein Arbeiter wartet, obwohl es nicht angehalten ist, und stößt
+  ihn an.
+- **Speicherfehler im Planer:** Die Baukosten-Einträge sind mit `GoodType::Nothing` aufgefüllt; der Planer schrieb dafür
+  hinter die Felder `hasUse_` und `isMaterial_` in fremden Speicher. Behoben.
+- **Daten des Nutzers (Commit `47776b5`):** In workshops.lua fehlte bei der Bakery eine schließende Klammer der
+  `inputs` (Ladefehler, der Zivilisationsmodus startete nicht). In byproducts.lua hat der Well `amount = 0.9`; das war
+  ein Ladefehler, weil Nebenprodukte nur ganze Zahlen kannten. Jetzt gibt es Kommazahlen (siehe unten). In
+  techtree.lua kostete die Technologie „fortification“ `cost = { Stones = 4 }`; „Stones“ ist keine Ware, sondern nur ein
+  Tag, und Kosten müssen Waren nennen (Ladefehler). Jetzt `cost = { Cobblestones = 4 }`.
+
+#### Nebenprodukte mit Kommazahl
+
+`rttr:AddByproduct{ ..., amount = 0.9 }`: amount darf über 0 bis 7 sein, auch mit Komma. Gespeichert in Hundertsteln.
+Der Anteil unter 1 wird je Gebäude angespart wie bei `outputRatio`: Jedes Produkt legt amount auf den Sparwert des
+Nebenprodukts, jedes volle 1 ist ein Nebenprodukt, der Rest bleibt (Spielstand-Version 41). Beispiel 0.9: Das 1.
+Produkt bringt keins, das 2. bis 10. je eins, dann von vorn. Die KI rechnet mit 0,9 je Produkt. Für die Grenze von 7
+Nebenprodukten je Gebäude zählt die Menge aufgerundet.
+
+#### Leistung (Debug-Version: 0,5 Bilder je Sekunde)
+
+Gemessen mit `ai-battle` (Karte 512 × 512, 4 KI, 2 Stunden Spielzeit, Build mit Optimierung und eingeschalteten
+Prüfungen) und `perf`:
+
+- **Summen der Karte (`MapProfile::GetTotal`, `GetTotalOwned`):** Jeder Aufruf summierte alle 4096 Regionen der Karte
+  (mit Speicheranforderungen je Region). Der Planer ruft das für jeden geprüften Weg auf: 54 % der gesamten Rechenzeit
+  des Spiels. Jetzt laufende Summen, die jede neu gezählte Region anpasst. Ein Planungsschritt brauchte im Mittel 8,5
+  bis 9,4 ms, jetzt 1,3 bis 1,5 ms; eine ganze Testpartie 303 bis 340 s, jetzt 87 bis 93 s. In der Debug-Version von
+  Visual Studio ist der Unterschied größer (dort sind Speicheranforderungen und Feldzugriffe viel teurer).
+- **Pflanzflächen:** Ob ein Kartenobjekt an einem Knoten natürlich wächst, wurde für jeden geprüften Knoten neu bestimmt
+  (Suche nach Namen in allen Regeln des Kartengenerators). Jetzt einmal je Knoten und Objekt berechnet
+  (`ClimateMap::GetGrowthCache`); Klima und Gelände ändern sich im Spiel nicht. Der Planer kennt die pflanzenden
+  Gebäudetypen einmal (`planterTypes_`) statt alle 168 Typen je geprüftem Platz.
+- **Prüfung beim Zerstören von Objekten:** `EventManager::DestroyCurrentObjects` prüfte in Debug-Builds für jedes
+  zerstörte Objekt, ob es noch Ereignisse hat, und durchsuchte dafür alle Ereignisse des Spiels (12 % der Rechenzeit mit
+  Prüfungen). Jetzt nur noch mit der Definition `RTTR_SLOW_ASSERTS`.
+- **Prüfung `start != dest` beim Wegesuchen:** Die alte KI suchte einen Weg vom Bauplatz eines Jägers zu einem Tier,
+  das genau auf dem Bauplatz stand (`AIPlayerJH::AnimalsInRange`). In Debug-Builds hielt das Spiel dort an (Haltepunkt,
+  dann Ausnahme); die Testpartie Seed 3 brach so ab. Ein Tier auf dem Platz zählt jetzt ohne Wegesuche als erreichbar;
+  ebenso im Planer (`HasUnitsForHarvester`, Zielregionen).
+
+Die KI plant weiter alle 20 GF (Stufe „schwer“).
+
+#### Tests und Ergebnisse
+
+Neue Tests: `EconomyPlannerSuite` – `NoForesterInADenseForest`, `ForesterWhenTheForestThins`,
+`NoForesterBesideAForester`, `NewWoodcutterInAForestIsClearing`, `ClearingWoodcutterBecomesPermanentWhenNeeded`,
+`ClearingWoodcutterInAForestStaysClearing`, `ForesterStopsInADenseForest`, `ConsumerWaitsForItsInput`,
+`SurplusIsComposted` (ersetzen `EveryWoodcutterGetsAForester` und `ClearingWoodcutterBecomesPermanent`);
+`CivInputsSuite` – `SurplusOnlyInputTakesOnlySurplus`, `SurplusOnlyIsReadFromLua`,
+`WorkerWakesWhenTheDistributionReleasesTheBuilding`; `CivToolsSuite` – `EmptyToolSlotIsNoTool`; `CivContentSuite` –
+`ByproductWithAFraction`. Die Suiten EconomyPlanner, CivInputs, CivTools und CivContent laufen fehlerfrei.
+
+Testpartien (`ai-battle`, Karte 512 × 512, 4 KI, 2 Stunden, Seeds 3, 5 und 9), vorher (Stand `47776b5` mit den
+Datenkorrekturen) gegen nachher:
+
+| Wert | vorher | nachher |
+| --- | --- | --- |
+| Militärstärke, Summe aller 12 KI | 827 | 850 |
+| KI, die Soldaten herstellen | 8 von 12 | 9 von 12 |
+| Walddichte im eigenen Land (Mittel) | 17,4 % | 13,0 % |
+| Composter je KI | 0 | 2 bis 3 |
+| Saatgut im Lager je KI | 56 bis 482 | 29 bis 195 |
+| Gebäude je KI am Ende | 109 bis 129 | 79 bis 104 |
+| Rechenzeit einer Partie | 303 bis 340 s | 77 bis 93 s |
+
+Mittlere Walddichte der ganzen Karte etwa 9 %, im Startgebiet 27 bis 31 %. Weniger Gebäude: Gebäude ohne Eingang werden
+nicht mehr gebaut. Offen: Setzlinge stauen sich weiter (145 bis 322 je KI), weil der Composter nur bis zur Schwelle
+max(16, 10 × Verbrauch) verwertet und Setzlinge wenig verbraucht werden; in Seed 9 fanden Spieler 0 und 1 kein Getreide
+im eigenen Land (Brauerei wartet), Seed 9 ist deshalb schlechter als vorher (Militärstärke 228 statt 281).
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 

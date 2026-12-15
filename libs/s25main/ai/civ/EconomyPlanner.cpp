@@ -65,6 +65,17 @@ namespace {
     constexpr double GOAL_URGENCY_STEP = 1e6;
     /// Ein Förster deckt einen Holzfäller, wenn er höchstens so weit weg steht (seine Reichweite und etwas mehr)
     constexpr unsigned FORESTER_COVER_DISTANCE = 8;
+    /// Walddichte (Stand 2026-12-16), Bäume in der Reichweite eines Holzfällers: Ein neuer Holzfäller mit mindestens so
+    /// vielen ist rodend (er fällt den Wald und wird abgerissen, wenn nichts mehr da ist). Darunter „wird der Wald
+    /// knapp“: Ein dauerhafter bekommt dann einen Förster, ein rodender kann dauerhaft werden
+    constexpr unsigned WOOD_LOW_TREES = 12;
+    /// Ein Förster wird angehalten, sobald so viele Bäume in seiner Reichweite stehen (der Wald ist dicht genug), und
+    /// läuft wieder, wenn es weniger als FORESTER_RESUME_TREES sind. Ein neuer Förster kommt nur an einen Platz mit
+    /// weniger als FORESTER_RESUME_TREES Bäumen in seiner Reichweite
+    constexpr unsigned FORESTER_STOP_TREES = 28;
+    constexpr unsigned FORESTER_RESUME_TREES = 20;
+    /// Förster werden alle so viele GF geprüft (Bäume wachsen langsam)
+    constexpr unsigned FORESTER_CHECK_GFS = 400;
     /// Höchstens so viele Förster-Aufträge warten gleichzeitig auf ihren Platz
     constexpr unsigned MAX_OPEN_FORESTERS = 2;
     /// Ausdehnung: höchstens so viele Militärbaustellen gleichzeitig (alle Anlässe zusammen)
@@ -291,6 +302,13 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const Renewer& renewer : graph.GetRenewers())
         managed_[renewer.building] = true;
+    // Gebäudetypen, die pflanzen (für IsFieldPlace; die Spieldaten ändern sich im Spiel nicht)
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
+        if(work && work->IsPlanter())
+            planterTypes_.push_back(bld);
+    }
 
     // Uses besides the input of a building: construction, tools, soldiers, military, research, knowledge media
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
@@ -299,8 +317,13 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     {
         for(const CostEntry& entry : BUILDING_COSTS[bld])
         {
+            // Die Waren eines Eintrags sind mit GoodType::Nothing aufgefüllt: Nothing liegt hinter dem Feld (vorher
+            // wurde dort in den Speicher des nächsten Felds geschrieben)
             for(const GoodType good : entry.wares)
-                hasUse_[good] = true;
+            {
+                if(good != GoodType::Nothing)
+                    hasUse_[good] = true;
+            }
         }
     }
     for(const auto good : civ::getActiveContent().GetGoods())
@@ -319,16 +342,17 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const GoodType medium : content.GetKnowledgeMedia())
         hasUse_[medium] = true;
-    hasUse_[GoodType::Nothing] = false;
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         for(const CostEntry& entry : BUILDING_COSTS[bld])
         {
             for(const GoodType good : entry.wares)
-                isMaterial_[good] = true;
+            {
+                if(good != GoodType::Nothing)
+                    isMaterial_[good] = true;
+            }
         }
     }
-    isMaterial_[GoodType::Nothing] = false;
     RegisterGroups();
 }
 
@@ -387,6 +411,7 @@ void EconomyPlanner::Step()
     SendPlannedDemand();
     GuardConstructionMaterial();
     StopExcessBuildings();
+    StopForesters();
     // Material needed orders wait for: no other building takes it (also not the military buildings of the old AI)
     aijh_.GetConstruction().SetPlannerReservation(reservedMaterial_);
     ++numSteps_;
@@ -513,7 +538,8 @@ bool EconomyPlanner::WaitsForResources(const Order& order)
         case RetryCondition::Kind::Now:
         case RetryCondition::Kind::Research:
         case RetryCondition::Kind::NoWay:
-        case RetryCondition::Kind::NoPlace: return false;
+        case RetryCondition::Kind::NoPlace:
+        case RetryCondition::Kind::Input: return false;
     }
     return false;
 }
@@ -686,7 +712,7 @@ void EconomyPlanner::RecomputeForecast()
 }
 
 EconomyPlanner::Diagnosis EconomyPlanner::GetDiagnosis(const nobUsual& building, const Recipe& recipe,
-                                                       std::vector<GoodType>& missingInputs)
+                                                       std::vector<GoodType>& missingInputs) const
 {
     const auto cached = diagnosisCache_.find(building.GetPos());
     if(cached != diagnosisCache_.end())
@@ -839,6 +865,10 @@ void EconomyPlanner::UpdateWorkingBuildings()
     // Made woodcutters for good: until the mark is removed in the game or the woodcutter is gone
     helpers::erase_if(unclearingPending_,
                       [&](const MapPoint pt) { return !player_.IsClearingWoodcutter(pt) || !isWoodcutter(pt); });
+    // Neu rodend: bis die Markierung im Spiel steht oder die Baustelle nicht mehr kommt
+    helpers::erase_if(clearingPending_, [&](const MapPoint pt) {
+        return player_.IsClearingWoodcutter(pt) || (!isWoodcutter(pt) && !construction.IsSitePending(pt));
+    });
     // Sites placed by the planner: forgotten when the building or site is gone
     for(auto it = placements_.begin(); it != placements_.end();)
     {
@@ -1483,7 +1513,17 @@ bool EconomyPlanner::IsClearingWoodcutter(const MapPoint pt) const
     // Made one for good (command not executed yet): not clearing anymore
     if(helpers::contains(unclearingPending_, pt))
         return false;
+    // Neu als rodend platziert (Befehl noch unterwegs)
+    if(helpers::contains(clearingPending_, pt))
+        return true;
     return player_.IsClearingWoodcutter(pt);
+}
+
+bool EconomyPlanner::IsPermanentWoodcutter(const MapPoint pt) const
+{
+    const auto* building = player_.GetGameWorld().GetSpecObj<noBaseBuilding>(pt);
+    return building && building->GetPlayer() == player_.GetPlayerId()
+           && building->GetBuildingType() == BuildingType::Woodcutter && !IsClearingWoodcutter(pt);
 }
 
 double EconomyPlanner::GetUrgency(const Order& root) const
@@ -1771,10 +1811,17 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
             // For a harvester without a place (it is placed beside this one): as long as that order is there
             if(order.parent != 0 && !order.near.isValid())
                 return Find(order.parent) != nullptr;
-            // Solange der Sammler (fertig oder Baustelle) dort steht und dauerhaft ist
+            // Solange der Sammler (fertig oder Baustelle) dort steht und dauerhaft ist. Ein Förster für einen
+            // Holzfäller, um den inzwischen genug Wald steht (WOOD_LOW_TREES), entfällt, solange er nicht platziert ist
             const auto* harvester = player_.GetGameWorld().GetSpecObj<noBaseBuilding>(order.near);
-            return harvester && harvester->GetPlayer() == player_.GetPlayerId()
-                   && harvester->GetBuildingType() == order.forBuilding && !IsClearingWoodcutter(order.near);
+            if(!harvester || harvester->GetPlayer() != player_.GetPlayerId()
+               || harvester->GetBuildingType() != order.forBuilding || IsClearingWoodcutter(order.near))
+                return false;
+            if(order.forBuilding == BuildingType::Woodcutter && order.parent == 0
+               && CountTrees(player_, order.near, nofFarmhand::GetWorkRadius(BuildingType::Woodcutter))
+                    >= WOOD_LOW_TREES)
+                return false;
+            return true;
         }
         // Das Gebäude steht noch in der Zielwirtschaft (PlanGoals gleicht die Zahl der Aufträge ab)
         case OrderCause::Goal:
@@ -1822,6 +1869,11 @@ namespace {
     constexpr unsigned MAX_WHY_LEVELS = 3;
     /// Soldatenziel: je so viele Landknoten ein Soldat je Minute (mindestens SOLDIER_GOAL_PER_MINUTE)
     constexpr double SOLDIER_GOAL_LAND = 6000.;
+    /// Überschuss verwerten: ab so vielen Waren über der Schwelle eines Überschusses (alle Waren eines Verwerters
+    /// zusammen), in so vielen Minuten verwertet, höchstens so viele Verwerter je Typ
+    constexpr double DISPOSAL_MIN_EXCESS = 32.;
+    constexpr double DISPOSAL_MINUTES = 20.;
+    constexpr unsigned MAX_DISPOSAL_BUILDINGS = 3;
 
     const char* goalName(const PlanGoal goal)
     {
@@ -1832,6 +1884,7 @@ namespace {
             case PlanGoal::Soldiers: return "Soldaten";
             case PlanGoal::Research: return "Forschung";
             case PlanGoal::Knowledge: return "Wissen";
+            case PlanGoal::Disposal: return "Überschuss verwerten";
         }
         return "-";
     }
@@ -1891,11 +1944,12 @@ double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodTyp
         nominal = PlanStepsPerBuilding(recipe) * std::max(1u, recipe.outputRatio) / outSteps;
     } else
     {
-        unsigned amount = 1;
+        // Nebenprodukte je Produkt (byproductAmounts in Hundertsteln, 0.9 = 9 von 10 Produkten)
+        double amount = 1;
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
         {
             if(recipe.byproducts[i] == good)
-                amount = std::max(1u, recipe.byproductAmounts[i]);
+                amount = std::max(1u, recipe.byproductAmounts[i]) / 100.;
         }
         nominal = PlanStepsPerBuilding(recipe) * amount;
     }
@@ -2297,11 +2351,12 @@ void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const doub
         steps = perMinute * outSteps / std::max(1u, recipe.outputRatio);
     } else
     {
-        unsigned amount = 1;
+        // Nebenprodukte je Produkt (byproductAmounts in Hundertsteln)
+        double amount = 1;
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
         {
             if(recipe.byproducts[i] == good)
-                amount = std::max(1u, recipe.byproductAmounts[i]);
+                amount = std::max(1u, recipe.byproductAmounts[i]) / 100.;
         }
         steps = perMinute / amount;
     }
@@ -2559,6 +2614,9 @@ void EconomyPlanner::PlanGoals()
         goalNotes_.push_back(out.str());
     }
 
+    // 6. Überschuss verwerten (Composter für gestaute Saat und Setzlinge)
+    PlanDisposal();
+
     // Zielwirtschaft: Gebäude je Typ aus den Arbeitsschritten, und die Aufträge dafür
     for(PlanLine& line : plan_)
     {
@@ -2642,6 +2700,60 @@ void EconomyPlanner::PlanGoals()
     }
 }
 
+void EconomyPlanner::PlanDisposal()
+{
+    // Ein Gebäude mit einem Eingang „nur Überschuss“ (Composter) verwertet Waren, die die Gesamtverteilung nicht will
+    // (wie sein Eingang: nobUsual::AcceptsWare). Gebraucht, wenn davon zusammen mindestens DISPOSAL_MIN_EXCESS über der
+    // Schwelle eines Überschusses im Lager liegen. Menge je Minute: der Überschuss in DISPOSAL_MINUTES verwertet, dazu
+    // was netto hinzukommt (Bilanz der letzten Bilanzlänge, wenn sie positiv ist)
+    const civ::WareDistribution& distribution = player_.GetWareDistribution();
+    std::ostringstream out;
+    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    {
+        if(recipe.surplusInputs.empty() || !managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building))
+            continue;
+        // Kein Bauplatz gefunden: erst wieder, wenn sich Land oder Forschung ändern
+        if(helpers::contains_if(failedWays_, [&](const FailedWay& way) { return way.building == recipe.building; }))
+            continue;
+        // Seine anderen Eingänge müssen reichen (der Composter hat keine)
+        if(!InputsSuffice(recipe))
+            continue;
+        double excess = 0, inflow = 0;
+        std::vector<GoodType> jammed;
+        for(const GoodType good : recipe.surplusInputs)
+        {
+            if(helpers::contains(recipe.outputs, good) || helpers::contains(recipe.byproducts, good)
+               || !distribution.IsUnwanted(good))
+                continue;
+            const WareStatus& status = GetWareStatus(good);
+            const double threshold =
+              std::max(static_cast<double>(MIN_STOCK), SURPLUS_FACTOR * status.consumptionPerMinute);
+            const double over = static_cast<double>(status.stock) - threshold;
+            if(over <= 0)
+                continue;
+            excess += over;
+            inflow += std::max(0., static_cast<double>(status.balance) / BALANCE_MINUTES);
+            jammed.push_back(good);
+        }
+        if(jammed.empty() || excess < DISPOSAL_MIN_EXCESS)
+            continue;
+        // Je Gebäude: Arbeitsschritte je Minute, je Schritt eine Ware
+        const double perBuilding = PlanStepsPerBuilding(recipe);
+        const double perMinute = excess / DISPOSAL_MINUTES + inflow;
+        PlanLine& line = GetPlanLine(recipe.building, PlanGoal::Disposal, 0);
+        line.buildings += std::min(static_cast<double>(MAX_DISPOSAL_BUILDINGS), perMinute / perBuilding);
+        if(line.why.empty())
+        {
+            line.why = "Überschuss " + shortWares(jammed) + " verwerten";
+            if(!recipe.outputs.empty())
+                line.ware = recipe.outputs.front();
+        }
+        out << (out.tellp() > 0 ? "; " : "") << buildingName(recipe.building) << " für " << num(excess) << " "
+            << shortWares(jammed) << " (" << num(perMinute) << "/min)";
+    }
+    goalNotes_.push_back("Überschuss verwerten: " + (out.tellp() > 0 ? out.str() : std::string("nichts staut sich")));
+}
+
 void EconomyPlanner::CreateOrders()
 {
     // 1. Orders whose cause is gone. Not those of which a building was placed already (the chain was started)
@@ -2705,22 +2817,15 @@ void EconomyPlanner::AddStorageOrder()
 
 void EconomyPlanner::AddRenewalOrders()
 {
-    // Zielplanung (2026-12-15): Jeder dauerhafte Sammler einer erneuerbaren Quelle (Holzfäller) bekommt einen
-    // Erneuerer (Förster), sobald keiner in FORESTER_COVER_DISTANCE steht (fertig, Baustelle, bestellt oder als Auftrag).
-    // Nicht erst, wenn die Bäume knapp werden: Bäume wachsen langsam. Ein Förster deckt so meist zwei Holzfäller.
-    // Höchstens MAX_OPEN_FORESTERS Aufträge warten gleichzeitig. Alle benötigt
+    // Walddichte (Stand 2026-12-16): Nur dauerhafte Holzfäller bekommen einen Förster, und erst, wenn in ihrer
+    // Reichweite weniger als WOOD_LOW_TREES Bäume stehen und noch kein Förster in FORESTER_COVER_DISTANCE steht
+    // (fertig, Baustelle, bestellt oder als Auftrag). Rodende Holzfäller bekommen keinen; sie werden dauerhaft, wenn
+    // die Zielwirtschaft mehr dauerhafte braucht (PromoteClearingWoodcutters), sonst abgerissen, wenn ihr Wald gefällt
+    // ist. Höchstens MAX_OPEN_FORESTERS Aufträge warten gleichzeitig. Alle benötigt
     const EconomyGraph& graph = civAI_.GetGraph();
     const GameWorldBase& world = player_.GetGameWorld();
     const BuildingRegister& buildings = player_.GetBuildingRegister();
-    // Rodende Holzfäller (aus älteren Spielständen) werden dauerhaft: Sie bekommen einen Förster wie alle anderen
-    for(const MapPoint pos : player_.GetClearingWoodcutters())
-    {
-        if(IsClearingWoodcutter(pos))
-        {
-            aijh_.GetInterface().SetClearingWoodcutter(pos, false);
-            unclearingPending_.push_back(pos);
-        }
-    }
+    PromoteClearingWoodcutters();
     for(const Renewer& renewer : graph.GetRenewers())
     {
         if(!managed_[renewer.building] || !player_.IsBuildingEnabled(renewer.building))
@@ -2780,6 +2885,10 @@ void EconomyPlanner::AddRenewalOrders()
                     break;
                 if(IsClearingWoodcutter(pos) || covered(pos))
                     continue;
+                // Genug Wald in seiner Reichweite: noch kein Förster (Bäume des Originals, Förster des Originals)
+                if(recipe.source.kind == SourceKind::Trees
+                   && MapProfile::CountSourceNodes(world, pos, recipe.reach, recipe.source) >= WOOD_LOW_TREES)
+                    continue;
                 const auto tried = noRenewerPlace_.find(pos);
                 if(tried != noRenewerPlace_.end() && currentGF_ < tried->second + RENEWER_RETRY_GFS)
                     continue;
@@ -2796,6 +2905,180 @@ void EconomyPlanner::AddRenewalOrders()
             }
         }
     }
+}
+
+void EconomyPlanner::PromoteClearingWoodcutters()
+{
+    // Aufstieg (Stand 2026-12-16): Ein fertiger rodender Holzfäller wird dauerhaft, wenn
+    // 1. in seiner Reichweite weniger als WOOD_LOW_TREES Bäume stehen (sein Wald ist bald gefällt),
+    // 2. die Zielwirtschaft mehr Holzfäller braucht, als dauerhafte da sind (fertig, Baustelle, bestellt), und
+    // 3. ein Förster für ihn da ist (in FORESTER_COVER_DISTANCE) oder in seine Reichweite passt.
+    // Der nächste an einem Lager zuerst (kurze Wege). Sonst bleibt er rodend und wird abgerissen, wenn nichts mehr da
+    // ist
+    const civ::Content& content = civ::getActiveContent();
+    if(content.GetLuaWork(BuildingType::Woodcutter) || content.GetLuaWork(BuildingType::Forester)
+       || !managed_[BuildingType::Forester] || !player_.IsBuildingEnabled(BuildingType::Forester))
+        return;
+    // Alle FORESTER_CHECK_GFS (Bäume wachsen und fallen langsam)
+    if(lastPromotionCheckGF_ != 0 && currentGF_ < lastPromotionCheckGF_ + FORESTER_CHECK_GFS)
+        return;
+    lastPromotionCheckGF_ = std::max(1u, currentGF_);
+    const auto line = std::find_if(plan_.begin(), plan_.end(),
+                                   [](const PlanLine& l) { return l.building == BuildingType::Woodcutter; });
+    const unsigned wanted = line != plan_.end() ? line->target : 0u;
+    const GameWorldBase& world = player_.GetGameWorld();
+    const BuildingRegister& buildings = player_.GetBuildingRegister();
+    const unsigned reach = nofFarmhand::GetWorkRadius(BuildingType::Woodcutter);
+    unsigned permanent = 0;
+    std::vector<MapPoint> candidates;
+    for(const nobUsual* building : buildings.GetBuildings(BuildingType::Woodcutter))
+    {
+        const MapPoint pos = building->GetPos();
+        if(!IsClearingWoodcutter(pos))
+            ++permanent;
+        else if(CountTrees(player_, pos, reach) < WOOD_LOW_TREES)
+            candidates.push_back(pos);
+    }
+    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    {
+        if(site->GetBuildingType() == BuildingType::Woodcutter && !IsClearingWoodcutter(site->GetPos()))
+            ++permanent;
+    }
+    for(const auto& [pos, placement] : placements_)
+    {
+        if(placement.building == BuildingType::Woodcutter && !world.GetSpecObj<noBaseBuilding>(pos)
+           && !IsClearingWoodcutter(pos))
+            ++permanent;
+    }
+    if(permanent >= wanted || candidates.empty())
+        return;
+    const auto toWarehouse = [&](const MapPoint pt) {
+        unsigned result = std::numeric_limits<unsigned>::max();
+        for(const nobBaseWarehouse* warehouse : buildings.GetStorehouses())
+            result = std::min(result, world.CalcDistance(pt, warehouse->GetPos()));
+        return result;
+    };
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [&](const MapPoint lhs, const MapPoint rhs) { return toWarehouse(lhs) < toWarehouse(rhs); });
+    // Wo Förster stehen oder hinkommen
+    std::vector<MapPoint> foresters;
+    for(const nobUsual* forester : buildings.GetBuildings(BuildingType::Forester))
+        foresters.push_back(forester->GetPos());
+    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    {
+        if(site->GetBuildingType() == BuildingType::Forester)
+            foresters.push_back(site->GetPos());
+    }
+    for(const Order& order : orders_)
+    {
+        if(order.building == BuildingType::Forester && order.state == OrderState::Placed)
+            foresters.push_back(order.placedAt);
+    }
+    // Förster meiden die Reichweite der Köhler (ihre Meiler brauchen den Platz)
+    std::vector<std::pair<MapPoint, unsigned>> avoid;
+    if(!content.GetLuaWork(BuildingType::Charburner))
+    {
+        const unsigned distance =
+          nofFarmhand::GetWorkRadius(BuildingType::Charburner) + nofFarmhand::GetWorkRadius(BuildingType::Forester);
+        for(const nobUsual* charburner : buildings.GetBuildings(BuildingType::Charburner))
+            avoid.emplace_back(charburner->GetPos(), distance);
+    }
+    // Höchstens 2 Platzsuchen je Schritt
+    unsigned searches = 2;
+    for(const MapPoint pos : candidates)
+    {
+        if(permanent >= wanted || searches == 0)
+            break;
+        const bool covered = helpers::contains_if(foresters, [&](const MapPoint other) {
+            return other.isValid() && world.CalcDistance(pos, other) <= FORESTER_COVER_DISTANCE;
+        });
+        if(!covered)
+        {
+            --searches;
+            aijh_.UpdateNodesAround(pos, reach + 2u);
+            const MapPoint place = aijh_.FindForesterPosition(pos, avoid, 0u);
+            if(!place.isValid() || IsFieldPlace(place)
+               || CountTrees(player_, place, nofFarmhand::GetWorkRadius(BuildingType::Forester))
+                    >= FORESTER_RESUME_TREES)
+                continue;
+        }
+        aijh_.GetInterface().SetClearingWoodcutter(pos, false);
+        unclearingPending_.push_back(pos);
+        ++permanent;
+        const std::string text = "AUFSTIEG rodender Holzfäller bei " + pointName(pos) + " wird dauerhaft: "
+                                 + std::to_string(CountTrees(player_, pos, reach)) + " Bäume in Reichweite, "
+                                 + "die Zielwirtschaft braucht " + std::to_string(wanted) + " Holzfäller, dauerhaft "
+                                 + std::to_string(permanent) + (covered ? ", ein Förster steht schon" : "");
+        LogDecision(text);
+        decisions_.push_back(text);
+    }
+}
+
+void EconomyPlanner::StopForesters()
+{
+    // Walddichte (Stand 2026-12-16): Ein Förster (Arbeitsweise des Originals) wird angehalten, wenn
+    // - in seiner Reichweite mindestens FORESTER_STOP_TREES Bäume stehen (angehalten bleibt er bis unter
+    //   FORESTER_RESUME_TREES), oder
+    // - kein dauerhafter, nicht angehaltener Holzfäller (fertig oder Baustelle) in FORESTER_COVER_DISTANCE steht: Er
+    //   pflanzte nur Wald, den keiner fällt.
+    // So wächst der Wald nicht über das hinaus, was die Holzfäller brauchen
+    const civ::Content& content = civ::getActiveContent();
+    if(content.GetLuaWork(BuildingType::Forester) || !managed_[BuildingType::Forester])
+        return;
+    if(currentGF_ < lastForesterCheckGF_ + FORESTER_CHECK_GFS && lastForesterCheckGF_ != 0)
+        return;
+    lastForesterCheckGF_ = std::max(1u, currentGF_);
+    const GameWorldBase& world = player_.GetGameWorld();
+    const BuildingRegister& buildings = player_.GetBuildingRegister();
+    const unsigned foresterReach = nofFarmhand::GetWorkRadius(BuildingType::Forester);
+    std::vector<MapPoint> woodcutters;
+    for(const nobUsual* woodcutter : buildings.GetBuildings(BuildingType::Woodcutter))
+    {
+        if(!IsClearingWoodcutter(woodcutter->GetPos()) && !woodcutter->IsProductionDisabled())
+            woodcutters.push_back(woodcutter->GetPos());
+    }
+    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    {
+        if(site->GetBuildingType() == BuildingType::Woodcutter && !IsClearingWoodcutter(site->GetPos()))
+            woodcutters.push_back(site->GetPos());
+    }
+    std::vector<std::pair<MapPoint, std::string>> stop;
+    for(const nobUsual* forester : buildings.GetBuildings(BuildingType::Forester))
+    {
+        const MapPoint pos = forester->GetPos();
+        const bool wasStopped = helpers::contains(stoppedForesters_, pos);
+        const unsigned trees = CountTrees(player_, pos, foresterReach);
+        const bool hasWoodcutter = helpers::contains_if(
+          woodcutters, [&](const MapPoint other) { return world.CalcDistance(pos, other) <= FORESTER_COVER_DISTANCE; });
+        if(!hasWoodcutter)
+            stop.emplace_back(pos, "kein laufender dauerhafter Holzfäller in der Nähe");
+        else if(trees >= (wasStopped ? FORESTER_RESUME_TREES : FORESTER_STOP_TREES))
+            stop.emplace_back(pos, "Wald dicht genug (" + std::to_string(trees) + " Bäume in Reichweite)");
+    }
+    for(const auto& [pos, why] : stop)
+    {
+        const auto* building = world.GetSpecObj<nobUsual>(pos);
+        if(!building || building->GetPlayer() != player_.GetPlayerId())
+            continue;
+        if(!building->IsProductionDisabled())
+        {
+            aijh_.GetInterface().SetProductionEnabled(pos, false);
+            LogDecision("ANGEHALTEN Forester bei " + pointName(pos) + ": " + why);
+        }
+        if(!helpers::contains(stoppedForesters_, pos))
+            stoppedForesters_.push_back(pos);
+    }
+    helpers::erase_if(stoppedForesters_, [&](const MapPoint pos) {
+        if(helpers::contains_if(stop, [&](const auto& entry) { return entry.first == pos; }))
+            return false;
+        const auto* building = world.GetSpecObj<nobUsual>(pos);
+        if(building && building->GetPlayer() == player_.GetPlayerId() && building->IsProductionDisabled())
+        {
+            aijh_.GetInterface().SetProductionEnabled(pos, true);
+            LogDecision("WIEDER AN Forester bei " + pointName(pos));
+        }
+        return true;
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -2920,8 +3203,19 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         }
     }
 
-    // Zielplanung: Ein Auftrag wartet nicht auf seine Eingänge. Seine Zulieferer stehen selbst in der Zielwirtschaft
-    // (PlanDemand), weiter oben in der Liste
+    // Zielplanung (2026-12-16): Ein Auftrag wartet auf seine Eingänge, bis jeder verfügbar ist (CheckInputs). Seine
+    // Zulieferer stehen selbst in der Zielwirtschaft, weiter oben in der Liste; sobald ihre Baustellen stehen, kommt
+    // er. Solange er wartet, fragt er kein Baumaterial an (Blocked, nicht WaitsForResources)
+    {
+        const std::string inputs = CheckInputs(*order);
+        if(!inputs.empty())
+        {
+            order->state = OrderState::Blocked;
+            order->reason = inputs;
+            order->retry = {RetryCondition::Kind::Input, GetSituation()};
+            return;
+        }
+    }
     RetryCondition retry;
     const std::string rule = CheckRules(*order, retry);
     if(!rule.empty())
@@ -2961,6 +3255,14 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         if(!aijh_.PlaceBuilding(bld, pos))
             return;
         earlyPlaced_.insert(earlyPlaced_.end(), earlyWares.begin(), earlyWares.end());
+        // Ein neuer Holzfäller im Wald (mindestens WOOD_LOW_TREES Bäume in Reichweite) ist rodend: Er bekommt keinen
+        // Förster. Neben seinem Förster (besideRenewer) oder mit weniger Bäumen ist er dauerhaft
+        if(bld == BuildingType::Woodcutter && !civ::getActiveContent().GetLuaWork(bld) && !order->besideRenewer
+           && CountTrees(player_, pos, nofFarmhand::GetWorkRadius(bld)) >= WOOD_LOW_TREES)
+        {
+            aijh_.GetInterface().SetClearingWoodcutter(pos, true);
+            clearingPending_.push_back(pos);
+        }
         AIJH::ConstructionMaterial taken{};
         takeMaterial(freeMaterial_, bld, taken);
         {
@@ -3078,7 +3380,9 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     if(order->forWare != GoodType::Nothing && order->cause == OrderCause::Goal)
     {
         failedWays_.push_back({order->forWare, bld, GetSituation()});
-        AddTerritoryOrder(TerritoryNeed::Place, 0, order->forWare, bld, noPlaceSource);
+        // Für einen Verwerter von Überschuss kein Militärgebäude
+        if(order->goal != PlanGoal::Disposal)
+            AddTerritoryOrder(TerritoryNeed::Place, 0, order->forWare, bld, noPlaceSource);
         Remove(id);
         return;
     }
@@ -3089,6 +3393,66 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     const GoodType forWare = order->forWare;
     RemoveUnplacedChildren(id);
     AddTerritoryOrder(TerritoryNeed::Place, id, forWare, bld, noPlaceSource);
+}
+
+std::string EconomyPlanner::CheckInputs(const Order& order) const
+{
+    const Recipe* recipe = FindRecipe(order.building);
+    if(!recipe || recipe->inputs.empty() || order.cause == OrderCause::Territory)
+        return std::string();
+    const EconomyGraph& graph = civAI_.GetGraph();
+    const BuildingRegister& buildings = player_.GetBuildingRegister();
+    // Ein Erzeuger der Ware ist im Bau: Baustelle, bestellte Baustelle oder in diesem Schritt platziert
+    const auto producerComing = [&](const GoodType good) {
+        for(const unsigned idx : graph.GetProducers(good))
+        {
+            const BuildingType bld = graph.GetRecipes()[idx].building;
+            if(!ProducesWare(graph.GetRecipes()[idx], good))
+                continue;
+            if(snapshot_.buildings[bld].numSites > 0 || aijh_.GetConstruction().GetNumPendingSites(bld) > 0)
+                return true;
+            if(helpers::contains_if(orders_, [&](const Order& other) {
+                   return other.building == bld && other.state == OrderState::Placed;
+               }))
+                return true;
+        }
+        return false;
+    };
+    // Ein Gebäude dieses Typs wartet schon auf Eingänge (gemessen über die Bilanzlänge)
+    bool typeWaits = false;
+    for(const nobUsual* building : buildings.GetBuildings(order.building))
+    {
+        std::vector<GoodType> missing;
+        if(WaitsForInput(*building, GetDiagnosis(*building, *recipe, missing)))
+        {
+            typeWaits = true;
+            break;
+        }
+    }
+    for(const RecipeInput& input : recipe->inputs)
+    {
+        // Ein Eingang, den es selbst herstellt (Saatgut der Plantagen): es fängt mit den Pflanzen auf der Karte an
+        if(std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+               return MakesOwnInput(*recipe, good) || ProducesWare(*recipe, good);
+           }))
+            continue;
+        const bool surplus = std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+            return GetWareStatus(good).state == SupplyState::Surplus;
+        });
+        if(typeWaits && !surplus)
+            return "Eingang " + shortWares(input.wares) + ": ein " + buildingName(order.building)
+                   + " wartet schon auf Eingänge";
+        const bool made =
+          std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) { return producible_[good]; });
+        if(made || surplus || InputSlotSuffices(input, *recipe))
+            continue;
+        if(std::any_of(input.wares.begin(), input.wares.end(), producerComing))
+            continue;
+        return "Eingang " + shortWares(input.wares)
+               + " fehlt: nicht im Lager, kein Gebäude stellt ihn her, kein "
+                 "Erzeuger im Bau";
+    }
+    return std::string();
 }
 
 std::string EconomyPlanner::CheckRules(const Order& order, RetryCondition& retry) const
@@ -3405,7 +3769,9 @@ void EconomyPlanner::SolveRule(const unsigned id, const RetryCondition& retry)
         case RetryCondition::Kind::NoWay:
         case RetryCondition::Kind::Soldiers:
         case RetryCondition::Kind::NoPlace:
-            // Tools: ordered (OrderTools), their makers come with ResolveTools. Research or territory needed
+        case RetryCondition::Kind::Input:
+            // Tools: ordered (OrderTools), their makers come with ResolveTools. Research or territory needed. Eingang:
+            // seine Erzeuger stehen selbst in der Zielwirtschaft, weiter oben in der Liste
             break;
     }
 }
@@ -3744,7 +4110,8 @@ void EconomyPlanner::StopExcessBuildings()
         if(line.ware == GoodType::Nothing || !managed_[line.building])
             continue;
         const Recipe* recipe = FindRecipe(line.building);
-        if(!recipe || recipe->outputs.empty())
+        // Verwerter (Eingang „nur Überschuss“) arbeiten nur mit Überschuss: nie anhalten
+        if(!recipe || recipe->outputs.empty() || !recipe->surplusInputs.empty())
             continue;
         std::vector<const nobUsual*> buildings;
         for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(line.building))
@@ -3816,6 +4183,7 @@ bool EconomyPlanner::IsRetryMet(const RetryCondition& retry, const Order& order)
         case RetryCondition::Kind::Tool: return CheckToolsAndHelpers(&order, bld, true).empty();
         case RetryCondition::Kind::Research: return situation.researched != retry.situation.researched;
         case RetryCondition::Kind::NoWay: return false; // Checked every step anyway
+        case RetryCondition::Kind::Input: return CheckInputs(order).empty();
         case RetryCondition::Kind::Soldiers: return aijh_.GetConstruction().HasSoldiersForMilitarySite();
         case RetryCondition::Kind::NoPlace:
             // More land, or buildings removed (their places are free)
@@ -3844,12 +4212,10 @@ bool EconomyPlanner::IsFieldPlace(const MapPoint pt) const
         }
         return false;
     };
-    // Werkstätten und eingebaute Gebäude mit plant = { object = ... } (rttr:SetBuilding)
-    for(const auto bld : helpers::enumRange<BuildingType>())
+    // Werkstätten und eingebaute Gebäude mit plant = { object = ... } (rttr:SetBuilding), einmal bestimmt
+    for(const BuildingType bld : planterTypes_)
     {
         const civ::LuaWork* building = content.GetLuaWork(bld);
-        if(!building || !building->IsPlanter())
-            continue;
         for(const nobUsual* plantation : player_.GetBuildingRegister().GetBuildings(bld))
         {
             if(isField(plantation->GetPos(), *building))
@@ -3985,6 +4351,10 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
             // In reach of its woodcutter
             pos = aijh_.FindForesterPosition(anchor, avoid, order.near.isValid() ? 0u : radius);
             if(pos.isValid() && IsFieldPlace(pos))
+                pos = MapPoint::Invalid();
+            // Walddichte: kein Förster in einen Wald, der schon dicht genug ist (er würde gleich angehalten)
+            if(pos.isValid()
+               && CountTrees(player_, pos, nofFarmhand::GetWorkRadius(BuildingType::Forester)) >= FORESTER_RESUME_TREES)
                 pos = MapPoint::Invalid();
         } else
             pos = FindPlaceNear(order, recipe, anchor, radius, partners);
@@ -4312,7 +4682,7 @@ bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint p
     for(const auto& [curPt, share] : nodes)
     {
         upperBound -= share;
-        if(world.FindHumanPath(pt, curPt, 20))
+        if(curPt == pt || world.FindHumanPath(pt, curPt, 20))
         {
             units += share;
             if(units >= needed)
@@ -4711,7 +5081,7 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
         {
             if(reachable)
                 break;
-            reachable = world.FindHumanPath(anchor, pt, 3 * MAX_SOURCE_DISTANCE).has_value();
+            reachable = anchor == pt || world.FindHumanPath(anchor, pt, 3 * MAX_SOURCE_DISTANCE).has_value();
         }
         if(!reachable)
             continue;

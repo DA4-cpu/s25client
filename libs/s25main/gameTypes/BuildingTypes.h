@@ -68,6 +68,9 @@ struct InputSlot
     /// Menge je Ware in Hundertsteln (gleiche Reihenfolge wie wares), aus amounts = { Wool = 0.5 } in Lua.
     /// Leer: jede Ware verbraucht `amount`
     std::vector<uint16_t> amounts = {};
+    /// Nur Überschuss (surplusOnly in Lua): bestellt und nimmt nur Waren, die die Gesamtverteilung gerade nicht will,
+    /// und nie ein Produkt des Gebäudes selbst (nobUsual::AcceptsWare)
+    bool surplusOnly = false;
 
     /// Waren je Arbeitsschritt in Hundertsteln für die Ware mit diesem Index in wares (ohne Werkzeuge)
     unsigned GetAmount(unsigned wareIdx) const { return amounts.empty() ? amount : amounts[wareIdx]; }

@@ -205,6 +205,9 @@ struct InputDesc
     /// Menge je Tag (amounts = { Wool = 0.5 }): Tag und Waren je Arbeitsschritt in Hundertsteln, nach Tag sortiert.
     /// Eine Ware des Eingangs mit diesem Tag verbraucht diese Menge statt `amount`
     std::vector<std::pair<std::string, unsigned>> amounts = {};
+    /// Nur Überschuss (surplusOnly = true): Der Platz bestellt und nimmt nur Waren, die die Gesamtverteilung des
+    /// Spielers gerade nicht will (Überschuss oder vom Spieler angehalten), und nie ein Produkt des Gebäudes selbst
+    bool surplusOnly = false;
 };
 
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })
@@ -365,8 +368,9 @@ struct ByproductDesc
     std::string building;
     /// Tag query of the byproduct, must match exactly one ware
     TagQuery ware;
-    /// Number of byproducts per product
-    unsigned amount = 1;
+    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1 je Produkt, 90 = 9 von 10 Produkten, 250 = abwechselnd 2 und
+    /// 3). Der Anteil unter 1 wird je Gebäude angespart wie outputRatio
+    unsigned amount = 100;
     /// Only for these products (tag query). Empty: for every product of the building
     TagQuery per;
     /// Name of the technology after which the byproduct is produced. Empty: always

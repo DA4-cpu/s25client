@@ -82,6 +82,11 @@ struct Recipe
     std::vector<RecipeInput> inputs;
     /// All wares of the inputs
     std::vector<GoodType> inputWares;
+    /// Wares of the inputs "nur Überschuss" (surplusOnly in Lua, z. B. der Composter). Sie stehen nicht in inputs: Das
+    /// Gebäude verbraucht sie nur, wenn sie Überschuss sind, es erzeugt keinen Bedarf an ihnen und wartet nicht auf sie
+    /// wie auf einen Eingang. Die KI baut ein solches Gebäude nur, um Überschuss zu verwerten (EconomyPlanner, Ziel
+    /// „Überschuss verwerten“)
+    std::vector<GoodType> surplusInputs;
     /// Products. Several: the building chooses one per product (e.g. the metalworks)
     std::vector<GoodType> outputs;
     /// Work steps each product costs in hundredths (same order as outputs, 100 = 1 step)
@@ -90,6 +95,7 @@ struct Recipe
     unsigned outputRatio = 100;
     /// Byproducts (byproducts.lua), how many per product and the technology each needs (-1: none)
     std::vector<GoodType> byproducts;
+    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1, 90 = 9 von 10 Produkten)
     std::vector<unsigned> byproductAmounts;
     std::vector<int> byproductTechs;
     Source source;

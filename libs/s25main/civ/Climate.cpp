@@ -43,6 +43,7 @@ void ClimateMap::Init(const World& world, const libsiedler2::ArchivItem_Map* map
     water_.Resize(size, 0);
     zone_.Resize(size, 0);
     hasClimate_ = false;
+    growthCache_.clear();
     if(map && map->hasLayer(MapLayer::Unknown7) && map->hasLayer(MapLayer::Unknown9)
        && map->hasLayer(MapLayer::Unknown10) && map->getHeader().getWidth() == size.x
        && map->getHeader().getHeight() == size.y)
@@ -155,6 +156,24 @@ bool ClimateMap::AllowsNaturally(const MapPoint pt, const MapResourceDesc& rule)
     return rule.climate.matches(temperature, humidity, height) && rule.getWeight(temperature, humidity, height) > 0.;
 }
 
+uint8_t ClimateMap::GetGrowthCache(const unsigned objIdx, const MapPoint pt) const
+{
+    if(objIdx >= growthCache_.size() || growthCache_[objIdx].GetSize() != terrain_.GetSize())
+        return 0;
+    return growthCache_[objIdx][pt];
+}
+
+void ClimateMap::SetGrowthCache(const unsigned objIdx, const MapPoint pt, const bool grows) const
+{
+    if(terrain_.GetSize().x == 0)
+        return;
+    if(objIdx >= growthCache_.size())
+        growthCache_.resize(objIdx + 1);
+    if(growthCache_[objIdx].GetSize() != terrain_.GetSize())
+        growthCache_[objIdx].Resize(terrain_.GetSize(), 0);
+    growthCache_[objIdx][pt] = grows ? 2 : 1;
+}
+
 void ClimateMap::Serialize(SerializedGameData& sgd) const
 {
     sgd.PushBool(hasClimate_);
@@ -170,6 +189,7 @@ void ClimateMap::Serialize(SerializedGameData& sgd) const
 void ClimateMap::Deserialize(SerializedGameData& sgd, const World& world)
 {
     const MapExtent size = world.GetSize();
+    growthCache_.clear();
     hasClimate_ = sgd.PopBool();
     if(hasClimate_)
     {

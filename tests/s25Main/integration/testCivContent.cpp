@@ -140,7 +140,7 @@ WorldDescription makeByproductDesc(unsigned amount, bool requireTech)
     ByproductDesc byproduct;
     byproduct.building = "Shop";
     byproduct.ware = {"Raw"};
-    byproduct.amount = amount;
+    byproduct.amount = amount * 100u; // Hundertstel
     if(requireTech)
         byproduct.technology = "tech";
     desc.byproducts.push_back(byproduct);
@@ -727,7 +727,7 @@ BOOST_AUTO_TEST_CASE(ByproductsAreResolved)
     const auto& shopBps = tree.GetByproducts(BuildingType::Custom0);
     BOOST_TEST_REQUIRE(shopBps.size() == 1u);
     BOOST_TEST((shopBps[0].ware == GoodType::Custom0));
-    BOOST_TEST(shopBps[0].amount == 2u);
+    BOOST_TEST(shopBps[0].amount == 200u);
     BOOST_TEST_REQUIRE(shopBps[0].technology.has_value());
     BOOST_TEST(*shopBps[0].technology == 0u);
     BOOST_TEST(shopBps[0].AppliesTo(getCustomGood(1)));
@@ -842,13 +842,15 @@ rttr:AddTechnology{ name = "bones", title = "Bones", knowledge = { LWP = 1 }, un
         BOOST_TEST_REQUIRE(load(wares + R"(
 rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 2, per = "Meat", technology = "bones" }
 rttr:AddByproduct{ building = "Slaughterhouse", ware = "Bones" }
+rttr:AddByproduct{ building = "Well", ware = "Bones", amount = 0.9 }
 )",
                                 desc));
-        BOOST_TEST_REQUIRE(desc.byproducts.size() == 2u);
-        BOOST_TEST(desc.byproducts[0].amount == 2u);
+        BOOST_TEST_REQUIRE(desc.byproducts.size() == 3u);
+        BOOST_TEST(desc.byproducts[2].amount == 90u);
+        BOOST_TEST(desc.byproducts[0].amount == 200u);
         BOOST_TEST((desc.byproducts[0].per == TagQuery{"Meat"}));
         BOOST_TEST(desc.byproducts[0].technology == "bones");
-        BOOST_TEST(desc.byproducts[1].amount == 1u);
+        BOOST_TEST(desc.byproducts[1].amount == 100u);
         BOOST_TEST(desc.byproducts[1].technology.empty());
         BOOST_TEST(desc.workshops.front().outputChoice == "knowledge");
         const civ::TechTree tree(desc);
@@ -1264,11 +1266,35 @@ BOOST_FIXTURE_TEST_CASE(ByproductOnlyAfterTechnology, ByproductWorldFixture)
     civ::completeResearch(world, 0, 0);
     const unsigned productsBefore = inInventory(product);
     RTTR_EXEC_TILL(8000, countInHQ(product) >= productsBefore + 3u);
-    // One byproduct per product put at the flag after the research (the product carried at that moment may count)
+    // One byproduct per product made after the research. Die Nebenprodukte bestimmt der Arbeitsschritt, der das
+    // Produkt macht (ProducedWare): Ein Produkt, das vor der Forschung entstand und danach an die Fahne kommt, hat
+    // keins
     const unsigned newProducts = inInventory(product) - productsBefore;
-    BOOST_TEST(inInventory(raw) >= newProducts);
-    BOOST_TEST(inInventory(raw) <= newProducts + 1u);
+    BOOST_TEST(inInventory(raw) + 1u >= newProducts);
+    BOOST_TEST(inInventory(raw) <= newProducts);
     RTTR_EXEC_TILL(2000, countInHQ(raw) >= 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ByproductWithAFraction, ContentWorldFixture)
+{
+    // amount = 0.9 (Hundertstel 90): Der Anteil wird je Gebäude angespart. Das 1. Produkt bringt keins, das 2. bis 10.
+    // je eins: 9 Nebenprodukte zu 10 Produkten
+    {
+        WorldDescription desc = makeByproductDesc(1, false);
+        desc.byproducts.front().amount = 90;
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        civ::startGame(world);
+    }
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
+    placeConnectedBuilding(BuildingType::Custom0);
+    const GoodType raw = GoodType::Custom0, product = getCustomGood(1);
+    RTTR_EXEC_TILL(30000, world.GetPlayer(0).GetInventory()[product] >= 10u);
+    RTTR_SKIP_GFS(1);
+    const unsigned numProducts = world.GetPlayer(0).GetInventory()[product];
+    const unsigned numByproducts = world.GetPlayer(0).GetInventory()[raw];
+    BOOST_TEST_INFO(numProducts << " products, " << numByproducts << " byproducts");
+    // Je 10 Produkte 9 Nebenprodukte; gezählt wird beim Ablegen an der Fahne, das letzte Produkt kann noch fehlen
+    BOOST_TEST(numByproducts == numProducts * 9u / 10u);
 }
 
 BOOST_FIXTURE_TEST_CASE(BuiltinBuildingGetsByproduct, ContentWorldFixture)

@@ -158,6 +158,9 @@ Diagnosis diagnose(const GamePlayer& player, const nobUsual& building, const civ
             const unsigned have = building.GetNumWares(i);
             if(have != 0)
                 anyThere = true;
+            // Ein Platz „nur Überschuss“ ist kein fehlender Eingang: Das Gebäude wartet auf Überschuss
+            if(workDesc.inputs[i].surplusOnly)
+                continue;
             if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {
                 for(const GoodType good : workDesc.inputs[i].wares)
@@ -389,7 +392,7 @@ Amount EconomyForecast::ProducedPerBuilding(const BuildingType bld, const GoodTy
         for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
         {
             if(recipe.byproducts[j] == good)
-                return nominalProducts_[i] * recipe.byproductAmounts[j];
+                return nominalProducts_[i] * static_cast<Amount>(recipe.byproductAmounts[j]) / 100; // Hundertstel
         }
         return 0;
     }

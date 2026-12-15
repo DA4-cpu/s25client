@@ -202,6 +202,30 @@ struct PlannerFixture : public WorldWithGCExecution<1, 32, 32>
         for(unsigned i = 0; i < num; i++)
             placeObject(offset + deltas[i], [](MapPoint pt) { return new noTree(pt, 0, 3); });
     }
+    /// Bis zu `num` Bäume auf freie Knoten in `radius` um den Punkt (nicht auf Gebäude, Fahnen, Wege). Gibt die Zahl
+    /// der gesetzten zurück
+    unsigned placeTreesAround(MapPoint center, unsigned radius, unsigned num)
+    {
+        unsigned placed = 0;
+        for(const MapPoint pt : world.GetPointsInRadiusWithCenter(center, radius))
+        {
+            if(placed >= num)
+                break;
+            if(world.GetNode(pt).owner != curPlayer + 1u || world.GetNO(pt)->GetType() != NodalObjectType::Nothing)
+                continue;
+            bool road = false;
+            for(const auto dir : helpers::EnumRange<Direction>{})
+                road |= world.GetPointRoad(pt, dir) != PointRoad::None;
+            const auto nbType = world.GetNO(world.GetNeighbour(pt, Direction::SouthEast))->GetType();
+            if(road || nbType == NodalObjectType::Building || nbType == NodalObjectType::Buildingsite)
+                continue;
+            world.DestroyNO(pt, false);
+            world.SetNO(pt, new noTree(pt, 0, 3));
+            world.RecalcBQAroundPointBig(pt);
+            ++placed;
+        }
+        return placed;
+    }
     template<class T_Create>
     void placeObject(Position offset, const T_Create& create)
     {
@@ -254,7 +278,7 @@ struct PlannerFixture : public WorldWithGCExecution<1, 32, 32>
         for(const Position offset : {Position(-4, 2), Position(4, -2), Position(-2, -4), Position(3, 4)})
         {
             const MapPoint pt = world.MakeMapPoint(hqPos + offset);
-            if(world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut)
+            if(world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut && !world.GetNode(pt).obj)
             {
                 world.SetBuildingSite(bld, pt, curPlayer);
                 return pt;
@@ -464,23 +488,40 @@ MapPoint placeWoodcutter(PlannerFixture& fixture)
 }
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(EveryWoodcutterGetsAForester, PlannerFixture)
+BOOST_FIXTURE_TEST_CASE(NoForesterInADenseForest, PlannerFixture)
 {
-    // Jeder Holzfäller bekommt einen Förster, sobald keiner in FORESTER_COVER_DISTANCE steht, auch wenn noch viele
-    // Bäume in seiner Reichweite sind (Bäume wachsen langsam)
+    // Walddichte (Stand 2026-12-16): Ein dauerhafter Holzfäller mit mindestens WOOD_LOW_TREES (12) Bäumen in seiner
+    // Reichweite bekommt noch keinen Förster
     startGame(makeDesc());
     hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
     hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
     placeTrees(Position(-5, 3), FOREST);
     const MapPoint pos = placeWoodcutter(*this);
     BOOST_TEST_REQUIRE(pos.isValid());
+    BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), pos, 6) >= 12u);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(findOrder(BuildingType::Forester) == -1);
+}
+
+BOOST_FIXTURE_TEST_CASE(ForesterWhenTheForestThins, PlannerFixture)
+{
+    // Weniger als WOOD_LOW_TREES Bäume am dauerhaften Holzfäller: Er bekommt einen Förster in seiner Reichweite, einen
+    // je Holzfäller
+    startGame(makeDesc());
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
+    placeTrees(Position(-5, 3), 5);
+    const MapPoint pos = placeWoodcutter(*this);
+    BOOST_TEST_REQUIRE(pos.isValid());
+    BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), pos, 6) < 12u);
     startAI();
     step();
     BOOST_TEST_INFO(planner()->GetReport());
     const civai::Order& forester = getOrder(BuildingType::Forester);
     BOOST_TEST((forester.cause == civai::OrderCause::Renewal));
     BOOST_TEST((forester.near == pos));
-    // Einer je Holzfäller
     step();
     BOOST_TEST(countOrders(BuildingType::Forester) == 1u);
 }
@@ -515,25 +556,157 @@ BOOST_FIXTURE_TEST_CASE(NoForesterBesideAForester, PlannerFixture)
     BOOST_TEST(findOrder(BuildingType::Forester) == -1);
 }
 
-BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterBecomesPermanent, PlannerFixture)
+BOOST_FIXTURE_TEST_CASE(NewWoodcutterInAForestIsClearing, PlannerFixture)
 {
-    // Ein rodender Holzfäller (Markierung aus einem älteren Spielstand) wird dauerhaft und bekommt einen Förster
+    // Holz wird gebraucht (Bretter für die Ausdehnung): Ein Holzfäller kommt in den Wald. Mit mindestens WOOD_LOW_TREES
+    // Bäumen in seiner Reichweite ist er rodend und bekommt keinen Förster
     startGame(makeDesc());
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 2), true);
+    placeTrees(Position(-5, 3), FOREST);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const MapPoint pos = findSite(BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(pos.isValid());
+    BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), pos, 6) >= 12u);
+    BOOST_TEST(world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
+    BOOST_TEST(planner()->IsClearingWoodcutter(pos));
+    step();
+    BOOST_TEST(findOrder(BuildingType::Forester) == -1);
+}
+
+BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterBecomesPermanentWhenNeeded, PlannerFixture)
+{
+    // Aufstieg: Der rodende Holzfäller hat weniger als WOOD_LOW_TREES Bäume, die Zielwirtschaft braucht Holzfäller
+    // (Bretter für die Hütte), kein dauerhafter ist da, und ein Förster passt in seine Reichweite: Er wird dauerhaft
+    // und bekommt einen Förster
+    WorldDescription desc = makeDesc();
+    addHut(desc, 60, "Boards");
+    startGame(desc, 3);
+    const BuildingType hut = getCustomBuilding(2);
     hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
     hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
-    placeTrees(Position(-5, 3), FOREST);
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 2), true);
+    placeTrees(Position(-5, 3), 5);
     const MapPoint pos = placeWoodcutter(*this);
     BOOST_TEST_REQUIRE(pos.isValid());
     this->SetClearingWoodcutter(pos, true);
     BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
     startAI();
     step();
     BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* woodcutters = planLine(BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(woodcutters);
+    BOOST_TEST_REQUIRE(woodcutters->target >= 1u);
     BOOST_TEST(!world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
     BOOST_TEST(!planner()->IsClearingWoodcutter(pos));
     step();
     const civai::Order& forester = getOrder(BuildingType::Forester);
     BOOST_TEST((forester.near == pos));
+}
+
+BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterInAForestStaysClearing, PlannerFixture)
+{
+    // Ein rodender Holzfäller mit noch mindestens WOOD_LOW_TREES Bäumen bleibt rodend und bekommt keinen Förster, auch
+    // wenn die Zielwirtschaft Holzfäller braucht: Erst wenn sein Wald fast gefällt ist, kann er dauerhaft werden
+    WorldDescription desc = makeDesc();
+    addHut(desc, 60, "Boards");
+    startGame(desc, 3);
+    const BuildingType hut = getCustomBuilding(2);
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
+    placeTrees(Position(-5, 3), FOREST);
+    const MapPoint pos = placeWoodcutter(*this);
+    BOOST_TEST_REQUIRE(pos.isValid());
+    BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), pos, 6) >= 12u);
+    this->SetClearingWoodcutter(pos, true);
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    step();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
+    BOOST_TEST(findOrder(BuildingType::Forester) == -1);
+}
+
+BOOST_FIXTURE_TEST_CASE(ForesterStopsInADenseForest, PlannerFixture)
+{
+    // Ein Förster mit mindestens FORESTER_STOP_TREES (28) Bäumen in seiner Reichweite wird angehalten; ein Förster
+    // ohne dauerhaften Holzfäller in der Nähe auch
+    startGame(makeDesc());
+    const MapPoint woodcutter = placeWoodcutter(*this);
+    BOOST_TEST_REQUIRE(woodcutter.isValid());
+    MapPoint forester = MapPoint::Invalid();
+    for(const MapPoint pt : world.GetPointsInRadiusWithCenter(woodcutter, 4))
+    {
+        if(world.CalcDistance(pt, woodcutter) >= 3 && world.GetNode(pt).owner == curPlayer + 1u
+           && world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut)
+        {
+            BuildingFactory::CreateBuilding(world, BuildingType::Forester, pt, curPlayer, Nation::Romans);
+            forester = pt;
+            break;
+        }
+    }
+    BOOST_TEST_REQUIRE(forester.isValid());
+    placeTreesAround(forester, 6, 40);
+    BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), forester, 6) >= 28u);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(world.GetSpecObj<nobUsual>(forester)->IsProductionDisabled());
+}
+
+BOOST_FIXTURE_TEST_CASE(ConsumerWaitsForItsInput, PlannerFixture)
+{
+    // Der einzige Lehm liegt zwischen Steinen: Die Grube bekommt keinen Bauplatz. Der Brennofen wird nicht gebaut,
+    // solange kein Lehm im Lager ist, keiner hergestellt wird und keine Grube im Bau ist (Zielplanung, 2026-12-16)
+    WorldDescription desc = makeDesc();
+    const BuildingType hut = addHut(desc);
+    startGame(desc);
+    const Position center(4, 4);
+    placeObject(center, [](MapPoint pt) { return new noDeposit(pt, 0, 1); });
+    for(const auto dir : helpers::EnumRange<Direction>{})
+    {
+        const MapPoint pt = world.GetNeighbour(world.MakeMapPoint(hqPos + center), dir);
+        world.DestroyNO(pt, false);
+        world.SetNO(pt, new noGranite(GraniteType::One, 5));
+        world.RecalcBQAroundPointBig(pt);
+    }
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    for(unsigned i = 0; i < 3; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!findSite(PIT).isValid());
+    BOOST_TEST(!findSite(KILN).isValid());
+}
+
+BOOST_FIXTURE_TEST_CASE(SurplusIsComposted, PlannerFixture)
+{
+    // Ziel „Überschuss verwerten“: Ein Gebäude mit einem Eingang „nur Überschuss“ (surplusOnly) kommt, wenn sich davon
+    // mindestens DISPOSAL_MIN_EXCESS über der Schwelle eines Überschusses staut. 60 Lehm im Lager, vom Spieler in der
+    // Gesamtverteilung angehalten (nicht gewollt): der Komposter (Werkstatt 2) in der Zielwirtschaft
+    WorldDescription desc = makeDesc();
+    WorkshopDesc composter = makeWorkshop("Composter");
+    InputDesc input{{"Loam"}};
+    input.surplusOnly = true;
+    composter.inputs = {input};
+    composter.outputs = {{"Clay"}};
+    desc.workshops.push_back(composter);
+    const BuildingType composterType = getCustomBuilding(2);
+    startGame(desc);
+    hq().AddToInventory(GoodCounts::make(LOAM, 60), true);
+    startAI();
+    pauseInDistribution(LOAM);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* line = planLine(composterType);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST((line->goal == civai::PlanGoal::Disposal));
+    BOOST_TEST(line->target >= 1u);
+    // Der Lehm ist kein Eingang des Komposters: Er erzeugt keinen Bedarf (kein Brennofen, keine Grube dafür)
+    BOOST_TEST(findOrder(PIT) == -1);
 }
 
 BOOST_FIXTURE_TEST_CASE(FullStorageOrdersAWarehouse, PlannerFixture)

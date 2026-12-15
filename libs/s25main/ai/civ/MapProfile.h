@@ -46,6 +46,8 @@ struct ResourceProfile
     /// Amount of the source (0: not there)
     unsigned GetAmount(const Source& source) const;
     void Add(const ResourceProfile& other);
+    /// Zieht einen Teil ab, der vorher mit Add dazukam (Summen der Regionen, MapProfile)
+    void Subtract(const ResourceProfile& other);
 };
 
 /// The map in regions (squares of REGION_SIZE nodes) with the resources of each. The AI knows the whole map.
@@ -71,10 +73,12 @@ public:
     MapPoint GetRegionCenter(unsigned idx) const;
     /// Erster Knoten der Region (links oben). Die Region reicht REGION_SIZE Knoten weit, am Kartenrand weniger
     MapPoint GetRegionOrigin(unsigned idx) const;
-    /// Sum of all regions
-    ResourceProfile GetTotal() const;
+    /// Sum of all regions. Leistung (2026-12-16): als laufende Summe gehalten, die jede neu gezählte Region anpasst.
+    /// Vorher wurde bei jedem Aufruf über alle Regionen summiert (4096 auf einer Karte 512 × 512), und der Planer ruft
+    /// das für jeden geprüften Weg auf: über die Hälfte der Rechenzeit des Spiels
+    const ResourceProfile& GetTotal() const { return total_; }
     /// Resources on the nodes owned by the player (counted while scanning, so as current as the regions)
-    ResourceProfile GetTotalOwned() const;
+    const ResourceProfile& GetTotalOwned() const { return totalOwned_; }
     const ResourceProfile& GetRegionOwned(unsigned idx) const { return ownedRegions_[idx]; }
 
 private:
@@ -86,6 +90,8 @@ private:
     std::vector<ResourceProfile> regions_;
     /// Per region: resources on the nodes of the player
     std::vector<ResourceProfile> ownedRegions_;
+    /// Summen aller Regionen (GetTotal, GetTotalOwned)
+    ResourceProfile total_, totalOwned_;
     unsigned nextRegion_ = 0;
     /// What does not change during the game, per node (computed once, so a scan only looks at objects and resources):
     /// bit 0: buildable terrain, bit 1 + i: the i-th plantable map object grows naturally here (unabhängig von Bit 0)

@@ -2700,8 +2700,9 @@ bool AIPlayerJH::AnimalsInRange(const MapPoint pt, unsigned min)
         return false;
     for(unsigned i = 0; i < animals.size(); ++i)
     {
-        // Und komme ich hin? Dann nehmen wir es
-        if(gwb.FindHumanPath(pt, animals[i], maxrange) && ++huntablecount >= min)
+        // Und komme ich hin? Dann nehmen wir es. Ein Tier genau auf dem Platz ist erreichbar (ein Weg von einem Punkt
+        // zu sich selbst ist kein Weg: FindPath verlangt Start != Ziel)
+        if((animals[i] == pt || gwb.FindHumanPath(pt, animals[i], maxrange)) && ++huntablecount >= min)
             return true;
         if(huntablecount + (animals.size() - i - 1) < min)
             return false;

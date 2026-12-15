@@ -13,6 +13,7 @@
 #include "civ/Content.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "lua/GameDataLoader.h"
@@ -430,6 +431,89 @@ BOOST_FIXTURE_TEST_CASE(PartsOfAStepAreSavedWithAmounts, InputFixture)
     RTTR_EXEC_TILL(10000, inInventory(PRODUCT) == 2u);
     RTTR_SKIP_GFS(3000);
     BOOST_TEST(inInventory(PRODUCT) == 2u);
+}
+
+namespace {
+/// Die Ware in der Gesamtverteilung anhalten (vom Spieler): nicht gewollt
+void pauseWare(InputFixture& fixture, const GoodType good)
+{
+    const civ::WareDistribution& distribution = fixture.world.GetPlayer(0).GetWareDistribution();
+    civ::WareSetting setting = distribution.GetSetting(good);
+    setting.autoPause = false;
+    setting.paused = true;
+    BOOST_TEST_REQUIRE(fixture.SetWareDistribution(distribution.UsesForecast(), {{good, setting}}));
+    civ::updateDistribution(fixture.world, 0);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(SurplusOnlyInputTakesOnlySurplus, InputFixture)
+{
+    // Ein Eingang „nur Überschuss“ (surplusOnly) bestellt nur Waren, die die Gesamtverteilung nicht will. Raw liegt im
+    // Lager und ist gewollt: Es kommt nichts. Raw vom Spieler angehalten (nicht gewollt): Raw wird geliefert und
+    // verbraucht. Die Werkstatt hält die Gesamtverteilung nie an, auch wenn ihr Produkt nicht gewollt ist
+    InputDesc input{{"Raw"}};
+    input.surplusOnly = true;
+    init(makeDesc({input}));
+    BOOST_TEST(BLD_WORK_DESC[SHOP].inputs.at(0).surplusOnly);
+    hq().AddToInventory(GoodCounts::make(RAW, 4), true);
+    const MapPoint pos = placeConnectedBuilding();
+    RTTR_EXEC_TILL(4000, shop(pos).HasWorker());
+    RTTR_SKIP_GFS(1500);
+    BOOST_TEST(shop(pos).GetNumWares(0) == 0u);
+    BOOST_TEST(hq().GetNumRealWares(RAW) == 4u);
+    pauseWare(*this, RAW);
+    pauseWare(*this, PRODUCT);
+    BOOST_TEST(!shop(pos).IsProductionStopped());
+    RTTR_EXEC_TILL(20000, inInventory(RAW) == 0u && inInventory(PRODUCT) == 4u);
+}
+
+BOOST_AUTO_TEST_CASE(SurplusOnlyIsReadFromLua)
+{
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(R"(rttr:AddWare{ name = "Raw", look = "Boards", transport = "Boards" }
+rttr:AddWare{ name = "Product", look = "Boards", transport = "Boards" }
+rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "Sawmill",
+  worker = { look = "Carpenter" }, inputs = { { tags = "Raw", surplusOnly = true } }, outputs = { "Product" },
+  workTime = 40 })",
+                               desc));
+    BOOST_TEST_REQUIRE(desc.workshops.size() == 1u);
+    BOOST_TEST_REQUIRE(desc.workshops[0].inputs.size() == 1u);
+    BOOST_TEST(desc.workshops[0].inputs[0].surplusOnly);
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkerWakesWhenTheDistributionReleasesTheBuilding, InputFixture)
+{
+    // Die Gesamtverteilung hält die Werkstatt an: Ihr Produkt ist vom Spieler angehalten, ihr Nebenprodukt zählt vor
+    // seiner Forschung nicht. Die Forschung schaltet das Nebenprodukt frei, das noch gewollt ist: Die Werkstatt ist
+    // frei, ohne dass ihr Arbeiter eine Nachricht bekommt. Er hat noch Waren im Eingang, und es kommen keine neuen.
+    // Er fängt trotzdem wieder an (nobUsual prüft das alle 400 GF). Vorher wartete er für immer (Bauernhof mit
+    // WheatSeed als Nebenprodukt nach "agriculture": Eingang voll, Gebäude steht)
+    WorldDescription desc = makeDesc({InputDesc{{"Raw"}}});
+    TechnologyDesc tech;
+    tech.name = "byproducts";
+    tech.title = "Byproducts";
+    desc.technologies.add(tech);
+    ByproductDesc byproduct;
+    byproduct.building = "Shop";
+    byproduct.ware = {"Fish2"};
+    byproduct.technology = "byproducts";
+    desc.byproducts.push_back(byproduct);
+    desc.workshops[0].workTime = 400;
+    init(desc);
+    hq().AddToInventory(GoodCounts::make(RAW, 6), true);
+    const MapPoint pos = placeConnectedBuilding();
+    RTTR_EXEC_TILL(4000, shop(pos).HasWorker() && shop(pos).GetNumWares(0) >= 3u && inInventory(RAW) <= 6u);
+    RTTR_EXEC_TILL(4000, hq().GetNumRealWares(RAW) == 0u);
+    pauseWare(*this, PRODUCT);
+    BOOST_TEST_REQUIRE(shop(pos).IsProductionStopped());
+    RTTR_EXEC_TILL(4000, isWaiting(pos));
+    BOOST_TEST_REQUIRE(shop(pos).GetNumWares(0) > 0u);
+    const auto techIdx = world.GetTechTree().find("byproducts");
+    BOOST_TEST_REQUIRE(techIdx.has_value());
+    civ::completeResearch(world, 0, *techIdx);
+    BOOST_TEST_REQUIRE(!shop(pos).IsProductionStopped());
+    BOOST_TEST(isWaiting(pos));
+    RTTR_EXEC_TILL(600, !isWaiting(pos));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -115,16 +115,17 @@ void nofBuildingWorker::ProducedWare()
         ware = std::nullopt;
         return;
     }
-    const std::vector<GoodType> byproducts =
-      civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware, GetFelledTree());
-    if(numProducts == 1 && byproducts.empty())
-        return;
-    // Every product with its byproducts
+    // Every product with its byproducts. Nebenprodukte mit Kommazahl (amount = 0.9) werden je Produkt angespart: Das
+    // Gebäude bestimmt sie hier einmal, GetWaresToCarryOut nimmt die Liste
     for(unsigned i = 0; i < numProducts; ++i)
     {
         carryList_.push_back(*ware);
+        const std::vector<GoodType> byproducts = workplace->TakeByproducts(*ware, GetFelledTree());
         carryList_.insert(carryList_.end(), byproducts.begin(), byproducts.end());
     }
+    // Ein Produkt ohne Nebenprodukt: keine Liste (GetWaresToCarryOut trägt die Ware allein)
+    if(carryList_.size() == 1u)
+        carryList_.clear();
 }
 
 void nofBuildingWorker::AbrogateWorkplace()
@@ -248,11 +249,9 @@ std::vector<GoodType> nofBuildingWorker::GetWaresToCarryOut() const
         return result;
     if(!carryList_.empty())
         return carryList_;
+    // Die Nebenprodukte (Zivilisationsmodus, rttr:AddByproduct, z.B. Knochen beim Jäger) stehen schon in carryList_
+    // (ProducedWare); ohne Liste trägt der Arbeiter nur die Ware
     result.push_back(*ware);
-    // Nebenprodukte (Zivilisationsmodus, rttr:AddByproduct), z.B. Knochen beim Jäger
-    const std::vector<GoodType> byproducts =
-      civ::getByproducts(*world, player, workplace->GetBuildingType(), *ware, GetFelledTree());
-    result.insert(result.end(), byproducts.begin(), byproducts.end());
     return result;
 }
 

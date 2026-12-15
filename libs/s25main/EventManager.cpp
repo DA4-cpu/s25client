@@ -97,7 +97,11 @@ void EventManager::DestroyCurrentObjects()
         // Object is no longer in the kill list (some may check this upon destruction)
         it = nullptr;
         obj->Destroy();
+        // Diese Prüfung durchsucht alle Ereignisse des Spiels, für jedes zerstörte Objekt: In Debug-Builds kostete das
+        // auf großen Karten einen guten Teil der Rechenzeit (Leistung, 2026-12-16). Nur mit RTTR_SLOW_ASSERTS
+#ifdef RTTR_SLOW_ASSERTS
         RTTR_Assert(!ObjectHasEvents(*obj));
+#endif
         delete obj;
     }
 

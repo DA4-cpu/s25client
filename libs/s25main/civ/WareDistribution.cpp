@@ -20,6 +20,7 @@
 #include "postSystem/PostMsg.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
+#include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include <algorithm>
 #include <memory>
@@ -244,6 +245,13 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
 {
     if(!isDistributionActive(world))
         return false;
+    // Ein Gebäude mit einem Eingang „nur Überschuss“ (surplusOnly, z. B. der Composter) verwertet Überschuss: Es wird
+    // nie angehalten, auch wenn sein Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist
+    for(const InputSlot& slot : BLD_WORK_DESC[building.GetBuildingType()].inputs)
+    {
+        if(slot.surplusOnly)
+            return false;
+    }
     const BuildingProducts& products = getBuildingProducts(world, building.GetBuildingType());
     if(products.products.empty())
         return false;

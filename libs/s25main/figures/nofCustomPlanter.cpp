@@ -61,7 +61,13 @@ bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoi
 {
     if(!world.GetTechTree().GetContent().GetMapObject(objIdx))
         return false;
-    return GrowsNaturallyAt(world, pt, GetGrowRules(world, objIdx));
+    // Klima und Gelände ändern sich im Spiel nicht: einmal je Knoten berechnen (ClimateMap::GetGrowthCache)
+    const civ::ClimateMap& climate = world.GetClimate();
+    if(const uint8_t cached = climate.GetGrowthCache(objIdx, pt))
+        return cached == 2;
+    const bool grows = GrowsNaturallyAt(world, pt, GetGrowRules(world, objIdx));
+    climate.SetGrowthCache(objIdx, pt, grows);
+    return grows;
 }
 
 std::vector<const MapResourceDesc*> nofCustomPlanter::GetGrowRules(const GameWorldBase& world, const unsigned objIdx)

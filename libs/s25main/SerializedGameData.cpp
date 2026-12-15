@@ -145,7 +145,8 @@
 /// 39: Eingänge der Gebäude: vorausbezahlte Teile eines Arbeitsschritts statt Hundertstel einer Ware (amounts)
 /// 40: Gemessene Arbeitszeit der Gebäude (Soll- und Ist-Arbeitszeit, Wartezeit auf Eingänge, hergestellte Waren je
 ///     Minute) statt der letzten Produktivitäten
-static const unsigned currentGameDataVersion = 40;
+/// 41: Angesparte Anteile der Nebenprodukte je Gebäude (Nebenprodukte mit Kommazahl, z. B. amount = 0.9)
+static const unsigned currentGameDataVersion = 41;
 /// Oldest game data that can still be loaded (Bäume und Kartenobjekte speichern in 37 ihre Gäste)
 static const unsigned minGameDataVersion = 37;
 // clang-format on

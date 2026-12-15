@@ -61,8 +61,9 @@ struct Technology
 struct Byproduct
 {
     GoodType ware;
-    /// Number of byproducts per product
-    unsigned amount = 1;
+    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1 je Produkt, 90 = 9 von 10 Produkten). Der Anteil unter 1 wird
+    /// je Gebäude angespart (nobUsual::TakeByproducts)
+    unsigned amount = 100;
     /// Only for these products of the building. Empty: for every product
     std::vector<GoodType> perProducts;
     /// Produced only after this technology was researched. Empty: always

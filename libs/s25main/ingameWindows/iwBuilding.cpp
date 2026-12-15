@@ -214,6 +214,9 @@ void iwBuilding::Msg_PaintAfter()
             const unsigned amount = building->GetInputAmount(i);
             if(amount != 100)
                 text << "  (" << formatAmount(amount) << " " << _("je Schritt") << ")";
+            // Platz „nur Überschuss“ (surplusOnly in Lua)
+            if(slot.surplusOnly)
+                text << "  (" << _("surplus only") << ")";
             NormalFont->Draw(curPos + DrawPoint(0, 12), text.str(), FontStyle::CENTER | FontStyle::VCENTER);
             curPos.y += INPUT_ROW_HEIGHT;
         }

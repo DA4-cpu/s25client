@@ -258,6 +258,15 @@ rttr:AddWorkshop{ name = "Thresher", size = "small", cost = { Boards = 2 }, look
     }
 }
 
+BOOST_AUTO_TEST_CASE(EmptyToolSlotIsNoTool)
+{
+    // GoodType::Nothing (leerer Werkzeugplatz) ist kein Werkzeug. Vorher las GetTool dafür Speicher hinter dem Feld der
+    // Werkzeuge: Ein Gebäude mit leerem Werkzeugplatz bekam ein zufälliges Tempo (z. B. 1179123338 %)
+    const civ::Content content;
+    BOOST_TEST(!content.GetTool(GoodType::Nothing));
+    BOOST_TEST(content.GetToolReorderSteps(GoodType::Nothing) == 0u);
+}
+
 BOOST_FIXTURE_TEST_CASE(WithoutMaterialsNothingChanges, WorldWithGCExecution1P)
 {
     ggs.setSelection(AddonId::CIVILIZATION, 1);

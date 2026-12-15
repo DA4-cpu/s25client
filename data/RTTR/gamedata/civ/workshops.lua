@@ -215,6 +215,12 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                        zwei Tags aus amounts hat (welche Menge gälte, wäre nicht eindeutig).
                        Werkzeuge ändern jede Menge um ihr inputRatio (tools.lua).
               storage  optional (Standard: storage der Werkstatt): Plätze dieses Eingangs
+              surplusOnly optional (Standard false): true = der Eingang nimmt nur Überschuss. Er bestellt und nimmt
+                       nur Waren, die die Gesamtverteilung des Spielers gerade nicht will (Zustand "Überschuss" oder vom
+                       Spieler angehalten), und nie ein Produkt der Werkstatt selbst. Gibt es keinen Überschuss, wartet
+                       die Werkstatt. Ein solcher Eingang fragt nichts an und erzeugt keinen Bedarf; eine Werkstatt mit
+                       so einem Eingang hält die Gesamtverteilung nie an. Die KI baut sie nur, um Überschuss zu
+                       verwerten. Beispiel Composter: inputs = { { tags = "compostable", surplusOnly = true } }
               Ein Arbeitsschritt beginnt erst, wenn jeder Eingang die Waren für diesen Schritt hat. Aus einem gemischten
               Platz wird die Ware genommen, von der am meisten dort liegt (gleich viele: die zuerst definierte).
               Mit amounts deckt jede Ware ihren Anteil an einem Schritt: Wolle mit 0.5 deckt 2 Schritte, Flachs mit 1
@@ -751,7 +757,7 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Stones = 3 },
     look = "Bakery",
     worker = { title = "Baker", look = "Baker" },
-    inputs = { "Flour", {tags = "Water", amount = 0.5}, {tags = "Firewood", amount = 0.3 },
+    inputs = { "Flour", {tags = "Water", amount = 0.5}, {tags = "Firewood", amount = 0.3 } },
     storage = 6,
     outputs = { "Bread" },
     outputRatio = 1,
@@ -1756,7 +1762,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },
     look = "Forester",
     worker = { title = "Composter", look = "Forester" },
-    inputs = { "compostable"}, -- Soll als Input nur Waren erlauben, die aktuell als Übschuss gelten. Das soll eine allgemeine Einstellung werden. 
+    inputs = { { tags = "compostable", surplusOnly = true } }, -- nimmt nur Waren, die gerade Überschuss sind (surplusOnly)
     outputs = { "Compost" }, -- Funktion für die Ware Kompost einbauen. Bei Benutzung Bonus auf die Wachstumsgeschwindigkeit der gesäten Felder der jeweiligen Farm. 
     outputRatio = 0.1,
     --tools = { baseSpeed = 0, tools = { "Scythe" } },

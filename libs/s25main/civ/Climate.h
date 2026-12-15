@@ -47,6 +47,13 @@ public:
     /// Without climate only the terrain type counts.
     bool AllowsNaturally(MapPoint pt, const MapResourceDesc& rule) const;
 
+    /// Zwischenspeicher für nofCustomPlanter::GrowsNaturallyAt (Leistung, Stand 2026-12-16): je Kartenobjekt und Knoten
+    /// 0 = noch nicht berechnet, 1 = wächst dort nicht, 2 = wächst dort. Klima und Gelände ändern sich im Spiel nicht,
+    /// also gilt ein berechneter Wert für das ganze Spiel. Vorher wurde für jeden Knoten, den eine Plantage prüfte, die
+    /// Liste aller Regeln des Kartengenerators nach Namen durchsucht
+    uint8_t GetGrowthCache(unsigned objIdx, MapPoint pt) const;
+    void SetGrowthCache(unsigned objIdx, MapPoint pt, bool grows) const;
+
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd, const World& world);
 
@@ -62,6 +69,7 @@ private:
     /// Zone je Knoten wie in Ebene 10 der Karte (encodeZone, MapCodes.h): 0 = unbekannt, sonst Nummer + 1
     NodeMapBase<uint8_t> zone_;
     NodeMapBase<uint16_t> terrain_;
+    mutable std::vector<NodeMapBase<uint8_t>> growthCache_;
 };
 
 } // namespace civ

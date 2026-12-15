@@ -103,6 +103,9 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         for(unsigned i = 0; i < workDesc.inputs.size(); ++i)
         {
             const InputSlot& slot = workDesc.inputs[i];
+            // Ein Platz „nur Überschuss“ fragt nichts an: Er nimmt nur, was übrig ist
+            if(slot.surplusOnly)
+                continue;
             const unsigned have = building.GetNumWares(i) + building.GetNumOrderedWares(i);
             const unsigned missing = slot.storage > have ? slot.storage - have : 0u;
             if(missing == 0)
@@ -149,6 +152,9 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             const unsigned have = building.GetNumWares(i);
             if(have != 0)
                 anyThere = true;
+            // Ein Platz „nur Überschuss“ ist kein fehlender Eingang (es gibt gerade keinen Überschuss)
+            if(workDesc.inputs[i].surplusOnly)
+                continue;
             if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {
                 const auto& wares = workDesc.inputs[i].wares;

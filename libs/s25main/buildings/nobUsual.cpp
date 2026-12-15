@@ -146,6 +146,15 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         finishedGF_ = sgd.PopUnsignedInt();
         workerSinceGF_ = sgd.PopUnsignedInt();
     }
+    if(sgd.GetGameDataVersion() >= 41)
+    {
+        byproductSavings_.resize(sgd.PopUnsignedShort());
+        for(auto& entry : byproductSavings_)
+        {
+            entry.first = helpers::popEnum<GoodType>(sgd);
+            entry.second = sgd.PopUnsignedShort();
+        }
+    }
     // The lua files may have changed (and older savegames have no tools): Buildings start without the new tools
     const std::size_t numSlots = GetToolsDesc().slots.size();
     for(std::size_t i = numSlots; i < toolSlots_.size(); ++i)
@@ -223,6 +232,12 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushOptionalEnum<uint16_t>(chosenProduct_);
     sgd.PushUnsignedInt(finishedGF_);
     sgd.PushUnsignedInt(workerSinceGF_);
+    sgd.PushUnsignedShort(static_cast<uint16_t>(byproductSavings_.size()));
+    for(const auto& entry : byproductSavings_)
+    {
+        helpers::pushEnum<uint16_t>(sgd, entry.first);
+        sgd.PushUnsignedShort(entry.second);
+    }
 }
 
 nobUsual::~nobUsual() = default;
@@ -419,6 +434,14 @@ void nobUsual::HandleEvent(const unsigned id)
         // der letzten Bilanzlänge. Vorher den Grund des Nichtarbeitens neu bestimmen (die Gesamtverteilung kann das
         // Gebäude angehalten oder freigegeben haben, ohne dass der Arbeiter etwas tat)
         RefreshWorkMode();
+        // Ein Arbeiter, der auf Waren oder auf die Freigabe wartet, obwohl das Gebäude nicht angehalten ist, wird neu
+        // angestoßen (er prüft selbst, ob er jetzt arbeiten kann). Grund: Die Gesamtverteilung kann ein Gebäude ohne
+        // Nachricht freigeben, z. B. wenn eine Forschung ein Nebenprodukt freischaltet, das noch gebraucht wird
+        // (Bauernhof: WheatSeed und Thatch mit "agriculture"). Mit vollen Eingängen kam dann keine Ware mehr, die ihn
+        // weckte, und er wartete für immer
+        if(worker && worker->GetState() == nofBuildingWorker::State::WaitingForWaresOrProductionStopped
+           && !IsProductionStopped())
+            worker->GotWareOrProductionAllowed();
         if(outOfRessourcesMsgSent)
             productivity = 0;
         else
@@ -787,8 +810,21 @@ std::vector<GoodType> nobUsual::ConsumeWares()
 
 Ware* nobUsual::OrderInput(const unsigned input)
 {
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    std::vector<GoodType> wanted;
+    if(slot.surplusOnly)
+    {
+        // Nur die Waren, die gerade Überschuss sind
+        for(const GoodType good : slot.wares)
+        {
+            if(AcceptsWare(input, good))
+                wanted.push_back(good);
+        }
+        if(wanted.empty())
+            return nullptr;
+    }
     orderingInput_ = static_cast<int>(input);
-    Ware* ware = world->GetPlayer(player).OrderWare(BLD_WORK_DESC[bldType_].inputs[input].wares, *this);
+    Ware* ware = world->GetPlayer(player).OrderWare(slot.surplusOnly ? wanted : slot.wares, *this);
     orderingInput_ = -1;
     RTTR_Assert(!ware || helpers::contains(inputs_[input].ordered, ware));
     return ware;
@@ -799,10 +835,25 @@ int nobUsual::FindInputFor(const GoodType good) const
     const auto& slots = BLD_WORK_DESC[bldType_].inputs;
     for(unsigned i = 0; i < slots.size(); ++i)
     {
-        if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage)
+        if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage
+           && AcceptsWare(i, good))
             return static_cast<int>(i);
     }
     return -1;
+}
+
+bool nobUsual::AcceptsWare(const unsigned input, const GoodType good) const
+{
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    if(!slot.surplusOnly)
+        return true;
+    // Nie ein eigenes Produkt (der Kompost nimmt keinen Kompost) und nur, was die Gesamtverteilung nicht will
+    if(!civ::isDistributionActive(*world))
+        return false;
+    const civ::BuildingProducts& products = civ::getBuildingProducts(*world, bldType_);
+    if(helpers::contains(products.products, good) || helpers::contains(products.byproducts, good))
+        return false;
+    return world->GetPlayer(player).GetWareDistribution().IsUnwanted(good);
 }
 
 unsigned nobUsual::CalcDistributionPoints(const GoodType type)
@@ -964,6 +1015,11 @@ unsigned nobUsual::TakeNumProducts(const GoodType product)
     else
         productSavings_.emplace_back(product, rest);
     return total / steps;
+}
+
+std::vector<GoodType> nobUsual::TakeByproducts(const GoodType product, const std::optional<unsigned> felledTree)
+{
+    return civ::takeByproducts(*world, player, bldType_, product, felledTree, byproductSavings_);
 }
 
 bool nobUsual::CanYieldProducts() const

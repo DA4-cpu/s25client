@@ -6,7 +6,9 @@
 
 #include "civ/Knowledge.h"
 #include "civ/TechTree.h"
+#include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class GamePlayer;
@@ -71,8 +73,14 @@ unsigned getAmountPaid(const GameWorldBase& world, unsigned playerId, TechIdx te
 /// Byproducts which the worker of a building of type `bld` brings to the flag together with `product`
 /// (rttr:AddByproduct), each byproduct once per piece. Empty if the civilization mode is off
 /// felledTree: die Baumart, die der Arbeiter gefällt hat (Holzfäller), für die Nebenprodukte mit tree
+/// Nur ganze Nebenprodukte (amount in Hundertsteln, abgerundet); Anteile unter 1 bringt nur takeByproducts
 std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product,
                                     std::optional<unsigned> felledTree = std::nullopt);
+/// Wie getByproducts, aber mit Anteilen unter 1 (amount = 0.9): `savings` sind die angesparten Hundertstel je
+/// Nebenprodukt des Gebäudes (nobUsual::TakeByproducts). Je Produkt einmal aufrufen
+std::vector<GoodType> takeByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product,
+                                     std::optional<unsigned> felledTree,
+                                     std::vector<std::pair<GoodType, uint16_t>>& savings);
 
 /// Choose a technology for the AI to research (ignoring `exclude`):
 /// Affordable ones first, then highest priority, then cheapest, then lowest era

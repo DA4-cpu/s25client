@@ -9,7 +9,11 @@ rttr:AddByproduct{...} gibt einem Produktionsgebäude ein Nebenprodukt: Jedes Ma
 Flagge bringt, legt er das Nebenprodukt mit dazu (z.B. Jäger: Fleisch + Knochen).
   building    Gebäude: eingebautes Produktionsgebäude (Bezeichner wie in techtree.lua) oder Werkstatt aus workshops.lua
   ware        Tag-Abfrage des Nebenprodukts, muss genau eine Ware treffen (z.B. "Bones")
-  amount      optional (Standard 1): Anzahl Nebenprodukte pro Produkt, 1 bis 7
+  amount      optional (Standard 1): Nebenprodukte pro Produkt, über 0 bis 7, auch Kommazahlen. 0.9 = 9 von 10
+              Produkten bringen eins mit, 1.5 = abwechselnd 1 und 2. Der Anteil unter 1 wird je Gebäude angespart wie
+              outputRatio (workshops.lua): Jedes Produkt legt amount auf den Sparwert, jedes volle 1 ist ein
+              Nebenprodukt, der Rest bleibt. Beispiel 0.9: Das 1. Produkt bringt keins (0.9 angespart), das 2. bis
+              10. je eins (1.8 - 1 = 0.8 bleiben, ... , 1.0 - 1 = 0), dann von vorn.
   per         optional: nur für diese Produkte (Tag-Abfrage, z.B. "Meat"). Ohne: für jedes Produkt des Gebäudes
   technology  optional: erst nachdem der Spieler diese Technologie erforscht hat (Bezeichner aus techtree.lua)
   tree        optional, nur beim Holzfäller: nur wenn er einen Baum dieser Baumart gefällt hat. Eine Baumart oder eine

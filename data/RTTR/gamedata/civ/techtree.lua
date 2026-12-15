@@ -402,7 +402,7 @@ rttr:AddTechnology{
     era = 2,
     requires = { "metallurgy", "lookout" },
     knowledge = { MWP = 12+4 },
-    cost = { Stones = 4 },
+    cost = { Cobblestones = 4 },
     time = 120,
     unlocks = { buildings = { "Watchtower" } },
     aiPriority = 91,

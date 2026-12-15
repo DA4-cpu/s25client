@@ -791,6 +791,10 @@ const std::vector<std::vector<GoodType>>& Content::GetCostEntriesWith(const Good
 
 const ToolInfo* Content::GetTool(const GoodType good) const
 {
+    // GoodType::Nothing (leerer Werkzeugplatz) liegt hinter dem Feld: kein Werkzeug. Vorher wurde dort fremder Speicher
+    // gelesen, und ein Gebäude mit leerem Werkzeugplatz bekam ein zufälliges, oft riesiges Tempo (z. B. 1179123338 %)
+    if(good > GoodType::CustomLast)
+        return nullptr;
     return tools_[good] ? &*tools_[good] : nullptr;
 }
 
@@ -895,6 +899,7 @@ std::vector<InputSlot> Content::resolveInputs(const std::vector<InputDesc>& inpu
             throw GameDataError(context + ": input " + joinTags(input.tags) + " matches no ware");
         slot.amount = static_cast<uint16_t>(input.amount);
         slot.storage = static_cast<uint8_t>(input.storage != 0 ? input.storage : defaultStorage);
+        slot.surplusOnly = input.surplusOnly;
         if(slot.amount > slot.storage * 100u)
         {
             throw GameDataError(context + ": input " + joinTags(input.tags)

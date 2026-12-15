@@ -99,6 +99,8 @@ protected:
     /// Civilization mode: Saved work steps of each product in hundredths (output ratio of the past steps on it not yet
     /// spent on the product). Each product has its own (Nutzer, 2026-11-25). Products without saved steps are missing
     std::vector<std::pair<GoodType, uint16_t>> productSavings_;
+    /// Angesparte Hundertstel je Nebenprodukt (Nebenprodukte mit Kommazahl, z. B. amount = 0.9)
+    std::vector<std::pair<GoodType, uint16_t>> byproductSavings_;
     /// Civilization mode, workshops from lua: Product of the current work step, chosen anew when every step starts
     /// (Nutzer, 2026-11-25). Nothing: no step running
     helpers::OptionalEnum<GoodType> chosenProduct_;
@@ -224,6 +226,9 @@ public:
     /// saved for this product. Returns how many of it are made (saved steps / work steps of the product, 0 if they do
     /// not suffice yet), the rest stays saved for the product
     unsigned TakeNumProducts(GoodType product);
+    /// Die Nebenprodukte zu einem Produkt (rttr:AddByproduct): Anteile unter 1 werden angespart (byproductSavings_).
+    /// Je Produkt einmal aufrufen
+    std::vector<GoodType> TakeByproducts(GoodType product, std::optional<unsigned> felledTree);
     /// Saved work steps of the product in hundredths (productSavings_)
     unsigned GetSavedSteps(GoodType product) const;
     /// Number of the product the current work step makes if it is done on it (by its saved steps and the output ratio
@@ -299,6 +304,9 @@ private:
     Ware* OrderInput(unsigned input);
     /// Input a ware of this type goes to: the first one taking it with space left, -1 if none
     int FindInputFor(GoodType good) const;
+    /// Nimmt der Eingang diese Ware? Ein Platz „nur Überschuss“ (InputSlot::surplusOnly) nur Waren, die die
+    /// Gesamtverteilung des Spielers gerade nicht will, und nie ein Produkt dieses Gebäudes
+    bool AcceptsWare(unsigned input, GoodType good) const;
     /// Wares of the input in the building and on their way
     unsigned GetNumStoredAndOrdered(unsigned input) const;
 };

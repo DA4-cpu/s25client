@@ -54,6 +54,21 @@ unsigned ResourceProfile::GetAmount(const Source& source) const
     return 0;
 }
 
+void ResourceProfile::Subtract(const ResourceProfile& other)
+{
+    // `other` war mit Add dabei: kein Wert wird negativ
+    trees -= std::min(trees, other.trees);
+    stones -= std::min(stones, other.stones);
+    animals -= std::min(animals, other.animals);
+    land -= std::min(land, other.land);
+    for(const auto type : helpers::enumRange<ResourceType>())
+        resources[type] -= std::min(resources[type], other.resources[type]);
+    for(unsigned i = 0; i < other.mapObjects.size() && i < mapObjects.size(); ++i)
+        mapObjects[i] -= std::min(mapObjects[i], other.mapObjects[i]);
+    for(unsigned i = 0; i < other.plantable.size() && i < plantable.size(); ++i)
+        plantable[i] -= std::min(plantable[i], other.plantable[i]);
+}
+
 void ResourceProfile::Add(const ResourceProfile& other)
 {
     trees += other.trees;
@@ -176,28 +191,15 @@ MapPoint MapProfile::GetRegionOrigin(const unsigned idx) const
                     static_cast<MapCoord>((idx / numRegionsX_) * REGION_SIZE));
 }
 
-ResourceProfile MapProfile::GetTotal() const
-{
-    ResourceProfile result;
-    for(const ResourceProfile& region : regions_)
-        result.Add(region);
-    return result;
-}
-
-ResourceProfile MapProfile::GetTotalOwned() const
-{
-    ResourceProfile result;
-    for(const ResourceProfile& region : ownedRegions_)
-        result.Add(region);
-    return result;
-}
-
 void MapProfile::ScanRegion(const unsigned idx)
 {
     const auto numMapObjects = static_cast<unsigned>(world_.GetTechTree().GetContent().GetMapObjects().size());
 
     ResourceProfile& region = regions_[idx];
     ResourceProfile& owned = ownedRegions_[idx];
+    // Die laufenden Summen: die alte Zählung der Region heraus, die neue am Ende hinein
+    total_.Subtract(region);
+    totalOwned_.Subtract(owned);
     region = ResourceProfile();
     owned = ResourceProfile();
     region.mapObjects.assign(numMapObjects, 0u);
@@ -293,6 +295,8 @@ void MapProfile::ScanRegion(const unsigned idx)
             }
         }
     }
+    total_.Add(region);
+    totalOwned_.Add(owned);
 }
 
 } // namespace civai

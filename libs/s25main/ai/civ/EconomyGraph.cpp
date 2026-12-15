@@ -39,22 +39,34 @@ unsigned RecipeInput::AverageAmount() const
 }
 
 namespace {
-    /// The inputs of a building for the AI: one per input slot. Built-in mines (any of their inputs): one with all
-    std::vector<RecipeInput> makeRecipeInputs(const BldWorkDescription& workDesc)
+    /// The inputs of a building for the AI: one per input slot. Built-in mines (any of their inputs): one with all.
+    /// Plätze „nur Überschuss“ (surplusOnly) sind keine Eingänge: ihre Waren kommen nach surplusInputs
+    void setRecipeInputs(Recipe& recipe, const BldWorkDescription& workDesc)
     {
-        std::vector<RecipeInput> result;
+        recipe.inputs.clear();
+        recipe.surplusInputs.clear();
         if(!workDesc.useOneWareEach)
         {
             RecipeInput anyOf;
             for(const InputSlot& slot : workDesc.inputs)
                 anyOf.wares.insert(anyOf.wares.end(), slot.wares.begin(), slot.wares.end());
             if(!anyOf.wares.empty())
-                result.push_back(std::move(anyOf));
-            return result;
+                recipe.inputs.push_back(std::move(anyOf));
+            return;
         }
         for(const InputSlot& slot : workDesc.inputs)
-            result.push_back(RecipeInput{slot.wares, slot.amount, {slot.amounts.begin(), slot.amounts.end()}});
-        return result;
+        {
+            if(slot.surplusOnly)
+            {
+                for(const GoodType good : slot.wares)
+                {
+                    if(good != GoodType::Nothing && !helpers::contains(recipe.surplusInputs, good))
+                        recipe.surplusInputs.push_back(good);
+                }
+            } else
+                recipe.inputs.push_back(
+                  RecipeInput{slot.wares, slot.amount, {slot.amounts.begin(), slot.amounts.end()}});
+        }
     }
 
     /// What the built-in buildings take from the map. These buildings have their own figures in the code, so this is
@@ -169,7 +181,7 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
             continue;
         Recipe recipe;
         recipe.building = bld;
-        recipe.inputs = makeRecipeInputs(workDesc);
+        setRecipeInputs(recipe, workDesc);
         recipe.outputs = getBuiltinOutputs(world.GetTechTree().GetContent(), bld);
         // Mit einer Arbeitsweise aus Lua (rttr:SetBuilding) wie eine Werkstatt mit derselben Arbeitsweise
         const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(bld);
@@ -201,7 +213,7 @@ void EconomyGraph::AddCustomRecipes(const GameWorldBase& world)
             continue;
         Recipe recipe;
         recipe.building = bld;
-        recipe.inputs = makeRecipeInputs(building.workDesc);
+        setRecipeInputs(recipe, building.workDesc);
         recipe.outputs = building.GetAllProducts();
         recipe.source = getLuaWorkSource(building);
         AddRecipe(world, std::move(recipe), building.workGFs + building.waitGFs);

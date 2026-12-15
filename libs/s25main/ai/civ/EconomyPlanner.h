@@ -149,7 +149,10 @@ enum class PlanGoal : uint8_t
     /// Warenkosten der gewünschten Forschung
     Research,
     /// Wissenspunkte, die der gewünschten Forschung fehlen (Gebäude, die die fehlende Art geben)
-    Knowledge
+    Knowledge,
+    /// Überschuss verwerten (2026-12-16): Gebäude mit einem Eingang „nur Überschuss“ (Composter) für Waren, die sich
+    /// im Lager stauen (Saatgut, Setzlinge)
+    Disposal
 };
 
 /// Eine Zeile der Zielwirtschaft: so viele Gebäude des Typs braucht die KI für ihre Ziele
@@ -232,7 +235,10 @@ struct RetryCondition
         /// Military building: a soldier is free in the warehouses for it (one for every military building site)
         Soldiers,
         /// No place: the territory changed or buildings were removed
-        NoPlace
+        NoPlace,
+        /// Zielplanung (2026-12-16): Ein Eingang ist weder im Lager noch wird er hergestellt, und kein Erzeuger ist im
+        /// Bau (CheckInputs). Jeden Schritt geprüft; fragt kein Baumaterial an
+        Input
     };
     Kind kind = Kind::Now;
     /// Situation when the order was blocked
@@ -513,7 +519,7 @@ private:
     /// ordered and the orders of the list
     void ComputeForecast();
     /// Diagnose with the result kept for the step
-    Diagnosis GetDiagnosis(const nobUsual& building, const Recipe& recipe, std::vector<GoodType>& missingInputs);
+    Diagnosis GetDiagnosis(const nobUsual& building, const Recipe& recipe, std::vector<GoodType>& missingInputs) const;
     /// The source and the fields around the point for a building of the type (cached for SOURCE_CHECK_GFS)
     const SourceInfo& GetSourceInfo(MapPoint pt, BuildingType bld, const Recipe& recipe, bool placed) const;
     /// The building grows fields around it (farm, plantation of lua)
@@ -760,6 +766,23 @@ private:
     void ProcessOrder(unsigned id, unsigned& searchBudget);
     /// Checks the rules. Returns the reason of the first rule not met (empty: all met) and sets the retry condition
     std::string CheckRules(const Order& order, RetryCondition& retry) const;
+    /// Zielplanung (2026-12-16): Ein Gebäude wird nur gebaut, wenn jeder Eingang verfügbar ist: Ein Gebäude stellt ihn
+    /// her (herstellbar), ein Erzeuger ist im Bau, oder das Lager reicht für ein weiteres Gebäude (InputSlotSuffices);
+    /// ein Eingang, den es selbst herstellt (Saatgut der Plantagen), zählt nicht. Wartet schon ein Gebäude dieses Typs
+    /// auf einen Eingang (gemessen, WaitsForInput), kommt kein weiteres, solange der Eingang kein Überschuss ist.
+    /// Leer: alle verfügbar, sonst der Grund
+    std::string CheckInputs(const Order& order) const;
+    /// Ziel „Überschuss verwerten“: Gebäude mit einem Eingang „nur Überschuss“ (Recipe::surplusInputs, z. B. der
+    /// Composter) für Waren, die sich im Lager stauen
+    void PlanDisposal();
+    /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt ist
+    /// und ein Förster in ihre Reichweite passt (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)
+    void PromoteClearingWoodcutters();
+    /// Förster anhalten, wenn ihr Gebiet dicht bewaldet ist oder kein laufender dauerhafter Holzfäller in der Nähe
+    /// steht; wieder an, wenn der Wald lichter wird (Walddichte, Stand 2026-12-16)
+    void StopForesters();
+    /// Der Holzfäller ist dauerhaft (nicht rodend): fertig oder Baustelle des Spielers, ohne Markierung „rodend“
+    bool IsPermanentWoodcutter(MapPoint pt) const;
     /// Work on the unmet rule (e.g. keep the material that is there for the order)
     void SolveRule(unsigned id, const RetryCondition& retry);
     /// Order lacking material: the material that is there is kept for it (orders below and other buildings must not take
@@ -822,6 +845,14 @@ private:
     helpers::EnumArray<bool, BuildingType> managed_{};
     /// Clearing woodcutters made woodcutters for good whose command is not executed yet
     std::vector<MapPoint> unclearingPending_;
+    /// Gebäudetypen mit plant = { object = ... } (Werkstätten und eingebaute Gebäude), einmal bestimmt (IsFieldPlace)
+    std::vector<BuildingType> planterTypes_;
+    /// Neue Holzfäller, die rodend werden (der Befehl ist noch unterwegs)
+    std::vector<MapPoint> clearingPending_;
+    /// Förster, die StopForesters angehalten hat (Wald dicht oder kein Holzfäller in der Nähe), und wann zuletzt
+    /// geprüft
+    std::vector<MapPoint> stoppedForesters_;
+    unsigned lastForesterCheckGF_ = 0, lastPromotionCheckGF_ = 0;
     /// Orders whose construction costs are counted as planned at the start of the step
     std::vector<unsigned> plannedOrderIds_;
     /// Planned entries this step (costs, tools), any number of wares each, and the order each one is for (0: a building
@@ -891,7 +922,7 @@ private:
 
     /// The calculation of the game (also for the distribution of all wares)
     std::unique_ptr<civ::EconomyForecast> forecast_;
-    std::map<MapPoint, std::pair<Diagnosis, std::vector<GoodType>>, MapPointLess> diagnosisCache_;
+    mutable std::map<MapPoint, std::pair<Diagnosis, std::vector<GoodType>>, MapPointLess> diagnosisCache_;
     mutable std::map<std::tuple<MapCoord, MapCoord, BuildingType>, SourceInfo> sourceCache_;
     /// The ware is construction material of any building
     helpers::EnumArray<bool, GoodType> isMaterial_{};

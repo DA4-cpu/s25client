@@ -364,6 +364,7 @@ InputDesc parseInput(const kaguya::LuaRef& value, const std::string& context)
             throw GameDataError(context + ": storage of an input must be in [1, 99]");
         result.storage = *storage;
     }
+    result.surplusOnly = data.getOrDefault("surplusOnly", false);
     data.checkUnused();
     return result;
 }
@@ -842,9 +843,13 @@ ByproductDesc::ByproductDesc(const kaguya::LuaTable& luaTable)
     if(!wareValue)
         throw GameDataError(context + ": ware is missing");
     ware = parseTagQuery(*wareValue, context + ", ware");
-    amount = luaData.getOrDefault("amount", 1u);
-    if(amount == 0 || amount > 7)
-        throw GameDataError(context + ": amount must be in [1, 7] (a flag holds at most 8 wares)");
+    // Auch Kommazahlen (2026-12-16): 0.9 = 9 von 10 Produkten bringen das Nebenprodukt (wie outputRatio angespart)
+    const double amountValue = luaData.getOrDefault("amount", 1.);
+    if(!(amountValue > 0) || amountValue > 7)
+        throw GameDataError(context + ": amount must be above 0 and at most 7 (a flag holds at most 8 wares)");
+    amount = static_cast<unsigned>(std::lround(amountValue * 100));
+    if(amount == 0)
+        throw GameDataError(context + ": amount must be at least 0.01");
     if(const auto perValue = luaData.getOptional<kaguya::LuaRef>("per"))
         per = parseTagQuery(*perValue, context + ", per");
     technology = luaData.getOrDefault("technology", std::string());

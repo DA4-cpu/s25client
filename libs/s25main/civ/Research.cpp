@@ -42,7 +42,40 @@ std::vector<GoodType> getByproducts(const GameWorldBase& world, unsigned playerI
             continue;
         if(byproduct.technology && !research.IsResearched(*byproduct.technology))
             continue;
-        result.insert(result.end(), byproduct.amount, byproduct.ware);
+        result.insert(result.end(), byproduct.amount / 100u, byproduct.ware);
+    }
+    return result;
+}
+
+std::vector<GoodType> takeByproducts(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType product,
+                                     const std::optional<unsigned> felledTree,
+                                     std::vector<std::pair<GoodType, uint16_t>>& savings)
+{
+    std::vector<GoodType> result;
+    if(!isEnabled(world))
+        return result;
+    const PlayerResearch& research = world.GetPlayer(playerId).GetResearch();
+    for(const Byproduct& byproduct : world.GetTechTree().GetByproducts(bld))
+    {
+        if(!byproduct.AppliesTo(product, felledTree))
+            continue;
+        if(byproduct.technology && !research.IsResearched(*byproduct.technology))
+            continue;
+        // Angespartes (Hundertstel) plus die Menge dieses Produkts: so viele ganze Nebenprodukte, der Rest bleibt
+        auto it = std::find_if(savings.begin(), savings.end(),
+                               [&](const auto& entry) { return entry.first == byproduct.ware; });
+        const unsigned saved = it == savings.end() ? 0u : it->second;
+        const unsigned total = saved + byproduct.amount;
+        result.insert(result.end(), total / 100u, byproduct.ware);
+        const auto rest = static_cast<uint16_t>(total % 100u);
+        if(it != savings.end())
+        {
+            if(rest == 0)
+                savings.erase(it);
+            else
+                it->second = rest;
+        } else if(rest != 0)
+            savings.emplace_back(byproduct.ware, rest);
     }
     return result;
 }

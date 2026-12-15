@@ -205,10 +205,12 @@ TechTree::TechTree(const WorldDescription& desc)
         // Höchstens 7 Nebenprodukte auf einmal (eine Fahne fasst 8 Waren): die ohne Baumart und die der Baumart mit den
         // meisten. Nebenprodukte verschiedener Baumarten fallen nie zusammen an
         unsigned withoutTree = 0, mostForTree = 0;
+        // Je Nebenprodukt höchstens so viele auf einmal, wie seine Menge aufgerundet ergibt
+        const auto atOnce = [](const Byproduct& other) { return (other.amount + 99u) / 100u; };
         for(const Byproduct& other : byproducts_[*bld])
         {
             if(other.trees.empty())
-                withoutTree += other.amount;
+                withoutTree += atOnce(other);
         }
         for(unsigned species = 0; species < content_->GetTreeSpecies().size(); ++species)
         {
@@ -216,7 +218,7 @@ TechTree::TechTree(const WorldDescription& desc)
             for(const Byproduct& other : byproducts_[*bld])
             {
                 if(helpers::contains(other.trees, species))
-                    forTree += other.amount;
+                    forTree += atOnce(other);
             }
             mostForTree = std::max(mostForTree, forTree);
         }
