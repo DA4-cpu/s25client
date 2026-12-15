@@ -447,11 +447,11 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "WheatDeposit",
 	object = "WheatDeposit",
-	amount = 3, 
+	amount = 4, 
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Orient" },
-	cluster = 6, 
+	cluster = 5, 
 	density = 80, 
 	weights = {
 		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
@@ -481,7 +481,7 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "CornDeposit",
 	object = "CornDeposit",
-	amount = 3, 
+	amount = 4, 
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Northamerica" },
@@ -532,7 +532,7 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "KangarooGrassDeposit",
 	object = "KangarooGrassDeposit",
-	amount = 3, 
+	amount = 4, 
 	terrain = { "land" },
 	zones = { "Australia", "Africa", "Asia" },
 	cluster = 4, 
@@ -614,10 +614,10 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "ReedDeposit",
 	object = "ReedDeposit",
-	amount = 30, 
+	amount = 35, 
     terrain = { "shore_fresh" },
 	cluster = 2, 
-	density = 70, 
+	density = 80, 
 	weights = {
 		{ humidity = {80, 100}, factor = 0.25 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.75 },                           
 		{ humidity = {20, 40}, factor = 0.5 },  	{ humidity = {0, 20}, factor = 0.25 },       

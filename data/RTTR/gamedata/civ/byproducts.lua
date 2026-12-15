@@ -45,6 +45,9 @@ rttr:AddByproduct{ building = "NewWorldCottonFarm", ware = "NewWorldCottonSeed",
 
 rttr:AddByproduct{ building = "SheepFarm", ware = "Sheep", amount = 1}
 
+rttr:AddByproduct{ building = "Well", ware = "WoodenBucket", amount = 0.9}
+
+
 -- Holzfäller: der Setzling der gefällten Baumart (der Förster pflanzt ihn wieder) und Rinde bzw. Bast einzelner Arten
 rttr:AddByproduct{ building = "Woodcutter", ware = "PineSapling", tree = "Pine" }
 rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" }
