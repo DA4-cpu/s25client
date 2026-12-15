@@ -39,6 +39,9 @@ rttr:AddByproduct{ building = "HempFarm", ware = "HempSeed", amount = 1}
 rttr:AddByproduct{ building = "LinFarm", ware = "LinSeed", amount = 1}
 rttr:AddByproduct{ building = "PotatoFarm", ware = "PotatoSeed", amount = 1}
 rttr:AddByproduct{ building = "TomatoFarm", ware = "TomatoSeed", amount = 1}
+rttr:AddByproduct{ building = "KangarooGrassFarm", ware = "KangarooGrassSeed", amount = 1}
+rttr:AddByproduct{ building = "OldWorldCottonFarm", ware = "OldWorldCottonSeed", amount = 1}
+rttr:AddByproduct{ building = "NewWorldCottonFarm", ware = "NewWorldCottonSeed", amount = 1}
 
 rttr:AddByproduct{ building = "SheepFarm", ware = "Sheep", amount = 1}
 

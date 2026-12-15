@@ -334,13 +334,12 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "PeatDeposit",
 	object = "PeatDeposit",
-	amount = 5,
+	amount = 6,
 	terrain = { "land" },
 	cluster = 7, 
-	density = 50,  
+	density = 80,  
 	weights = {
-		{ humidity = {90, 100}, factor = 1 }, 
-		{ humidity = {0, 90}, factor = 0 },                           
+		{ humidity = {90, 100}, factor = 1 }, { humidity = {80, 90}, factor = 0.5 }, {humidity = {0, 80}, factor = 0}                          
                           
 	}
 }
@@ -615,13 +614,13 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "ReedDeposit",
 	object = "ReedDeposit",
-	amount = 20, 
+	amount = 30, 
     terrain = { "shore_fresh" },
 	cluster = 2, 
 	density = 70, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.2 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.6 },                           
-		{ humidity = {20, 40}, factor = 0.4 },  	{ humidity = {0, 20}, factor = 0.2 },       
+		{ humidity = {80, 100}, factor = 0.25 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.75 },                           
+		{ humidity = {20, 40}, factor = 0.5 },  	{ humidity = {0, 20}, factor = 0.25 },       
 		{ temperature = {80, 100}, factor = 0.8 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.8 },                          
 		{ temperature = {20, 40}, factor = 0.6 },  { temperature = {0, 20}, factor = 0.4 },                          
 		{ height = {80, 100}, factor = 0 },  { height = {60, 80}, factor = 0 }, { height = {40, 60}, factor = 0.5 },                          
