@@ -257,7 +257,13 @@ void BuildJob::BuildMainRoad()
             aijh.GetAINode(target).failed_penalty = 20;
             aiInterface.DestroyBuilding(target);
             aiInterface.DestroyFlag(houseFlag->GetPos());
-            aijh.AddBuildJob(type, around);
+            // Vom Planer platziert: Er sperrt die Umgebung eine Weile und plant selbst neu. Vorher suchte hier die alte
+            // KI einen neuen Platz, und der Planer setzte im nächsten Schritt dieselbe Baustelle ein Feld daneben
+            // wieder hin (Testpartien 2026-12-16: bis zu 600 Militär-Baustellen in 30 Minuten an derselben Stelle)
+            if(fromPlanner)
+                aijh.OnPlannerSiteNotConnected(type, target);
+            else
+                aijh.AddBuildJob(type, around);
             return;
         }
     }

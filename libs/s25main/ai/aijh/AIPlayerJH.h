@@ -316,6 +316,8 @@ public:
     civai::EconomyPlanner* GetEconomyPlanner() { return economyPlanner_.get(); }
     /// Places a building site at the point and connects it to the roads (the caller checked everything else)
     bool PlaceBuilding(BuildingType type, MapPoint pos);
+    /// Eine Baustelle des Planers fand keinen Anschluss an das Straßennetz und wurde abgerissen (Jobs.cpp)
+    void OnPlannerSiteNotConnected(BuildingType type, MapPoint pos);
     /// Civilization mode: place for a harvester beside the renewer planted for it (the source in its reach does not
     /// count): the nearest place within `radius` of the renewer
     MapPoint FindHarvesterPositionBeside(BuildingType type, const MapPoint& renewerPos, unsigned radius);

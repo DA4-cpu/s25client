@@ -4350,7 +4350,7 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         {
             // In reach of its woodcutter
             pos = aijh_.FindForesterPosition(anchor, avoid, order.near.isValid() ? 0u : radius);
-            if(pos.isValid() && IsFieldPlace(pos))
+            if(pos.isValid() && (IsFieldPlace(pos) || IsNoRoadPlace(pos)))
                 pos = MapPoint::Invalid();
             // Walddichte: kein Förster in einen Wald, der schon dicht genug ist (er würde gleich angehalten)
             if(pos.isValid()
@@ -4420,6 +4420,9 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     const BuildingRegister& buildings = player_.GetBuildingRegister();
     // Never on the fields of plantations
     if(IsFieldPlace(pt))
+        return false;
+    // Nicht neben einer Baustelle, die eben keinen Anschluss an das Straßennetz fand
+    if(IsNoRoadPlace(pt))
         return false;
     // The reach of a charburner never overlaps that of a forester (Nutzer, both ways)
     // Nur Förster in der Arbeitsweise des Originals pflanzen Bäume
@@ -5108,7 +5111,7 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
                 if(type != order.building && !HasMaterial(type))
                     continue;
                 const MapPoint pos = aijh_.FindPositionForBuildingAround(type, start);
-                if(pos.isValid())
+                if(pos.isValid() && !IsNoRoadPlace(pos))
                 {
                     order.building = type;
                     order.near = target;
@@ -5155,6 +5158,25 @@ void EconomyPlanner::OnTornDown(const MapPoint pt, const BuildingType bld)
     if(tornDown_.size() > 5u)
         tornDown_.erase(tornDown_.begin());
     LOG.write("ECONOMY player %u: abgerissen, nichts mehr in Reichweite: %s\n") % player_.GetPlayerId() % out.str();
+}
+
+void EconomyPlanner::OnSiteNotConnected(const BuildingType bld, const MapPoint pt)
+{
+    const unsigned gf = player_.GetGameWorld().GetEvMgr().GetCurrentGF();
+    helpers::erase_if(noRoadPlaces_, [gf](const auto& entry) { return entry.second <= gf; });
+    noRoadPlaces_.emplace_back(pt, gf + NO_ROAD_GFS);
+    LOG.write("ENTSCHEIDUNG player %u, GF %u: KEIN ANSCHLUSS %s bei %s: Baustelle ohne Anschluss an das Straßennetz "
+              "abgerissen, Plätze im Umkreis %u für %u GF gesperrt\n")
+      % player_.GetPlayerId() % gf % buildingName(bld) % pointName(pt) % NO_ROAD_RADIUS % NO_ROAD_GFS;
+}
+
+bool EconomyPlanner::IsNoRoadPlace(const MapPoint pt) const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const unsigned gf = world.GetEvMgr().GetCurrentGF();
+    return std::any_of(noRoadPlaces_.begin(), noRoadPlaces_.end(), [&](const auto& entry) {
+        return entry.second > gf && world.CalcDistance(pt, entry.first) <= NO_ROAD_RADIUS;
+    });
 }
 
 std::string EconomyPlanner::GetReport() const

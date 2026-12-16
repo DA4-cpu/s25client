@@ -75,11 +75,15 @@ public:
     void ExecuteJob() override;
     BuildingType GetType() const { return type; }
     MapPoint GetAround() const { return around; }
+    /// Der Wirtschaftsplaner hat den Bauplatz gewählt (AIPlayerJH::PlaceBuilding). Findet die Baustelle keinen
+    /// Anschluss an das Straßennetz, sucht dann nicht die alte KI einen neuen Platz, sondern der Planer erfährt es
+    void SetFromPlanner() { fromPlanner = true; }
 
 private:
     BuildingType type;
     MapPoint around;
     SearchMode searchMode;
+    bool fromPlanner = false;
     std::vector<Direction> route;
 
     void TryToBuild();

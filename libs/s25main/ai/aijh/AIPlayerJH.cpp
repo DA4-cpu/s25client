@@ -3304,8 +3304,15 @@ bool AIPlayerJH::PlaceBuilding(const BuildingType type, const MapPoint pos)
     auto job = std::make_unique<BuildJob>(*this, type, pos);
     job->SetState(JobState::ExecutingRoad1); // Skips TryToBuild(): the economy planner decided already
     job->SetTarget(pos);
+    job->SetFromPlanner();
     construction->AddBuildJob(std::move(job), true);
     return true;
+}
+
+void AIPlayerJH::OnPlannerSiteNotConnected(const BuildingType type, const MapPoint pos)
+{
+    if(economyPlanner_)
+        economyPlanner_->OnSiteNotConnected(type, pos);
 }
 
 template<class T_Condition>

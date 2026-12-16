@@ -709,6 +709,35 @@ BOOST_FIXTURE_TEST_CASE(SurplusIsComposted, PlannerFixture)
     BOOST_TEST(findOrder(PIT) == -1);
 }
 
+BOOST_FIXTURE_TEST_CASE(SiteWithoutRoadBlocksItsSurroundings, PlannerFixture)
+{
+    // Eine Baustelle des Planers findet keinen Anschluss an das Straßennetz (Jobs.cpp reißt sie ab): Plätze im Umkreis
+    // NO_ROAD_RADIUS sind für NO_ROAD_GFS gesperrt, weiter entfernte nicht. Danach ist die Sperre aufgehoben
+    startGame(makeDesc());
+    startAI();
+    const MapPoint center = world.MakeMapPoint(hq().GetPos() + Position(4, 4));
+    planner()->OnSiteNotConnected(BuildingType::Woodcutter, center);
+    BOOST_TEST(planner()->IsNoRoadPlace(center));
+    unsigned blocked = 0, free = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(center, civai::EconomyPlanner::NO_ROAD_RADIUS + 1))
+    {
+        if(world.CalcDistance(pt, center) <= civai::EconomyPlanner::NO_ROAD_RADIUS)
+        {
+            BOOST_TEST(planner()->IsNoRoadPlace(pt));
+            ++blocked;
+        } else
+        {
+            BOOST_TEST(!planner()->IsNoRoadPlace(pt));
+            ++free;
+        }
+    }
+    BOOST_TEST(blocked > 0u);
+    BOOST_TEST(free > 0u);
+    for(unsigned gf = 0; gf < civai::EconomyPlanner::NO_ROAD_GFS; ++gf)
+        em.ExecuteNextGF();
+    BOOST_TEST(!planner()->IsNoRoadPlace(center));
+}
+
 BOOST_FIXTURE_TEST_CASE(FullStorageOrdersAWarehouse, PlannerFixture)
 {
     // The HQ holds 85 wares and has 80 (40 boards, 40 stones): more than 90 %. A storehouse is ordered (its place is

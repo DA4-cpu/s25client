@@ -399,6 +399,15 @@ public:
     static bool WaitsForResources(const Order& order);
     /// The old AI tears down a building of the player with nothing left in reach (for the report)
     void OnTornDown(MapPoint pt, BuildingType bld);
+    /// Eine Baustelle des Planers fand keinen Anschluss an das Straßennetz und wurde abgerissen: Plätze im Umkreis
+    /// NO_ROAD_RADIUS sind für NO_ROAD_GFS gesperrt (IsNoRoadPlace)
+    void OnSiteNotConnected(BuildingType bld, MapPoint pt);
+    /// Ein Platz nahe einer Baustelle, die keinen Anschluss an das Straßennetz fand (gesperrt, siehe
+    /// OnSiteNotConnected)
+    bool IsNoRoadPlace(MapPoint pt) const;
+    /// Umkreis und Dauer der Sperre nach einer Baustelle ohne Anschluss an das Straßennetz
+    static constexpr unsigned NO_ROAD_RADIUS = 3;
+    static constexpr unsigned NO_ROAD_GFS = 12000;
     /// Zielwirtschaft des letzten Schritts (für Tests und den Bericht)
     const std::vector<PlanLine>& GetPlan() const { return plan_; }
     /// Soll-Rate der Soldatenproduktion (Soldaten je Minute)
@@ -914,6 +923,8 @@ private:
     std::map<MapPoint, Placement, MapPointLess> placements_;
     /// The last buildings torn down because nothing was left in their reach (for the report)
     std::vector<std::string> tornDown_;
+    /// Gesperrte Plätze: Mitte und GF, bis zu dem die Sperre gilt (OnSiteNotConnected)
+    std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
     /// L2: je Quelle (Art, Index), was ein weiterer Sammler bekäme (je Planungsschritt neu)
     mutable std::map<std::pair<SourceKind, unsigned>, FreeSourceInfo> freeSourceCache_;
     /// Gebäude der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel × GOAL_URGENCY_STEP +

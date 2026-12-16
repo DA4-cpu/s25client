@@ -2496,6 +2496,23 @@ Prüfungen) und `perf`:
 
 Die KI plant weiter alle 20 GF (Stufe „schwer“).
 
+#### Baustelle ohne Anschluss an das Straßennetz
+
+Fehler (bestand schon vor dieser Änderung): Findet eine Baustelle des Planers keinen Anschluss an das Straßennetz
+(`AIConstruction::ConnectFlagToRoadSytem`: keine angeschlossene Fahne in 14 Feldern, oder der Weg führt über mehr als 2
+Felder hintereinander, auf denen keine Fahne stehen kann, z. B. zwischen Kartenobjekten wie PeatDeposit), reißt
+`BuildJob::BuildMainRoad` sie ab und sperrte nur genau diesen Knoten (`failed_penalty`). Dann suchte die alte KI für
+denselben Gebäudetyp selbst einen neuen Platz (`AddBuildJob`), und der Planer setzte im nächsten Schritt dieselbe
+Baustelle ein Feld daneben wieder hin. Testpartie Seed 5, Spieler 3: bis zu 600 Militär-Baustellen in 30 Minuten an
+derselben Stelle; das Militärgebäude für die Ausdehnung kam nie zustande, die KI wuchs nicht mehr.
+
+Jetzt (`BuildJob::SetFromPlanner`, `EconomyPlanner::OnSiteNotConnected`): Bei einer Baustelle des Planers sucht die alte
+KI keinen neuen Platz mehr. Der Planer sperrt alle Plätze im Umkreis `NO_ROAD_RADIUS` = 3 um die abgerissene Baustelle
+für `NO_ROAD_GFS` = 12000 GF (10 Minuten bei normaler Geschwindigkeit), für Wirtschaftsgebäude (`IsPlaceValid`), Förster
+und Militärgebäude (`SearchMilitaryPlace`). Log: `KEIN ANSCHLUSS Barracks bei (64,218): Baustelle ohne Anschluss an das
+Straßennetz abgerissen, Plätze im Umkreis 3 für 12000 GF gesperrt`. Baustellen der alten KI selbst (ohne Planer)
+verhalten sich wie bisher.
+
 #### Tests und Ergebnisse
 
 Neue Tests: `EconomyPlannerSuite` – `NoForesterInADenseForest`, `ForesterWhenTheForestThins`,
@@ -2504,25 +2521,30 @@ Neue Tests: `EconomyPlannerSuite` – `NoForesterInADenseForest`, `ForesterWhenT
 `SurplusIsComposted` (ersetzen `EveryWoodcutterGetsAForester` und `ClearingWoodcutterBecomesPermanent`);
 `CivInputsSuite` – `SurplusOnlyInputTakesOnlySurplus`, `SurplusOnlyIsReadFromLua`,
 `WorkerWakesWhenTheDistributionReleasesTheBuilding`; `CivToolsSuite` – `EmptyToolSlotIsNoTool`; `CivContentSuite` –
-`ByproductWithAFraction`. Die Suiten EconomyPlanner, CivInputs, CivTools und CivContent laufen fehlerfrei.
+`ByproductWithAFraction`; `EconomyPlannerSuite` – `SiteWithoutRoadBlocksItsSurroundings`. Ganzer Lauf von
+`Test_integration`: nur die 11 bekannten Fehlschläge.
 
-Testpartien (`ai-battle`, Karte 512 × 512, 4 KI, 2 Stunden, Seeds 3, 5 und 9), vorher (Stand `47776b5` mit den
-Datenkorrekturen) gegen nachher:
+Testpartien (`ai-battle`, Karte 512 × 512, 4 KI, Startwaren normal, 3 Stunden, Seeds 3, 5 und 9), vorher (Stand
+`47776b5` mit den Datenkorrekturen) gegen nachher (Summe bzw. Spanne über alle 12 KI):
 
 | Wert | vorher | nachher |
 | --- | --- | --- |
-| Militärstärke, Summe aller 12 KI | 827 | 850 |
-| KI, die Soldaten herstellen | 8 von 12 | 9 von 12 |
-| Walddichte im eigenen Land (Mittel) | 17,4 % | 13,0 % |
+| Militärstärke nach 2 Stunden | 830 | 925 |
+| Militärstärke nach 3 Stunden | 1721 | 1743 |
+| erster Soldat (Mittel der KI, die Soldaten herstellen) | Minute 103 | Minute 90 |
+| KI, die Soldaten herstellen | 11 von 12 | 10 von 12 |
+| Land nach 3 Stunden | 98 858 | 91 900 |
+| Walddichte im eigenen Land nach 2 Stunden (Mittel) | 17,4 % | 13,0 % |
 | Composter je KI | 0 | 2 bis 3 |
-| Saatgut im Lager je KI | 56 bis 482 | 29 bis 195 |
-| Gebäude je KI am Ende | 109 bis 129 | 79 bis 104 |
-| Rechenzeit einer Partie | 303 bis 340 s | 77 bis 93 s |
+| Rechenzeit einer Partie (3 Stunden) | 527 bis 542 s | 110 bis 117 s |
 
-Mittlere Walddichte der ganzen Karte etwa 9 %, im Startgebiet 27 bis 31 %. Weniger Gebäude: Gebäude ohne Eingang werden
-nicht mehr gebaut. Offen: Setzlinge stauen sich weiter (145 bis 322 je KI), weil der Composter nur bis zur Schwelle
-max(16, 10 × Verbrauch) verwertet und Setzlinge wenig verbraucht werden; in Seed 9 fanden Spieler 0 und 1 kein Getreide
-im eigenen Land (Brauerei wartet), Seed 9 ist deshalb schlechter als vorher (Militärstärke 228 statt 281).
+Ohne die Sperre bei fehlendem Straßenanschluss (erster Stand dieser Änderung) waren es nach 3 Stunden nur 1526: Die
+Schleife „Baustelle setzen, abreißen, daneben setzen“ traf mit der neuen Wirtschaft andere Stellen. Je Seed (Militärstärke
+nach 3 Stunden, vorher → nachher): Seed 3: 680 → 536; Seed 5: 465 → 566; Seed 9: 576 → 641. In Seed 3 stellt Spieler 3
+keine Soldaten her (Getreidefarmen noch im Bau, die Brauerei wartet), in Seed 5 Spieler 2 vorher wie nachher keine.
+Mittlere Walddichte der ganzen Karte etwa 9 %, im Startgebiet 27 bis 31 %. Weniger Gebäude und etwas weniger Land: Gebäude
+ohne Eingang werden nicht mehr gebaut. Offen: Setzlinge stauen sich weiter (145 bis 322 je KI nach 2 Stunden), weil der
+Composter nur bis zur Schwelle max(16, 10 × Verbrauch) verwertet und Setzlinge wenig verbraucht werden.
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 
