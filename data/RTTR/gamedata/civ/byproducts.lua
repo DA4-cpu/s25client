@@ -47,7 +47,10 @@ rttr:AddByproduct{ building = "KangarooGrassFarm", ware = "KangarooGrassSeed", a
 rttr:AddByproduct{ building = "OldWorldCottonFarm", ware = "OldWorldCottonSeed", amount = 1}
 rttr:AddByproduct{ building = "NewWorldCottonFarm", ware = "NewWorldCottonSeed", amount = 1}
 
-rttr:AddByproduct{ building = "SheepFarm", ware = "Sheep", amount = 1}
+rttr:AddByproduct{ building = "SheepFarm", ware = "SheepWool", amount = 1}
+rttr:AddByproduct{ building = "CowFarm", ware = "CowMilk", amount = 1}
+rttr:AddByproduct{ building = "CowFarm", ware = "CowSkin", amount = 0.3} --vorrübergehend bis Slaughterhaus die möglichkeit hat je nach Inputware den Output zu wählen
+rttr:AddByproduct{ building = "SealHunter", ware = "Meat", amount = 1} 
 
 rttr:AddByproduct{ building = "Well", ware = "WoodenBucket", amount = 0.9}
 

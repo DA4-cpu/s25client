@@ -402,7 +402,7 @@ rttr:AddTechnology{
     era = 2,
     requires = { "metallurgy", "lookout" },
     knowledge = { MWP = 12+4 },
-    cost = { Cobblestones = 4 },
+    cost = { Cobblestones = 4 }, -- hier soll Stones als Tag hin damit man alle Waren mit dem Tag Stones nutzen kann, nicht nur eine
     time = 120,
     unlocks = { buildings = { "Watchtower" } },
     aiPriority = 91,

@@ -62,6 +62,7 @@ rttr:AddTool{ ware = "WoodenSpindle",        material = "Wood", durability = 50,
 rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "WoodenWheelbarrows",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 10 } 
+rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.4 } 
 
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
 
@@ -77,8 +78,9 @@ rttr:AddTool{ ware = "CopperPickAxe",    material = "Copper", durability = 100, 
 rttr:AddTool{ ware = "CopperShovel",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schaufel
 rttr:AddTool{ ware = "CopperCrucible",   material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schmelztiegel
 rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 202, outputRatio = 0.20 } 
-rttr:AddTool{ ware = "CopperCleaver",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Beil
-rttr:AddTool{ ware = "CopperKnife",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Beil
+rttr:AddTool{ ware = "CopperCleaver",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
+rttr:AddTool{ ware = "CopperKnife",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
+rttr:AddTool{ ware = "CopperSpear",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 
 rttr:AddToolMaterial{ name = "Bronze", title = "Bronze" }
 
@@ -93,6 +95,7 @@ rttr:AddTool{ ware = "BronzeScythe",     material = "Bronze", durability = 150, 
 rttr:AddTool{ ware = "BronzeCleaver",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 } -- Beil
 rttr:AddTool{ ware = "BronzePlough",    material = "Bronze", durability = 150, speed = 50, outputRatio = 0 }
 rttr:AddTool{ ware = "BronzeKnife",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
+rttr:AddTool{ ware = "BronzeSpear",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
 
 rttr:AddToolMaterial{ name = "Obsidian", title = "Obsidian" }
 
@@ -101,6 +104,7 @@ rttr:AddTool{ ware = "ObsidianSaw",        material = "Obsidian", durability = 5
 rttr:AddTool{ ware = "ObsidianScythe",     material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 }
 rttr:AddTool{ ware = "ObsidianCleaver",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
 rttr:AddTool{ ware = "ObsidianKnife",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
+rttr:AddTool{ ware = "ObsidianSpear",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
 
 
 rttr:AddToolMaterial{ name = "Iron", title = "Iron" }

@@ -13,7 +13,7 @@
 -- rttr:SetAIBasicEconomy{ { ... }, { ... } }
 --   OHNE WIRKUNG seit der Zielplanung (2026-12-15). Früher: Grundwirtschaft in Stufen, die erste Stufe am wichtigsten.
 --   Der Aufruf wird noch gelesen, damit ältere Dateien laden. Die Reihenfolge der Aufträge kommt jetzt aus den Zielen:
---   das wichtigere Ziel zuerst, innerhalb eines Ziels der Zulieferer vor dem Abnehmer.
+--   das wichtigere Ziel zuerst, innerhalb eines Ziels der Zulieferer vor dem Abnehmer. (Diese Liste kann entfernt werden)
 rttr:SetAIBasicEconomy{
     { "Armory" },
     { "CoalMine"},

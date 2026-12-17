@@ -967,13 +967,13 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "Skinner", -- Abdecker (Leder-Addon)
+    name = "Skinner",
     title = "Skinner",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 1 },
     look = "Skinner",
     worker = { title = "Skinner", look = "Skinner" },
-    inputs = { "Animal" },
+    inputs = { "SkinAnimal" },
     storage = 3,
     outputs = { "Skins" },
     outputRatio = 1,
@@ -986,13 +986,13 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "Tannery", -- Gerberei (Leder-Addon)
+    name = "Tannery",
     title = "Tannery",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Tannery",
     worker = { title = "Tanner", look = "Tanner" },
-    inputs = { "Skins", "Boards" },
+    inputs = { "Skins", "Wood" },
     storage = 6,
     outputs = { "Leather" },
     outputRatio = 1,
@@ -1293,7 +1293,7 @@ rttr:AddWorkshop{
     name = "CabbageFarm",
     title = "Cabbage Farm",
     size = "small",
-    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Well",
     worker = { title = "Farmer", look = "Farmer" },
     inputs = { "CabbageSeed" },
@@ -1303,6 +1303,23 @@ rttr:AddWorkshop{
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
     waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "WarrigalGreensFarm",
+    title = "WarrigalGreens Farm",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Well",
+    worker = { title = "Farmer", look = "Farmer" },
+    inputs = { "WarrigalGreensSeed" },
+    plant = { object = "WarrigalGreensDeposit", radius = 4 },
+    outputs = { "WarrigalGreens" },
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 950,
     knowledge = { LWP = 2 },
 }
 
@@ -1380,14 +1397,55 @@ rttr:AddWorkshop{
     title = "Sheep Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
-    look = "Farm",
+    look = "PigFarm",
     worker = { title = "SheepBreeder", look = "PigBreeder" },
     inputs = { "Grain" },
-    outputs = { "Wool" },
+    outputs = { {"Sheep", steps = 2} },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
+    waitTime = 720,
+    knowledge = { LWP = 3 },
+}
+
+rttr:AddWorkshop{
+    name = "CowFarm",
+    title = "Cow Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "PigFarm",
+    worker = { title = "CowBreeder", look = "PigBreeder" },
+    inputs = { "Grain"},
+    outputs = { {"Cow", steps = 3} },--Die Funktionsweise von Inputs und Outputs müssen überarbeitet werden: Jeder Input oder eine Gruppe mehrerer Inputs 
+    -- soll direkt mit einem oder mehreren Outputs verknüpft werden können. Man kann dann zwischen den Inputgruppen wechseln bzw. die Gesamtverteilung wechselt
+    -- automatisch. Das ist ein bisschen schwierig zu erklären deshalb mal ein Beispiel. 
+    -- Hier ist meine Vorstellung wie es funktionieren sollte: Es gibt die Inputgruppe {"Grain"} die folgende Outputs hat {"Cow", steps = 1} daneben gibt es die Inputgruppe
+    -- {"Grain", {"Bucket", amount = 0.2} mit den Outputs {"CowMilk", {"Cow", steps = 3}} (Alle funktionen von Inputs und Outputs wie amount, steps, etc. sollen weiterhin)
+    -- möglich sein). Jeder Output einer Outputgruppe wird wie ein byproduct produziert, also wird von der Inputgruppe der Arbeitsschritt iniziiert und jede Outputware
+    -- dieser Outputgruppe kommt dann einen step weiter. Mit dieser Änderung werden byproducts überflüssig und können entfernt werden. 
+    -- Die KI muss dann auch entsprechend angepasst werden, damit sie versteht mit welchen und wie vielen Inputs sie welche und wie viele Outputs erhält.
+    outputRatio = 1,
+    --tools = { baseSpeed = 100, tools = { "Bucket" } },
+    workTime = 120,
     waitTime = 1020,
+    knowledge = { LWP = 3 },
+}
+
+-- Jäger
+rttr:AddWorkshop{
+    name = "SealHunter",
+    title = "SealHunter",
+    size = "small",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "Fishery",
+    worker = { title = "Huntsman", look = "Hunter" },
+    --inputs = { "Grain" },
+    collect = { object = "SealColony", radius = 5 }, 
+    outputs = { {"SealSkins", steps = 2}},
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Spear", "Boat" } },
+    workTime = 120,
+    waitTime = 720,
     knowledge = { LWP = 2 },
 }
 
@@ -1632,7 +1690,7 @@ rttr:AddWorkshop{
     inputs = { "Bucket" }, 
     outputs = { "Asphalt" },
     outputRatio = 1,
-    workTime = 2400,
+    workTime = 1400,
     knowledge = { IWP = 1 },
 }
 
@@ -1646,7 +1704,7 @@ rttr:AddWorkshop{
     inputs = { "Asphalt", "Firewood" }, 
     outputs = { "Bitumen" },
     outputRatio = 0.5,
-    workTime = 2400,
+    workTime = 1400,
     knowledge = { IWP = 3 },
 }
 
@@ -1702,7 +1760,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
     look = "Ironsmelter",
     worker = { title = "PitchBoiler", look = "IronFounder" },
-    inputs = { "BirchBark", "Firewood" },
+    inputs = { "BirchBark", {tags="Firewood", amount = 0.5 }},
     outputs = { "Pitch" },
     outputRatio = 1,
     workTime = 1000,
@@ -1756,7 +1814,7 @@ rttr:AddWorkshop{
 }
 
 rttr:AddWorkshop{
-    name = "Composter",
+    name = "Composter", -- sollte vond er Gesamtverteilung nicht automatisch ausgeschaltet werden, sondern immer laufen
     title = "Composter",
     size = "small",
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },

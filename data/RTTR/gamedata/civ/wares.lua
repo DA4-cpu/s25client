@@ -68,6 +68,7 @@ rttr:SetWare{ Bread = { kind = { "Food" } } }
 rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain" } } }
 
 rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" } } }
+rttr:SetWare{ Skins = { name = "CowSkin", kind = { "Skins" } } }
 
 -- Eingebaute Waren mit eindeutigem Namen: Der ursprüngliche Name ist ein Tag (kind), den auch die neuen Waren derselben
 -- Art tragen (z.B. CopperAxe mit kind = "Axe"). Wo genau die eingebaute Ware gemeint ist (Produkte der eingebauten
@@ -180,6 +181,7 @@ rttr:AddWare{ name = "FlaxSeed", title = "FlaxSeed", kind = "Seed", properties =
 rttr:AddWare{ name = "LinSeed", title = "LinSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "WheatSeed", title = "WheatSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "CabbageSeed", title = "CabbageSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
+rttr:AddWare{ name = "WarrigalGreensSeed", title = "WarrigalGreensSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "CornSeed", title = "CornSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "TomatoSeed", title = "TomatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "PotatoSeed", title = "PotatoSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
@@ -202,6 +204,7 @@ rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins",
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
+rttr:AddWare{ name = "WarrigalGreens", title = "WarrigalGreens", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
 rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {"Food", "Ingredient"}, look = "IronOre", transport = "Gold"} 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
 
@@ -213,8 +216,12 @@ rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", tr
 
 -- Tierprodukte
 rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham"} 
-rttr:AddWare{ name = "Wool", title = "Wool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
+rttr:AddWare{ name = "SheepWool", title = "SheepWool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
 rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "Stones"} -- soll vom Jäger als nebenprodukt anfallen, falls er einen Elefanten oder ein Nashorn erledigt. 
+rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = {"Skins"}, look = "Skins", transport = "Skins"}  
+rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "CowMilk", title = "CowMilk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"}  
 
 
 -- Klebstoffe

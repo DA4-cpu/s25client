@@ -66,8 +66,8 @@ rttr:SetMapClimate{
 	-- Abnahme mit dem Abstand: alle waterHumidityStep Knoten um waterHumidityFalloff Punkte weniger (größer als 0, wenn
 	-- waterHumidity gesetzt ist). Beispiele mit waterHumidity = 50: Falloff 10, Step 1 = 50, 40, 30, 20, 10, ab 5 Knoten
 	-- nichts mehr; Falloff 10, Step 2 = 50, 50, 40, 40, 30, 30, 20, 20, 10, 10, ab 10 Knoten nichts mehr.
-	waterHumidityFalloff = 25,
-	waterHumidityStep = 3, 
+	waterHumidityFalloff = 8,
+	waterHumidityStep = 1, 
 	-- Flüsse entspringen nur ab dieser Höhe (Prozent des höchsten Punkts der Karte), meist also im Gebirge
 	riverMinHeight = 25,
 	-- Kürzere Flüsse werden nicht angelegt (Schritte entlang der Kanten, etwa Knoten)
@@ -479,6 +479,23 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
+	name = "WarrigalGreensDeposit",
+	object = "WarrigalGreensDeposit",
+	amount = 3, 
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Australia", "Ozeanien", "Asia" },
+	cluster = 2, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75}, { humidity = {40, 60}, factor = 0.5 },                           
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },       
+		{ temperature = {80, 100}, factor = 0.33 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+	}
+}
+
+rttr:AddMapResource{
 	name = "CornDeposit",
 	object = "CornDeposit",
 	amount = 4, 
@@ -623,6 +640,23 @@ rttr:AddMapResource{
 		{ humidity = {20, 40}, factor = 0.5 },  	{ humidity = {0, 20}, factor = 0.25 },       
 		{ temperature = {80, 100}, factor = 0.8 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.8 },                          
 		{ temperature = {20, 40}, factor = 0.6 },  { temperature = {0, 20}, factor = 0.4 },                          
+		{ height = {80, 100}, factor = 0 },  { height = {60, 80}, factor = 0 }, { height = {40, 60}, factor = 0.5 },                          
+		{ height = {20, 40}, factor = 1 },  { height = {0, 20}, factor = 1 },                          
+	}
+}
+
+rttr:AddMapResource{
+	name = "SealColony",
+	object = "SealColony",
+	amount = 8, 
+    terrain = { "shore_salt" },
+	cluster = 6, 
+	density = 80, 
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 1 },                           
+		{ humidity = {20, 40}, factor = 1 },  	{ humidity = {0, 20}, factor = 1 },       
+		{ temperature = {80, 100}, factor = 0 },  { temperature = {60, 80}, factor = 0 }, { temperature = {40, 60}, factor = 0.33 },                          
+		{ temperature = {20, 40}, factor = 0.66 },  { temperature = {0, 20}, factor = 1 },                          
 		{ height = {80, 100}, factor = 0 },  { height = {60, 80}, factor = 0 }, { height = {40, 60}, factor = 0.5 },                          
 		{ height = {20, 40}, factor = 1 },  { height = {0, 20}, factor = 1 },                          
 	}

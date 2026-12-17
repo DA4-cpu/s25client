@@ -63,12 +63,17 @@ rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look 
 rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 100, plantSize = 2}
 rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2}
 rttr:AddMapObject{ name = "KangarooGrassDeposit", title = "KangarooGrassDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2}
+rttr:AddMapObject{ name = "WarrigalGreensDeposit", title = "WarrigalGreensDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 150, plantSize = 2}
 rttr:AddMapObject{ name = "OldWorldCottonDeposit", title = "OldWorldCottonDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3}
 rttr:AddMapObject{ name = "NewWorldCottonDeposit", title = "NewWorldCottonDeposit", sizes = 2, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 2}
 
 -- Gäste (guest = true): Harz an Nadelbäumen, wilde Bienenstöcke in Laubbäumen (Regeln mit host in world/mapgen.lua)
 rttr:AddMapObject{ name = "ResinDeposit", title = "ResinDeposit", sizes = 1, look = "Granite1", tint = 0xD09030, guest = true, refill = 180 }
 rttr:AddMapObject{ name = "Beehive", title = "Beehive", sizes = 3, look = "Granite2", tint = 0xE0C040, guest = true, refill = 600 }
+
+--Meer
+rttr:AddMapObject{ name = "SealColony", title = "SealColony", sizes = 10, look = "Granite1", tint = 0x8658ad, growTime = 300, plantSize = 10 }
+
 
 --[[
 Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),
