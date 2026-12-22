@@ -2472,6 +2472,12 @@ Abschreibungszeit (F-115).
 - **Nettowert:** Wert des Produkts − Wert der Eingänge − Verschleiß der Werkzeuge.
 - **Gemessene Leistung** (`PlanOutputPerBuilding`): hergestellte Waren ÷ (Soll-Arbeitszeit − Warten auf Eingänge), ab 10
   gemessenen Arbeitsminuten, begrenzt auf das 0,5- bis 3-fache der Spieldaten. Pausierte Gebäude drücken den Wert nicht.
+- **Produkte einzelner Baumarten** (Fehler behoben am 22.12., `DependsOnTheTree`): LindenBast, BirchBark oder ein
+  bestimmtes Holz bringt der Holzfäller nur von Bäumen dieser Art. Dafür gilt die untere Grenze (0,5-fach) nicht: Es
+  zählt nur, was die vorhandenen Holzfäller wirklich davon brachten, auch 0. Neue Holzfäller kommen dafür nur, wenn
+  mindestens die Hälfte der gefällten Bäume das Produkt gibt. Vorher rechnete die KI mit LindenBast aus einem Wald ohne
+  Linden. Beispiel Testpartie Kartennummer 9, Spieler 1: SpinningMills ohne Fasern, deshalb kein Rope, deshalb keine
+  Kohlemine, und die Forschung stand von Minute 65 bis zum Ende. Test: `ProductsOfATreeSpeciesCountAsMade`.
 - Log: `Amortisation 15.5 min gegen Quarry 22.8 min, Sawmill 28.5 min`.
 
 #### Werkzeuge und ihr Material

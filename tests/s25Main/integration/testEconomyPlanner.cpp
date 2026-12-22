@@ -19,6 +19,7 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "civRecipeHelpers.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofFarmhand.h"
@@ -761,6 +762,64 @@ BOOST_FIXTURE_TEST_CASE(ExistingBuildingsComeBeforeNewOnes, PlannerFixture)
     BOOST_TEST(findOrder(KILN) == -1);
     BOOST_TEST(findOrder(PIT) == -1);
     BOOST_TEST(countSites(KILN) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ProductsOfATreeSpeciesCountAsMade, PlannerFixture)
+{
+    // Bast bringt der Holzfäller nur von Birken. Die Holzfäller stehen in einem Wald aus Kiefern und sind frei, bringen
+    // also Holz, aber nie Bast. Die Hütte braucht Tuch, der Weber macht es aus Fasern (Bast oder Schilf): Die KI
+    // rechnet nicht mit dem Bast der Holzfäller, sondern baut den Schilfsammler
+    WorldDescription desc = makeDesc();
+    WareDesc bast = makeWare("Bast");
+    bast.kind = {"Fibers"};
+    WareDesc reed = makeWare("Reed");
+    reed.kind = {"Fibers"};
+    desc.wares.push_back(bast);
+    desc.wares.push_back(reed);
+    desc.wares.push_back(makeWare("Cloth"));
+    BuiltinBuildingDesc woodcutter;
+    woodcutter.name = "Woodcutter";
+    woodcutter.fields = {"recipes"};
+    RecipeDesc felling;
+    felling.outputs = {civTest::makeOutput({"Wood"}), civTest::makeOutput({"Bast"})};
+    felling.outputs[1].trees = {"Birch"};
+    woodcutter.recipes = std::vector<RecipeDesc>{felling};
+    desc.builtinBuildings.push_back(woodcutter);
+    WorkshopDesc reedCollector = makeWorkshop("ReedCollector");
+    reedCollector.collectObject = "LoamDeposit";
+    reedCollector.collectRadius = 6;
+    reedCollector.outputs = {{"Reed"}};
+    desc.workshops.push_back(reedCollector);
+    WorkshopDesc weaver = makeWorkshop("Weaver");
+    weaver.inputs = {InputDesc{{"Fibers"}}};
+    weaver.outputs = {{"Cloth"}};
+    desc.workshops.push_back(weaver);
+    const BuildingType collectorType = getCustomBuilding(2), weaverType = getCustomBuilding(3);
+    const BuildingType hut = addHut(desc, 6, "Cloth");
+    startGame(desc);
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 3), true);
+    // Holzfäller im Kiefernwald, zusammen mindestens 10 Minuten Arbeit (vorher zählen die Spieldaten)
+    for(unsigned i = 0; i < 3; ++i)
+    {
+        const MapPoint pos = placeWoodcutter(*this);
+        BOOST_TEST_REQUIRE(pos.isValid());
+        this->BuildRoadForBlds(pos, hqPos);
+        BOOST_TEST_REQUIRE(placeTreesAround(pos, 5, 12) >= 10u);
+    }
+    const EconomyStatistics& statistics = world.GetPlayer(curPlayer).GetEconomyStatistics();
+    RTTR_SKIP_GFS(5 * EconomyStatistics::GetGFsPerMinute());
+    const unsigned gf = em.GetCurrentGF();
+    BOOST_TEST(statistics.GetProducedBy(BuildingType::Woodcutter, GoodType::Wood, 10, gf) > 0u);
+    BOOST_TEST(statistics.GetProducedBy(BuildingType::Woodcutter, getCustomGood(2), 10, gf) == 0u);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(planLine(weaverType));
+    const civai::PlanLine* line = planLine(collectorType);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST(line->target >= 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(ConverterInsteadOfMoreHarvesters, PlannerFixture)

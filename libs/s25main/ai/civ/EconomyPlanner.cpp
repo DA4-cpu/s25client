@@ -2020,6 +2020,13 @@ double EconomyPlanner::GetPiecesPerStep(const Recipe& recipe, const GoodType goo
     return main;
 }
 
+bool EconomyPlanner::DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares)
+{
+    return recipe.source.kind == SourceKind::Trees
+           && !std::all_of(recipe.outputs.begin(), recipe.outputs.end(),
+                           [&](const GoodType good) { return helpers::contains(wares, good); });
+}
+
 double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodType good,
                                              const std::vector<GoodType>& wares) const
 {
@@ -2052,7 +2059,10 @@ double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodTyp
     unsigned produced = 0;
     for(const GoodType ware : wares)
         produced += player_.GetEconomyStatistics().GetProducedBy(recipe.building, ware, BALANCE_MINUTES, currentGF_);
-    return std::clamp(produced / minutes, 0.5 * nominal, 3. * nominal);
+    // Kommt die Ware nur von einzelnen Baumarten, zählt, was die Holzfäller wirklich brachten, auch nichts. Sonst
+    // rechnete die KI mit LindenBast aus einem Wald ohne Linden, und niemand stellte die Fasern her
+    const double lowest = DependsOnTheTree(recipe, wares) ? 0. : 0.5 * nominal;
+    return std::clamp(produced / minutes, lowest, 3. * nominal);
 }
 
 unsigned EconomyPlanner::CountPlanHave(const BuildingType bld)
@@ -2754,6 +2764,15 @@ std::vector<EconomyPlanner::PlanOption> EconomyPlanner::GetPlanOptions(const std
             if(!option)
                 continue;
             option->way = way;
+            if(DependsOnTheTree(recipe, wares))
+            {
+                // Was die vorhandenen Holzfäller davon bringen, zählt. Neue Holzfäller sind kein Weg dazu, wenn der
+                // Wald es kaum gibt (weniger als die Hälfte der Bäume)
+                if(option->output <= 0)
+                    continue;
+                if(option->output < 0.5 * PlanStepsPerBuilding(recipe) * GetPiecesPerStep(recipe, ware))
+                    option->way.canAdd = false;
+            }
             // Je Gebäudetyp eine Möglichkeit: mit der besten seiner Waren (der Holzfäller bringt jede Holzart)
             const auto existing = std::find_if(result.begin(), result.end(), [&](const PlanOption& other) {
                 return recipes[other.way.recipe].building == recipe.building;

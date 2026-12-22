@@ -736,7 +736,12 @@ private:
     /// aus den Spieldaten. Sonst nach den Spieldaten. Beispiel: 6 Holzfäller, 4 davon pausiert, die 2 anderen fällen in
     /// 20 Minuten Arbeitszeit 12 Bäume: 0,6 je Minute (nicht 12 ÷ 10 ÷ 6 = 0,2). Gebäude mit mehreren Produkten: nach
     /// den Spieldaten (gemessen teilen sie ihre Zeit auf die Produkte auf)
+    /// Bestimmt der gefällte Baum, ob etwas entsteht (DependsOnTheTree), gilt die untere Grenze nicht: 0, wenn die
+    /// Holzfäller nichts davon brachten
     double PlanOutputPerBuilding(const Recipe& recipe, GoodType good, const std::vector<GoodType>& wares) const;
+    /// Der Bedarf nimmt vom Holzfäller nur, was von einzelnen Baumarten kommt (LindenBast, BirchBark, ein bestimmtes
+    /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab
+    static bool DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares);
     /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte Baustellen
     unsigned CountPlanHave(BuildingType bld);
     /// Baumaterial-Ziel: je Kostengruppe Waren je Minute (Baustellen, Aufträge, Ausdehnung; abzüglich Lager)
