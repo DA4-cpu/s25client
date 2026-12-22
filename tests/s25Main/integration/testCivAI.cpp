@@ -290,30 +290,25 @@ BOOST_AUTO_TEST_CASE(ExpandingBuildingsListIsRemoved)
     BOOST_TEST(!loadLua(R"(rttr:SetAIExpandingBuildings{ "Woodcutter" })", desc));
 }
 
-BOOST_AUTO_TEST_CASE(ExpandingBuildingsOfTheGameData)
+BOOST_AUTO_TEST_CASE(ListsWithoutEffectAreRemoved)
+{
+    // Grundwirtschaft und Höchstzahl je Gebäudetyp wirkten seit der Zielplanung nicht mehr (Nutzer, 2026-12-22)
+    WorldDescription desc, desc2;
+    BOOST_TEST(!loadLua(R"(rttr:SetAIBasicEconomy{ { "Woodcutter" } })", desc));
+    BOOST_TEST(!loadLua(R"(rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 331 })", desc2));
+}
+
+BOOST_AUTO_TEST_CASE(StartStockOfTheGameData)
 {
     const civ::TechTree techTree = civ::loadDefaultTechTree();
-    const auto copperworks = techTree.GetContent().FindBuilding("Copperworks");
-    BOOST_TEST_REQUIRE(copperworks.has_value());
-    // Die Werte aus ai.lua werden noch gelesen, haben aber seit der Zielplanung (2026-12-15) keine Wirkung mehr.
-    // Grundwirtschaft der Datei: die Waffenschmiede zuerst, die Kohlemine als zweites
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Armory) == 1u);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::CoalMine) == 2u);
-    for(const BuildingType bld : {BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Quarry,
-                                  BuildingType::Metalworks, BuildingType::Mill})
-        BOOST_TEST(techTree.GetAIBasicEconomyLevel(bld) == 0u);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(*copperworks) == 0u);
     // "BasicBuildingMaterial" is a tag of wood, boards and stones
     for(const GoodType good :
         {GoodType::Wood, GoodType::Boards, GoodType::Stones, GoodType::Fish, GoodType::Bread, GoodType::Meat})
         BOOST_TEST(techTree.IsAIStartStockNoSurplus(good));
     BOOST_TEST(!techTree.IsAIStartStockNoSurplus(GoodType::IronOre));
-    BOOST_TEST(techTree.GetAIBuildingLimitBase() == 8u);
-    BOOST_TEST(techTree.GetAIBuildingLimitPerArea() == 1u);
-    BOOST_TEST(techTree.GetAIBuildingLimitAreaSize() == 631u);
 }
 
-BOOST_AUTO_TEST_CASE(BasicEconomyAndStartStockFromLua)
+BOOST_AUTO_TEST_CASE(StartStockFromLua)
 {
     const std::string workshop = R"(
 rttr:AddWare{ name = "Loam", kind = "Soil", look = "Stones", transport = "Stones" }
@@ -322,23 +317,15 @@ rttr:AddWorkshop{ name = "Pit", size = "small", cost = { Boards = 2 }, look = "Q
 )";
     WorldDescription desc;
     // Tag queries: "Wood" (name of a built-in ware), "Soil" (kind of Loam), a list of tags
-    BOOST_TEST_REQUIRE(loadLua(workshop + R"(rttr:SetAIBasicEconomy{ { "Woodcutter", "Pit" }, { "IronMine" } }
-rttr:SetAIStartStockNoSurplus{ "Wood", "Soil", { "Loam", "Soil" } })",
-                               desc));
-    BOOST_TEST(desc.aiBasicEconomy.size() == 2u);
+    BOOST_TEST_REQUIRE(
+      loadLua(workshop + R"(rttr:SetAIStartStockNoSurplus{ "Wood", "Soil", { "Loam", "Soil" } })", desc));
     const civ::TechTree techTree(desc);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Woodcutter) == 1u);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Custom0) == 1u);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::IronMine) == 2u);
-    BOOST_TEST(techTree.GetAIBasicEconomyLevel(BuildingType::Sawmill) == 0u);
     BOOST_TEST(techTree.IsAIStartStockNoSurplus(GoodType::Wood));
     BOOST_TEST(techTree.IsAIStartStockNoSurplus(GoodType::Custom0));
     BOOST_TEST(!techTree.IsAIStartStockNoSurplus(GoodType::Boards));
 
     for(const std::string& invalid :
-        {std::string(R"(rttr:SetAIBasicEconomy{ { "Woodcutter" }, { "Woodcutter" } })"),
-         std::string(R"(rttr:SetAIBasicEconomy{ "Woodcutter" })"), std::string(R"(rttr:SetAIBasicEconomy{ })"),
-         std::string(R"(rttr:SetAIBasicEconomy{ { } })"), std::string(R"(rttr:SetAIStartStockNoSurplus{ "Wood", 2 })"),
+        {std::string(R"(rttr:SetAIStartStockNoSurplus{ "Wood", 2 })"),
          std::string(R"(rttr:SetAIStartStockNoSurplus{ })"), std::string(R"(rttr:SetAIStartStockNoSurplus{ "Wood" }
 rttr:SetAIStartStockNoSurplus{ "Soil" })")})
     {
@@ -349,31 +336,6 @@ rttr:SetAIStartStockNoSurplus{ "Soil" })")})
     WorldDescription unknownDesc;
     BOOST_TEST_REQUIRE(loadLua(workshop + R"(rttr:SetAIStartStockNoSurplus{ "Wod" })", unknownDesc));
     BOOST_CHECK_THROW(civ::TechTree{unknownDesc}, GameDataError);
-}
-
-BOOST_AUTO_TEST_CASE(BuildingLimitFromLua)
-{
-    WorldDescription desc;
-    BOOST_TEST_REQUIRE(loadLua(R"(rttr:SetAIBuildingLimit{ base = 5, perArea = 2, areaSize = 500 })", desc));
-    const civ::TechTree techTree(desc);
-    BOOST_TEST(techTree.GetAIBuildingLimitBase() == 5u);
-    BOOST_TEST(techTree.GetAIBuildingLimitPerArea() == 2u);
-    BOOST_TEST(techTree.GetAIBuildingLimitAreaSize() == 500u);
-    for(const std::string& invalid :
-        {std::string(R"(rttr:SetAIBuildingLimit{ base = 3 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 3, perArea = 1 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = -1, perArea = 1, areaSize = 331 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 1.5, perArea = 1, areaSize = 331 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 0 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 3, perStartArea = 1, areaSize = 331 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 331, max = 2 })"),
-         std::string(R"(rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 331 }
-rttr:SetAIBuildingLimit{ base = 3, perArea = 1, areaSize = 331 })")})
-    {
-        WorldDescription invalidDesc;
-        BOOST_TEST_INFO(invalid);
-        BOOST_TEST(!loadLua(invalid, invalidDesc));
-    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

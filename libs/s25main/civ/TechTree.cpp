@@ -33,11 +33,19 @@ unsigned Technology::GetTotalKnowledgeCost() const
     return result;
 }
 
-std::optional<unsigned> Technology::GetCostIdx(GoodType good) const
+std::string TechCost::GetName() const
+{
+    std::string result;
+    for(const std::string& tag : tags)
+        result += (result.empty() ? "" : "/") + tag;
+    return result;
+}
+
+std::optional<unsigned> Technology::GetCostIdx(const std::vector<std::string>& tags) const
 {
     for(unsigned i = 0; i < cost.size(); ++i)
     {
-        if(cost[i].good == good)
+        if(cost[i].tags == tags)
             return i;
     }
     return std::nullopt;
@@ -71,21 +79,7 @@ TechTree::TechTree(const WorldDescription& desc)
         for(const auto type : helpers::enumRange<KnowledgeType>())
             buildingKnowledge_[*bld][type] = entry.second[static_cast<unsigned>(type)];
     }
-    std::fill(aiBasicLevel_.begin(), aiBasicLevel_.end(), 0u);
-    for(unsigned level = 0; level < desc.aiBasicEconomy.size(); ++level)
-    {
-        for(const std::string& name : desc.aiBasicEconomy[level])
-        {
-            const auto bld = content_->FindBuilding(name, true);
-            if(!bld)
-                throw GameDataError("Basic economy of the AI contains an invalid building '" + name + "'");
-            aiBasicLevel_[*bld] = level + 1;
-        }
-    }
     aiStorageFullPercent_ = desc.aiStorageFullPercent;
-    aiBuildingLimitBase_ = desc.aiBuildingLimitBase;
-    aiBuildingLimitPerArea_ = desc.aiBuildingLimitPerArea;
-    aiBuildingLimitAreaSize_ = std::max(1u, desc.aiBuildingLimitAreaSize);
     std::fill(aiStartStockNoSurplus_.begin(), aiStartStockNoSurplus_.end(), false);
     for(const TagQuery& query : desc.aiStartStockNoSurplus)
     {
@@ -123,17 +117,23 @@ TechTree::TechTree(const WorldDescription& desc)
                 throw GameDataError("Technology '" + tech.name + "' has an empty group of requirements");
             tech.requirements.push_back(std::move(group));
         }
-        for(const auto& entry : techDesc.cost)
+        // Warenkosten: jeder Eintrag eine Tag-Abfrage wie bei den Baukosten (Nutzer, 2026-12-22)
+        for(const CostDesc& entry : techDesc.cost)
         {
-            const auto good = content_->FindGood(entry.first);
-            if(!good)
-                throw GameDataError("Technology '" + tech.name + "' has an invalid cost good '" + entry.first + "'");
-            tech.cost.push_back(TechCost{*good, entry.second});
+            TechCost techCost{entry.tags, content_->FindWares(entry.tags), entry.amount};
+            if(techCost.wares.empty())
+            {
+                throw GameDataError("Technology '" + tech.name + "': cost '" + techCost.GetName()
+                                    + "' matches no ware");
+            }
+            if(tech.GetCostIdx(entry.tags))
+                throw GameDataError("Technology '" + tech.name + "': cost '" + techCost.GetName() + "' is there twice");
+            tech.cost.push_back(std::move(techCost));
         }
         for(const auto type : helpers::enumRange<KnowledgeType>())
             tech.knowledgeCost[type] = techDesc.knowledge[static_cast<unsigned>(type)];
-        std::sort(tech.cost.begin(), tech.cost.end(),
-                  [](const TechCost& lhs, const TechCost& rhs) { return lhs.good < rhs.good; });
+        std::stable_sort(tech.cost.begin(), tech.cost.end(),
+                         [](const TechCost& lhs, const TechCost& rhs) { return lhs.wares.size() < rhs.wares.size(); });
         tech.minResearchGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(techDesc.time)));
         for(const std::string& bldName : techDesc.unlockedBuildings)
         {

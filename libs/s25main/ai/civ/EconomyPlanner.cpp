@@ -331,7 +331,10 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     for(unsigned i = 0; i < techTree.size(); ++i)
     {
         for(const civ::TechCost& cost : techTree.get(i).cost)
-            hasUse_[cost.good] = true;
+        {
+            for(const GoodType good : cost.wares)
+                hasUse_[good] = true;
+        }
     }
     for(const GoodType medium : content.GetKnowledgeMedia())
         hasUse_[medium] = true;
@@ -498,7 +501,7 @@ void EconomyPlanner::RegisterGroups()
     for(unsigned i = 0; i < techTree.size(); ++i)
     {
         for(const civ::TechCost& cost : techTree.get(i).cost)
-            GetGroupIdx({cost.good}, true);
+            GetGroupIdx(cost.wares, true);
     }
     for(const GoodType medium : content.GetKnowledgeMedia())
         GetGroupIdx({medium}, true);
@@ -3754,10 +3757,14 @@ void EconomyPlanner::PlanGoals()
             if(paid >= tech.cost[i].amount)
                 continue;
             const unsigned missing = tech.cost[i].amount - paid;
-            if(snapshot_.inWarehouses[tech.cost[i].good] >= missing)
+            // Jede Ware des Eintrags zählt, auch gemischt
+            unsigned stock = 0;
+            for(const GoodType good : tech.cost[i].wares)
+                stock += snapshot_.inWarehouses[good];
+            if(stock >= missing)
                 continue;
-            PlanDemand({tech.cost[i].good}, PLAN_SAFETY * missing / TOOL_HORIZON_MINUTES, PlanGoal::Research,
-                       wareName(tech.cost[i].good) + " für Forschung " + tech.name, 0);
+            PlanDemand(tech.cost[i].wares, PLAN_SAFETY * missing / TOOL_HORIZON_MINUTES, PlanGoal::Research,
+                       tech.cost[i].GetName() + " für Forschung " + tech.name, 0);
         }
     }
     // Wissenspunkte: nur für Forschung, die die Zielwirtschaft braucht
@@ -3776,11 +3783,15 @@ void EconomyPlanner::PlanGoals()
             if(paid >= tech.cost[i].amount)
                 continue;
             const unsigned missing = tech.cost[i].amount - paid;
-            if(snapshot_.inWarehouses[tech.cost[i].good] >= missing)
+            // Jede Ware des Eintrags zählt, auch gemischt
+            unsigned stock = 0;
+            for(const GoodType good : tech.cost[i].wares)
+                stock += snapshot_.inWarehouses[good];
+            if(stock >= missing)
                 continue;
-            PlanDemand({tech.cost[i].good}, PLAN_SAFETY * missing / TOOL_HORIZON_MINUTES, PlanGoal::Research,
-                       wareName(tech.cost[i].good) + " für Forschung " + tech.name, 0);
-            out << ", fehlt " << missing << " " << wareName(tech.cost[i].good);
+            PlanDemand(tech.cost[i].wares, PLAN_SAFETY * missing / TOOL_HORIZON_MINUTES, PlanGoal::Research,
+                       tech.cost[i].GetName() + " für Forschung " + tech.name, 0);
+            out << ", fehlt " << missing << " " << tech.cost[i].GetName();
         }
         // 5. Wissen: fehlende Wissenspunkte der Art geben Gebäude, die etwas Nützliches herstellen. Militärische Punkte
         //    kommen von Militärgebäuden: dafür dehnt sich die KI schneller aus (AddExpandingTerritoryOrder)

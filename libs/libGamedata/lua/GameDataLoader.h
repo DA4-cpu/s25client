@@ -32,9 +32,7 @@ private:
     void AddTechnology(const kaguya::LuaTable& data);
     /// Entfallen (2026-12-14): wirft einen Ladefehler mit Hinweis
     void SetAIExpandingBuildings(const kaguya::LuaTable& data);
-    void SetAIBasicEconomy(const kaguya::LuaTable& data);
     void SetAIStartStockNoSurplus(const kaguya::LuaTable& data);
-    void SetAIBuildingLimit(const kaguya::LuaTable& data);
     void SetAIStorageFull(unsigned percent);
     void SetFlagWorkLimit(unsigned numWares);
     void AddWare(const kaguya::LuaTable& data);

@@ -708,7 +708,8 @@ BOOST_AUTO_TEST_CASE(TechTreeUsesCustomNames)
     const civ::TechTree tree(desc);
     BOOST_TEST_REQUIRE(tree.size() == 1u);
     BOOST_TEST_REQUIRE(tree.get(0).cost.size() == 1u);
-    BOOST_TEST((tree.get(0).cost[0].good == GoodType::Custom0));
+    BOOST_TEST((tree.get(0).cost[0].wares == std::vector<GoodType>{GoodType::Custom0}));
+    BOOST_TEST(tree.get(0).cost[0].GetName() == "Raw");
     BOOST_TEST((tree.get(0).unlockedBuildings == std::vector<BuildingType>{BuildingType::Custom0}));
     BOOST_TEST(tree.IsLockedAtStart(BuildingType::Custom0));
     BOOST_TEST(tree.GetBuildingKnowledge(BuildingType::Custom0)[civ::KnowledgeType::Industry] == 2);
@@ -1583,7 +1584,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsCollectorNextToDeposits, BiggerCivWorldFixture)
     TechnologyDesc tech;
     tech.name = "pottery";
     tech.title = "Pottery";
-    tech.cost = {{"Loam", 5}};
+    tech.cost = {{{"Loam"}, 5}};
     desc.technologies.add(tech);
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);

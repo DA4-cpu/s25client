@@ -252,7 +252,7 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
             {
                 const unsigned paid = progress && i < progress->paid.size() ? progress->paid[i] : 0u;
                 if(tech.cost[i].amount > paid)
-                    addDemand(snapshot, {tech.cost[i].good}, tech.cost[i].amount - paid, WareUse::Research);
+                    addDemand(snapshot, tech.cost[i].wares, tech.cost[i].amount - paid, WareUse::Research);
             }
         }
     }

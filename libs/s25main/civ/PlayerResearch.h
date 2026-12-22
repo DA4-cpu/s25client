@@ -24,6 +24,8 @@ public:
     {
         /// Amount paid for each cost entry of the technology (same order as Technology::cost)
         std::vector<unsigned> paid;
+        /// Welche Waren bezahlt wurden (ein Eintrag kann verschiedene Waren nehmen), für die Erstattung
+        std::map<GoodType, unsigned> paidWares;
         /// Game frames spent researching this technology
         unsigned researchedGFs = 0;
     };

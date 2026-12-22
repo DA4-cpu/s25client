@@ -135,7 +135,8 @@ TechnologyDesc makeTech(const std::string& name, std::map<std::string, unsigned>
     TechnologyDesc desc;
     desc.name = name;
     desc.title = name;
-    desc.cost = std::move(cost);
+    for(const auto& entry : cost)
+        desc.cost.push_back(CostDesc{{entry.first}, entry.second});
     desc.unlockedBuildings = std::move(buildings);
     for(std::string& req : requirements)
         desc.requirements.push_back({std::move(req)});
@@ -280,7 +281,6 @@ BOOST_FIXTURE_TEST_CASE(ResearchWaitsForWaresAndKeepsProgress, ResearchFixture)
     BOOST_TEST(!research(0).IsResearched(milling));
     const civ::PlayerResearch::Progress* progress = research(0).GetProgress(milling);
     BOOST_TEST_REQUIRE(progress);
-    // Costs are sorted by good type
     BOOST_TEST_REQUIRE(world.GetTechTree().get(milling).cost.size() == 2u);
     BOOST_TEST((progress->paid == std::vector<unsigned>{1, 1}));
     BOOST_TEST(getHQ(0).GetNumRealWares(GoodType::Stones) == 0u);
@@ -363,6 +363,63 @@ BOOST_FIXTURE_TEST_CASE(ExclusiveTechnologyRefundsPaidWares, ResearchFixture)
     BOOST_TEST(!research(1).GetProgress(expensiveCulture));
     BOOST_TEST(!research(1).GetCurrent());
     BOOST_TEST(getHQ(1).GetNumRealWares(GoodType::Boards) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(CostTakesEveryWareWithTheTag, ResearchFixture)
+{
+    // Nutzer, 2026-12-22: cost = { Stones = 4 } nimmt jede Ware mit dem Tag Stones, auch gemischt. Hier: Feldsteine
+    // (eingebaute Ware Stones, umbenannt) und Lehmziegel
+    WorldDescription desc;
+    BuiltinWareDesc stones;
+    stones.name = "Cobblestones";
+    stones.kind = {"Stones"};
+    desc.builtinWares["Stones"] = stones;
+    WareDesc brick;
+    brick.name = "LoamBrick";
+    brick.kind = {"Stones"};
+    brick.look = "Stones";
+    brick.transport = "Stones";
+    desc.wares.push_back(brick);
+    // Der Eintrag mit nur einer passenden Ware steht vorn: Er wird zuerst bezahlt
+    TechnologyDesc tech = makeTech("fortification", {}, {"Fortress"}, {}, 0, true);
+    tech.cost = {CostDesc{{"Stones"}, 4}, CostDesc{{"LoamBrick"}, 1}};
+    desc.technologies.add(tech);
+    world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+    const GoodType BRICK = GoodType::Custom0;
+    const civ::Technology& fortification = world.GetTechTree().get(0);
+    BOOST_TEST_REQUIRE(fortification.cost.size() == 2u);
+    BOOST_TEST((fortification.cost[0].wares == std::vector<GoodType>{BRICK}));
+    BOOST_TEST((fortification.cost[1].wares == std::vector<GoodType>{GoodType::Stones, BRICK}));
+    BOOST_TEST(fortification.cost[1].GetName() == "Stones");
+    BOOST_TEST(fortification.GetTotalCost() == 5u);
+
+    // 2 Ziegel reichen nicht für beide Einträge zusammen: 1 Ziegel für den ersten, 1 Ziegel und 2 Steine für den
+    // zweiten, es fehlt 1
+    addWares(1, BRICK, 2);
+    addWares(1, GoodType::Stones, 2);
+    BOOST_TEST(!civ::isAffordable(world, 1, 0));
+    this->curPlayer = 1;
+    this->SetResearch(0);
+    civ::update(world);
+    const civ::PlayerResearch::Progress* progress = research(1).GetProgress(0);
+    BOOST_TEST_REQUIRE(progress);
+    BOOST_TEST((progress->paid == std::vector<unsigned>{1, 3}));
+    BOOST_TEST(getHQ(1).GetNumRealWares(BRICK) == 0u);
+    BOOST_TEST(getHQ(1).GetNumRealWares(GoodType::Stones) == 0u);
+
+    // Ein anderer Spieler ist schneller: Erstattet wird genau, was bezahlt wurde. Er zahlt immer eine der Ware, von der
+    // am meisten liegt: 5 Steine und 2 Ziegel -> 1 Ziegel, dann 4 Steine (5, 4, 3, 2)
+    addWares(0, BRICK, 2);
+    addWares(0, GoodType::Stones, 5);
+    BOOST_TEST(civ::isAffordable(world, 0, 0));
+    this->curPlayer = 0;
+    this->SetResearch(0);
+    civ::update(world);
+    BOOST_TEST(research(0).IsResearched(0));
+    BOOST_TEST(getHQ(0).GetNumRealWares(BRICK) == 1u);
+    BOOST_TEST(getHQ(0).GetNumRealWares(GoodType::Stones) == 1u);
+    BOOST_TEST(getHQ(1).GetNumRealWares(BRICK) == 2u);
+    BOOST_TEST(getHQ(1).GetNumRealWares(GoodType::Stones) == 2u);
 }
 
 BOOST_FIXTURE_TEST_CASE(AddonRequiredTechnology, ResearchFixture)

@@ -53,9 +53,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("AddTechnology", &GameDataLoader::AddTechnology)
         .addFunction("SetBuildingKnowledge", &GameDataLoader::SetBuildingKnowledge)
         .addFunction("SetAIExpandingBuildings", &GameDataLoader::SetAIExpandingBuildings)
-        .addFunction("SetAIBasicEconomy", &GameDataLoader::SetAIBasicEconomy)
         .addFunction("SetAIStartStockNoSurplus", &GameDataLoader::SetAIStartStockNoSurplus)
-        .addFunction("SetAIBuildingLimit", &GameDataLoader::SetAIBuildingLimit)
         .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
@@ -381,99 +379,12 @@ void GameDataLoader::SetBuildingKnowledge(const kaguya::LuaTable& /*data*/)
                         "(workshops.lua)");
 }
 
-namespace {
-/// A lua list of names like { "Woodcutter", "Quarry" } (no other keys, no name twice, not empty). `what`: "building"
-/// or "ware" for the messages
-std::vector<std::string> readNameList(const kaguya::LuaTable& data, const std::string& context, const std::string& what,
-                                      const std::string& example)
-{
-    const size_t numEntries = data.size();
-    if(data.keys<kaguya::LuaRef>().size() != numEntries)
-        throw GameDataError(context + ": expected a list of " + what + " names like " + example);
-    std::vector<std::string> result;
-    for(size_t i = 1; i <= numEntries; ++i)
-    {
-        const kaguya::LuaRef value = data[i];
-        if(value.type() != kaguya::LuaRef::TYPE_STRING)
-            throw GameDataError(context + ": entry " + std::to_string(i) + " is no " + what + " name");
-        const std::string name = value.get<std::string>();
-        if(std::find(result.begin(), result.end(), name) != result.end())
-            throw GameDataError(context + ": '" + name + "' is listed twice");
-        result.push_back(name);
-    }
-    if(result.empty())
-        throw GameDataError(context + ": the list is empty");
-    return result;
-}
-} // namespace
-
 void GameDataLoader::SetAIExpandingBuildings(const kaguya::LuaTable&)
 {
     // Die Expansionsliste ist entfallen (Nutzer, 2026-12-14): Jedes Gebäude darf ein expandierender Auftrag sein. Ein
     // alter Aufruf ist ein Ladefehler mit Hinweis statt eines unbekannten Befehls
     throw GameDataError("rttr:SetAIExpandingBuildings was removed: the AI may build every building to make the economy "
                         "bigger. Delete the call (ai.lua)");
-}
-
-void GameDataLoader::SetAIBasicEconomy(const kaguya::LuaTable& data)
-{
-    const std::string context = "Basic economy of the AI (rttr:SetAIBasicEconomy)";
-    if(!worldDesc_.aiBasicEconomy.empty())
-        throw GameDataError(context + " is defined twice");
-    const std::string example = "{ { \"Woodcutter\", \"Quarry\" }, { \"IronMine\" } }";
-    const size_t numLevels = data.size();
-    if(numLevels == 0 || data.keys<kaguya::LuaRef>().size() != numLevels)
-        throw GameDataError(context + ": expected a list of levels like " + example);
-    std::vector<std::string> all;
-    for(size_t i = 1; i <= numLevels; ++i)
-    {
-        const kaguya::LuaRef value = data[i];
-        if(value.type() != kaguya::LuaRef::TYPE_TABLE)
-            throw GameDataError(context + ": level " + std::to_string(i) + " is no list of building names (" + example
-                                + ")");
-        const std::string levelContext = context + ", level " + std::to_string(i);
-        std::vector<std::string> level =
-          readNameList(value.get<kaguya::LuaTable>(), levelContext, "building", "{ \"Woodcutter\", \"Quarry\" }");
-        for(const std::string& name : level)
-        {
-            if(std::find(all.begin(), all.end(), name) != all.end())
-                throw GameDataError(context + ": '" + name + "' is in two levels");
-            all.push_back(name);
-        }
-        worldDesc_.aiBasicEconomy.push_back(std::move(level));
-    }
-}
-
-void GameDataLoader::SetAIBuildingLimit(const kaguya::LuaTable& data)
-{
-    const std::string context = "Building limit of the AI (rttr:SetAIBuildingLimit)";
-    if(worldDesc_.aiBuildingLimitSet)
-        throw GameDataError(context + " is defined twice");
-    const std::string example = "{ base = 3, perArea = 1, areaSize = 331 }";
-    std::vector<std::string> keys = data.keys<std::string>();
-    if(keys.size() != data.keys<kaguya::LuaRef>().size())
-        throw GameDataError(context + ": expected a table like " + example);
-    for(const std::string& key : keys)
-    {
-        if(key != "base" && key != "perArea" && key != "areaSize")
-            throw GameDataError(context + ": unknown entry '" + key + "', expected a table like " + example);
-    }
-    const auto getValue = [&](const std::string& key, const unsigned minValue, const unsigned maxValue) {
-        const kaguya::LuaRef value = data[key];
-        if(value.type() != kaguya::LuaRef::TYPE_NUMBER)
-            throw GameDataError(context + ": '" + key + "' is missing or no number (" + example + ")");
-        const double number = value.get<double>();
-        if(number < minValue || number > maxValue || number != static_cast<double>(static_cast<unsigned>(number)))
-        {
-            throw GameDataError(context + ": '" + key + "' must be a whole number in [" + std::to_string(minValue)
-                                + ", " + std::to_string(maxValue) + "]");
-        }
-        return static_cast<unsigned>(number);
-    };
-    worldDesc_.aiBuildingLimitBase = getValue("base", 0, 1000);
-    worldDesc_.aiBuildingLimitPerArea = getValue("perArea", 0, 1000);
-    worldDesc_.aiBuildingLimitAreaSize = getValue("areaSize", 1, 1000000);
-    worldDesc_.aiBuildingLimitSet = true;
 }
 
 void GameDataLoader::SetAIStorageFull(const unsigned percent)

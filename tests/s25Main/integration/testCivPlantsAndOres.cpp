@@ -893,7 +893,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsPlantation, BiggerPlantWorldFixture)
     TechnologyDesc tech;
     tech.name = "writing";
     tech.title = "Writing";
-    tech.cost = {{"PapyrusPlant", 2}};
+    tech.cost = {{{"PapyrusPlant"}, 2}};
     desc.technologies.add(tech);
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);
@@ -939,7 +939,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsPlantationThatMakesItsOwnInput, BiggerPlantWorld
     TechnologyDesc tech;
     tech.name = "writing";
     tech.title = "Writing";
-    tech.cost = {{"PapyrusPlant", 2}};
+    tech.cost = {{{"PapyrusPlant"}, 2}};
     desc.technologies.add(tech);
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);

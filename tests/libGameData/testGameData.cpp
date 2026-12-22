@@ -165,7 +165,11 @@ rttr:SetBuilding{ name = "Woodcutter", knowledge = { IWP = 2 } }
     const TechnologyDesc& a = *desc.technologies.tryGet("a");
     BOOST_TEST(a.title == "A");
     BOOST_TEST(a.cost.size() == 2u);
-    BOOST_TEST(a.cost.at("Boards") == 2u);
+    // Alphabetisch, jeder Eintrag eine Tag-Abfrage
+    BOOST_TEST((a.cost[0].tags == TagQuery{"Boards"}));
+    BOOST_TEST(a.cost[0].amount == 2u);
+    BOOST_TEST((a.cost[1].tags == TagQuery{"Stones"}));
+    BOOST_TEST(a.cost[1].amount == 1u);
     BOOST_TEST((a.unlockedBuildings == std::vector<std::string>{"Farm"}));
     BOOST_TEST(!a.exclusive);
     BOOST_TEST((a.knowledge == KnowledgeValues{3, 0, 1}));

@@ -46,13 +46,19 @@ rttr:AddByproduct{ building = "TomatoFarm", ware = "TomatoSeed", amount = 1}
 rttr:AddByproduct{ building = "KangarooGrassFarm", ware = "KangarooGrassSeed", amount = 1}
 rttr:AddByproduct{ building = "OldWorldCottonFarm", ware = "OldWorldCottonSeed", amount = 1}
 rttr:AddByproduct{ building = "NewWorldCottonFarm", ware = "NewWorldCottonSeed", amount = 1}
+rttr:AddByproduct{ building = "WarrigalGreensFarm", ware = "WarrigalGreensSeed", amount = 1}
 
 rttr:AddByproduct{ building = "SheepFarm", ware = "SheepWool", amount = 1}
 rttr:AddByproduct{ building = "CowFarm", ware = "CowMilk", amount = 1}
 rttr:AddByproduct{ building = "CowFarm", ware = "CowSkin", amount = 0.3} --vorrübergehend bis Slaughterhaus die möglichkeit hat je nach Inputware den Output zu wählen
 rttr:AddByproduct{ building = "SealHunter", ware = "Meat", amount = 1} 
 
-rttr:AddByproduct{ building = "Well", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "Kitchen", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "PigFarm", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "Brewery", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "Vineyard", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "PapyrusPress", ware = "WoodenBucket", amount = 0.9}
+rttr:AddByproduct{ building = "Bakery", ware = "WoodenBucket", amount = 0.4}
 
 
 -- Holzfäller: der Setzling der gefällten Baumart (der Förster pflanzt ihn wieder) und Rinde bzw. Bast einzelner Arten

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "CostDesc.h"
 #include "TechnologyDesc.h"
 #include <map>
 #include <optional>
@@ -14,9 +15,6 @@ namespace kaguya {
 class LuaTable;
 class LuaRef;
 } // namespace kaguya
-
-/// A list of tags. A ware matches if it has all of them
-using TagQuery = std::vector<std::string>;
 
 /// New ware of the civilization mode as read from lua (rttr:AddWare)
 struct WareDesc
@@ -99,13 +97,6 @@ struct BuildingToolsDesc
     unsigned baseSpeed = 0;
     /// One slot per entry: Tag query of the tools that fit (e.g. "Scythe" for all scythes)
     std::vector<TagQuery> tools;
-};
-
-/// Construction material of a building: `amount` wares matching the tags
-struct CostDesc
-{
-    TagQuery tags;
-    unsigned amount = 0;
 };
 
 /// Worker of a workshop

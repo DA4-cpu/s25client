@@ -20,6 +20,7 @@
 #include "s25util/Log.h"
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <memory>
 
 namespace civ {
@@ -209,15 +210,55 @@ namespace {
         return taken;
     }
 
+    /// Waren dieser Art in allen Lagern des Spielers
+    unsigned countInWarehouses(const GamePlayer& player, const GoodType good)
+    {
+        unsigned result = 0;
+        for(const nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+            result += wh->GetNumRealWares(good);
+        return result;
+    }
+
+    /// Bezahlt bis zu `amount` Waren eines Kosteneintrags aus den Lagern. Passen mehrere Waren, geht immer eine der
+    /// Ware weg, von der gerade am meisten liegt (gleich viele: die zuerst definierte). Gibt zurück, wie viele bezahlt
+    /// wurden
+    unsigned payCost(GamePlayer& player, const TechCost& cost, const unsigned amount,
+                     PlayerResearch::Progress& progress)
+    {
+        std::vector<unsigned> stocks;
+        for(const GoodType good : cost.wares)
+            stocks.push_back(countInWarehouses(player, good));
+        std::vector<unsigned> take(cost.wares.size(), 0u);
+        for(unsigned i = 0; i < amount; ++i)
+        {
+            const auto most = std::max_element(stocks.begin(), stocks.end());
+            if(*most == 0)
+                break;
+            --*most;
+            ++take[static_cast<unsigned>(most - stocks.begin())];
+        }
+        unsigned paid = 0;
+        for(unsigned w = 0; w < cost.wares.size(); ++w)
+        {
+            if(take[w] == 0)
+                continue;
+            const unsigned taken = takeWaresFromWarehouses(player, cost.wares[w], take[w]);
+            if(taken > 0)
+                progress.paidWares[cost.wares[w]] += taken;
+            paid += taken;
+        }
+        return paid;
+    }
+
     /// Return the paid costs to the first warehouse of the player (if any)
-    void refund(GamePlayer& player, const Technology& tech, const PlayerResearch::Progress& progress)
+    void refund(GamePlayer& player, const PlayerResearch::Progress& progress)
     {
         nobBaseWarehouse* wh = player.GetFirstWH();
         if(!wh)
             return;
         GoodCounts goods;
-        for(unsigned i = 0; i < tech.cost.size(); ++i)
-            goods[tech.cost[i].good] += progress.paid.at(i);
+        for(const auto& [good, amount] : progress.paidWares)
+            goods[good] += amount;
         wh->AddToInventory(goods, true, WareSource::Refund);
     }
 
@@ -255,7 +296,7 @@ void completeResearch(GameWorld& world, unsigned playerId, TechIdx tech)
         if(wasResearching)
             otherResearch.SetCurrent(std::nullopt);
         if(const auto progress = otherResearch.RemoveProgress(tech))
-            refund(otherPlayer, technology, *progress);
+            refund(otherPlayer, *progress);
         if(wasResearching)
         {
             sendMessage(world, i,
@@ -293,7 +334,7 @@ void update(GameWorld& world, unsigned numGFs)
         {
             unsigned& paid = progress.paid[i];
             if(paid < tech.cost[i].amount)
-                paid += takeWaresFromWarehouses(player, tech.cost[i].good, tech.cost[i].amount - paid);
+                paid += payCost(player, tech.cost[i], tech.cost[i].amount - paid, progress);
             if(paid < tech.cost[i].amount)
                 allPaid = false;
         }
@@ -331,15 +372,25 @@ bool isAffordable(const GameWorldBase& world, unsigned playerId, TechIdx tech)
     const Technology& technology = world.GetTechTree().get(tech);
     const GamePlayer& player = world.GetPlayer(playerId);
     const PlayerResearch::Progress* progress = player.GetResearch().GetProgress(tech);
+    // Was die Einträge vor diesem schon von jeder Ware nehmen (eine Ware kann zu mehreren Einträgen passen)
+    std::map<GoodType, unsigned> reserved;
     for(unsigned i = 0; i < technology.cost.size(); ++i)
     {
         const unsigned paid = progress ? progress->paid.at(i) : 0u;
         if(paid >= technology.cost[i].amount)
             continue;
-        unsigned stock = 0;
-        for(const nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
-            stock += wh->GetNumRealWares(technology.cost[i].good);
-        if(stock < technology.cost[i].amount - paid)
+        unsigned missing = technology.cost[i].amount - paid;
+        for(const GoodType good : technology.cost[i].wares)
+        {
+            unsigned stock = 0;
+            for(const nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+                stock += wh->GetNumRealWares(good);
+            stock -= std::min(stock, reserved[good]);
+            const unsigned taken = std::min(stock, missing);
+            reserved[good] += taken;
+            missing -= taken;
+        }
+        if(missing > 0)
             return false;
     }
     return true;

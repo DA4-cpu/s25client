@@ -73,7 +73,7 @@ WorkshopDesc makeWorkshop(const std::string& name)
 
 /// Lehm (Ware 0) sammelt die Grube (Werkstatt 0) von Vorkommen (Kartenobjekt 0), Ton (Ware 1) macht der Brennofen
 /// (Werkstatt 1) aus Lehm. Die Technologie "pottery" kostet 5 Ton (oder `techCost`)
-WorldDescription makeDesc(const decltype(TechnologyDesc::cost)& techCost = {{"Clay", 5}})
+WorldDescription makeDesc(const decltype(TechnologyDesc::cost)& techCost = {{{"Clay"}, 5}})
 {
     WorldDescription desc;
     desc.wares.push_back(makeWare("Loam"));

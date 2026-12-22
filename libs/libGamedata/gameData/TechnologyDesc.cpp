@@ -85,12 +85,8 @@ TechnologyDesc::TechnologyDesc(CheckedLuaTable luaData, const WorldDescription& 
         }
     }
 
-    cost = luaData.getOrDefault("cost", std::map<std::string, unsigned>());
-    for(const auto& entry : cost)
-    {
-        if(entry.second == 0)
-            throw GameDataError("Technology '" + name + "': cost of '" + entry.first + "' must be > 0");
-    }
+    if(const auto costValue = luaData.getOptional<kaguya::LuaRef>("cost"))
+        cost = parseTechnologyCost(*costValue, "Technology '" + name + "', cost");
     if(const auto knowledgeTable = luaData.getOptional<kaguya::LuaTable>("knowledge"))
         knowledge = parseKnowledge(*knowledgeTable, false, "Technology '" + name + "'");
     time = luaData.getOrDefault("time", 0u);

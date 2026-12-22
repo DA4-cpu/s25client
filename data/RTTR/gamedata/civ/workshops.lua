@@ -675,7 +675,7 @@ rttr:SetBuilding{
     collect = { radius = 7 },
     outputs = { "Fish" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "RodAndLine" } },
+    tools = { baseSpeed = 100, tools = { "RodAndLine", "Boat" } },
     workTime = 729,
     waitTime = 625,
     aiNearBorder = true,
@@ -1731,7 +1731,7 @@ rttr:AddWorkshop{
     look = "Woodcutter",
     worker = { title = "ResinTapper", look = "Woodcutter" },
     -- Harz an Kiefern und Tannen (Gast, mapobjects.lua), die Bäume bleiben stehen
-    collect = { object = "ResinDeposit", radius = 6 },
+    collect = { object = "ResinDeposit", radius = 9 },
     outputs = { "Resin" },
     workTime = 140,
     waitTime = 540,

@@ -16,8 +16,12 @@ Felder von rttr:AddTechnology{...}:
               Vorratshaltung und dazu Mahlen und Backen oder Viehzucht.
   knowledge   Kosten in Wissenspunkten, z.B. { LWP = 4, IWP = 2 } (LWP Landwirtschaft, IWP Industrie, MWP Militär). Standardwert+Wissensmedienzusatz
               Werden erst beim Abschluss abgebucht. Die WP der Gebäude stehen in workshops.lua (knowledge).
-  cost        Warenkosten, z.B. { Boards = 4, Cobblestones = 2 }. Bezeichner der Waren (keine Tag-Abfrage): die
-              neuen Waren aus wares.lua und die eingebauten:
+  cost        Warenkosten, z.B. { Boards = 4, Stones = 2 }. Jeder Eintrag ist ein Tag wie bei den Baukosten: Jede
+              Ware mit dem Tag zählt, auch gemischt. { Stones = 4 } nimmt z.B. 3 Cobblestones und 1 LoamBrick, immer
+              eine der Ware, von der im Lager gerade am meisten liegt. Der Name einer Ware ist auch ein Tag:
+              { Cobblestones = 2 } nimmt nur Cobblestones. Mehrere Tags zusammen (die Ware hat alle) in der langen
+              Schreibweise: cost = { { tags = { "Ore", "CopperOre" }, amount = 2 } }.
+              Namen der eingebauten Waren:
               Beer IronTongs IronHammer IronAxe IronSaw IronPickAxe IronShovel IronCrucible RodAndLine IronScythe
               Water IronCleaver Rollingpin Bow Boat IronSword Iron Flour Fish Bread IronShield PineLog Boards
               Cobblestones Grain Coins Gold IronOre Coal Meat Ham Grapes Wine Skins Leather LeatherArmor
@@ -402,7 +406,7 @@ rttr:AddTechnology{
     era = 2,
     requires = { "metallurgy", "lookout" },
     knowledge = { MWP = 12+4 },
-    cost = { Cobblestones = 4 }, -- hier soll Stones als Tag hin damit man alle Waren mit dem Tag Stones nutzen kann, nicht nur eine
+    cost = { Stones = 4 }, -- jede Ware mit dem Tag Stones (Cobblestones, LoamBrick)
     time = 120,
     unlocks = { buildings = { "Watchtower" } },
     aiPriority = 91,

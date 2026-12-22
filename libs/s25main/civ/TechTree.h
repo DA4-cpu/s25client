@@ -24,10 +24,18 @@ namespace civ {
 /// Index of a technology in the TechTree
 using TechIdx = unsigned;
 
+/// Ein Eintrag der Warenkosten einer Technologie: `amount` Waren, jede davon irgendeine aus `wares` (alle Waren, die zu
+/// den Tags des Eintrags passen, auch gemischt). Beispiel: Stones = 4 nimmt 3 Cobblestones und 1 LoamBrick
 struct TechCost
 {
-    GoodType good;
-    unsigned amount;
+    /// Tags des Eintrags, so angezeigt ("Stones")
+    std::vector<std::string> tags;
+    /// Waren, die zählen, nie leer
+    std::vector<GoodType> wares;
+    unsigned amount = 0;
+
+    /// Anzeigename: die Tags ("Stones", "Boards/Pine")
+    std::string GetName() const;
 };
 
 /// A technology with all identifiers resolved to game types
@@ -37,7 +45,8 @@ struct Technology
     unsigned era = 0;
     /// At least one technology of every group must be researched first (a group with one entry: exactly this one)
     std::vector<std::vector<TechIdx>> requirements;
-    /// Costs, sorted by good type
+    /// Warenkosten. Einträge mit weniger passenden Waren zuerst: Was nur eine Ware sein kann, wird vor dem bezahlt, was
+    /// viele sein können
     std::vector<TechCost> cost;
     /// Knowledge points (whole points) required and spent on completion
     KnowledgePoints knowledgeCost{};
@@ -53,8 +62,8 @@ struct Technology
     /// Sum of all knowledge costs (whole points)
     unsigned GetTotalKnowledgeCost() const;
     bool HasKnowledgeCost() const { return GetTotalKnowledgeCost() > 0u; }
-    /// Index of the cost entry for the good or nullopt if the technology doesn't cost this good
-    std::optional<unsigned> GetCostIdx(GoodType good) const;
+    /// Index des Kosteneintrags mit genau diesen Tags (nullopt: keiner)
+    std::optional<unsigned> GetCostIdx(const std::vector<std::string>& tags) const;
 };
 
 /// Byproduct of a building (rttr:AddByproduct) with all identifiers resolved
@@ -96,16 +105,8 @@ public:
     std::vector<TechIdx> GetTechsUnlocking(BuildingType bld) const;
     /// Knowledge points (whole points) of a finished building of this type
     const KnowledgePoints& GetBuildingKnowledge(BuildingType bld) const { return buildingKnowledge_[bld]; }
-    /// AI: level of the building in the basic economy (ai.lua), 1 most important. 0: not part of it
-    unsigned GetAIBasicEconomyLevel(BuildingType bld) const { return aiBasicLevel_[bld]; }
     /// AI: the start stock of the ware is no surplus (ai.lua)
     bool IsAIStartStockNoSurplus(GoodType good) const { return aiStartStockNoSurplus_[good]; }
-    /// AI: at most GetAIBuildingLimitBase() + GetAIBuildingLimitPerArea() * (land / GetAIBuildingLimitAreaSize())
-    /// buildings of a type (ai.lua)
-    unsigned GetAIBuildingLimitBase() const { return aiBuildingLimitBase_; }
-    unsigned GetAIBuildingLimitPerArea() const { return aiBuildingLimitPerArea_; }
-    /// Size of an area in nodes (at least 1)
-    unsigned GetAIBuildingLimitAreaSize() const { return aiBuildingLimitAreaSize_; }
     /// AI: the storage counts as full at this percentage of its capacity (ai.lua)
     unsigned GetAIStorageFullPercent() const { return aiStorageFullPercent_; }
     /// Byproducts of the building (in order of definition)
@@ -119,9 +120,8 @@ private:
     std::vector<Technology> techs_;
     helpers::EnumArray<bool, BuildingType> lockedAtStart_;
     helpers::EnumArray<KnowledgePoints, BuildingType> buildingKnowledge_;
-    helpers::EnumArray<unsigned, BuildingType> aiBasicLevel_;
     helpers::EnumArray<bool, GoodType> aiStartStockNoSurplus_;
-    unsigned aiBuildingLimitBase_, aiBuildingLimitPerArea_, aiBuildingLimitAreaSize_, aiStorageFullPercent_;
+    unsigned aiStorageFullPercent_;
     helpers::EnumArray<std::vector<Byproduct>, BuildingType> byproducts_;
 };
 

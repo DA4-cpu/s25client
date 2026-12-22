@@ -51,8 +51,6 @@ void PlayerResearch::SetResearched(TechIdx tech)
         current_.reset();
 }
 
-// Technologies are stored by name and costs by good type so that changes of the (Lua) tech tree
-// don't break existing savegames. Unknown technologies are dropped when loading.
 void PlayerResearch::AddSpentKnowledge(const KnowledgePoints& tenths)
 {
     for(const auto type : helpers::enumRange<KnowledgeType>())
@@ -95,6 +93,8 @@ void PlayerResearch::SetToolMaterialPriorities(const ToolMaterialPriorities& pri
     toolMaterialPriorities_ = clamped;
 }
 
+// Technologies are stored by name and costs by their tags so that changes of the (Lua) tech tree
+// don't break existing savegames. Unknown technologies are dropped when loading.
 void PlayerResearch::Serialize(SerializedGameData& sgd, const TechTree& techTree) const
 {
     std::vector<TechIdx> researchedTechs;
@@ -118,8 +118,16 @@ void PlayerResearch::Serialize(SerializedGameData& sgd, const TechTree& techTree
         sgd.PushUnsignedInt(static_cast<unsigned>(tech.cost.size()));
         for(unsigned i = 0; i < tech.cost.size(); ++i)
         {
-            helpers::pushEnum<uint16_t>(sgd, tech.cost[i].good);
+            sgd.PushUnsignedInt(static_cast<unsigned>(tech.cost[i].tags.size()));
+            for(const std::string& tag : tech.cost[i].tags)
+                sgd.PushString(tag);
             sgd.PushUnsignedInt(entry.second.paid.at(i));
+        }
+        sgd.PushUnsignedInt(static_cast<unsigned>(entry.second.paidWares.size()));
+        for(const auto& [good, amount] : entry.second.paidWares)
+        {
+            helpers::pushEnum<uint16_t>(sgd, good);
+            sgd.PushUnsignedInt(amount);
         }
     }
 
@@ -180,13 +188,23 @@ void PlayerResearch::Deserialize(SerializedGameData& sgd, const TechTree& techTr
         }
         for(unsigned j = 0; j < numCosts; ++j)
         {
-            const auto good = helpers::popEnum<GoodType>(sgd);
+            std::vector<std::string> tags(sgd.PopUnsignedInt());
+            for(std::string& tag : tags)
+                tag = sgd.PopString();
             const unsigned paid = sgd.PopUnsignedInt();
             if(!progress)
                 continue;
-            // Cost entries may have changed -> match by good and never store more than needed
-            if(const auto costIdx = techTree.get(*tech).GetCostIdx(good))
+            // Cost entries may have changed -> match by tags and never store more than needed
+            if(const auto costIdx = techTree.get(*tech).GetCostIdx(tags))
                 progress->paid[*costIdx] = std::min(paid, techTree.get(*tech).cost[*costIdx].amount);
+        }
+        const unsigned numPaidWares = sgd.PopUnsignedInt();
+        for(unsigned j = 0; j < numPaidWares; ++j)
+        {
+            const auto good = helpers::popEnum<GoodType>(sgd);
+            const unsigned amount = sgd.PopUnsignedInt();
+            if(progress)
+                progress->paidWares[good] = amount;
         }
     }
     if(current_ && IsResearched(*current_))

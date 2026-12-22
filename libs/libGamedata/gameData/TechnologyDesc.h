@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "CostDesc.h"
 #include "DescIdx.h"
 #include <array>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -45,8 +45,9 @@ struct TechnologyDesc
     /// Technologies which have to be researched first, as groups: at least one technology of every group. A group with
     /// one entry requires exactly this technology. All must be defined before this one
     std::vector<std::vector<std::string>> requirements;
-    /// Costs: Good identifier -> amount
-    std::map<std::string, unsigned> cost;
+    /// Warenkosten in der Reihenfolge von parseTechnologyCost: je Eintrag eine Tag-Abfrage (jede passende Ware zählt,
+    /// auch gemischt) und die Menge
+    std::vector<CostDesc> cost;
     /// Knowledge points required (and spent on completion), never negative
     KnowledgeValues knowledge{};
     /// Minimum research duration in seconds (counted from the start of the research)

@@ -479,7 +479,7 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsToolWorkshop, BiggerCivWorldFixture)
     TechnologyDesc tech;
     tech.name = "carpentry";
     tech.title = "Carpentry";
-    tech.cost = {{"CopperSaw", 1}};
+    tech.cost = {{{"CopperSaw"}, 1}};
     desc.technologies.add(tech);
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);

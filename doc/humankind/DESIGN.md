@@ -73,6 +73,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-11-25 | **Militärgebäude in Lua (C5):** `military = { soldiers, radius, vision, coins, armor }` in `rttr:AddWorkshop`; die alte KI wählt ihre Rollen aus der nach Besatzung sortierten Liste aller Militärgebäude (Abschnitt „Schritt 4“). |
 | 2026-11-25 | **Eingebaute Gebäude aus Lua steuern (C1 Teil 1):** `rttr:SetBuilding{ name = ..., ... }` mit vollständigem Eintrag je eingebautem Gebäude in `workshops.lua`; Zeiten in Frames (auch Werkstätten), neues Feld `waitAfterTime`; ein Beruf ist in allen Gebäuden derselbe; die alten `SetBuilding…`-Funktionen, `buildingcosts.lua` und `knowledge.lua` entfallen (Abschnitt „Schritt 5“). |
 | 2026-11-25 | **C1 Teil 2:** `inputs`, `outputs`, `steps`, `inheritProperties`, `outputChoice` für die eingebauten Produktionsgebäude; eingebaute Waren mit eindeutigem Namen (Cobblestones, IronAxe …, IronSword, IronShield, LeatherArmor, alter Name als Tag); Nahrung der Minen als gemischter Platz `Food` mit 6 Plätzen (Abschnitt „Schritt 5“, Teil 2). |
+| 2026-12-22 | **Warenkosten der Technologien nach Tags:** `cost = { Stones = 4 }` nimmt jede Ware mit dem Tag Stones, auch gemischt, wie die Baukosten der Gebäude (Abschnitt „Technologiebaum“). |
+| 2026-12-22 | **Alte KI-Listen entfernt:** `rttr:SetAIBasicEconomy` und `rttr:SetAIBuildingLimit` wirkten seit der Zielplanung nicht mehr; ein Aufruf ist jetzt ein Ladefehler. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -111,7 +113,9 @@ rttr:AddTechnology{
     requires = { "toolmaking", { "milling", "animal_husbandry" } }, -- Voraussetzungen, VORHER definiert (keine Zyklen);
                                      -- eine Liste in der Liste = mindestens eine davon
     knowledge = { LWP = 4 },         -- Kosten in Wissenspunkten (LWP, IWP, MWP)
-    cost = { Boards = 4, Stones = 2 }, -- Warenkosten (Bezeichner wie im Enum GoodType)
+    cost = { Boards = 4, Stones = 2 }, -- Warenkosten nach Tags wie die Baukosten: Stones = 2 nimmt 2 Waren mit dem
+                                     -- Tag Stones, auch gemischt (Cobblestones, LoamBrick). Auch die lange Form
+                                     -- { { tags = { "Wood", "Hardwood" }, amount = 2 } }
     time = 60,                       -- Mindestdauer in Sekunden ab Forschungsbeginn (optional)
     unlocks = { buildings = { "Farm", "Mill" } }, -- Bezeichner wie im Enum BuildingType
     exclusive = false,               -- true: nur ein Spieler kann sie bekommen (Kulturen, Wunder)
@@ -127,7 +131,10 @@ rttr:AddTechnology{
 - Ein Spieler forscht immer an höchstens einer Technologie. Bereits bezahlte Waren bleiben pro Technologie gespeichert,
   ein Wechsel kostet also nichts.
 - Alle 2 Sekunden werden fehlende Kosten aus dem freien Bestand der Lagerhäuser entnommen (nur Waren, die nicht schon
-  bestellt sind). Sind alle Waren bezahlt, ist die Mindestdauer um und sind genug Wissenspunkte verfügbar, ist die
+  bestellt sind). Nimmt ein Eintrag mehrere Waren (Tag), geht immer eine der Ware weg, von der gerade am meisten in
+  den Lagern liegt. Einträge, zu denen weniger Waren passen, werden zuerst bezahlt (`cost = { Stones = 4,
+  LoamBrick = 1 }`: zuerst der Ziegel). Gespeichert ist je Technologie, wie viel je Eintrag bezahlt ist und welche
+  Waren es waren; erstattet werden genau diese (Spielstand-Version 43). Sind alle Waren bezahlt, ist die Mindestdauer um und sind genug Wissenspunkte verfügbar, ist die
   Technologie erforscht; erst dann werden die WP abgebucht.
 - Exklusive Technologien: Sobald ein Spieler sie abschließt, sind sie für alle anderen gesperrt;
   deren bereits bezahlte Waren gehen zurück in ihr erstes Lagerhaus (WP waren noch nicht abgebucht).
@@ -2302,9 +2309,11 @@ die Walddichte entscheidet (siehe „Walddichte, Eingänge vor dem Bau, Übersch
 #### Was nicht mehr entscheidet
 
 Bedarf (verbraucht oder verplant und nicht herstellbar), Mangel und Überschuss der Prognose, Expansion für Waren im
-Zustand „normal“, Sammler nach Vorkommen, die Sackgassen-Analyse, die Stufen der Grundwirtschaft
-(`rttr:SetAIBasicEconomy`), die Höchstzahl je Typ für expandierende Aufträge (`rttr:SetAIBuildingLimit`) und der
-Startvorrat ohne Überschuss (`rttr:SetAIStartStockNoSurplus`). Die Prognose bleibt für die Gesamtverteilung und den
+Zustand „normal“, Sammler nach Vorkommen, die Sackgassen-Analyse, die Stufen der Grundwirtschaft und die Höchstzahl je
+Typ für expandierende Aufträge. Die Lua-Listen der beiden letzten (`rttr:SetAIBasicEconomy`,
+`rttr:SetAIBuildingLimit`) hatten keine Wirkung mehr und sind seit 2026-12-22 entfernt. Der Startvorrat ohne Überschuss
+(`rttr:SetAIStartStockNoSurplus`) wirkt weiter: Was vom Startvorrat noch übrig ist, macht eine dieser Waren im Bericht
+und bei der Wahl der Eingänge nicht zum Überschuss (`EconomyPlanner::FinishStatus`). Die Prognose bleibt für die Gesamtverteilung und den
 Bericht.
 
 ### KI plant nach Warenwerten (Stand 2026-12-22)
@@ -2669,7 +2678,7 @@ Antworten im Dokument „S2 Modding – Offene Fragen zu den Lua-Notizen“ (Cla
 - **Startvorrat der KI nach Tags (B1):** Jeder Eintrag von `rttr:SetAIStartStockNoSurplus` ist eine Tag-Abfrage, jede
   passende Ware bekommt die Regel. Gerechnet wird wie bisher im Wirtschaftsplaner: Startvorrat übrig je Ware, für eine
   Warengruppe die Summe ihrer Waren (Antwort F-7). Daten: `{ "BasicBuildingMaterial", "Fish", "Bread", "Meat" }`.
-- **Gebäudegrenze der KI (B2):** `rttr:SetAIBuildingLimit{ base = 5, perArea = 1, areaSize = 331 }`, alle drei Pflicht.
+- **Gebäudegrenze der KI (B2, entfernt 2026-12-22):** `rttr:SetAIBuildingLimit{ base = 5, perArea = 1, areaSize = 331 }`, alle drei Pflicht.
   Grenze = base + perArea × ⌊Land ÷ areaSize⌋, ohne „mindestens 1 Gebiet“ (F-8). `perStartArea` gibt es nicht mehr.
 - **Aufräumen:** erledigte Notizen entfernt, jede Ware und jedes Kartenobjekt in einer Zeile, keine
   „PLATZHALTER“-Markierungen mehr (Projektregel; in `world.lua` bleibt der Originalwert als „Original: …“ stehen,

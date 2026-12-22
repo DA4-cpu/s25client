@@ -92,19 +92,22 @@ TagQuery parseTagQuery(const kaguya::LuaRef& value, const std::string& context)
     return result;
 }
 
-std::vector<CostDesc> parseBuildingCost(const kaguya::LuaRef& value, const std::string& context)
+namespace {
+/// Liest Kosteneinträge (Baukosten, Warenkosten einer Technologie): { Boards = 2 } oder { { tags = ..., amount = 2 } }
+std::vector<CostDesc> parseCostEntries(const kaguya::LuaRef& value, const unsigned maxAmount,
+                                       const std::string& context)
 {
     if(value.type() != kaguya::LuaRef::TYPE_TABLE)
         throw GameDataError(context
                             + ": expected a table like { Boards = 2 } or { { tags = \"Bretter\", amount = 2 } }");
     const auto table = value.get<kaguya::LuaTable>();
     std::vector<CostDesc> result;
-    const auto readAmount = [&context](const kaguya::LuaRef& amountValue) {
+    const auto readAmount = [&context, maxAmount](const kaguya::LuaRef& amountValue) {
         if(amountValue.type() != kaguya::LuaRef::TYPE_NUMBER)
             throw GameDataError(context + ": the amount must be a number");
         const int amount = amountValue.get<int>();
-        if(amount <= 0 || amount > static_cast<int>(MAX_TOTAL_COST))
-            throw GameDataError(context + ": the amount must be in [1, " + std::to_string(MAX_TOTAL_COST) + "]");
+        if(amount <= 0 || amount > static_cast<int>(maxAmount))
+            throw GameDataError(context + ": the amount must be in [1, " + std::to_string(maxAmount) + "]");
         return static_cast<unsigned>(amount);
     };
     std::vector<std::string> keys;
@@ -147,6 +150,18 @@ std::vector<CostDesc> parseBuildingCost(const kaguya::LuaRef& value, const std::
         entryData.checkUnused();
         result.push_back(std::move(desc));
     }
+    return result;
+}
+} // namespace
+
+std::vector<CostDesc> parseTechnologyCost(const kaguya::LuaRef& value, const std::string& context)
+{
+    return parseCostEntries(value, MAX_TECHNOLOGY_COST, context);
+}
+
+std::vector<CostDesc> parseBuildingCost(const kaguya::LuaRef& value, const std::string& context)
+{
+    std::vector<CostDesc> result = parseCostEntries(value, MAX_TOTAL_COST, context);
     if(result.empty())
         throw GameDataError(context + ": no construction material given");
     if(result.size() > MAX_COST_ENTRIES)

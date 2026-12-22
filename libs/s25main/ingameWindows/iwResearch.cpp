@@ -86,6 +86,12 @@ bool hasMissingKnowledge(const civ::KnowledgePoints& missing)
     return false;
 }
 
+/// Name eines Kosteneintrags: der Name der Ware, wenn nur eine passt, sonst der Tag ("Stones": jede Ware mit dem Tag)
+std::string getCostName(const civ::TechCost& cost)
+{
+    return cost.wares.size() == 1u ? _(WARE_NAMES[cost.wares.front()]) : cost.GetName();
+}
+
 /// Ware costs (with paid amounts if progress is given) or empty if there are none
 std::string getWareCostText(const civ::Technology& tech, const civ::PlayerResearch::Progress* progress)
 {
@@ -95,10 +101,10 @@ std::string getWareCostText(const civ::Technology& tech, const civ::PlayerResear
         if(!result.empty())
             result += ", ";
         if(progress)
-            result += helpers::format("%1%/%2% %3%", progress->paid.at(i), tech.cost[i].amount,
-                                      _(WARE_NAMES[tech.cost[i].good]));
+            result +=
+              helpers::format("%1%/%2% %3%", progress->paid.at(i), tech.cost[i].amount, getCostName(tech.cost[i]));
         else
-            result += helpers::format("%1% %2%", tech.cost[i].amount, _(WARE_NAMES[tech.cost[i].good]));
+            result += helpers::format("%1% %2%", tech.cost[i].amount, getCostName(tech.cost[i]));
     }
     return result;
 }
