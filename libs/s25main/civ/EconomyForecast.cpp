@@ -703,6 +703,15 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         for(const GoodType good : entry.wares)
             ++numTaking[good];
     }
+    // Die Rekrutierung nimmt je Eintrag eine seiner Waren (rttr:SetRecruitment, z. B. jede Waffe). Sie fragt nichts an,
+    // ihr Verbrauch ist gemessen. Die Waren eines Eintrags sind trotzdem eine Gruppe: Zusammen sind sie knapp oder
+    // Überschuss. Beispiel: Werden je Minute 2 Eisenschwerter verbraucht und nur noch 5 liegen da, ist auch das
+    // Bronzeschwert knapp, obwohl bisher keins verbraucht wurde
+    for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
+    {
+        if(wares.size() > 1u && !helpers::contains(entrySets_, wares))
+            entrySets_.push_back(wares);
+    }
     // Share out a list of entries among the wares (`left`: what each ware has), returns per ware what it got
     const auto shareOut = [&numTaking](const std::vector<const Entry*>& list, helpers::EnumArray<Amount, GoodType> left,
                                        const auto& give, const auto& lack) {

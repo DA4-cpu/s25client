@@ -1700,7 +1700,7 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Obsidian", "Wood", "adhesive" },
-    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow", "ObsidianKnife"}, -- eigentlich ObsidianSword auch für Rekrutierung nutzbar sein, aber das funktioniert noch nicht. 
+    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow", "ObsidianKnife"},
     outputRatio = 0.8,
     workTime = 600,
     knowledge = { IWP = 2 },
@@ -1857,7 +1857,7 @@ rttr:AddWorkshop{
     look = "Armory",
     worker = { title = "Armorer", look = "Armorer" },
     inputs = { "BronzeIngot", "Coal"},
-    outputs = { "BronzeSword", "BronzeShield" }, --  BronzeSword und BronzeShield kann noch nicht Verwendet werden. 
+    outputs = { "BronzeSword", "BronzeShield" },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Hammer" } },
     workTime = 1000,

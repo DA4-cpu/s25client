@@ -559,21 +559,22 @@ void AIPlayerJH::AddBuildJobAroundEveryMilBld(BuildingType bt)
 
 void AIPlayerJH::SetGatheringForUpgradeWarehouse(nobBaseWarehouse* upgradewarehouse)
 {
+    // Alle Waren, mit denen Soldaten rekrutiert werden (rttr:SetRecruitment, sonst Bier, Schwert, Schild)
+    std::vector<GoodType> recruitWares;
+    for(const std::vector<GoodType>& wares : civ::getActiveContent().GetRecruitmentWares())
+        recruitWares.insert(recruitWares.end(), wares.begin(), wares.end());
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
     {
         // deactivate gathering for all warehouses that are NOT the one next to the upgradebuilding
         const MapPoint whPos = wh->GetPos();
         if(upgradewarehouse->GetPos() != whPos)
         {
-            if(wh->IsInventorySetting(GoodType::Beer, EInventorySetting::Collect)) // collecting beer? -> stop it
-                aii.SetInventorySetting(whPos, GoodType::Beer, InventorySetting());
-
-            if(wh->IsInventorySetting(GoodType::Sword, EInventorySetting::Collect)) // collecting swords? -> stop it
-                aii.SetInventorySetting(whPos, GoodType::Sword, InventorySetting());
-
-            if(wh->IsInventorySetting(GoodType::ShieldRomans,
-                                      EInventorySetting::Collect)) // collecting shields? -> stop it
-                aii.SetInventorySetting(whPos, GoodType::ShieldRomans, InventorySetting());
+            // collecting the wares to recruit soldiers? -> stop it
+            for(const GoodType good : recruitWares)
+            {
+                if(wh->IsInventorySetting(good, EInventorySetting::Collect))
+                    aii.SetInventorySetting(whPos, good, InventorySetting());
+            }
 
             if(wh->IsInventorySetting(Job::Private, EInventorySetting::Collect)) // collecting privates? -> stop it
                 aii.SetInventorySetting(whPos, Job::Private, InventorySetting());
@@ -582,16 +583,12 @@ void AIPlayerJH::SetGatheringForUpgradeWarehouse(nobBaseWarehouse* upgradewareho
                 aii.SetInventorySetting(whPos, Job::Helper, InventorySetting());
         } else // activate gathering in the closest warehouse
         {
-            if(!wh->IsInventorySetting(GoodType::Beer, EInventorySetting::Collect)) // not collecting beer? -> start it
-                aii.SetInventorySetting(whPos, GoodType::Beer, EInventorySetting::Collect);
-
-            if(!wh->IsInventorySetting(GoodType::Sword,
-                                       EInventorySetting::Collect)) // not collecting swords? -> start it
-                aii.SetInventorySetting(whPos, GoodType::Sword, EInventorySetting::Collect);
-
-            if(!wh->IsInventorySetting(GoodType::ShieldRomans,
-                                       EInventorySetting::Collect)) // not collecting shields? -> start it
-                aii.SetInventorySetting(whPos, GoodType::ShieldRomans, EInventorySetting::Collect);
+            // not collecting the wares to recruit soldiers? -> start it
+            for(const GoodType good : recruitWares)
+            {
+                if(!wh->IsInventorySetting(good, EInventorySetting::Collect))
+                    aii.SetInventorySetting(whPos, good, EInventorySetting::Collect);
+            }
 
             if(!wh->IsInventorySetting(Job::Private, EInventorySetting::Collect)
                && ggs.GetMaxMilitaryRank()

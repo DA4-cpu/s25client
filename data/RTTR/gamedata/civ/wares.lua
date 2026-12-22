@@ -82,7 +82,7 @@ rttr:SetWare{ Shovel = { name = "IronShovel", kind = { "Shovel" } } }
 rttr:SetWare{ Crucible = { name = "IronCrucible", kind = { "Crucible" } } }
 rttr:SetWare{ Scythe = { name = "IronScythe", kind = { "Scythe" } } }
 rttr:SetWare{ Cleaver = { name = "IronCleaver", kind = { "Cleaver" } } }
-rttr:SetWare{ Sword = { name = "IronSword", kind = { "Sword" } } }
+rttr:SetWare{ Sword = { name = "IronSword", kind = { "Sword", "Weapon" } } }
 rttr:SetWare{ Shield = { name = "IronShield", kind = { "Shield" } } }
 rttr:SetWare{ Armor = { name = "LeatherArmor", kind = { "Armor" } } }
 
@@ -114,9 +114,9 @@ rttr:AddWare{ name = "Limestone", title = "Limestone", look = "Stones", transpor
 
 rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "IronOre", transport = "IronOre" } -- hier sollte man auch eine Farbe hinschreiben können, sodass die Waren und Icons eingefärbt werden. 
 
-rttr:AddWare{name = "CopperSword", title = "Copper Sword", kind = "Sword", look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "CopperSword", title = "Copper Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "CopperShield", title = "Copper Shield", kind = "Shield", look = "Shield", transport = "Shield"}
-rttr:AddWare{name = "CopperSpear", title = "Copper Spear", kind = "Spear", look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "CopperSpear", title = "Copper Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "CopperArmor", title = "Copper Armor", kind = "Armor", look = "Armor", transport = "Armor"} -- Armour soll später eine andere Funktionsweise haben und die Stats der Einheit beeifnlussen, aber das sollen sowieso alle Ausrüstungen für Einheiten
 
 rttr:AddWare{ name = "CopperAxe", title = "Copper Axe", kind = "Axe", look = "Axe", transport = "Axe" }
@@ -132,9 +132,9 @@ rttr:AddWare{name = "CopperKnife", title = "Copper Knife", kind = "Knife", look 
 
 rttr:AddWare{name = "BronzeIngot", title = "Bronze Ingot", look = "Iron", transport = "Iron"}
 
-rttr:AddWare{name = "BronzeSword", title = "Bronze Sword", kind = "Sword", look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "BronzeSword", title = "Bronze Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "BronzeShield", title = "Bronze Shield", kind = "Shield", look = "Shield", transport = "Shield"}
-rttr:AddWare{name = "BronzeSpear", title = "Bronze Spear", kind = "Spear", look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "BronzeSpear", title = "Bronze Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "BronzeArmor", title = "Bronze Armor", kind = "Armor", look = "Armor", transport = "Armor"} -- Armor soll später eine andere Funktionsweise haben und die Stats der Einheit beeifnlussen, aber das sollen sowieso alle Ausrüstungen für Einheiten
 
 rttr:AddWare{ name = "BronzeAxe", title = "Bronze Axe", kind = "Axe", look = "Axe", transport = "Axe" }
@@ -151,8 +151,8 @@ rttr:AddWare{name = "BronzeKnife", title = "Bronze Knife", kind = "Knife", look 
 
 rttr:AddWare{name = "Obsidian", title = "Obsidian", look = "Coal", transport = "Coal"}
 
-rttr:AddWare{name = "ObsidianSword", title = "Obsidian Sword", look = "Sword", transport = "Sword"}
-rttr:AddWare{name = "ObsidianSpear", title = "Obsidian Spear", look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "ObsidianSword", title = "Obsidian Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "ObsidianSpear", title = "Obsidian Spear", kind = "Weapon", look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "ObsidianArrow", title = "Obsidian Arrow", look = "Bow", transport = "Bow"}
 
 rttr:AddWare{name = "ObsidianAxe", title = "Obsidian Axe", kind = "Axe", look = "Axe", transport = "Axe"}
@@ -267,3 +267,15 @@ rttr:AddWare{ name = "LindenSapling", title = "LindenSapling", kind = "Sapling",
 
 
 rttr:AddWare{ name = "Compost", title = "Compost", kind = "Fertilizer", properties = { "compostable"}, look = "Coal", transport = "Grain" }
+
+-------------------------------------------------------------------------------
+-- Rekrutierung: Womit ein Lagerhaus aus einem Gehilfen einen Soldaten macht.
+-- rttr:SetRecruitment{ ... }
+--   Jeder Eintrag ist eine Tag-Abfrage (ein Text = ein Tag, eine Liste = alle diese Tags). Ein Soldat braucht von jedem
+--   Eintrag 1 Ware, die dazu passt. Liegen mehrere passende Waren im Lager, nimmt er die, von der dort am meisten liegt.
+--   Beispiel: 5 IronSword und 8 BronzeSword im Lager: Der nächste Soldat nimmt ein BronzeSword.
+--   Eine Ware darf nur zu einem Eintrag passen. Alle Soldaten sind gleich stark, egal womit sie rekrutiert wurden.
+--   Weapon haben alle Schwerter und Speere, Shield alle Schilde.
+-- Ohne diese Zeile gilt das Original: 1 Schwert, 1 Schild, 1 Bier.
+-------------------------------------------------------------------------------
+rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }

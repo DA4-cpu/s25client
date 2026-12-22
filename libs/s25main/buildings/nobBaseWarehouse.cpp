@@ -518,8 +518,10 @@ void nobBaseWarehouse::HandleRecrutingEvent()
     // Wird evtl gerundet, dann fair nach Zufall ;) ).
 
     unsigned max_recruits = inventory[Job::Helper];
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
-        max_recruits = std::min(inventory[good], max_recruits);
+    // Je Eintrag der Rekrutierung zählen alle seine Waren zusammen (Bronze- und Eisenschwerter)
+    const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
+    for(const std::vector<GoodType>& wares : recruitWares)
+        max_recruits = std::min(CountWares(wares), max_recruits);
 
     GamePlayer& owner = world->GetPlayer(player);
     const unsigned recruiting_ratio = owner.GetMilitarySetting(0);
@@ -539,10 +541,18 @@ void nobBaseWarehouse::HandleRecrutingEvent()
     owner.DecreaseInventoryJob(Job::Helper, real_recruits);
     owner.CountHelpersUsed(real_recruits);
 
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
+    // Jeder Soldat nimmt je Eintrag die Ware, von der hier am meisten liegt (F-16), bei gleicher Zahl die erste
+    for(const std::vector<GoodType>& wares : recruitWares)
     {
-        inventory.Remove(good, real_recruits);
-        owner.DecreaseInventoryWare(good, real_recruits, WareUse::Soldiers);
+        for(unsigned i = 0; i < real_recruits; ++i)
+        {
+            const GoodType good =
+              *std::max_element(wares.begin(), wares.end(), [this](const GoodType lhs, const GoodType rhs) {
+                  return inventory[lhs] < inventory[rhs];
+              });
+            inventory.Remove(good, 1);
+            owner.DecreaseInventoryWare(good, 1, WareUse::Soldiers);
+        }
     }
 
     // Evtl. versuchen nächsten zu rekrutieren
@@ -1170,12 +1180,17 @@ bool nobBaseWarehouse::CanRecruitSoldiers()
     const unsigned needed_helpers = std::max(1, 100 - 10 * world->GetPlayer(player).GetMilitarySetting(0));
     if(inventory[Job::Helper] < needed_helpers)
         return false;
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
-    {
-        if(!inventory[good])
-            return false;
-    }
-    return true;
+    const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
+    return std::all_of(recruitWares.begin(), recruitWares.end(),
+                       [this](const std::vector<GoodType>& wares) { return CountWares(wares) > 0; });
+}
+
+unsigned nobBaseWarehouse::CountWares(const std::vector<GoodType>& wares) const
+{
+    unsigned result = 0;
+    for(const GoodType good : wares)
+        result += inventory[good];
+    return result;
 }
 
 void nobBaseWarehouse::TryRecruiting()

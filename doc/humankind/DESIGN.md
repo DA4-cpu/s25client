@@ -3632,6 +3632,30 @@ können? Das passt nicht zum Spiel.“
     Schlosserei (je Produkt gerechnet wären es 2).
     Nicht für den Holzfäller: Er wählt sein Holz nicht (L1, „Korrekturen der Planung", 05.12.).
 
+### Rekrutierung mit eigenen Waffen (T37, Stand 2026-12-22)
+
+Entscheidungen des Nutzers: F-16, F-17 (Schreibweise und Regeln) und F-130 vom 22.12. („Ja, auch für die KI“).
+
+`wares.lua`: `rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }`. Jeder Eintrag ist eine Tag-Abfrage. Ein Lagerhaus macht aus
+1 Gehilfen und von jedem Eintrag 1 passenden Ware einen Soldaten.
+
+- Den Tag `Weapon` haben alle Schwerter und Speere (IronSword, CopperSword, BronzeSword, ObsidianSword, CopperSpear,
+  BronzeSpear, ObsidianSpear), den Tag `Shield` alle Schilde (IronShield, CopperShield, BronzeShield). Speere zählen als
+  Übergang bis zum neuen Militär (M3).
+- Verbraucht wird je Eintrag die Ware, von der in diesem Lagerhaus am meisten liegt. Beispiel: 5 IronSword und 8 BronzeSword:
+  Der nächste Soldat nimmt ein BronzeSword. Bei gleicher Zahl gilt die feste Reihenfolge der Waren (eingebaute zuerst).
+- Alle Soldaten sind gleich stark, egal womit sie rekrutiert wurden. Unterschiede kommen erst mit M3.
+- Eine Ware darf nur zu einem Eintrag passen, sonst Ladefehler. Ohne die Zeile gilt das Original (1 Schwert, 1 Schild, 1
+  Bier).
+- **Gesamtverteilung und Warenwerte:** Die Waren eines Eintrags sind eine Gruppe. Bronzeschwerter sind erst Überschuss, wenn
+  alle Waffen zusammen Überschuss sind. Damit laufen BronzeArmory und BronzeSmelter, und Kupfererz hat einen Abnehmer.
+- **KI:** Das Soldatenziel verlangt je Eintrag eine Menge, egal aus welchem Material. `PlanDemand` wählt den Erzeuger mit der
+  kürzesten Amortisationszeit (Armory, BronzeArmory, ObsidianWorkshop). Ist keiner erforscht, forscht die KI zum billigsten.
+  Beispiel: BronzeArmory braucht 8 Wissenspunkte nach dem BronzeAge, die Armory erst metallurgy und weaponsmithing.
+
+Code: `Content::GetRecruitmentWares`, `nobBaseWarehouse::HandleRecrutingEvent`, `EconomyForecast` (Gruppen),
+`EconomyPlanner::PlanGoals`. Tests: `CivRecruitmentSuite`.
+
 ### Warenwerte (Stand 2026-12-22)
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser

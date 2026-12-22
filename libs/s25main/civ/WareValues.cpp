@@ -442,8 +442,9 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
 
     // Soldat: 1 Gehilfe und die Waren der Rekrutierung
     soldier_.base = worker_.base;
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
-        soldier_.base += wares_[good].base;
+    // Je Eintrag die billigste Ware, die der Spieler bekommen kann (Schwert aus Bronze oder Eisen)
+    for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
+        soldier_.base += GetGroupBase(wares);
     int64_t soldiers = 0;
     for(const Job job : SOLDIER_JOBS)
         soldiers += snapshot.inWarehousesPeople[job];

@@ -504,6 +504,11 @@ public:
     /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
 
+    /// Waren der Rekrutierung (rttr:SetRecruitment, T37): Ein Soldat braucht von jedem Eintrag 1 seiner Waren. Ohne
+    /// Angabe 1 Schwert, 1 Schild und 1 Bier wie im Original (SOLDIER_RECRUIT_WARES). Eine Ware steht in höchstens einem
+    /// Eintrag. Schilde aller Völker sind die eine Ware ShieldRomans
+    const std::vector<std::vector<GoodType>>& GetRecruitmentWares() const { return recruitment_; }
+
     /// Names of the used custom slots in order. Used to check that a savegame fits the lua definitions
     std::vector<std::string> GetSignature() const;
     /// True if objects saved with the saved signature can be loaded with this content:
@@ -536,6 +541,8 @@ private:
                          bool singleProduct, const WorldDescription& desc, const std::string& context) const;
     /// Dünger aus rttr:SetFertilizer: Jede Plantage (plant mit object) bekommt einen Eingang dafür
     void applyFertilizer(const WorldDescription& desc);
+    /// Waren der Rekrutierung aus rttr:SetRecruitment
+    void applyRecruitment(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
@@ -572,6 +579,7 @@ private:
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
     unsigned fertilizedGrowthSpeed_ = 100;
+    std::vector<std::vector<GoodType>> recruitment_;
     std::vector<BuildingType> militaryBuildings_;
     unsigned militarySearchSquares_ = 3;
 

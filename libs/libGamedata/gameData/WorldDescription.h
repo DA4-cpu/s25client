@@ -48,6 +48,9 @@ struct WorldDescription
     unsigned flagWorkLimit = 8;
     /// New wares of the civilization mode in order of definition
     std::vector<WareDesc> wares;
+    /// Waren der Rekrutierung (rttr:SetRecruitment): Ein Soldat braucht von jedem Eintrag 1 Ware, die zu seiner
+    /// Tag-Abfrage passt. Leer: 1 Schwert, 1 Schild und 1 Bier wie im Original
+    std::vector<TagQuery> recruitment;
     /// Additional tags of built-in wares: Ware identifier -> tags
     std::map<std::string, BuiltinWareDesc> builtinWares;
     /// Objects on the map that workshops can collect (civilization mode) in order of definition

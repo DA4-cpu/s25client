@@ -11,7 +11,8 @@
 #include "gameData/NationConsts.h"
 #include <array>
 
-/// Wares a warehouse takes (one of each, together with a helper) to recruit a soldier
+/// Wares a warehouse takes (one of each, together with a helper) to recruit a soldier. Nur der Standard: Der
+/// Zivilisationsmodus kann andere festlegen (rttr:SetRecruitment), gültig ist immer civ::Content::GetRecruitmentWares
 constexpr std::array<GoodType, 3> SOLDIER_RECRUIT_WARES = {GoodType::Sword, GoodType::ShieldRomans, GoodType::Beer};
 
 /// Größe der Militärquadrate (in Knotenpunkten), in die die Welt eingeteilt wurde für Militärgebäude

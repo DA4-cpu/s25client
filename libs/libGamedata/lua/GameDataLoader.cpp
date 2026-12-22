@@ -58,6 +58,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
+        .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
         .addFunction("AddWare", &GameDataLoader::AddWare)
         .addFunction("SetWare", &GameDataLoader::SetWare)
         .addFunction("AddWorkshop", &GameDataLoader::AddWorkshop)
@@ -401,6 +402,18 @@ void GameDataLoader::SetFertilizer(const kaguya::LuaTable& data)
     if(worldDesc_.fertilizer)
         throw GameDataError("Fertilizer (rttr:SetFertilizer) is defined twice");
     worldDesc_.fertilizer = FertilizerDesc(data);
+}
+
+void GameDataLoader::SetRecruitment(const kaguya::LuaTable& data)
+{
+    const std::string context = "Wares to recruit a soldier (rttr:SetRecruitment)";
+    if(!worldDesc_.recruitment.empty())
+        throw GameDataError(context + " are defined twice");
+    // Jeder Eintrag ist eine Tag-Abfrage: "Weapon" oder { "Weapon", "Bronze" }
+    for(const kaguya::LuaRef& entry : data.values())
+        worldDesc_.recruitment.push_back(parseTagQuery(entry, context));
+    if(worldDesc_.recruitment.empty())
+        throw GameDataError(context + ": the list is empty");
 }
 
 void GameDataLoader::SetFlagWorkLimit(const unsigned numWares)

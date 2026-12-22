@@ -325,8 +325,11 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
         if(IsTool(good))
             hasUse_[good] = true;
     }
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
-        hasUse_[good] = true;
+    for(const std::vector<GoodType>& wares : civ::getActiveContent().GetRecruitmentWares())
+    {
+        for(const GoodType good : wares)
+            hasUse_[good] = true;
+    }
     for(const GoodType good : getMilitaryWares())
         hasUse_[good] = true;
     for(unsigned i = 0; i < techTree.size(); ++i)
@@ -505,8 +508,8 @@ void EconomyPlanner::RegisterGroups()
     {
         toolKindGroup_[tool] = toolKinds[tool].empty() ? NO_GROUP : GetGroupIdx(toolKinds[tool], true);
     }
-    for(const GoodType good : SOLDIER_RECRUIT_WARES)
-        GetGroupIdx({good}, true);
+    for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
+        GetGroupIdx(wares, true);
     for(const GoodType good : getMilitaryWares())
         GetGroupIdx({good}, true);
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
@@ -3787,27 +3790,50 @@ void EconomyPlanner::PlanGoals()
             // Ein Soldat braucht jede Ware der Rekrutierung. Liegt die Quelle einer Ware nur außerhalb des Gebiets
             // (kein Getreide, also kein Bier) und ist nichts davon im Lager, nützen die anderen nichts: Ihre Ketten
             // werden erst gebaut, wenn es einen Weg zu ihr gibt. Forschung für sie läuft weiter
-            GoodType missing = GoodType::Nothing;
-            for(const GoodType good : SOLDIER_RECRUIT_WARES)
+            // Je Eintrag der Rekrutierung (rttr:SetRecruitment) reicht eine seiner Waren (T37): Eine Waffe ist ein
+            // Schwert oder Speer aus Eisen, Bronze oder Obsidian
+            struct RecruitEntry
             {
-                const std::vector<WayCheck> ways = RankProducers(good, 0);
-                if(snapshot_.inWarehouses[good] == 0 && !producible_[good] && !ways.empty() && ways.front().blocked
-                   && ways.front().outside)
-                    missing = good;
+                const std::vector<GoodType>* wares;
+                unsigned stock = 0;
+                /// Ein Gebäude stellt eine der Waren her, oder es kann gebaut werden
+                bool made = false, buildable = false;
+                /// Die Quelle einer Ware liegt nur außerhalb des Gebiets
+                bool outside = false;
+            };
+            std::vector<RecruitEntry> entries;
+            const RecruitEntry* missing = nullptr;
+            for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
+            {
+                RecruitEntry entry{&wares};
+                for(const GoodType good : wares)
+                {
+                    entry.stock += snapshot_.inWarehouses[good];
+                    entry.made |= producible_[good];
+                    const std::vector<WayCheck> ways = RankProducers(good, 0);
+                    entry.buildable |= !ways.empty() && !ways.front().blocked;
+                    entry.outside |= !ways.empty() && ways.front().blocked && ways.front().outside;
+                }
+                entries.push_back(entry);
+            }
+            for(const RecruitEntry& entry : entries)
+            {
+                if(entry.stock == 0 && !entry.made && !entry.buildable && entry.outside)
+                    missing = &entry;
             }
             out << "Soldaten: " << perMinute << "/min";
-            for(const GoodType good : SOLDIER_RECRUIT_WARES)
+            for(const RecruitEntry& entry : entries)
             {
                 // Was im Lager liegt, deckt den Bedarf der nächsten Bilanzlänge zuerst
-                const double lacking = perMinute - static_cast<double>(snapshot_.inWarehouses[good]) / BALANCE_MINUTES;
-                const std::vector<WayCheck> ways = RankProducers(good, 0);
-                const bool buildable = !ways.empty() && !ways.front().blocked;
-                if(lacking <= 0 || (missing != GoodType::Nothing && good != missing && buildable))
+                const double lacking = perMinute - static_cast<double>(entry.stock) / BALANCE_MINUTES;
+                if(lacking <= 0 || (missing && &entry != missing && entry.buildable))
                     continue;
-                PlanDemand({good}, PLAN_SAFETY * lacking, PlanGoal::Soldiers, wareName(good) + " für Soldaten", 0);
+                PlanDemand(*entry.wares, PLAN_SAFETY * lacking, PlanGoal::Soldiers,
+                           shortWares(*entry.wares) + " für Soldaten", 0);
             }
-            if(missing != GoodType::Nothing)
-                out << ", zu " << wareName(missing) << " gibt es noch keinen Weg (Quelle nur außerhalb): die anderen "
+            if(missing)
+                out << ", zu " << shortWares(*missing->wares)
+                    << " gibt es noch keinen Weg (Quelle nur außerhalb): die anderen "
                     << "Waren der Rekrutierung warten";
         } else
             out << "Soldaten: kein Ziel";

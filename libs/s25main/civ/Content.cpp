@@ -302,6 +302,9 @@ Content::Content()
         if(!isCustomBuilding(bld))
             costs_[bld] = makeBuiltinCost(bld);
     }
+    // Rekrutierung wie im Original: von jeder Ware 1
+    for(const GoodType good : SOLDIER_RECRUIT_WARES)
+        recruitment_.push_back({good});
     initBuiltinBuildings();
     initBuiltinTrees();
     initMilitary();
@@ -619,6 +622,7 @@ Content::Content(const WorldDescription& desc) : Content()
 
     applyBuiltinBuildings(desc);
     applyFertilizer(desc);
+    applyRecruitment(desc);
     initMilitary();
 
     // Construction costs of built-in buildings: boards and stones unless set in lua. The tags "Boards" and "Stones"
@@ -1293,6 +1297,30 @@ void Content::applyFertilizer(const WorldDescription& desc)
     {
         if(building.hasLuaWork && building.luaWork.IsPlanter())
             addTo(building.workDesc);
+    }
+}
+
+void Content::applyRecruitment(const WorldDescription& desc)
+{
+    if(desc.recruitment.empty())
+        return;
+    const std::string context = "Wares to recruit a soldier (rttr:SetRecruitment)";
+    recruitment_.clear();
+    std::vector<GoodType> all;
+    for(const TagQuery& query : desc.recruitment)
+    {
+        std::vector<GoodType> wares = FindWares(query);
+        std::sort(wares.begin(), wares.end());
+        if(wares.empty())
+            throw GameDataError(context + ": " + joinTags(query) + " matches no ware");
+        for(const GoodType good : wares)
+        {
+            // Sonst wäre nicht eindeutig, für welchen Eintrag die Ware zählt
+            if(helpers::contains(all, good))
+                throw GameDataError(context + ": the ware '" + getIdentifierOf(good) + "' matches several entries");
+            all.push_back(good);
+        }
+        recruitment_.push_back(std::move(wares));
     }
 }
 

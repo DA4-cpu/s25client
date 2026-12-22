@@ -84,6 +84,8 @@ protected:
 private:
     /// Check if soldiers can be recruited
     bool CanRecruitSoldiers();
+    /// So viele von den Waren liegen hier zusammen
+    unsigned CountWares(const std::vector<GoodType>& wares) const;
     /// Derived classes may use ordered wares immediately, e.g. for sending via ship instead of by road
     /// Return true if so and take ownership of the ware
     virtual bool UseWareAtOnce(std::unique_ptr<Ware>& /*ware*/, noBaseBuilding& /*goal*/) { return false; }
