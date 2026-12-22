@@ -521,8 +521,10 @@ void nofBuildingWorker::ChooseRecipe(const civ::Products& products, const bool n
             made = ChooseKnowledgeProduct(product.media, product.mediaTypes);
             workplace->SetChosenProduct(made);
         }
-        // Bestellungen: so viele, wie der Schritt davon macht
-        civ::processOrders(*world, player, made, workplace->GetNumMadeInStep(recipe, product, made));
+        // Bestellungen: so viele, wie der Schritt davon macht. Eine Ware, die nur zurückkommt (der WoodenBucket des
+        // Wassers), erfüllt keine Bestellung
+        if(!civ::getBuildingProducts(*world, workplace->GetBuildingType()).IsReturned(recipe, made))
+            civ::processOrders(*world, player, made, workplace->GetNumMadeInStep(recipe, product, made));
     }
 }
 

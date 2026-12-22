@@ -88,12 +88,12 @@ constexpr BuildingType SHOP = BuildingType::Custom0;
 
 struct RecipeFixture : public WorldWithGCExecution1P
 {
-    /// Die erste Werkstatt ist SHOP mit den Feldern, dazu FeedMaker und PailMaker
-    void init(const std::string& fields)
+    /// Die erste Werkstatt ist SHOP mit den Feldern, dazu FeedMaker und PailMaker (und was in more steht)
+    void init(const std::string& fields, const std::string& more = "")
     {
         WorldDescription desc;
         BOOST_TEST_REQUIRE(loadLua(waresLua + shopLua("Shop", fields) + shopLua("FeedMaker", "outputs = { \"Feed\" }")
-                                     + shopLua("PailMaker", "outputs = { \"Pail\" }"),
+                                     + shopLua("PailMaker", "outputs = { \"Pail\" }") + more,
                                    desc));
         ggs.setSelection(AddonId::CIVILIZATION, 1);
         world.SetTechTree(std::make_unique<civ::TechTree>(desc));
@@ -503,6 +503,33 @@ BOOST_FIXTURE_TEST_CASE(GraphKnowsFixedAmounts, RecipeFixture)
     BOOST_TEST((recipes[0].byproducts == std::vector<GoodType>{PAIL, HIDE}));
     BOOST_TEST((recipes[0].byproductAmounts == std::vector<unsigned>{30, 100}));
     BOOST_TEST((recipes[0].byproductTechs == std::vector<int>{-1, 0}));
+}
+
+BOOST_FIXTURE_TEST_CASE(ReturnedWaresDoNotKeepItRunning, RecipeFixture)
+{
+    // F-131 (Nutzer, 2026-12-22): Milk wird mit einem Pail gemacht, der Shop gibt den Pail zurück. Er entsteht nicht
+    // neu, also hält er den Shop nicht am Laufen. Hide steckt in keinem Eingang: Sie hält ihn am Laufen
+    init("recipes = { { inputs = { \"Feed\", \"Milk\" }, outputs = { \"Cattle\", { \"Pail\", amount = 0.9 }, "
+         "{ \"Hide\", amount = 0.3 } } } }",
+         shopLua("MilkMaker", "inputs = { \"Pail\" }, outputs = { \"Milk\" }"));
+    const civ::BuildingProducts& products = civ::getBuildingProducts(world, SHOP);
+    BOOST_TEST(products.IsOnlyReturned(PAIL));
+    BOOST_TEST(products.IsReturned(0, PAIL));
+    BOOST_TEST(!products.IsOnlyReturned(HIDE));
+    BOOST_TEST(!products.IsOnlyReturned(CATTLE));
+    const nobUsual& shop = placeShop();
+    setPaused(CATTLE, true);
+    BOOST_TEST(!shop.IsPausedByDistribution());
+    setPaused(HIDE, true);
+    BOOST_TEST(!distribution().IsUnwanted(PAIL));
+    BOOST_TEST(shop.IsPausedByDistribution());
+    // Auch eine Bestellung an Pail lässt ihn nicht arbeiten, eine an Hide schon
+    BOOST_TEST(!civ::isRecipeWanted(world, shop, 0));
+    this->ChangeWareOrders(PAIL, 5);
+    BOOST_TEST(shop.IsPausedByDistribution());
+    this->ChangeWareOrders(HIDE, 1);
+    BOOST_TEST(!shop.IsPausedByDistribution());
+    BOOST_TEST(civ::isRecipeWanted(world, shop, 0));
 }
 
 BOOST_AUTO_TEST_CASE(ShippedRecipes)

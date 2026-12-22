@@ -1315,7 +1315,8 @@ std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodTy
         if(!managed_[recipe.building])
             continue;
         // A product is only a way once its technology is researched (technology in outputs)
-        if(!ProducesWare(recipe, good))
+        // Eine Ware, die nur zurückkommt, stellt das Gebäude nicht her (F-131)
+        if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good))
             continue;
         result.push_back(CheckWay(idx, good, depth));
     }
@@ -1803,7 +1804,8 @@ void EconomyPlanner::UpdateProducible()
         {
             for(const GoodType good : *wares)
             {
-                if(!ProducesWare(recipe, good))
+                // Eine Ware, die nur zurückkommt (der WoodenBucket des Wassers), stellt es nicht her (F-131)
+                if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good))
                     continue;
                 // Mehrere Gruppen: Das Gebäude arbeitet vielleicht nur mit einer davon. Herstellbar ist eine Ware, die
                 // es in der Bilanzlänge hergestellt hat oder für deren Gruppe jeder Eingang im Lager liegt
@@ -3212,10 +3214,10 @@ void EconomyPlanner::UpdateToolMaterials()
     decisions_.push_back(text);
 }
 
-void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const double perMinute, const PlanGoal goal,
+void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const double demanded, const PlanGoal goal,
                                 const std::string& why, const unsigned depth, const GoodType root)
 {
-    if(perMinute <= 1e-6 || depth > 10)
+    if(demanded <= 1e-6 || depth > 10)
         return;
     std::vector<GoodType> wares = waresIn;
     helpers::erase(wares, GoodType::Nothing);
@@ -3223,6 +3225,21 @@ void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const doub
         return;
     // Ein Kreis: eine der Waren wird weiter oben in dieser Kette schon geplant
     if(std::any_of(wares.begin(), wares.end(), [this](const GoodType good) { return helpers::contains(planning_, good); }))
+        return;
+    // Was die Abnehmer weiter oben in der Kette zurückgeben, muss niemand neu herstellen (F-131). Beispiel: Die Kitchen
+    // braucht 1 Water je Schritt, der Well dafür 1 WoodenBucket, und die Kitchen gibt 0,9 zurück: Die WoodWorkshop muss
+    // nur 0,1 Eimer je Schritt herstellen
+    double perMinute = demanded;
+    for(const GoodType good : wares)
+    {
+        const auto it = returning_.find(good);
+        if(it == returning_.end())
+            continue;
+        const double part = std::min(perMinute, it->second);
+        perMinute -= part;
+        it->second -= part;
+    }
+    if(perMinute <= 1e-6)
         return;
     const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
     const double value = GetDemandValue(wares);
@@ -3485,6 +3502,11 @@ void EconomyPlanner::AddToPlan(const PlanOption& option, const std::vector<GoodT
         line.forMaterial.push_back(root);
     // Die Eingänge: so viel, wie diese Schritte verbrauchen. Einen Eingang, den das Gebäude selbst herstellt (Saatgut
     // der Plantagen), bringt es selbst mit; was ein Umwandler aus dem Bedarf selbst nimmt, ist schon eingeplant
+    for(const GoodType good : recipe.returned)
+    {
+        if(ProducesWare(recipe, good))
+            returning_[good] += steps * GetPiecesPerStep(recipe, good);
+    }
     planning_.push_back(option.good);
     for(const RecipeInput& input : recipe.inputs)
     {
@@ -3655,6 +3677,7 @@ void EconomyPlanner::PlanGoals()
     goalNotes_.clear();
     planBlocked_.clear();
     planning_.clear();
+    returning_.clear();
     researchNeeds_.clear();
     outsideSources_.clear();
     lastMissingKnowledge_ = missingKnowledge_;
@@ -4772,7 +4795,7 @@ std::string EconomyPlanner::CheckInputs(const Order& order) const
         for(const unsigned idx : graph.GetProducers(good))
         {
             const BuildingType bld = graph.GetRecipes()[idx].building;
-            if(!ProducesWare(graph.GetRecipes()[idx], good))
+            if(!ProducesWare(graph.GetRecipes()[idx], good) || helpers::contains(graph.GetRecipes()[idx].returned, good))
                 continue;
             if(snapshot_.buildings[bld].numSites > 0 || aijh_.GetConstruction().GetNumPendingSites(bld) > 0)
                 return true;

@@ -1110,6 +1110,9 @@ private:
     std::vector<std::string> goalNotes_;
     std::map<GoodType, std::string> planBlocked_;
     std::vector<GoodType> planning_;
+    /// Waren je Minute, die geplante Abnehmer zurückgeben (Recipe::returned, z. B. die Eimer des Wassers) und die noch
+    /// keinen Bedarf gedeckt haben
+    std::map<GoodType, double> returning_;
     /// Fehlende Wissenspunkte der gewünschten Forschung je Art (Zehntel), für das Wissensziel und die Ausdehnung
     civ::KnowledgePoints missingKnowledge_{};
     /// Entscheidungen seit dem letzten Bericht (Platzieren, Entfernen)

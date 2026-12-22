@@ -110,6 +110,13 @@ struct Recipe
     /// der Spieldaten (ohne Werkzeuge)
     std::vector<unsigned> byproductAmounts;
     std::vector<int> byproductTechs;
+    /// Die Nebenprodukte mit fester Menge je Arbeitsschritt (amount in Lua)
+    std::vector<GoodType> fixedByproducts;
+    /// Davon die, die nur zurückkommen (F-131, Nutzer 2026-12-22): Sie stecken schon in einem Eingang der Gruppe, der
+    /// aus ihnen gemacht wird. Beispiel Kitchen: Water wird im Well mit einem WoodenBucket gemacht, der Eimer kommt zu
+    /// 0,9 je Schritt zurück. Es entsteht kein neuer: Sie halten das Gebäude nicht am Laufen, und für die KI ist es kein
+    /// Erzeuger davon. CowSkin beim Schlachthof kommt nicht zurück: Keine Kuh wird aus einem CowSkin gemacht
+    std::vector<GoodType> returned;
     Source source;
     /// Radius around the building in which its worker takes the source (trees, stone piles, fish, ore, map objects of
     /// lua). 0: the source cannot be counted around the building (animals, land, water, plants) or there is none
@@ -178,6 +185,8 @@ private:
     /// Trägt die Werte ein, die für alle Rezepte eines Gebäudes gleich sind, und räumt leere Einträge auf
     void FinishRecipe(const GameWorldBase& world, Recipe& recipe, unsigned cycleGFs) const;
     void AddRenewers(const GameWorldBase& world);
+    /// Bestimmt Recipe::returned aller Rezepte (braucht alle Erzeuger)
+    void FindReturnedProducts();
 
     std::vector<Recipe> recipes_, buildingRecipes_;
     helpers::EnumArray<std::vector<unsigned>, BuildingType> recipesOf_;

@@ -49,7 +49,16 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
             add(recipe.outputs[i], recipe.outputTechs[i]);
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
             add(recipe.byproducts[i], recipe.byproductTechs[i]);
+        entry.returned.resize(std::max<std::size_t>(entry.returned.size(), recipe.group + 1u));
+        entry.returned[recipe.group] = recipe.returned;
     }
+    for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
+        products[recipe.building].onlyReturned = recipe.returned;
+}
+
+bool BuildingProducts::IsReturned(const unsigned group, const GoodType good) const
+{
+    return group < returned.size() && helpers::contains(returned[group], good);
 }
 
 bool BuildingProducts::IsUnlocked(const GamePlayer& player, const unsigned idx) const
@@ -114,7 +123,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
         const BuildingProducts& entry = data.products[bld];
         for(unsigned i = 0; i < entry.products.size(); ++i)
         {
-            if(entry.IsUnlocked(player, i))
+            if(entry.IsUnlocked(player, i) && !entry.IsOnlyReturned(entry.products[i]))
                 made[entry.products[i]] = true;
         }
     }
@@ -294,11 +303,13 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         return false;
     const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
     const WareDistribution& distribution = owner.GetWareDistribution();
-    // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21)
+    // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
+    // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen
+    // neuen her (F-131, Nutzer 2026-12-22)
     for(unsigned i = 0; i < products.products.size(); ++i)
     {
         const GoodType good = products.products[i];
-        if(products.IsUnlocked(owner, i)
+        if(products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
            && (!isInDistribution(good) || !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0))
             return false;
     }

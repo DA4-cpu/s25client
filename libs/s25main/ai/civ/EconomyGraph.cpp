@@ -127,6 +127,8 @@ namespace {
                 recipe.byproducts.push_back(good);
                 recipe.byproductAmounts.push_back(std::max(1u, perMain / static_cast<unsigned>(wares.size())));
                 recipe.byproductTechs.push_back(product.technology);
+                if(product.fixedAmount > 0)
+                    recipe.fixedByproducts.push_back(good);
             }
         }
     }
@@ -334,6 +336,39 @@ EconomyGraph::EconomyGraph(const GameWorldBase& world)
     AddBuiltinRecipes(world);
     AddCustomRecipes(world);
     AddRenewers(world);
+    FindReturnedProducts();
+}
+
+void EconomyGraph::FindReturnedProducts()
+{
+    // Eine Ware, die als Eingang eines Erzeugers von `input` verbraucht wird, steckt in `input`
+    const auto isMadeWith = [this](const GoodType input, const GoodType good) {
+        return helpers::contains_if(producers_[input], [&](const unsigned idx) {
+            return helpers::contains(recipes_[idx].outputs, input) && helpers::contains(recipes_[idx].inputWares, good);
+        });
+    };
+    for(Recipe& recipe : recipes_)
+    {
+        for(const GoodType good : recipe.fixedByproducts)
+        {
+            if(helpers::contains_if(recipe.inputWares, [&](const GoodType input) { return isMadeWith(input, good); }))
+                recipe.returned.push_back(good);
+        }
+    }
+    // Das Rezept des ganzen Gebäudes: Die Ware kommt in jeder Gruppe, die sie bringt, nur zurück
+    for(Recipe& recipe : buildingRecipes_)
+    {
+        recipe.returned.clear();
+        for(const GoodType good : recipe.byproducts)
+        {
+            const std::vector<unsigned>& groups = recipesOf_[recipe.building];
+            if(std::all_of(groups.begin(), groups.end(), [&](const unsigned idx) {
+                   return !helpers::contains(recipes_[idx].byproducts, good)
+                          || helpers::contains(recipes_[idx].returned, good);
+               }))
+                recipe.returned.push_back(good);
+        }
+    }
 }
 
 void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)

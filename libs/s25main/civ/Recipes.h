@@ -24,7 +24,8 @@ class WareDistribution;
 bool isProductUnlocked(const GamePlayer& player, int technology);
 
 /// Ein erforschtes Produkt der Gruppe ist gewollt (kein Überschuss, nicht vom Spieler angehalten), bestellt oder kein
-/// Teil der Gesamtverteilung (Wissensmedien). Gruppen mit einem Eingang „nur Überschuss“ (surplusOnly): immer
+/// Teil der Gesamtverteilung (Wissensmedien). Gruppen mit einem Eingang „nur Überschuss“ (surplusOnly): immer. Waren,
+/// die nur zurückkommen (BuildingProducts::IsReturned, z. B. der WoodenBucket des Wassers), zählen nicht
 bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
 
 /// Wert einer Ware für die Wahl der Gruppe: der Warenwert (Grundwert mal Knappheit). Hat der Spieler im Fenster

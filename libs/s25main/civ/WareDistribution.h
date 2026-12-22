@@ -7,6 +7,7 @@
 #include "civ/EconomyForecast.h"
 #include "civ/WareValues.h"
 #include "helpers/EnumArray.h"
+#include "helpers/containerUtils.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include <cstdint>
@@ -142,6 +143,15 @@ struct BuildingProducts
 {
     std::vector<GoodType> products;
     std::vector<int> techs;
+    /// Je Gruppe des Gebäudes die Produkte, die nur zurückkommen (civai::Recipe::returned, z. B. der WoodenBucket des
+    /// Wassers in der Kitchen)
+    std::vector<std::vector<GoodType>> returned;
+    /// Die Ware kommt in der Gruppe nur zurück
+    bool IsReturned(unsigned group, GoodType good) const;
+    /// Die Ware kommt in jeder Gruppe, die sie bringt, nur zurück. Sie hält das Gebäude nicht am Laufen (F-131, Nutzer
+    /// 2026-12-22)
+    bool IsOnlyReturned(GoodType good) const { return helpers::contains(onlyReturned, good); }
+    std::vector<GoodType> onlyReturned;
     /// Hat der Spieler die Technologie des Produkts mit diesem Index (oder braucht es keine)?
     bool IsUnlocked(const GamePlayer& player, unsigned idx) const;
 };
@@ -167,7 +177,9 @@ void updateDistribution(GameWorld& world, unsigned playerId);
 /// Wake the buildings of the player making the ware (an order was placed)
 void wakeBuildingsFor(GameWorld& world, unsigned playerId, GoodType good);
 /// Is the building stopped by the distribution? All its products are not wanted and none is ordered. Produkte, deren
-/// Technologie fehlt, zählen nicht; fehlt sie für alle, steht das Gebäude auch
+/// Technologie fehlt, zählen nicht; fehlt sie für alle, steht das Gebäude auch. Waren, die nur zurückkommen
+/// (BuildingProducts::IsOnlyReturned), zählen auch nicht: Die Kitchen steht, sobald Meal Überschuss ist, auch wenn
+/// WoodenBucket gebraucht wird
 bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building);
 /// A building with one product started a work step: as many orders of its product are processed as the step makes
 /// of it (nobUsual::GetNumMadeInStep, 0 if the step only saves for it). Gebäude mit Gruppen (recipes) nicht: Dort

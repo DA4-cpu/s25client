@@ -44,8 +44,9 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, const 
     }
     const GamePlayer& owner = getOwner(world, building);
     const WareDistribution& distribution = owner.GetWareDistribution();
+    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
     return helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
-        return isProductUnlocked(owner, product.technology)
+        return isProductUnlocked(owner, product.technology) && !all.IsReturned(recipe, product.ware)
                && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
                       return !isInDistribution(good) || !distribution.IsUnwanted(good)
                              || distribution.GetOrders(good) > 0;
@@ -114,6 +115,7 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
     }
     const GamePlayer& owner = getOwner(world, building);
     const WareDistribution& distribution = owner.GetWareDistribution();
+    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
     std::optional<unsigned> best;
     bool bestOrdered = false;
     Worth bestWorth = 0;
@@ -126,7 +128,8 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
         const ProductionRecipe* desc = getRecipe(building, r);
         const bool ordered =
           desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
-              return isProductUnlocked(owner, product.technology) && distribution.GetOrders(product.ware) > 0;
+              return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
+                     && distribution.GetOrders(product.ware) > 0;
           });
         const Worth worth = calcRecipeWorth(world, building, r);
         if(!best || (ordered && !bestOrdered) || (ordered == bestOrdered && worth > bestWorth))

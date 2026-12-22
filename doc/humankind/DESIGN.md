@@ -313,7 +313,16 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    (mit CowSkin), dann eine mit `Animal`; die zweite nimmt alle Tiere außer Kühen. Waren für eine Gruppe, deren Produkte
    gerade alle Überschuss sind, bestellt das Gebäude nicht.
 6. **Anhalten:** Das Gebäude hält erst an, wenn alle erforschten Produkte aller Gruppen Überschuss sind (Nutzer,
-   2026-11-21: Jedes noch gebrauchte Produkt hält es am Laufen).
+   2026-11-21: Jedes noch gebrauchte Produkt hält es am Laufen). **Ausnahme: Waren, die nur zurückkommen** (F-131, Nutzer
+   2026-12-22). Das ist ein Produkt mit fester Menge (`amount`), das schon in einem Eingang der Gruppe steckt. Beispiel
+   Kitchen: Der Well macht Water mit einem WoodenBucket, die Kitchen gibt ihn zu 0,9 zurück. Es entsteht kein neuer Eimer.
+   Ist Meal Überschuss, hält die Kitchen an, auch wenn Eimer gebraucht werden, und eine Bestellung an Eimern erfüllt sie
+   nicht. CowSkin bei der Slaughterhouse kommt nicht zurück (keine Kuh wird aus einem CowSkin gemacht) und hält das
+   Gebäude weiter am Laufen. Das Spiel erkennt solche Waren aus den Spieldaten (`EconomyGraph::FindReturnedProducts`,
+   `BuildingProducts::IsOnlyReturned`), in Lua ist nichts einzustellen. Betroffen sind Kitchen, Bakery, PigFarm, Brewery,
+   Vineyard und PapyrusPress. Die KI rechnet solche Waren nicht als hergestellt, zieht sie aber vom Bedarf ab: Braucht die
+   Kitchen 1 Water je Schritt, muss die WoodWorkshop nur 0,1 Eimer je Schritt neu herstellen (`returning_`). Test:
+   `ReturnedWaresDoNotKeepItRunning`.
 7. **Wo es geht:** jede Werkstatt und jedes eingebaute Produktionsgebäude. Sammler, Plantagen, Farm, Woodcutter, Hunter
    und Skinner haben genau eine Gruppe. Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
    Produkte. `tree = "Birch"` (nur Woodcutter): Das Produkt entsteht nur, wenn er einen Baum dieser Art gefällt hat.

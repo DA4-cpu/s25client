@@ -318,6 +318,18 @@ rttr:AddTechnology{
 }
 
 rttr:AddTechnology{
+    name = "wooden_press",
+    title = "Wooden Press",
+    description = "A heavy beam presses strips of papyrus into sheets. The WoodWorkshop makes wooden presses.",
+    era = 1,
+    requires = { "PapyrusFarm" },
+    knowledge = { IWP = 6 },
+    time = 60,
+    -- Schaltet das Produkt WoodenPress der WoodWorkshop frei (workshops.lua, outputs, technology)
+    aiPriority = 40,
+}
+
+rttr:AddTechnology{
     name = "currency",
     title = "Münzprägung",
     description = "Gold wird abgebaut und zu Münzen geprägt. Münzen spornen Soldaten zur Ausbildung an.",
@@ -410,6 +422,18 @@ rttr:AddTechnology{
     time = 120,
     unlocks = { buildings = { "Watchtower" } },
     aiPriority = 91,
+}
+
+rttr:AddTechnology{
+    name = "iron_plough",
+    title = "Iron Plough",
+    description = "An iron ploughshare turns heavy soil. The Metalworks makes iron ploughs for the farms.",
+    era = 2,
+    requires = { "agriculture", "toolmaking" },
+    knowledge = { LWP = 12+4 },
+    time = 60,
+    -- Schaltet das Produkt IronPlough der Metalworks frei (workshops.lua, outputs, technology)
+    aiPriority = 60,
 }
 
 rttr:AddTechnology{

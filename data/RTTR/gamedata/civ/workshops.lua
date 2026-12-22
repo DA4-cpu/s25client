@@ -244,7 +244,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Kommazahlen; trifft der Eintrag mehrere Waren, gilt es für jede). Ein Produkt kostet so viele für dieses Produkt angesparte Arbeitsschritte (siehe
               outputRatio), z.B. outputs = { "CopperSpear", { "CopperSword", steps = 1.5 } }: ein Speer kostet 1
               Schritt, ein Schwert 1.5.
-              Erst nach einer Technologie: { "IronPlough", technology = "ploughing" }. Die Werkstatt stellt das Produkt
+              Erst nach einer Technologie: { "IronPlough", technology = "iron_plough" }. Die Werkstatt stellt das Produkt
               erst her, wenn der Spieler die Technologie erforscht hat (Bezeichner aus techtree.lua). Das
               Forschungsfenster zeigt es bei der Technologie an.
               Soll ein Arbeitsschritt mehrere Produkte zugleich machen (Fleisch und Knochen), gehört das in recipes.
@@ -284,7 +284,10 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               verbraucht. Es kommen nur Gruppen infrage, deren Eingänge im Gebäude liegen und von deren Produkten
               mindestens eins gebraucht wird (kein Überschuss). Eine Gruppe mit einem bestellten Produkt geht vor. Für
               Gruppen, deren Produkte alle Überschuss sind, bestellt das Gebäude keine Waren.
-              Das Gebäude hält erst an, wenn alle Produkte aller Gruppen Überschuss sind.
+              Das Gebäude hält erst an, wenn alle Produkte aller Gruppen Überschuss sind. Eine Ware, die nur
+              zurückkommt, zählt dabei nicht: ein Produkt mit amount, das schon in einem Eingang der Gruppe steckt.
+              Beispiel Küche: Der Brunnen macht das Wasser mit einem Eimer, die Küche gibt ihn zurück. Gibt es genug
+              Mahlzeiten, hält sie an, auch wenn Eimer gebraucht werden. Das Spiel erkennt solche Waren selbst.
               Sammler und Plantagen haben genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
               die Eingänge, das Ernten bringt die Produkte.
               Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
@@ -976,7 +979,7 @@ rttr:SetBuilding{
     inputs = { "Iron", "Boards" },
     storage = 6,
     outputs = { "IronTongs", "IronHammer", "IronAxe", "IronSaw", "IronPickAxe", "IronShovel", "IronCrucible",
-         "IronScythe", "IronCleaver", "IronKnife", "IronPlough" }, -- IronPlough erst nach einer Technologie: { "IronPlough", technology = "Bezeichner aus techtree.lua" }
+         "IronScythe", "IronCleaver", "IronKnife", { "IronPlough", technology = "iron_plough" } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Tongs", "Mold" } },
     workTime = 850,
@@ -1682,7 +1685,7 @@ rttr:AddWorkshop{
     look = "Sawmill",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Wood", {tags = "fastener", amount = 0.5} }, 
-    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3}, {"WoodenWheelbarrows", steps = 2} }, -- WoodenPress erst nach einer Technologie: { "WoodenPress", steps = 3, technology = "Bezeichner aus techtree.lua" }
+    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3, technology = "wooden_press"}, {"WoodenWheelbarrows", steps = 2} },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
     workTime = 700,
