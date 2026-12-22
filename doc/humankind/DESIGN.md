@@ -2178,6 +2178,10 @@ PlantationUsesWaterOnlyWhenPlanting`, `CivPlantsAndOresSuite/FiguresWalkThroughM
 Der Nutzer hat Claude am 2026-12-15 freie Hand gegeben: „Vergiss meine Regeln und überlege dir selbst, warum die KI
 scheitert und wie man sie besser machen kann.“ Ziel: Nach 2 Stunden produziert die KI durchgängig Soldaten.
 
+**Teilweise ersetzt am 2026-12-22** durch „KI plant nach Warenwerten“ (nächster Abschnitt): die Mengen der Ziele
+Baumaterial, Soldaten und Werkzeuge, die Wahl des Erzeugers, die Wahl der Gebäude für Wissen und das Anhalten von Gebäuden.
+Grundsatz, Weitergabe der Eingänge, Aufträge, Rücklage, Militär und Log gelten weiter.
+
 #### Warum die KI vorher scheiterte
 
 1. **Sie baute ohne Abnehmer und ohne Zulieferer.** Expandierende Aufträge entstanden für jede Ware im Zustand
@@ -2206,39 +2210,17 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 
 | Ziel | Menge je Minute | Beispiel |
 |---|---|---|
-| Baumaterial | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
-| Werkzeuge | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
-| Soldaten | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
+| Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
+| Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
+| Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
-| Wissen | nur für die Technologie, die die Zielwirtschaft braucht: ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
-
-Das Soldatenziel gilt ab Spielbeginn. Es baut aber nichts, solange Brauerei und Waffenschmiede nicht erforscht sind: Es
-lenkt nur die Forschung dorthin. Gebaut wird die Kette erst, wenn ihr Erzeuger erforscht ist.
+| Wissen (Wahl der Gebäude ersetzt 2026-12-22) | nur für die Technologie, die die Zielwirtschaft braucht: ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 
 #### Von der Ware zum Gebäude (PlanDemand)
 
-Für jede Menge einer Ware (oder einer Gruppe, von der jede Ware reicht) wählt die KI einen Erzeuger
-(`ChoosePlanWay`). Reihenfolge der Regeln, die erste entscheidet:
-
-1. baubar (erforscht, Quelle im Gebiet, jedes Baumaterial vorhanden oder herstellbar, siehe unten),
-2. es kann noch eins dazukommen (freies Vorkommen),
-3. kein neues Gebäude des Wegs braucht Baumaterial, das jetzt fehlt (weniger im Lager als nötig und kein Gebäude
-   stellt es her), auch nicht die Erzeuger seiner Eingänge. Beispiel: Ohne Rope gehen Fasern von der ReedFarm vor
-   Fasern von der SheepFarm, denn die SheepFarm braucht Wasser, und der Brunnen kostet Rope,
-4. die Ware ist sein Produkt (kein Nebenprodukt: der Holzfäller bringt LindenBast nur von Linden),
-5. die Ware ist kein Baumaterial, wenn sie für etwas anderes gebraucht wird (Reed ist Faser und Dachmaterial; die
-   Baustellen nähmen es den Spinnereien weg),
-6. die kürzeste Kette bis zu den Rohstoffen (`GetPlanChainSize`: das Gebäude und je Eingang die kürzeste Kette eines
-   Erzeugers; hängt nicht vom Lager ab),
-7. die meisten vorhandenen Gebäude dieses Typs,
-8. die geringsten Baukosten.
-
-**Zahl der Gebäude:** Menge ÷ Leistung je Gebäude. Die Leistung ist gemessen (alle Waren der Gruppe, die die Gebäude
-des Typs in den letzten 10 Minuten hergestellt haben, je arbeitendem Gebäude; mindestens 2 arbeiten seit mindestens 5
-Minuten), begrenzt auf die Hälfte bis das Dreifache des Werts aus den Spieldaten. Sonst nach den Spieldaten:
-Arbeitsschritte je Minute × Ausbeute je Schritt × Wirkungsgrad (Sammler und Plantagen 0,5, weil ihre Wege in den
-Spieldaten fehlen; Werkstätten 0,8). Gebäude mit mehreren Produkten (Waffenschmiede) rechnen immer nach den
-Spieldaten, weil sie ihre Zeit auf die Produkte aufteilen.
+Welcher Erzeuger kommt und wie viele: siehe „KI plant nach Warenwerten“ (seit 2026-12-22; vorher entschied die kürzeste
+Kette). Ein Weg muss baubar sein (erforscht, Quelle im Gebiet, jedes Baumaterial vorhanden oder herstellbar, siehe unten),
+und die Ware muss sein Produkt sein, kein Nebenprodukt (der Holzfäller bringt LindenBast nur von Linden).
 
 **Eingänge:** Was diese Menge an Eingängen verbraucht (Schritte × Menge je Schritt), wird als neuer Bedarf
 weitergegeben, eine Stufe tiefer. Ein Eingang, den das Gebäude selbst herstellt (Saatgut der Plantagen), entfällt.
@@ -2287,19 +2269,6 @@ Grain (KangarooGrassFarm 1) und Water (Well 1,6) → Wooden Bucket für die Brun
   (c) in diesem Schritt kein anderer Auftrag dafür früh platziert wurde. Die Baustelle fragt das Material an und
   bekommt es wie ein Gebäude seinen Eingang. So wartet höchstens eine Baustelle je Ware. Das Log schreibt dann
   „ohne Rope (wird hergestellt, die Baustelle fragt es an)“.
-- **Werkzeugmacher anhalten:** Ein Werkzeugmacher (mindestens ein Produkt ist ein Werkzeug, keines ist Baumaterial),
-  der fehlendes Baumaterial als Eingang nimmt, wird angehalten, solange ein Auftrag oder eine Baustelle darauf wartet
-  (bei der Baustelle: nichts davon im Lager) und keines seiner Werkzeuge fehlt (Werkzeug-Ziel). Danach läuft er wieder.
-  Log: „ANGEHALTEN WoodWorkshop bei (366,138): nimmt Baumaterial, auf das Aufträge warten (Rope/…)“ und „WIEDER AN …“.
-
-#### Überzählige Gebäude anhalten
-
-Stehen mehr fertige Gebäude eines Typs, als die Zielwirtschaft braucht (Ist > Soll), und liegen seine Produkte
-zusammen reichlich im Lager (mindestens 2 × 16 = 32; der Holzfäller bringt je Baumart eine andere Holzart, darum
-zählen alle zusammen), werden die überzähligen angehalten, die neuesten zuerst. Sie behalten ihre Wissenspunkte (es zählt, dass sie besetzt sind), bringen aber keine Waren mehr auf
-die Straßen. Beispiel (Seed 3, Spieler 0, Minute 110): 18 Holzfäller, Soll 7, Hunderte Stämme im Lager: 11 werden
-angehalten. Sinkt das Lager unter 32 oder steigt das Soll, laufen sie wieder. Log: „ANGEHALTEN Woodcutter bei (x,y):
-mehr als die Zielwirtschaft braucht, genug im Lager“.
 
 #### Förster
 
@@ -2337,6 +2306,141 @@ Zustand „normal“, Sammler nach Vorkommen, die Sackgassen-Analyse, die Stufen
 (`rttr:SetAIBasicEconomy`), die Höchstzahl je Typ für expandierende Aufträge (`rttr:SetAIBuildingLimit`) und der
 Startvorrat ohne Überschuss (`rttr:SetAIStartStockNoSurplus`). Die Prognose bleibt für die Gesamtverteilung und den
 Bericht.
+
+### KI plant nach Warenwerten (Stand 2026-12-22)
+
+Entscheidungen des Nutzers vom 17. und 22.12.2026 (F-114 bis F-121). Grundlage: „Jede Ware hat einen eigenen Wert. Die
+Werte ergeben sich aus der Gesamtverteilung.“ Und: „Im Idealfall sollte kein Gebäude jemals manuell angehalten werden.“
+Ziele, Zielwirtschaft, Auftragsliste, Bauplatzsuche, Militär und Log der Zielplanung bleiben. Neu ist, **welcher**
+Erzeuger kommt und **wie viele**: Darüber entscheiden Kosten und Nutzen in Warenwerten (Abschnitt „Warenwerte“ unter
+„Gesamtverteilung“). Code: `ai/civ/EconomyPlanner.*`, Test-Suite `EconomyPlannerSuite`.
+
+#### Ziele aus der Lage
+
+- **Baumaterial:** (Baustellen und Aufträge brauchen − Lager) ÷ 10 Minuten. Das Lager zählt voll
+  (`MATERIAL_STOCK_SHARE` = 1). Dazu kommt das Größere aus Ausdehnung (das billigste Militärgebäude alle 3 Minuten) und,
+  nur wenn Material fehlt, dem laufenden Verbrauch der Baustellen (höchstens so viel, wie hergestellt wird). Beispiel: 6
+  je Minute werden hergestellt und verbaut, 24 fehlen noch: gebraucht werden 6 + 24 ÷ 10 = 8,4 je Minute.
+- **Soldaten** (F-114): kein Ziel von Beginn an. Es gilt, wenn (Soldaten im Lager − 16 Reserve) ÷ Verbrauch je Minute
+  höchstens `SOLDIER_LEAD_MINUTES` = 60 Minuten ergibt, und endet erst bei mehr als 90 Minuten (kein Hin und Her). Der
+  Verbrauch ist gemessen, mindestens was die Ausdehnung braucht. Beispiel: Barracks mit 2 Soldaten alle 3 Minuten = 0,67
+  je Minute, das Ziel gilt ab 16 + 60 × 0,67 = 56 Soldaten im Lager. Menge: das Größte aus 0,5 je Minute, Land ÷ 6000 und
+  Verbrauch. Waffen und Bier im Lager decken den Bedarf der ersten 10 Minuten.
+- **Eine Ware der Rekrutierung ohne Weg:** Liegt ihre Quelle nur außerhalb des Gebiets und ist nichts davon im Lager
+  (kein Getreide, also kein Bier), warten die Ketten der anderen Waren. Waffen ohne Bier ergeben keinen Soldaten. Die
+  Forschung läuft weiter, und die Ausdehnung zieht zur Quelle.
+- **Werkzeuge:** Ein Ziel sind nur Werkzeuge, ohne die etwas stillsteht. Werkzeuge, die ein Gebäude schneller machen, sind
+  eine Möglichkeit der Deckung (unten).
+
+#### Von der Ware zum Gebäude (`PlanDemand`)
+
+1. **Freie Leistung zuerst.** Vorhandene, pausierte und geplante Gebäude mit freier Leistung decken den Bedarf ohne
+   Kosten, so weit auch ihre Eingänge frei sind (`GetSuppliedAmount`). Ein neues Gebäude eines Typs kommt erst, wenn die
+   vorhandenen ausgelastet sind. Beispiel: 6 Holzfäller, davon 4 pausiert: Steigt der Bedarf, arbeiten zuerst diese 4.
+2. **Danach die kürzeste Amortisationszeit**, Runde für Runde, bis der Bedarf gedeckt ist. Zur Wahl stehen:
+   - vorhandene Gebäude, denen nur Zulieferer fehlen (Kosten: nur die Zulieferer),
+   - Werkzeuge für leere Werkzeugplätze vorhandener Gebäude,
+   - neue Erzeuger,
+   - Umwandler. Das sind Gebäude, deren Eingang und Produkt zum selben Bedarf gehören. Beispiel Sägewerk: 1 Stamm → 2
+     Bretter, beide sind Baumaterial, also 1 Baumaterial mehr je Arbeitsschritt. Ein Umwandler deckt höchstens so viel,
+     wie er Eingang aus demselben Bedarf bekommt.
+
+**Amortisationszeit = Fixkosten ÷ (Nettowert je Stück × Menge je Minute)**, in Minuten. Es gibt keine feste
+Abschreibungszeit (F-115).
+
+- **Fixkosten** (`GetFixedCost`): Baukosten, Bauplatz und Arbeiter in Warenwerten, dazu Fläche, die das Gebäude allein
+  nutzt (Felder einer Plantage; Wald und Anteil am Förster bei einem dauerhaften Holzfäller; nichts davon bei einem
+  Holzfäller in freiem Wald, er wird danach abgerissen), und die Zulieferer, die für diese Menge fehlen. Bringt das Gebäude
+  Wissenspunkte, die der gewünschten Forschung fehlen, sinken die Kosten um ihren Preis.
+- **Nettowert:** Wert des Produkts − Wert der Eingänge − Verschleiß der Werkzeuge.
+- **Gemessene Leistung** (`PlanOutputPerBuilding`): hergestellte Waren ÷ (Soll-Arbeitszeit − Warten auf Eingänge), ab 10
+  gemessenen Arbeitsminuten, begrenzt auf das 0,5- bis 3-fache der Spieldaten. Pausierte Gebäude drücken den Wert nicht.
+- Log: `Amortisation 15.5 min gegen Quarry 22.8 min, Sawmill 28.5 min`.
+
+#### Werkzeuge und ihr Material
+
+- **Mehrausstoß** eines Werkzeugs (`GetToolGain`): (1 + Tempo) × (1 + Ausbeute) − 1. Bronzeaxt: Tempo 25 %, Ausbeute 25 %
+  → 56 %. Bei Arbeitern, die zu ihrer Quelle gehen (Holzfäller, Sammler), zählt das Tempo halb: Der Weg wird nicht kürzer.
+- **Material** (`UpdateToolMaterials`, jede Minute): Die KI ordnet den Regler „Werkzeuge“ nach Wert des Werkzeugs ÷
+  zusätzliche Waren über seine Haltbarkeit, das kleinste zuerst. Ohne Eisenkette ist die Eisenaxt teuer, dann kommt Kupfer
+  oder Bronze zuerst. Liegen viele Eisenäxte im Lager, sinkt ihr Wert, und sie kommen zuerst. Log: `WERKZEUGE Vorrang …`.
+- Die Werft (Shipyard) ist jetzt der Erzeuger der Ware Boat (Werkzeug der Fishery). Die KI darf sie dafür überall bauen.
+  Schiffe baut sie nur an einem Hafenplatz.
+
+#### Forschung und Wissen
+
+- **Forschung nach Wert:** Ein gesperrtes Gebäude wird erforscht, wenn es sich mit seiner Forschung in weniger als 80 % der
+  Zeit der besten baubaren Möglichkeit bezahlt macht (`PlanResearchByValue`).
+- **Wissenspunkte** (F-117, `ChooseKnowledgeBuilding`): 1. Gebäude, die die Zielwirtschaft ohnehin baut, zählen zuerst.
+  2. Dann das erste Gebäude jedes Typs, das die Kette der gewünschten Forschung später braucht. 3. Erst dann Gebäude nur
+  für Wissen, höchstens 3 auf einmal. In jeder Stufe das mit den geringsten Fixkosten je Punkt. Immer muss es arbeiten
+  können: Eingänge vorhanden, eigenes Vorkommen, gültiger Bauplatz. Holzfäller kommen nie nur für Wissen.
+- **Kein Baumaterial für Wissen, das die Ausdehnung braucht** (`GetMaterialForKnowledge`): Solange die eigene Herstellung
+  weniger liefert, als die Ausdehnung verbraucht, lebt die KI vom Vorrat. Dann bleibt vor jedem Gebäude nur für Wissen im
+  Lager: was Baustellen und andere Aufträge brauchen, die Ausdehnung der nächsten 10 Minuten (Barracks: 20 Baumaterial) und
+  drei Gebäude für eine Baumaterial-Kette ohne Holz (Lehmgrube, Faserfarm, AdobeProducer, `MATERIAL_CHAIN_BUILDINGS`).
+  Grund: Eine KI ohne Bäume im Gebiet verbaute 84 ihrer 136 Baumaterialien für 14 Gebäude nur für Wissen und stand danach
+  für immer still (Seed 9). Mit der Regel baut sie nach 7 Minuten Lehmgrube, Faserfarm und AdobeProducer und wächst.
+- **Keine Forschung für einen Umwandler ohne Eingang:** Ohne Bäume im Gebiet und ohne Holzfäller deckt ein Sägewerk kein
+  Baumaterial, seine Forschung wird dann nicht vorgemerkt.
+- **Jäger:** Jedes Tier zählt geteilt durch die Jäger, die es erreichen. Ein Jäger braucht 9 (`ANIMALS_PER_HUNTER`).
+
+#### Förster
+
+Rodende und dauerhafte Holzfäller wie bisher (nächster Abschnitt). Die Zahl der Förster folgt aus den Raten: Die Förster
+einer Gruppe dauerhafter Holzfäller müssen zusammen 90 % der Bäume pflanzen, die die Holzfäller fällen
+(`FORESTER_COVERAGE`). Ein Förster versorgt die Holzfäller in 8 Feldern; was einer nicht braucht, bekommt der nächste
+(`ShareRenewers`). Beispiel nach den Spieldaten: Holzfäller 0,53 Bäume je Minute, Förster 0,78: 2 Förster für 3 Holzfäller.
+
+#### Kein manuelles Anhalten
+
+Die KI hält kein Gebäude mehr selbst an. `StopExcessBuildings`, `StopForesters` und `GuardConstructionMaterial` sind
+entfernt. Pausiert die Gesamtverteilung ein Gebäude (Überschuss), ist es freie Leistung für den nächsten Bedarf. Ein
+Förster mit vollem Gebiet findet keinen Platz und pflanzt nichts. Der Bericht nennt je Typ, wie viele Gebäude pausiert sind.
+
+#### Fehler, die dabei behoben wurden
+
+- **Gebäude standen für immer mit „Fahne voll“ still** (auch beim Menschen): Ein Arbeiter mit 8 oder mehr Waren wartete auf
+  eine ganz leere Fahne, das Spiel lässt aber einen Platz frei (`rttr:SetFlagWorkLimit`, hier 7). Beispiel: Eine Farm mit
+  Sense erntet manchmal 3 Wheat, 3 Thatch und 3 WheatSeed = 9 Waren. Jetzt legt er so viele ab, wie erlaubt sind, und den
+  Rest danach (`nofBuildingWorker::GetNumWaresToPutNow`).
+- **Das Spiel fror ein**, wenn der KI jedes Baumaterial fehlte: Die Prüfung der Wege wuchs ohne Grenze. Jetzt höchstens
+  3000 Prüfungen je Planungsschritt (`MAX_WAY_CHECKS`).
+- Der Verbrauch je Minute war in der ersten Spielminute viel zu hoch (geteilt durch wenige Sekunden).
+
+#### Tests und Ergebnisse
+
+Neue Tests: `CivWareValuesSuite` (7 Fälle), dazu in `EconomyPlannerSuite` Soldatenziel nach Lage, kein manuelles Anhalten,
+vorhandene Gebäude vor neuen, Umwandler statt weiterer Sammler, Anteil an Tieren je Jäger, Mehrausstoß der Bronzeaxt,
+Förster einer Gruppe, Baumaterial für die Ausdehnung vor Wissen, und `MoreWaresThanMayLieAtTheFlag` (volle Fahne). In den
+Integrationstests bleiben die 28 Fehlschläge von vorher; `MapTestSuite/HQPlacement` schlägt zusätzlich fehl, allein
+gestartet aber auch mit dem alten Stand.
+
+Testpartien (Karte 512 × 512, 4 KI, 3 Stunden, Seeds 3 und 5, Summe über 8 KI; je Stand eine Partie, die Streuung zwischen
+zwei Partien ist groß):
+
+| | vorher (`469ef08`) | jetzt |
+|---|---|---|
+| Gebäude manuell angehalten (Zahl der Befehle) | 5660 | 0 |
+| Gebäude am Ende | 982 | 540 |
+| davon pausiert oder angehalten | 439 (45 %) | 164 (30 %) |
+| Holzfäller | 111 | 80 |
+| Förster | 76 | 67 |
+| Militärstärke | 916 | 841 |
+| KI, die Soldaten herstellen | 5 von 8 | 6 von 8 |
+
+Seed 9 fror vorher in Minute 12 ein. Jetzt läuft die Partie 3 Stunden, alle 4 KI wachsen und stellen Soldaten her.
+
+#### Offen
+
+- **Kein Bauplatz an der Grenze:** Einzelne KI finden irgendwann keinen Platz mehr für ein Militärgebäude und wachsen
+  nicht weiter, obwohl Hunderte Baumaterial im Lager liegen (Seed 3, Spieler 1, ab Minute 95; gab es auch vorher).
+- **Sägewerke kommen selten:** Sie brauchen einen mittleren Bauplatz. Der ist in den Warenwerten oft so teuer, dass
+  Holzfäller in freiem Wald sich schneller bezahlt machen (Beispiel Seed 9: 15 gegen 28 Minuten).
+- **Lange Amortisationszeiten:** Der Bedarf wird immer gedeckt, auch wenn sich das Gebäude erst nach Hunderten Minuten
+  bezahlt macht. Eine Grenze wäre eine feste Abschreibungszeit; der Nutzer entscheidet.
+- **Sammler an sehr kleinen Vorkommen** (1 Einheit genügt, wenn kein anderer Sammler sie erreicht, Regel vom 18.11.) werden
+  nach wenigen Minuten wieder abgerissen und bringen oft weniger ein, als sie kosten.
 
 ### Walddichte, Eingänge vor dem Bau, Überschuss verwerten (Stand 2026-12-16)
 
@@ -2378,20 +2482,15 @@ beiden letzten nicht mehr dauerhaft und nach dem Fällen ihres Walds abgerissen.
 #### Förster
 
 - **Wann:** Nur ein dauerhafter Holzfäller bekommt einen Förster, und erst, wenn in seiner Reichweite weniger als 12 Bäume
-  stehen und noch kein Förster in 8 Feldern steht (fertig, Baustelle, bestellt oder als Auftrag). Ein Förster-Auftrag
+  stehen und die Förster in 8 Feldern (fertig, Baustelle, bestellt oder als Auftrag) zu wenig für seine Gruppe pflanzen
+  (Raten, seit 2026-12-22; vorher: kein Förster in 8 Feldern). Ein Förster-Auftrag
   entfällt, solange er nicht platziert ist, wenn um seinen Holzfäller wieder mindestens 12 Bäume stehen. Höchstens 2
   Förster-Aufträge warten gleichzeitig; ohne Platz neuer Versuch nach 5 Minuten, kein Militärgebäude dafür (wie bisher).
 - **Wo:** in der Reichweite seines Holzfällers, der Platz mit der besten Pflanzfläche (alte Regel
   `AIPlayerJH::FindForesterPosition`), nicht in der Reichweite eines Köhlers, und **nur, wo in der Reichweite des
-  Försters weniger als `FORESTER_RESUME_TREES` = 20 Bäume stehen** (in einen dichten Wald pflanzt er nichts Nützliches).
-- **Anhalten** (`StopForesters`, alle 400 GF): Ein Förster wird angehalten, wenn
-  - in seiner Reichweite mindestens `FORESTER_STOP_TREES` = 28 Bäume stehen (er bleibt angehalten, bis es weniger als
-    20 sind), oder
-  - kein dauerhafter, laufender Holzfäller (fertig oder Baustelle) in 8 Feldern steht: Er pflanzte Wald, den keiner
-    fällt. Ein Holzfäller, den die KI als überzählig angehalten hat, zählt nicht.
-
-  Log: `ANGEHALTEN Forester bei (x,y): Wald dicht genug (29 Bäume in Reichweite)` bzw. `…: kein laufender dauerhafter
-  Holzfäller in der Nähe`, und `WIEDER AN Forester bei (x,y)`.
+  Försters weniger als `FORESTER_MAX_TREES` = 20 Bäume stehen** (in einen dichten Wald pflanzt er nichts Nützliches).
+- **Anhalten:** entfernt am 2026-12-22 (Nutzer: kein manuelles Anhalten). Die Zahl der Förster folgt aus den Raten (siehe
+  „KI plant nach Warenwerten“).
 
 Warum vorher so viel Wald entstand: Seit dem 2026-12-15 bekam jeder Holzfäller sofort einen Förster, auch mitten im Wald.
 Förster pflanzen ohne Ende, und überzählige Holzfäller wurden angehalten, ihre Förster nicht.
@@ -3349,15 +3448,20 @@ können? Das passt nicht zum Spiel.“
      Forschung will 1 Eisenaxt, 6 Plätze „Axe“ sind leer, Vorrat 2 Äxte geplant: Einzeln stehen alle drei Äxte bei 0,
      die Gruppe bei −5. Alle drei bekommen −5, also sehen Schlosserei, Kupferwerk und Obsidianwerkstatt die Axt als
      knappstes Produkt; sobald eine davon eine Axt herstellt, steigt die Gruppenzahl für alle drei.
-4. **Überschuss:** Warenzahl > max(8, 10 × Verbrauch pro Minute in der Bilanzlänge), in beiden Modi (Entscheidung
+4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), in beiden Modi (Entscheidung
    des Nutzers, 2026-11-21: Im Prognose-Modus hielte ein Gebäude sonst wegen seiner eigenen Herstellung an, z. B. Holz
-   Lager 3 + Herstellung 13 = Prognose 16 > 8). Die Werte kommen weiter aus der Zahl des eingestellten Modus. Für die
-   Warenzahl gilt dieselbe Gruppenregel wie in Regel 3. Der Startvorrat zählt mit (anders als im Bauplaner,
+   Lager 3 + Herstellung 13 = Prognose 16 > 8). Die Werte kommen weiter aus der Zahl des eingestellten Modus. Für
+   Gruppen gilt (Nutzer, 2026-12-22, F-121): Jede Gruppe, die ein Abnehmer genau so anfragt, hat ihre eigene Schwelle aus
+   dem Verbrauch aller ihrer Waren. Eine Ware ist nur Überschuss, wenn sie selbst **und** jede dieser Gruppen über ihrer
+   Schwelle liegen. Beispiel: Die Minen essen 5 Nahrung je Minute, fast nur Brot. 17 Fische und 2 Brote liegen im Lager:
+   Fisch liegt über seiner Schwelle 16, die Nahrung mit 19 weit unter ihrer Schwelle 50. Fisch ist kein Überschuss, die
+   Fischer arbeiten weiter (vorher pausierten sie). Der Startvorrat zählt mit (anders als im Bauplaner,
    Entscheidung des Nutzers). Der Verbrauch der Schwelle ist der gemessene, nicht der der Prognose (Nutzer,
    2026-11-22): Angehaltene Gebäude laufen wieder an, wenn die Warenzahl auf die Schwelle fällt oder der gemessene
    Verbrauch die Schwelle hebt.
-5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers als Produkt herstellt (nicht nur als
-   Nebenprodukt), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
+5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers als Produkt oder als Nebenprodukt mit
+   erforschter Technologie herstellt (Nebenprodukte seit 2026-12-22, F-121: Saatgut, Setzlinge und Knochen galten vorher
+   als „kein Gebäude“), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
    Zahl − niedrigste Zahl): Der größte Mangel bekommt den höchsten Wert, die höchste Zahl 0. Alle gleich: alle den
    höchsten Wert. Angezeigt wird 0–1000. Manuelle Werte bleiben, wie der Spieler sie stellt; die Spanne ergibt sich aus
    den Zahlen aller Waren der Wertung.
@@ -3381,7 +3485,9 @@ können? Das passt nicht zum Spiel.“
 9. **Fenster** (statt des Werkzeugfensters, Knopf „Werkzeuge“ im Hauptmenü): eine Zeile je Ware unter Überschriften
    (Werkzeugart, sonst Warenart aus Lua, sonst „Sonstige“), 12 Zeilen je Seite. Je Zeile: Name mit Zahl, Regler 0–1000
    (verschieben = manuell), A/M für den Wert, Bestellungen mit +/−, Anhalten (A: automatisch, „läuft“, „angehalten“).
-   Oben: Werte aus Prognose oder Warenzahlen.
+   Oben: Werte aus Prognose oder Warenzahlen. Seit 2026-12-22: Spalte „Worth“ mit dem Warenwert und der Abschnitt „Land
+   and people“ (Bauplätze je Größe, Arbeiter, Soldat, jeweils mit der freien Zahl). Alle Texte dieses Fensters sind
+   englisch.
 10. **Waffenschmiede:** gehört dazu; das Addon „halbe Kosten für Militärausrüstung“ wirkt im Zivilisationsmodus nicht
     (es setzt das Abwechseln voraus). Schilde aller Völker zählen als eine Ware.
 11. **Lua:** `outputChoice` gibt es nur noch als `"knowledge"`. `rttr:AddRegulator`, die Regler `Equipment`,
@@ -3399,6 +3505,35 @@ können? Das passt nicht zum Spiel.“
     und 5 Sägen, Axt −8, Säge +3: Äxte 5 + 8 = 13, Sägen 5 − 3 = 2, zusammen 15, Kapazität 10, es fehlen 5 → 1 neue
     Schlosserei (je Produkt gerechnet wären es 2).
     Nicht für den Holzfäller: Er wählt sein Holz nicht (L1, „Korrekturen der Planung", 05.12.).
+
+### Warenwerte (Stand 2026-12-22)
+
+Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
+Werte. Code: `civ/WareValues.*`, Test-Suite `CivWareValuesSuite`. Spielregel: nur ganze Zahlen, auf jedem Rechner gleich, im
+Spielstand gespeichert (Version 42; ältere Spielstände laden nicht). Die Produktwahl der Gebäude (Regeln 5 und 6) nutzt
+weiter ihre eigenen Werte 0–1000 (F-121).
+
+**Warenwert = Grundwert × Knappheit**, in Arbeitsminuten (gespeichert in Tausendsteln).
+
+- **Grundwert** (F-118, Variante A): die Arbeitszeit, die in 1 Stück steckt.
+  - Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück (gemessen, sonst aus den Spieldaten).
+  - Hergestellte Ware: Grundwerte der Eingänge + eigene Arbeitszeit + Verschleiß der Werkzeuge.
+  - Mehrere Wege: der billigste, den der Spieler bauen darf. Nur als Nebenprodukt: 0 (keine eigene Arbeit).
+  - Auch noch nicht hergestellte Waren haben einen Grundwert.
+- **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
+  (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +
+  Herstellung. Gehört die Ware zu einer Gruppe, die ein Abnehmer genau so anfragt, gilt die größere Knappheit.
+- **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe. Auf der Baustelle ist 1 Brett so viel wert wie 1
+  Stamm.
+- **Bauplatz** (F-120, klein, mittel, groß, Mine): Mehr Bauplätze gibt es nur durch Ausdehnung. Grundwert = Kosten des
+  billigsten Militärgebäudes mit seinen Soldaten ÷ Bauplätze, die sein Neuland im Mittel bringt (gemessen an den letzten 5
+  Militärgebäuden). Ein größerer Bauplatz ist mindestens so knapp wie ein kleinerer. Gezählt wird jede Minute; 7 freie
+  Knoten sind 1 Bauplatz.
+- **Arbeiter** (F-120): Kosten eines Lagerhauses ÷ 100, denn ein Lagerhaus stellt bis zu 100 Gehilfen bereit.
+- **Soldat** (F-120): 1 Arbeiter und die Waren der Rekrutierung.
+
+Beispiel (Seed 9, Spieler 2, Minute 100): kleiner Bauplatz 12,2 Arbeitsminuten (62,7 × 0,2), Eisenaxt 1,6 (7,3 × 0,2, viele
+im Lager), Angel 30,6 (3,1 × 10, keine da und gebraucht).
 
 ### Gemeinsame Rechnung
 

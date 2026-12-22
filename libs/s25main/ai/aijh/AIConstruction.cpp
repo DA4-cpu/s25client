@@ -71,7 +71,9 @@ void AIConstruction::AddBuildJob(std::unique_ptr<BuildJob> job, bool front)
     // E.g. not yet researched in the civilization mode
     if(!aii.CanBuildBuildingtype(job->GetType()))
         return;
-    if(job->GetType() == BuildingType::Shipyard && aijh.IsInvalidShipyardPosition(job->GetAround()))
+    // Werften für Schiffe nur an einem Hafenplatz. Der Planer baut Werften für Boote, sie stehen überall
+    if(job->GetType() == BuildingType::Shipyard && !job->IsFromPlanner()
+       && aijh.IsInvalidShipyardPosition(job->GetAround()))
         return;
     if(BuildingProperties::IsMilitary(
          job->GetType())) // non military buildings can only be added once to the contruction que for every location

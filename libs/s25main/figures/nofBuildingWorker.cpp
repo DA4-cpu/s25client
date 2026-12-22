@@ -238,8 +238,12 @@ void nofBuildingWorker::WorkingReady()
 
 unsigned nofBuildingWorker::GetNumWaresToPutNow(const std::size_t numWares)
 {
-    constexpr std::size_t flagCapacity = 8;
-    return static_cast<unsigned>(std::max<std::size_t>(std::min(numWares, flagCapacity), 1u));
+    // Höchstens so viele, wie er an eine leere Flagge legen darf (rttr:SetFlagWorkLimit, ohne Angabe die ganze Flagge).
+    // Bis 2026-12-22 stand hier die ganze Flagge (8): Mit 8 oder mehr Waren in der Hand und einem Platz, der frei
+    // bleibt, passte es nie, und das Gebäude stand für immer mit „Fahne voll“ still. Beispiel: Die Farm mit Sense
+    // erntet manchmal 3 Wheat, dazu 3 Thatch und 3 WheatSeed, zusammen 9 Waren
+    const std::size_t limit = civ::getActiveContent().GetFlagWorkLimit();
+    return static_cast<unsigned>(std::max<std::size_t>(std::min(numWares, limit), 1u));
 }
 
 std::vector<GoodType> nofBuildingWorker::GetWaresToCarryOut() const

@@ -234,6 +234,19 @@ BOOST_FIXTURE_TEST_CASE(MoreWaresThanAFlagHolds, RatioFixture)
     RTTR_EXEC_TILL(4000, countInHQ(PRODUCT) == 8u && countInHQ(BONE) == 8u);
 }
 
+BOOST_FIXTURE_TEST_CASE(MoreWaresThanMayLieAtTheFlag, RatioFixture)
+{
+    // rttr:SetFlagWorkLimit(7): Ein Platz der Flagge bleibt frei. 5 Produkte und 5 Nebenprodukte je Schritt: Der
+    // Arbeiter legt höchstens 7 auf einmal ab, den Rest danach. Bis 2026-12-22 wollte er 8 auf einmal ablegen und
+    // wartete für immer (die Farm mit Sense stand so mit „Fahne voll“ an einer leeren Flagge)
+    WorldDescription desc = makeDesc(500, true);
+    desc.flagWorkLimit = 7;
+    init(desc);
+    BOOST_TEST(produce(2) == 10u);
+    BOOST_TEST(inInventory(BONE) == 10u);
+    RTTR_EXEC_TILL(4000, countInHQ(PRODUCT) == 10u && countInHQ(BONE) == 10u);
+}
+
 BOOST_FIXTURE_TEST_CASE(ToolsAddToTheRatio, RatioFixture)
 {
     WorldDescription desc = makeDesc(50);

@@ -146,9 +146,10 @@
 /// 40: Gemessene Arbeitszeit der Gebäude (Soll- und Ist-Arbeitszeit, Wartezeit auf Eingänge, hergestellte Waren je
 ///     Minute) statt der letzten Produktivitäten
 /// 41: Angesparte Anteile der Nebenprodukte je Gebäude (Nebenprodukte mit Kommazahl, z. B. amount = 0.9)
-static const unsigned currentGameDataVersion = 41;
-/// Oldest game data that can still be loaded (Bäume und Kartenobjekte speichern in 37 ihre Gäste)
-static const unsigned minGameDataVersion = 37;
+/// 42: Warenwerte der Gesamtverteilung (Grundwert und Knappheit je Ware, Bauplatz, Arbeiter, Soldat, freie Bauplätze)
+static const unsigned currentGameDataVersion = 42;
+/// Oldest game data that can still be loaded (die Gesamtverteilung speichert ab 42 die Warenwerte)
+static const unsigned minGameDataVersion = 42;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

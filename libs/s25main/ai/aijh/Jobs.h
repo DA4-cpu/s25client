@@ -78,6 +78,7 @@ public:
     /// Der Wirtschaftsplaner hat den Bauplatz gewählt (AIPlayerJH::PlaceBuilding). Findet die Baustelle keinen
     /// Anschluss an das Straßennetz, sucht dann nicht die alte KI einen neuen Platz, sondern der Planer erfährt es
     void SetFromPlanner() { fromPlanner = true; }
+    bool IsFromPlanner() const { return fromPlanner; }
 
 private:
     BuildingType type;

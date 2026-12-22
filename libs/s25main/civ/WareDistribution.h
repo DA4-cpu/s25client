@@ -5,6 +5,7 @@
 #pragma once
 
 #include "civ/EconomyForecast.h"
+#include "civ/WareValues.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
@@ -12,6 +13,7 @@
 #include <functional>
 #include <vector>
 
+class GamePlayer;
 class GameWorld;
 class GameWorldBase;
 class SerializedGameData;
@@ -102,6 +104,15 @@ public:
     /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it
     bool IsUnwanted(GoodType good) const { return unwanted_[good]; }
 
+    /// Warenwerte: Was eine Einheit jeder Ware gerade wert ist, dazu Bauplatz, Arbeiter und Soldat (DESIGN.md
+    /// „Warenwerte“). Sie werden mit jeder Rechnung neu bestimmt; die Produktwahl nutzt weiter GetValue (F-121)
+    const WareValues& GetWorths() const { return worths_; }
+    /// Neue Zählung der Bauplätze (countPlaces): im eigenen Land und im Land ohne Besitzer
+    void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned)
+    {
+        worths_.SetPlaces(player, own, unowned);
+    }
+
     /// Compute the values of the player (rule of the game)
     void Update(const GameWorldBase& world, unsigned playerId, unsigned gf);
 
@@ -117,6 +128,7 @@ private:
     helpers::EnumArray<WareDistState, GoodType> states_{};
     helpers::EnumArray<bool, GoodType> unwanted_{};
     std::vector<PlannedDemand> planned_;
+    WareValues worths_;
 };
 
 /// Is the ware part of the distribution? All wares but the knowledge media (regulator "Wissen")

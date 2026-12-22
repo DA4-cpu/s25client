@@ -112,9 +112,10 @@ protected:
 private:
     /// Wares to put at the flag when carrying out `ware`: the ware itself and its byproducts (civilization mode)
     std::vector<GoodType> GetWaresToCarryOut() const;
-    /// True if the flag has space for all wares to carry out (ware + byproducts), at most a full flag
+    /// True if the flag has space for the wares put there together (GetNumWaresToPutNow)
     bool HasSpaceForWaresAtFlag() const;
-    /// Number of wares put at the flag together: all of them, but at most a full flag
+    /// Number of wares put at the flag together: all of them, but at most as many as may lie there
+    /// (rttr:SetFlagWorkLimit, a full flag without it)
     static unsigned GetNumWaresToPutNow(std::size_t numWares);
     /// Create the ware at the flag in front of the workplace and send it on its way
     void PutWareAtFlag(GoodType good);

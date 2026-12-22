@@ -172,9 +172,9 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
 {
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
-        // The shipyard builds ships (no ware): it stays with the old AI
-        if(isCustomBuilding(bld) || !BuildingProperties::IsUsual(bld) || BuildingProperties::IsMilitary(bld)
-           || bld == BuildingType::Shipyard)
+        // Die Werft stellt Boote her (Ware Boat, ein Werkzeug des Fischers). Schiffe baut sie nur, wenn der Spieler sie
+        // umstellt (nobShipYard::Mode)
+        if(isCustomBuilding(bld) || !BuildingProperties::IsUsual(bld) || BuildingProperties::IsMilitary(bld))
             continue;
         const BldWorkDescription& workDesc = BLD_WORK_DESC[bld];
         if(!workDesc.job)

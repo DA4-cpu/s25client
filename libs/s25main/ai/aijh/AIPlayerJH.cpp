@@ -1609,7 +1609,12 @@ void AIPlayerJH::HandleBuildingFinished(const MapPoint pt, BuildingType bld)
             PlaceBuildingNextToPoint(pt, BuildingType::Sawmill, BuildingType::Sawmill);
             break;
 
-        case BuildingType::Shipyard: aii.SetShipYardMode(pt, true); break;
+        case BuildingType::Shipyard:
+            // Der Planer des Zivilisationsmodus baut Werften für Boote (Werkzeug der Fischer). Schiffe baut eine Werft
+            // nur an einem Hafenplatz
+            if(!economyPlanner_ || aii.isHarborPosClose(pt, 7))
+                aii.SetShipYardMode(pt, true);
+            break;
         case BuildingType::Farm:
         {
         

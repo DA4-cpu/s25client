@@ -8,6 +8,7 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "SerializedGameData.h"
+#include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
@@ -85,15 +86,24 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     for(const PlannedDemand& demand : planned_)
         extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
     forecast.Compute(player, gf, snapshot, extra);
+    worths_.Update(player, forecast, snapshot, gf);
 
-    // Made by a finished building of the player
+    // Made by a finished building of the player, als Produkt oder als Nebenprodukt, dessen Technologie erforscht ist
+    // (E5, Nutzer 2026-12-22: Saatgut, Setzlinge und Knochen galten als „kein Gebäude“, obwohl sie hergestellt werden)
     helpers::EnumArray<bool, GoodType> made{};
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(!BuildingProperties::IsUsual(bld) || player.GetBuildingRegister().GetBuildings(bld).empty())
             continue;
-        for(const GoodType good : data.products[bld].products)
+        const BuildingProducts& entry = data.products[bld];
+        for(const GoodType good : entry.products)
             made[good] = true;
+        for(unsigned i = 0; i < entry.byproducts.size(); ++i)
+        {
+            const int tech = entry.byproductTechs[i];
+            if(tech < 0 || player.GetResearch().IsResearched(static_cast<TechIdx>(tech)))
+                made[entry.byproducts[i]] = true;
+        }
     }
     // The number of a ware: its own, or the lower one of a group with it a consumer asks for exactly (what none of the
     // wares of the group has left is missing for each of them). Values: the number of the mode set. Surplus: always the
@@ -101,15 +111,21 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     const auto numberOf = [this](const ForecastStatus& status) {
         return usesForecast_ ? status.forecast : status.count;
     };
+    // Surplus: the number of wares is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK (the start
+    // stock counts, Nutzer 2026-11-21)
+    const auto isSurplus = [](const ForecastStatus& status) {
+        return status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
+                                               SURPLUS_FACTOR * status.consumptionPerMinute);
+    };
     helpers::EnumArray<Amount, GoodType> numbers{};
-    helpers::EnumArray<Amount, GoodType> counts{};
+    helpers::EnumArray<bool, GoodType> surplus{};
     for(const auto good : getActiveContent().GetGoods())
     {
         if(good == GoodType::Nothing)
             continue;
         const ForecastStatus& status = forecast.GetWare(good);
         numbers[good] = numberOf(status);
-        counts[good] = status.count;
+        surplus[good] = isSurplus(status);
     }
     for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
     {
@@ -119,11 +135,16 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
         for(const GoodType good : wares)
         {
             numbers[good] = std::min(numbers[good], numberOf(group));
-            counts[good] = std::min(counts[good], group.count);
+        }
+        // E7 (Nutzer 2026-12-22): Eine Gruppe hat ihre eigene Schwelle aus dem Verbrauch aller ihrer Waren. Beispiel:
+        // Die Minen essen 5 Nahrung je Minute, fast nur Brot. 17 Fische sind mehr als die Schwelle 16 der Fische, aber
+        // 19 Nahrung sind viel weniger als die Schwelle 50 der Nahrung: Fisch ist kein Überschuss
+        if(!isSurplus(group))
+        {
+            for(const GoodType good : wares)
+                surplus[good] = false;
         }
     }
-    // Surplus: the number of wares is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK (the start
-    // stock counts, Nutzer 2026-11-21)
     std::vector<GoodType> valued;
     for(const auto good : helpers::enumRange<GoodType>())
     {
@@ -136,10 +157,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
             continue;
         }
         const WareSetting& setting = settings_[good];
-        const Amount threshold = std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
-                                                  SURPLUS_FACTOR * forecast.GetWare(good).consumptionPerMinute);
-        const bool surplus = counts[good] > threshold;
-        unwanted_[good] = setting.autoPause ? surplus : setting.paused;
+        unwanted_[good] = setting.autoPause ? surplus[good] : setting.paused;
         if(!made[good])
             states_[good] = WareDistState::NoBuilding;
         else if(unwanted_[good])
@@ -198,6 +216,7 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
             helpers::pushEnum<uint16_t>(sgd, good);
         sgd.PushUnsignedShort(demand.amount);
     }
+    worths_.Serialize(sgd);
 }
 
 void WareDistribution::Deserialize(SerializedGameData& sgd)
@@ -224,6 +243,7 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
             good = helpers::popEnum<GoodType>(sgd);
         demand.amount = sgd.PopUnsignedShort();
     }
+    worths_.Deserialize(sgd);
 }
 
 bool isInDistribution(const GoodType good)
@@ -244,6 +264,10 @@ const BuildingProducts& getBuildingProducts(const GameWorldBase& world, const Bu
 bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building)
 {
     if(!isDistributionActive(world))
+        return false;
+    // Eine Werft, die Schiffe baut, stellt keine Boote her: Überschuss an Booten hält sie nicht an
+    if(building.GetBuildingType() == BuildingType::Shipyard
+       && static_cast<const nobShipYard&>(building).GetMode() == nobShipYard::Mode::Ships)
         return false;
     // Ein Gebäude mit einem Eingang „nur Überschuss“ (surplusOnly, z. B. der Composter) verwertet Überschuss: Es wird
     // nie angehalten, auch wenn sein Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist
@@ -306,6 +330,9 @@ namespace {
 
 void updateDistribution(GameWorld& world, const unsigned playerId)
 {
+    // Beim ersten Mal: die Bauplätze zählen (Warenwerte), danach alle PLACES_INTERVAL GFs (runDistributions)
+    if(!world.GetPlayer(playerId).GetWareDistribution().GetWorths().ArePlacesCounted())
+        countPlaces(world);
     const auto before = getPauseStates(world, playerId);
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF());
     notifyChanged(before);
@@ -336,6 +363,8 @@ void runDistributions(GameWorld& world, const unsigned gf)
 {
     if(!isDistributionActive(world))
         return;
+    if(gf % PLACES_INTERVAL == 0)
+        countPlaces(world);
     const unsigned numPlayers = world.GetNumPlayers();
     for(unsigned i = 0; i < numPlayers; ++i)
     {

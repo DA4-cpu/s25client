@@ -1,0 +1,176 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "helpers/EnumArray.h"
+#include "gameTypes/BuildingQuality.h"
+#include "gameTypes/BuildingType.h"
+#include "gameTypes/GoodTypes.h"
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+class GamePlayer;
+class GameWorldBase;
+class SerializedGameData;
+struct EconomySnapshot;
+
+namespace civ {
+
+class EconomyForecast;
+
+/// Warenwerte (DESIGN.md „Warenwerte“, Nutzer 2026-12-17 und 2026-12-22): Was eine Einheit einer Ware gerade wert ist,
+/// auf einer gemeinsamen Skala für alle Waren, Bauplätze, Arbeiter und Soldaten. Teil der Gesamtverteilung
+/// (WareDistribution), also Spielzustand: nur ganze Zahlen, auf jedem Rechner gleich.
+///
+///   Warenwert = Grundwert × Knappheit
+///
+/// Grundwert: die Arbeitszeit, die in einer Einheit steckt. Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück.
+/// Hergestellte Ware: die Grundwerte der Eingänge, die eigene Arbeitszeit und der Verschleiß der Werkzeuge.
+/// Knappheit: Bedarf ÷ Angebot in der Bilanzlänge. 1 heißt ausgeglichen, 2 doppelt so viel Bedarf wie Angebot.
+/// In Tausendstel Arbeitsminuten: 1900 heißt, ein Gebäude arbeitet 1,9 Minuten für 1 Stück
+using Worth = int64_t;
+constexpr Worth WORTH_UNIT = 1000;
+
+/// Knappheit in Tausendsteln (1000: ausgeglichen) und ihre Grenzen (Nutzer, F-119): Ohne Bedarf ist eine Ware fast
+/// nichts wert (0,1), aber nicht 0. Gibt es Bedarf und nichts davon, höchstens 10
+constexpr unsigned SCARCITY_UNIT = 1000;
+constexpr unsigned MIN_SCARCITY = 100;
+constexpr unsigned MAX_SCARCITY = 10000;
+/// Die Knappheit ist das Mittel der letzten Rechnungen der Gesamtverteilung (6 × 200 GF = 1 Spielminute), damit sie
+/// nicht springt
+constexpr unsigned SCARCITY_SAMPLES = 6;
+/// Knoten, die ein Gebäude auf der Karte belegt: sein Knoten und die 6 Nachbarknoten. So viele freie Knoten mit genug
+/// Bauqualität sind 1 Bauplatz
+constexpr unsigned NODES_PER_PLACE = 7;
+/// Das Neuland je Militärgebäude ist das Mittel der letzten so vielen Messungen
+constexpr unsigned NEW_LAND_SAMPLES = 5;
+/// Abstand der Zählungen der freien Bauplätze in GFs (1 Spielminute)
+constexpr unsigned PLACES_INTERVAL = 1200;
+/// So viele Soldaten im Lager sind die Reserve (Nutzer, F-97). Sie zählen als Bedarf an Soldaten
+constexpr unsigned SOLDIER_RESERVE = 16;
+/// Ein Lagerhaus stellt bis zu so vielen Gehilfen bereit: Ein Arbeiter ist diesen Teil eines Lagerhauses wert
+constexpr unsigned HELPERS_PER_WAREHOUSE = 100;
+
+/// Größe eines Bauplatzes. Ein größerer Bauplatz trägt auch ein kleineres Gebäude (außer der Mine)
+enum class PlaceSize : uint8_t
+{
+    Mine,
+    Small,
+    Medium,
+    Large
+};
+constexpr auto maxEnumValue(PlaceSize)
+{
+    return PlaceSize::Large;
+}
+/// Der Bauplatz, den ein Gebäude mit dieser Bauqualität braucht
+PlaceSize getPlaceSize(BuildingQuality quality);
+
+/// Mittel der letzten SCARCITY_SAMPLES Knappheiten
+class ScarcityMean
+{
+public:
+    void Add(unsigned scarcity);
+    /// Mittel (SCARCITY_UNIT = ausgeglichen). Ohne Messung MIN_SCARCITY
+    unsigned Get() const;
+    void Serialize(SerializedGameData& sgd) const;
+    void Deserialize(SerializedGameData& sgd);
+
+private:
+    std::array<uint16_t, SCARCITY_SAMPLES> samples_{};
+    uint8_t num_ = 0, next_ = 0;
+};
+
+/// Bedarf ÷ Angebot in Tausendsteln, in den Grenzen MIN_SCARCITY und MAX_SCARCITY. Ohne Bedarf: MIN_SCARCITY
+unsigned calcScarcity(int64_t demand, int64_t supply);
+
+/// Ein Wert: Grundwert, Knappheit, und beide zusammen
+struct ValueEntry
+{
+    Worth base = 0;
+    ScarcityMean scarcity;
+    Worth GetWorth() const { return base * scarcity.Get() / SCARCITY_UNIT; }
+};
+
+/// Freie Knoten mit genug Bauqualität je Größe des Bauplatzes und alle Knoten in einem Gebiet
+struct PlaceNodes
+{
+    helpers::EnumArray<uint32_t, PlaceSize> free{};
+    uint32_t land = 0;
+};
+
+/// Die Warenwerte eines Spielers
+class WareValues
+{
+public:
+    /// Grundwert, 0: Es gibt kein Rezept (oder die Ware entsteht nur als Nebenprodukt, also ohne eigene Arbeit)
+    Worth GetBase(GoodType good) const { return wares_[good].base; }
+    /// Knappheit in Tausendsteln (SCARCITY_UNIT = ausgeglichen)
+    unsigned GetScarcity(GoodType good) const { return wares_[good].scarcity.Get(); }
+    Worth GetWorth(GoodType good) const { return wares_[good].GetWorth(); }
+    /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
+    bool IsObtainable(GoodType good) const { return obtainable_[good]; }
+    /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler bekommen kann.
+    /// Beispiel: Auf der Baustelle ist 1 Brett so viel wert wie 1 Stamm. Bekommt er keine: die billigste aller
+    Worth GetGroupWorth(const std::vector<GoodType>& wares) const;
+    /// Dasselbe ohne Knappheit
+    Worth GetGroupBase(const std::vector<GoodType>& wares) const;
+    /// Baukosten des Gebäudetyps in Warenwerten: je Eintrag Menge × Wert der Gruppe
+    Worth GetCostWorth(BuildingType bld) const;
+
+    /// Bauplatz: Mehr Bauplätze gibt es nur durch Ausdehnung. Grundwert = Kosten des billigsten erlaubten
+    /// Militärgebäudes mit seinen Soldaten ÷ Bauplätze, die sein Neuland im Mittel bringt
+    const ValueEntry& GetPlace(PlaceSize size) const { return places_[size]; }
+    /// Arbeiter: Lagerhäuser stellen Gehilfen ohne Waren her. Grundwert = Kosten eines Lagerhauses ÷
+    /// HELPERS_PER_WAREHOUSE
+    const ValueEntry& GetWorker() const { return worker_; }
+    /// Soldat: 1 Gehilfe und die Waren der Rekrutierung
+    const ValueEntry& GetSoldier() const { return soldier_; }
+    /// Freie Bauplätze im eigenen Land (Knoten ÷ NODES_PER_PLACE)
+    unsigned GetFreePlaces(PlaceSize size) const { return own_.free[size] / NODES_PER_PLACE; }
+    /// Anteil der Knoten des eigenen Landes in Tausendsteln, auf denen ein kleines Gebäude stehen kann
+    unsigned GetFreeLandShare() const;
+    /// Knoten Neuland, die ein Militärgebäude im Mittel bringt (gemessen, vorher aus seinem Radius)
+    unsigned GetNewLandPerMilitaryBuilding() const { return newLand_; }
+    bool ArePlacesCounted() const { return placesCounted_; }
+    /// Die Werte wurden mindestens einmal gerechnet (vorher sind alle 0)
+    bool IsComputed() const { return computed_; }
+
+    /// Neue Zählung der Bauplätze: im eigenen Land und im Land ohne Besitzer
+    void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned);
+    /// Alle Werte neu rechnen (mit jeder Rechnung der Gesamtverteilung)
+    void Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
+                unsigned gf);
+
+    void Serialize(SerializedGameData& sgd) const;
+    void Deserialize(SerializedGameData& sgd);
+
+private:
+    void UpdateBases(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
+                     unsigned gf);
+    void UpdateScarcities(const EconomyForecast& forecast);
+    void UpdatePlacesAndPeople(const GamePlayer& player, const EconomySnapshot& snapshot, unsigned gf);
+
+    helpers::EnumArray<ValueEntry, GoodType> wares_;
+    helpers::EnumArray<bool, GoodType> obtainable_{};
+    helpers::EnumArray<ValueEntry, PlaceSize> places_;
+    ValueEntry worker_, soldier_;
+
+    PlaceNodes own_, unowned_;
+    bool placesCounted_ = false, computed_ = false;
+    /// Besetzte Militärgebäude bei der letzten Zählung und die Messungen des Neulands je Militärgebäude
+    uint32_t numMilitary_ = 0;
+    std::vector<uint32_t> newLandSamples_;
+    uint32_t newLand_ = 0;
+};
+
+/// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Auf großen Karten jeden 4. Knoten
+void countPlaces(GameWorldBase& world);
+/// Das billigste Militärgebäude, das der Spieler bauen darf (nach Warenwerten)
+std::optional<BuildingType> getCheapestMilitaryBuilding(const GamePlayer& player, const WareValues& values);
+
+} // namespace civ

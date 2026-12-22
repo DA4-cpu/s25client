@@ -10,6 +10,7 @@
 #include "civ/EconomyForecast.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "civ/WareValues.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
@@ -180,6 +181,9 @@ struct PlanLine
     bool canAdd = true;
     /// Baumaterial, zu dessen Herstellung er gehört (z. B. der Brunnen in der Kette Rope ← Yarn ← Fasern ← Wasser)
     std::vector<GoodType> forMaterial;
+    /// Warum dieser Typ für die weitere Menge gewählt wurde: seine Amortisationszeit und die der anderen Möglichkeiten,
+    /// z. B. "Amortisation 9 min gegen Woodcutter 33 min". Leer: Die vorhandenen Gebäude reichen
+    std::string compare;
 };
 
 enum class OrderState : uint8_t
@@ -374,12 +378,15 @@ public:
     /// The woodcutter at the point clears land (mark of the game, from older savegames; the planner makes it one for
     /// good)
     bool IsClearingWoodcutter(MapPoint pt) const;
-    /// The planner decides about this building type (the old AI does not build it)
-    bool IsManaged(BuildingType bld) const { return managed_[bld]; }
+    /// The planner decides about this building type (the old AI does not build it). Werften baut der Planer für Boote,
+    /// die alte KI weiter für Schiffe
+    bool IsManaged(BuildingType bld) const { return managed_[bld] && bld != BuildingType::Shipyard; }
     /// F-111 (Nutzer, 2026-12-15): Ein Gebäude wartet auf Eingang, wenn es in der Bilanzlänge weniger als diesen Anteil
-    /// (Prozent) seiner Soll-Arbeitszeit gearbeitet hat und mindestens die Hälfte der fehlenden Zeit auf Eingänge
-    /// gewartet hat (WaitsForInput)
+    /// (Prozent) seiner Soll-Arbeitszeit gearbeitet hat und mindestens WAITING_INPUT_SHARE Prozent der fehlenden Zeit
+    /// auf Eingänge gewartet hat (WaitsForInput)
     static constexpr unsigned WAITING_BELOW_PRODUCTIVITY = 50;
+    /// Dieser Anteil (Prozent) der fehlenden Soll-Arbeitszeit muss Warten auf Eingänge sein (Nutzer, 2026-12-17)
+    static constexpr unsigned WAITING_INPUT_SHARE = 50;
     /// Mit weniger Soll-Arbeitszeit (gerade erst besetzt) entscheidet der Augenblick (Diagnose „Eingang fehlt")
     static constexpr unsigned MIN_MEASURED_MINUTES = 1;
 
@@ -410,8 +417,38 @@ public:
     static constexpr unsigned NO_ROAD_GFS = 12000;
     /// Zielwirtschaft des letzten Schritts (für Tests und den Bericht)
     const std::vector<PlanLine>& GetPlan() const { return plan_; }
-    /// Soll-Rate der Soldatenproduktion (Soldaten je Minute)
+    /// Soll-Rate der Soldatenproduktion (Soldaten je Minute), sobald das Soldatenziel gilt
     static constexpr double SOLDIER_GOAL_PER_MINUTE = 0.5;
+    /// Soldatenziel nach Lage (F-114, Nutzer 2026-12-17): Es gilt, sobald die Soldaten im Lager über der Reserve
+    /// (civ::SOLDIER_RESERVE = 16) nicht mehr für so viele Minuten reichen (Vorlaufzeit der eigenen Kette). Beispiel:
+    /// Verbrauch 0,67 je Minute, das Ziel gilt ab 16 + 60 × 0,67 = 56 Soldaten im Lager
+    static constexpr unsigned SOLDIER_LEAD_MINUTES = 60;
+    /// Das Soldatenziel gilt gerade
+    bool IsSoldierGoalActive() const { return soldierGoalActive_; }
+    /// So viele jagdbare Tiere braucht ein Jäger in seinem Umkreis (wie AIPlayerJH::IsPlaceAllowed), geteilt mit den
+    /// Jägern, die sie auch erreichen (Nutzer, 2026-12-17)
+    static constexpr unsigned ANIMALS_PER_HUNTER = 9;
+    /// Tiere im Umkreis eines Jägers am Punkt, jedes geteilt durch die Zahl der Jäger, die es erreichen (dieser und die
+    /// vorhandenen, Baustellen und bestellten)
+    double GetAnimalsForHunter(MapPoint pt) const;
+    /// Die Warenwerte, mit denen der Planer rechnet: die der Gesamtverteilung (civ::WareValues)
+    const civ::WareValues& GetWorths() const;
+    /// Fixkosten eines weiteren Gebäudes in Arbeitsminuten: Baukosten, Bauplatz, Arbeiter und die Fläche, die es allein
+    /// nutzt (Wald eines dauerhaften Holzfällers mit seinem Anteil am Förster, Felder einer Plantage)
+    double GetFixedCost(BuildingType bld) const;
+    /// So viel mehr stellt ein Gebäude mit diesem Werkzeug je Minute her, als Anteil (0,56 = 56 % mehr): Tempo und
+    /// Ausbeute multiplizieren sich. Arbeiter, die zu ihrer Quelle gehen, werden nur bei der Arbeit schneller, nicht
+    /// auf dem Weg: Ihr Tempo zählt halb
+    double GetToolGain(const Recipe& recipe, GoodType tool) const;
+    /// So viele Gebäude nur für Wissen dieses Typs erlaubt das Baumaterial im Lager (F-117). Unbegrenzt, sobald die
+    /// eigene Herstellung die Ausdehnung deckt
+    unsigned GetMaterialForKnowledge(BuildingType bld) const;
+    /// Verteilt die Bäume der Förster auf die Holzfäller: inReach[i] sind die Förster (0 bis numRenewers − 1), die
+    /// Holzfäller i versorgen können. Jeder Holzfäller fällt fellRate Bäume je Minute, jeder Förster pflanzt plantRate.
+    /// Ergebnis: Bäume je Minute für jeden Holzfäller, zusammen so viele wie möglich. Beispiel: Holzfäller A und B
+    /// stehen bei Förster 1, B auch bei Förster 2: B bekommt seine Bäume von 2, damit A die von 1 bekommt
+    static std::vector<double> ShareRenewers(const std::vector<std::vector<unsigned>>& inReach, unsigned numRenewers,
+                                             double fellRate, double plantRate);
     /// Duration of the last step and the maximum (microseconds)
     double GetLastStepUs() const { return lastStepUs_; }
     double GetMaxStepUs() const { return maxStepUs_; }
@@ -440,8 +477,6 @@ private:
         double output = 0;
         unsigned cost = 0;
         unsigned recipe = 0;
-        /// Tools: how good the tool is (work speed and output bonus, durability), higher is better. 0 for other wares
-        unsigned quality = 0;
         /// An input of the producer is in surplus (preferred among equal ways: the surplus is used)
         bool usesSurplus = false;
         /// Another producer can be placed (false: no place was found, the existing ones make the ware)
@@ -548,50 +583,149 @@ private:
     /// wartet und in diesem Schritt kein anderer Auftrag dafür früh platziert wurde. Die Baustelle fragt das Material an
     /// und bekommt es wie ein Gebäude seinen Eingang. So wartet höchstens eine Baustelle je Ware
     bool MayPlaceBeforeMaterial(BuildingType bld) const;
-    /// Werkzeugmacher, die fehlendes Baumaterial als Eingang nehmen (die WoodWorkshop Rope als Befestigung), werden
-    /// angehalten, solange ein Auftrag auf dieses Material wartet, keines ihrer Werkzeuge fehlt (Werkzeug-Ziel) und vom
-    /// Produkt, für das sie in der Zielwirtschaft stehen, mindestens MIN_STOCK im Lager liegt. Danach laufen sie wieder
-    void GuardConstructionMaterial();
-    /// Mehr fertige Gebäude eines Typs, als die Zielwirtschaft braucht, und seine Produkte liegen zusammen reichlich im
-    /// Lager (mindestens 2 × MIN_STOCK): Die überzähligen (die neuesten) werden angehalten. Sie behalten
-    /// ihre Wissenspunkte (es zählt, dass sie besetzt sind), bringen aber keine Waren mehr auf die Straßen. Beispiel:
-    /// 18 Holzfäller, die Zielwirtschaft braucht 7, im Lager liegen Hunderte Stämme: 11 werden angehalten
-    void StopExcessBuildings();
 
     // Zielplanung (2026-12-15, DESIGN.md „Zielplanung")
     /// Ziele bestimmen, daraus die Zielwirtschaft (plan_) berechnen, Forschung vormerken, Aufträge anlegen/entfernen
     void PlanGoals();
-    /// Bedarf an einer der Waren (perMinute Waren je Minute) für ein Ziel: den Erzeuger wählen, seine Zeile im Plan
-    /// erhöhen und seine Eingänge als Bedarf weitergeben. why: wofür (die Kette bis zum Ziel)
+    /// Bedarf an einer der Waren (perMinute Waren je Minute) für ein Ziel. Zuerst deckt ihn die freie Leistung der
+    /// vorhandenen Erzeuger (auch pausierte, Baustellen und im Plan schon stehende), danach die Möglichkeit mit der
+    /// kleinsten Amortisationszeit, auch gemischt: neue Gebäude, Umwandler, Werkzeuge für vorhandene Gebäude. Die
+    /// Eingänge werden als Bedarf weitergegeben. why: wofür (die Kette bis zum Ziel)
     /// root: beim Baumaterial die Ware, für deren Herstellung die Kette ist (Rücklage an Baumaterial, materialReserve_)
     void PlanDemand(const std::vector<GoodType>& wares, double perMinute, PlanGoal goal, const std::string& why,
                     unsigned depth, GoodType root = GoodType::Nothing);
-    /// Der beste Erzeuger für eine der Waren (Zielplanung): baubar, ein weiteres kann dazukommen, die kürzeste Kette
-    /// bis zu den Rohstoffen (GetPlanChainSize, unabhängig vom Lager), die meisten vorhandenen Gebäude, die geringsten
-    /// Baukosten. `good`: die gewählte Ware
-    WayCheck ChoosePlanWay(const std::vector<GoodType>& wares, GoodType& good);
-    /// Gebäude in der Kette des Rezepts bis zu den Rohstoffen: 1 + je Eingang die kürzeste Kette eines Erzeugers
-    /// (ohne Eingänge, die es selbst herstellt). Hängt nicht vom Lager ab
-    unsigned GetPlanChainSize(BuildingType bld, unsigned depth = 0) const;
+
+    // Warenwerte und Amortisationszeit (Nutzer, 2026-12-17 und 2026-12-22, DESIGN.md „KI plant nach Warenwerten“).
+    // Alle Werte in Arbeitsminuten (civ::WareValues)
+    /// Eine Möglichkeit, eine Ware des Bedarfs herzustellen: ein Gebäudetyp. Alle Angaben je Ware, die der Bedarf
+    /// bekommt
+    struct PlanOption
+    {
+        WayCheck way;
+        GoodType good = GoodType::Nothing;
+        /// Die Waren des Bedarfs
+        std::vector<GoodType> wares;
+        /// Die Ware ist ein Produkt des Gebäudes. Ein Nebenprodukt hängt von Umständen ab (der Holzfäller bringt
+        /// LindenBast nur von Linden): Ein Gebäude, das die Ware als Produkt herstellt, geht vor
+        bool mainProduct = true;
+        /// Die Ware ist auch Baumaterial: Baustellen nehmen sie weg (Reed ist Faser und Dachmaterial). Für einen
+        /// anderen Zweck geht eine Ware vor, die kein Baumaterial ist
+        bool takenBySites = false;
+        /// Umwandler: So viele Waren des Bedarfs verbraucht er für 1, die er zusätzlich gibt. Beispiel Sägewerk: aus 1
+        /// Stamm 2 Bretter, beide sind Baumaterial; je Baumaterial mehr verbraucht es 1 Stamm. 0: kein Umwandler
+        double ownUse = 0;
+        /// Arbeitsschritte je Ware und so viele Waren gibt ein Gebäude dem Bedarf je Minute
+        double steps = 1, output = 0.01;
+        /// Wert der Eingänge und des Verschleißes je Ware, ohne den Wert der Nebenprodukte
+        double unitCost = 0;
+    };
+    /// Eine Möglichkeit je Gebäudetyp, der eine der Waren herstellen kann (auch gesperrte Wege:
+    /// PlanOption::way.blocked)
+    std::vector<PlanOption> GetPlanOptions(const std::vector<GoodType>& wares);
+    /// Die Zahlen der Möglichkeit für das Rezept und die Ware. Leer: Es verbraucht so viel von den Waren, wie es gibt
+    std::optional<PlanOption> MakePlanOption(const Recipe& recipe, GoodType good,
+                                             const std::vector<GoodType>& wares) const;
+    /// Der Eingang gehört zum Bedarf selbst (Umwandler): alle seine Waren sind Waren des Bedarfs
+    static bool IsOwnUse(const RecipeInput& input, const std::vector<GoodType>& wares);
+    /// Amortisationszeit in Minuten, wenn neue Gebäude der Möglichkeit `amount` Waren je Minute geben: Fixkosten (auch
+    /// der Zulieferer, ohne das, was vorhandene Gebäude noch frei haben) ÷ (Nettowert je Ware × Menge). value: Wert
+    /// einer Ware für den Bedarf. existing: Vorhandene Gebäude geben die Menge, es fehlen höchstens Zulieferer
+    double GetPayback(const PlanOption& option, double amount, double value, bool existing = false);
+    /// So viele Waren je Minute kann die Möglichkeit mit Eingängen herstellen, die vorhandene Gebäude noch frei haben
+    /// (oder die Überschuss sind)
+    double GetSuppliedAmount(const PlanOption& option);
+    /// Wert einer Ware für einen Bedarf, der jede der Waren nimmt: mindestens der Grundwert
+    double GetDemandValue(const std::vector<GoodType>& wares) const;
+    /// Preis eines Eingangs: höchstens der Grundwert (fehlt er, kommen seine Erzeuger dazu: GetChainCost)
+    double GetInputPrice(const std::vector<GoodType>& wares) const;
+    /// Verschleiß der Werkzeuge je Arbeitsschritt (Mittel der vorhandenen Gebäude des Typs)
+    double GetWearPerStep(BuildingType bld) const;
+    /// Fixkosten der Gebäude, die fehlen, damit es `rate` Waren je Minute mehr gibt (mit deren Zulieferern). 0: Die
+    /// vorhandenen haben so viel frei, oder die Ware ist Überschuss
+    double GetChainCost(const std::vector<GoodType>& wares, double rate);
+    /// Neue Gebäude für die Waren: Fixkosten für wenig davon (ein Gebäude je Stufe) und je Ware und Minute bei viel
+    struct SupplyCost
+    {
+        double lump = 0, perRate = 0;
+        bool possible = true;
+    };
+    SupplyCost GetSupplyCost(const std::vector<GoodType>& wares, unsigned depth);
+    /// Freie Leistung des Gebäudetyps in Gebäuden: vorhandene und im Plan schon stehende minus was der Plan ihnen schon
+    /// gibt. Ein Viertel Gebäude mehr zählt noch als gedeckt
+    double GetSpareBuildings(BuildingType bld);
+    /// Waren je Minute, die vorhandene Gebäude noch frei haben
+    double GetSpareOutput(const std::vector<GoodType>& wares);
+    /// CountPlanHave, je Schritt einmal je Typ gezählt
+    unsigned GetPlanHave(BuildingType bld);
+    const PlanLine* FindPlanLine(BuildingType bld) const;
+    /// Gebäude, die eine Zeile des Plans braucht: Ein angefangenes zählt erst ab einem Viertel (1,2 sind 1, 1,3 sind 2)
+    static unsigned GetPlanTarget(double buildings);
+    /// Die Menge in die Zielwirtschaft eintragen und die Eingänge als Bedarf weitergeben
+    void AddToPlan(const PlanOption& option, const std::vector<GoodType>& wares, double amount, PlanGoal goal,
+                   const std::string& why, unsigned depth, GoodType root, const std::string& compare);
+    /// Für den Rest des Bedarfs kann kein Erzeuger gebaut werden: Forschung, Vorkommen außerhalb
+    void PlanBlockedDemand(const std::vector<GoodType>& wares, const std::vector<PlanOption>& options, bool someCovered,
+                           PlanGoal goal, const std::string& why);
+    /// Forschung nach Wert (Konzept 9.2): ein gesperrter Erzeuger, der sich mit den Kosten der Forschung deutlich
+    /// schneller bezahlt macht als der beste baubare
+    void PlanResearchByValue(const std::vector<GoodType>& wares, double amount, double value, double bestPayback,
+                             PlanGoal goal);
+    /// Forschung zu einem Gebäude vormerken (niedrige Dringlichkeit zuerst; die niedrigste gilt)
+    void AddResearchNeed(BuildingType bld, double urgency);
+    /// Fixkosten für einen Wissenspunkt: das billigste Gebäude, das die Art gibt und gebaut werden kann. 0: keins
+    double GetKnowledgePrice(civ::KnowledgeType type) const;
+    /// Ein weiteres Gebäude des Rezepts kann einen Platz bekommen: erforscht, Quelle im Gebiet, freies Vorkommen, und
+    /// die Platzsuche ist nicht schon gescheitert
+    bool CanAddBuilding(const Recipe& recipe) const;
+    /// Ein neuer Holzfäller wäre rodend: Genug Bäume, die noch kein Holzfäller erreicht (UNITS_PER_HARVESTER)
+    bool IsForestFree(const Recipe& recipe) const;
+    /// Bauplätze (klein), die ein Gebäude allein nutzt: Wald eines dauerhaften Holzfällers, Felder einer Plantage
+    double GetExclusivePlaces(const Recipe& recipe) const;
+
+    /// Werkzeuge für vorhandene Gebäude mit leerem Werkzeugplatz als Möglichkeit, mehr herzustellen (Konzept 7.8)
+    struct ToolOption
+    {
+        GoodType tool = GoodType::Nothing;
+        /// Gebäude des Typs, deren Platz leer ist
+        unsigned empties = 0;
+        /// So viel mehr stellt eines davon her (GetToolGain)
+        double gain = 0;
+        /// Fixkosten des Werkzeugmachers und seiner Kette ÷ Nutzen aller leeren Plätze, die er füllen kann, je Minute
+        double payback = 0;
+        /// Der Werkzeugmacher steht, hat in der Bilanzlänge aber keines gemacht: Die Menge zählt nicht als gedeckt
+        bool stalled = false;
+    };
+    void UpdateToolOptions();
+    /// Materialvorrang des Reglers „Werkzeuge“ nach Nutzen und Wert: das Material mit dem kleinsten Wert je
+    /// zusätzlicher Ware zuerst
+    void UpdateToolMaterials();
     /// Zeile der Zielwirtschaft für den Gebäudetyp (angelegt, wenn es sie nicht gibt)
     PlanLine& GetPlanLine(BuildingType bld, PlanGoal goal, unsigned depth);
     /// Arbeitsschritte je Minute, die ein Gebäude des Rezepts im Mittel schafft (Arbeitszeit aus den Spieldaten mal
     /// Wirkungsgrad: Sammler und Plantagen laufen weit, Werkstätten warten auf Träger)
     static double PlanStepsPerBuilding(const Recipe& recipe);
-    /// So viel von den Waren stellt ein Gebäude des Rezepts je Minute her (für die Zahl der Gebäude im Plan): gemessen
-    /// an den Gebäuden des Typs, die arbeiten (mindestens 2, über mindestens 5 Minuten; zwischen der Hälfte und dem
-    /// Dreifachen des Werts aus den Spieldaten), sonst nach den Spieldaten. Gebäude mit mehreren Produkten: nach den
-    /// Spieldaten (gemessen teilen sie ihre Zeit auf die Produkte auf)
+    /// So viel von den Waren stellt ein Gebäude des Rezepts je Minute her, wenn es Eingänge hat und nicht pausiert (für
+    /// die Zahl der Gebäude im Plan): hergestellt ÷ (Soll-Arbeitszeit − Wartezeit auf Eingänge) aller Gebäude des Typs,
+    /// wenn das zusammen mindestens MIN_OUTPUT_MINUTES Minuten sind; zwischen der Hälfte und dem Dreifachen des Werts
+    /// aus den Spieldaten. Sonst nach den Spieldaten. Beispiel: 6 Holzfäller, 4 davon pausiert, die 2 anderen fällen in
+    /// 20 Minuten Arbeitszeit 12 Bäume: 0,6 je Minute (nicht 12 ÷ 10 ÷ 6 = 0,2). Gebäude mit mehreren Produkten: nach
+    /// den Spieldaten (gemessen teilen sie ihre Zeit auf die Produkte auf)
     double PlanOutputPerBuilding(const Recipe& recipe, GoodType good, const std::vector<GoodType>& wares) const;
     /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte Baustellen
     unsigned CountPlanHave(BuildingType bld);
     /// Baumaterial-Ziel: je Kostengruppe Waren je Minute (Baustellen, Aufträge, Ausdehnung; abzüglich Lager)
-    std::vector<std::pair<std::vector<GoodType>, double>> GetMaterialGoal(std::string& note) const;
+    std::vector<std::pair<std::vector<GoodType>, double>> GetMaterialGoal(std::string& note);
     /// Kosten der Forschung zu einem Gebäude in Wissenspunkten (alle noch nicht erforschten Technologien bis dahin,
     /// je Oder-Gruppe die billigste). Groß, wenn es nicht erforschbar ist
     int GetResearchDistance(BuildingType bld) const;
-    /// Wissensziel: der Gebäudetyp, der die Art am besten gibt und etwas Nützliches herstellt
-    BuildingType ChooseKnowledgeBuilding(civ::KnowledgeType type) const;
+    /// Wissenspunkte je Art (Zehntel), die alle Technologien bis zum Gebäude zusammen belegen
+    civ::KnowledgePoints GetPathKnowledge(BuildingType bld) const;
+    /// Wissensziel (F-117, Nutzer 2026-12-17): der Gebäudetyp mit den geringsten Fixkosten je Wissenspunkt der Art.
+    /// Zuerst Gebäude, deren Produkt die Wirtschaft braucht (Zielwirtschaft, Ketten der gewünschten Forschung), erst
+    /// danach Gebäude nur für Wissen. Immer nur mit gültigem Bauplatz. onlyKnowledge: nur für Wissen
+    BuildingType ChooseKnowledgeBuilding(civ::KnowledgeType type, bool& onlyKnowledge) const;
+    /// Gebäudetypen, die das Gebäude und seine Zulieferer sind (bis zu den Rohstoffen)
+    void CollectChainBuildings(BuildingType bld, std::vector<BuildingType>& result, unsigned depth) const;
     /// Eine Entscheidung sofort ins Log (Platzieren, Entfernen), mit Spielzeit
     void LogDecision(const std::string& text) const;
 
@@ -667,7 +801,7 @@ private:
     unsigned CountOrders(BuildingType bld) const;
 
     // Ways and buildings
-    /// Producers of the ware usable as a way, the best first: not blocked, better tool, fewest new buildings, uses a
+    /// Producers of the ware usable as a way, the best first: not blocked, fewest new buildings, uses a
     /// surplus, highest measured output per building, lowest construction costs
     std::vector<WayCheck> RankProducers(GoodType good, unsigned depth);
     /// `given`: input that is there anyway (the surplus a consumer is ordered for)
@@ -709,9 +843,10 @@ private:
     unsigned CountWaitingBuildings(BuildingType bld);
     /// F-111 (Nutzer, 2026-12-15): Das Gebäude wartet auf Eingang. Gemessen über die Bilanzlänge (WorkTimeMeasure):
     /// Produktivität (Ist- / Soll-Arbeitszeit) unter WAITING_BELOW_PRODUCTIVITY Prozent, und die Wartezeit auf Eingänge
-    /// ist mindestens die Hälfte der Zeit, die an der Soll-Arbeitszeit fehlt. Beispiel: Soll 10 min, Ist 4 min (40 %),
-    /// auf Eingänge gewartet 4 min von 6 fehlenden: wartet. Fahne 5 min voll, auf Eingänge 1 min: wartet nicht auf
-    /// Eingang. Mit weniger als MIN_MEASURED_MINUTES Soll-Arbeitszeit: die Diagnose des Augenblicks („Eingang fehlt")
+    /// ist mindestens WAITING_INPUT_SHARE Prozent der Zeit, die an der Soll-Arbeitszeit fehlt. Beispiel: Soll 10 min,
+    /// Ist 4 min (40 %), auf Eingänge gewartet 4 min von 6 fehlenden: wartet. Fahne 5 min voll, auf Eingänge 1 min:
+    /// wartet nicht auf Eingang. Mit weniger als MIN_MEASURED_MINUTES Soll-Arbeitszeit: die Diagnose des Augenblicks
+    /// („Eingang fehlt")
     bool WaitsForInput(const nobUsual& building, Diagnosis diagnosis) const;
     /// Buildings of the chain that makes the ware now: the best producer, the best producers of its inputs ... (and
     /// the renewer of a source it uses)
@@ -787,9 +922,8 @@ private:
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt ist
     /// und ein Förster in ihre Reichweite passt (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)
     void PromoteClearingWoodcutters();
-    /// Förster anhalten, wenn ihr Gebiet dicht bewaldet ist oder kein laufender dauerhafter Holzfäller in der Nähe
-    /// steht; wieder an, wenn der Wald lichter wird (Walddichte, Stand 2026-12-16)
-    void StopForesters();
+    /// Bäume je Minute, die ein Förster nach den Spieldaten pflanzt (mit dem Wirkungsgrad der Sammler)
+    static double GetPlantRate(BuildingType renewer);
     /// Der Holzfäller ist dauerhaft (nicht rodend): fertig oder Baustelle des Spielers, ohne Markierung „rodend“
     bool IsPermanentWoodcutter(MapPoint pt) const;
     /// Work on the unmet rule (e.g. keep the material that is there for the order)
@@ -858,10 +992,8 @@ private:
     std::vector<BuildingType> planterTypes_;
     /// Neue Holzfäller, die rodend werden (der Befehl ist noch unterwegs)
     std::vector<MapPoint> clearingPending_;
-    /// Förster, die StopForesters angehalten hat (Wald dicht oder kein Holzfäller in der Nähe), und wann zuletzt
-    /// geprüft
-    std::vector<MapPoint> stoppedForesters_;
-    unsigned lastForesterCheckGF_ = 0, lastPromotionCheckGF_ = 0;
+    /// Wann PromoteClearingWoodcutters zuletzt geprüft hat
+    unsigned lastPromotionCheckGF_ = 0;
     /// Orders whose construction costs are counted as planned at the start of the step
     std::vector<unsigned> plannedOrderIds_;
     /// Planned entries this step (costs, tools), any number of wares each, and the order each one is for (0: a building
@@ -885,16 +1017,8 @@ private:
     bool cancelledThisStep_ = false;
     /// Herstellbar je Ware in diesem Schritt (UpdateProducible)
     helpers::EnumArray<bool, GoodType> producible_{};
-    /// Baumaterial, auf das Aufträge in diesem Schritt warten (für GuardConstructionMaterial)
-    std::vector<GoodType> materialMissing_;
     /// Waren, die in diesem Schritt für Aufträge ohne das Material früh platziert wurden (MayPlaceBeforeMaterial)
     std::vector<GoodType> earlyPlaced_;
-    /// Werkzeuge, die fehlen (das Werkzeug-Ziel dieses Schritts)
-    std::vector<GoodType> toolsLacking_;
-    /// Gebäude, die GuardConstructionMaterial angehalten hat
-    std::vector<MapPoint> stoppedForMaterial_;
-    /// Gebäude, die StopExcessBuildings angehalten hat
-    std::vector<MapPoint> stoppedExcess_;
 
     /// Construction material in the current step: free in the warehouses, minus what the orders processed so far took
     /// (placed or kept for orders waiting for material)
@@ -910,6 +1034,8 @@ private:
     std::vector<GoodType> checking_, resolving_;
     /// Number of loops found while checking ways (results depending on a loop are not cached)
     unsigned numLoops_ = 0;
+    /// Prüfungen von Wegen in diesem Schritt (CheckWay ohne gemerktes Ergebnis) und die meisten in einem Schritt
+    unsigned wayChecks_ = 0, maxWayChecks_ = 0;
 
     /// Building sites placed by the planner: when and why (for the report when one is torn down)
     struct Placement
@@ -954,8 +1080,29 @@ private:
     civ::KnowledgePoints missingKnowledge_{};
     /// Entscheidungen seit dem letzten Bericht (Platzieren, Entfernen)
     std::vector<std::string> decisions_;
-    /// GetPlanChainSize je Gebäudetyp (hängt nur von den Rezepten ab)
-    mutable std::map<BuildingType, unsigned> chainSizeCache_;
+    /// Baustellen und Aufträge brauchen mehr Baumaterial einer Gruppe, als im Lager liegt (GetMaterialGoal)
+    bool materialLacking_ = false;
+    /// Fehlende Wissenspunkte des letzten Schritts (Ersparnis bei der Wahl eines Erzeugers: Seine Punkte müssen nicht
+    /// von einem anderen Gebäude kommen)
+    civ::KnowledgePoints lastMissingKnowledge_{};
+    /// Je Planungsschritt: vorhandene Gebäude, Fixkosten, Kosten der Zulieferketten, Werkzeuge als Möglichkeit und die
+    /// Gebäudetypen, deren Werkzeuge schon verplant sind
+    std::map<BuildingType, unsigned> haveCache_;
+    mutable std::map<BuildingType, double> fixedCostCache_, outputMinutesCache_;
+    mutable std::map<civ::KnowledgeType, double> knowledgePriceCache_;
+    /// Zahl der Kreise beim Rechnen der Zulieferketten (Ergebnisse mit einem Kreis werden nicht gemerkt)
+    unsigned supplyLoops_ = 0;
+    std::map<std::vector<GoodType>, SupplyCost> supplyCache_;
+    std::vector<std::vector<GoodType>> supplying_;
+    std::map<BuildingType, ToolOption> toolOptions_;
+    std::vector<BuildingType> toolsPlanned_;
+    /// Eigene Rechnung der Warenwerte, solange die Gesamtverteilung noch keine hat (erste GFs)
+    mutable std::unique_ptr<civ::WareValues> ownWorths_;
+    /// Das Soldatenziel gilt (SOLDIER_LEAD_MINUTES)
+    bool soldierGoalActive_ = false;
+    /// Materialvorrang der Werkzeuge: wann zuletzt geprüft, und was zuletzt gesetzt wurde
+    unsigned lastToolMaterialGF_ = 0;
+    std::vector<uint8_t> toolMaterialPriorities_;
     /// Quellen, die die Zielwirtschaft braucht und die nur außerhalb des Gebiets liegen (die Ausdehnung zieht dorthin)
     std::vector<std::pair<Source, GoodType>> outsideSources_;
     /// Rücklage an Baumaterial, das kein fertiges Gebäude herstellt: so viel davon im Lager bekommen nur Aufträge der

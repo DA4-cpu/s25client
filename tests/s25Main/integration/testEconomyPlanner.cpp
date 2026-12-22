@@ -26,6 +26,7 @@
 #include "helpers/containerUtils.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noTree.h"
@@ -39,6 +40,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <numeric>
 
 // Planer der Gebäude des Zivilisationsmodus (DESIGN.md, „Zielplanung"): Ziele, Zielwirtschaft, Aufträge. Eine kleine
 // Kette: Die Grube sammelt Lehm von Vorkommen, der Brennofen macht Ton aus Lehm. Eine Hütte kostet Ton (Baumaterial)
@@ -392,8 +394,8 @@ BOOST_FIXTURE_TEST_CASE(OrdersFollowTheTargetEconomy, PlannerFixture)
 
 BOOST_FIXTURE_TEST_CASE(StockCoversTheMaterialGoal, PlannerFixture)
 {
-    // 40 Ton im Lager: Die Hälfte davon (MATERIAL_STOCK_SHARE) deckt die 6 Ton der Baustelle. Kein Ziel für Ton, kein
-    // Brennofen
+    // 40 Ton im Lager decken die 6 Ton der Baustelle (einmalige Mengen kommen zuerst aus dem Lager, es zählt voll).
+    // Kein Ziel für Ton, kein Brennofen
     WorldDescription desc = makeDesc();
     const BuildingType hut = addHut(desc);
     startGame(desc);
@@ -430,17 +432,32 @@ BOOST_FIXTURE_TEST_CASE(NoWayMeansNoOrder, PlannerFixture)
     BOOST_TEST(!findSite(PIT).isValid());
 }
 
-BOOST_FIXTURE_TEST_CASE(SoldierGoalIsAlwaysPlanned, PlannerFixture)
+BOOST_FIXTURE_TEST_CASE(SoldierGoalWhenTheStockGetsLow, PlannerFixture)
 {
-    // Ziel Soldaten: eine laufende Produktion von SOLDIER_GOAL_PER_MINUTE Soldaten je Minute, unabhängig von den
-    // Soldaten im Lager. Jede Ware der Rekrutierung ist ein Bedarf der Zielwirtschaft
+    // F-114 (Nutzer, 2026-12-17): Das Soldatenziel gilt nicht von Beginn an, sondern erst, wenn die Soldaten im Lager
+    // über der Reserve (16) nicht mehr für die Vorlaufzeit (SOLDIER_LEAD_MINUTES = 60) reichen. Verbrauch der
+    // Ausdehnung: das kleinste Militärgebäude (Barracks, 2 Soldaten) alle 3 Minuten = 0,67 je Minute, das Ziel gilt ab
+    // 16 + 60 × 0,67 = 56 Soldaten im Lager
     startGame(makeDesc());
-    hq().AddToInventory(PeopleCounts::make(Job::Private, 20), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 91), true);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planner()->IsSoldierGoalActive());
+    BOOST_TEST(planner()->GetReport().find("für Beer für Soldaten") == std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(SoldierGoalWithFewSoldiers, PlannerFixture)
+{
+    // 40 Soldaten reichen (40 − 16) ÷ 0,67 = 36 Minuten: Das Ziel gilt. Jede Ware der Rekrutierung ist ein Bedarf der
+    // Zielwirtschaft
+    startGame(makeDesc());
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 40), true);
     startAI();
     step();
     const std::string report = planner()->GetReport();
     BOOST_TEST_INFO(report);
-    BOOST_TEST(report.find("Soldaten: 0.5/min") != std::string::npos);
+    BOOST_TEST(planner()->IsSoldierGoalActive());
     // In dieser kleinen Welt fehlen Wasser und Eisenerz: Die Ketten stehen unter „Ohne Erzeuger", mit dem Ziel
     BOOST_TEST(report.find("für Beer für Soldaten") != std::string::npos);
     BOOST_TEST(report.find("für Sword für Soldaten") != std::string::npos);
@@ -556,6 +573,56 @@ BOOST_FIXTURE_TEST_CASE(NoForesterBesideAForester, PlannerFixture)
     BOOST_TEST(findOrder(BuildingType::Forester) == -1);
 }
 
+BOOST_FIXTURE_TEST_CASE(KnowledgeLeavesTheMaterialOfTheExpansion, PlannerFixture)
+{
+    // F-117: Ohne eigene Herstellung bleibt im Lager, was die Ausdehnung der nächsten 10 Minuten braucht. Eine Barracks
+    // alle 3 Minuten kostet 2 Bretter: 20 ÷ 3 = 6,7 Bretter. Der Brennofen kostet 2 Bretter
+    startGame(makeDesc(), 40);
+    startAI();
+    step();
+    // (40 − 6,7) ÷ 2 = 16, weniger wenn schon Aufträge und Baustellen Bretter brauchen
+    BOOST_TEST_INFO(planner()->GetReport());
+    const unsigned many = planner()->GetMaterialForKnowledge(KILN);
+    BOOST_TEST(many > 5u);
+    BOOST_TEST(many <= 16u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromTheLastMaterial, PlannerFixture)
+{
+    // 8 Bretter: Nach einem Brennofen (2) blieben 6, weniger als die 6,7 für die Ausdehnung. Kein Gebäude nur für
+    // Wissen
+    startGame(makeDesc(), 8);
+    startAI();
+    step();
+    BOOST_TEST(planner()->GetMaterialForKnowledge(KILN) == 0u);
+}
+
+BOOST_AUTO_TEST_CASE(ForestersOfAGroupShareTheirTrees)
+{
+    // Holzfäller 0,53 Bäume je Minute, Förster 0,78 (Spieldaten)
+    const auto sum = [](const std::vector<double>& values) {
+        return std::accumulate(values.begin(), values.end(), 0.);
+    };
+    // 3 Holzfäller, 2 Förster erreichen alle: 1,56 von 1,59 Bäumen, fast alles gedeckt
+    std::vector<double> planted = civai::EconomyPlanner::ShareRenewers({{0, 1}, {0, 1}, {0, 1}}, 2, 0.53, 0.78);
+    BOOST_TEST(sum(planted) == 1.56, boost::test_tools::tolerance(1e-3));
+    for(const double trees : planted)
+        BOOST_TEST(trees >= 0.9 * 0.53);
+    // Holzfäller 0 steht nur bei Förster 0, Holzfäller 1 bei beiden: 1 bekommt seine Bäume von 1, 0 bleibt nicht
+    // zurück. Zu gleichen Teilen bekäme 0 nur 0,39 Bäume, und ein dritter Förster käme
+    planted = civai::EconomyPlanner::ShareRenewers({{0}, {0, 1}}, 2, 0.53, 0.78);
+    BOOST_TEST(planted[0] == 0.53, boost::test_tools::tolerance(1e-3));
+    BOOST_TEST(planted[1] == 0.53, boost::test_tools::tolerance(1e-3));
+    // In umgekehrter Reihenfolge: Holzfäller 0 nimmt zuerst von Förster 0 und muss ihn für 1 wieder abgeben
+    planted = civai::EconomyPlanner::ShareRenewers({{0, 1}, {0}}, 2, 0.53, 0.78);
+    BOOST_TEST(planted[0] == 0.53, boost::test_tools::tolerance(1e-3));
+    BOOST_TEST(planted[1] == 0.53, boost::test_tools::tolerance(1e-3));
+    // Ohne Förster in der Nähe: keine Bäume
+    planted = civai::EconomyPlanner::ShareRenewers({{}, {0}}, 1, 0.53, 0.78);
+    BOOST_TEST(planted[0] == 0.);
+    BOOST_TEST(planted[1] == 0.53, boost::test_tools::tolerance(1e-3));
+}
+
 BOOST_FIXTURE_TEST_CASE(NewWoodcutterInAForestIsClearing, PlannerFixture)
 {
     // Holz wird gebraucht (Bretter für die Ausdehnung): Ein Holzfäller kommt in den Wald. Mit mindestens WOOD_LOW_TREES
@@ -630,10 +697,11 @@ BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterInAForestStaysClearing, PlannerFixture
     BOOST_TEST(findOrder(BuildingType::Forester) == -1);
 }
 
-BOOST_FIXTURE_TEST_CASE(ForesterStopsInADenseForest, PlannerFixture)
+BOOST_FIXTURE_TEST_CASE(NoBuildingIsStoppedByThePlanner, PlannerFixture)
 {
-    // Ein Förster mit mindestens FORESTER_STOP_TREES (28) Bäumen in seiner Reichweite wird angehalten; ein Förster
-    // ohne dauerhaften Holzfäller in der Nähe auch
+    // Der Planer hält kein Gebäude an (Nutzer, 2026-12-17: „Im Idealfall sollte kein Gebäude jemals manuell angehalten
+    // werden“): auch keinen Förster im dichten Wald (er findet dort keinen Platz zum Pflanzen) und keinen Holzfäller,
+    // von dem die Zielwirtschaft weniger braucht, als da sind
     startGame(makeDesc());
     const MapPoint woodcutter = placeWoodcutter(*this);
     BOOST_TEST_REQUIRE(woodcutter.isValid());
@@ -651,10 +719,151 @@ BOOST_FIXTURE_TEST_CASE(ForesterStopsInADenseForest, PlannerFixture)
     BOOST_TEST_REQUIRE(forester.isValid());
     placeTreesAround(forester, 6, 40);
     BOOST_TEST_REQUIRE(civai::EconomyPlanner::CountTrees(world.GetPlayer(curPlayer), forester, 6) >= 28u);
+    hq().AddToInventory(GoodCounts::make(GoodType::Wood, 200), true);
+    startAI();
+    for(unsigned i = 0; i < 5; ++i)
+    {
+        em.ExecuteNextGF();
+        step();
+    }
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!world.GetSpecObj<nobUsual>(forester)->IsProductionDisabled());
+    BOOST_TEST(!world.GetSpecObj<nobUsual>(woodcutter)->IsProductionDisabled());
+}
+
+BOOST_FIXTURE_TEST_CASE(ExistingBuildingsComeBeforeNewOnes, PlannerFixture)
+{
+    // Vorhandene Leistung zählt vor jedem neuen Gebäude, auch pausierte (Nutzer, 2026-12-17: „neue Erzeuger, obwohl die
+    // meisten vorhandenen angehalten sind“). Die Hütte braucht 6 Ton in 10 Minuten; ein Brennofen und eine Grube
+    // stehen, die Gesamtverteilung hat sie angehalten: kein zweiter Brennofen, keine zweite Grube
+    WorldDescription desc = makeDesc();
+    const BuildingType hut = addHut(desc);
+    startGame(desc);
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    for(const auto& [bld, offset] : {std::make_pair(KILN, Position(-4, -3)), std::make_pair(PIT, Position(6, 2))})
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, bld, pos, curPlayer, Nation::Romans);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+        this->BuildRoadForBlds(pos, hqPos);
+    }
+    startAI();
+    pauseInDistribution(CLAY);
+    pauseInDistribution(LOAM);
+    for(unsigned i = 0; i < 3; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* line = planLine(KILN);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST(line->have == 1u);
+    BOOST_TEST(line->target == 1u);
+    BOOST_TEST(findOrder(KILN) == -1);
+    BOOST_TEST(findOrder(PIT) == -1);
+    BOOST_TEST(countSites(KILN) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ConverterInsteadOfMoreHarvesters, PlannerFixture)
+{
+    // Nettoertrag eines Umwandlers (Konzept 7.7): Das Sägewerk macht aus 1 Stamm 2 Bretter, und beides ist
+    // Baumaterial: 1 mehr je Schritt. Mit vorhandenen Holzfällern verarbeitet es deren Stämme und macht sich schneller
+    // bezahlt als dauerhafte Holzfäller mit eigenem Wald und Förster
+    WorldDescription desc = makeDesc();
+    WorkshopDesc hut = makeWorkshop("Hut");
+    WareDesc timber = makeWare("Timber");
+    timber.kind = {"HutMaterial"};
+    WareDesc plank = makeWare("Plank");
+    plank.kind = {"HutMaterial"};
+    desc.wares.push_back(timber);
+    desc.wares.push_back(plank);
+    // Der Fäller sammelt Timber von Vorkommen (langsam), die Säge macht aus 1 Timber 2 Plank
+    WorkshopDesc feller = makeWorkshop("Feller");
+    feller.collectObject = "LoamDeposit";
+    feller.collectRadius = 6;
+    feller.outputs = {{"Timber"}};
+    feller.workTime = 1000;
+    desc.workshops.push_back(feller);
+    WorkshopDesc saw = makeWorkshop("Saw");
+    saw.inputs = {InputDesc{{"Timber"}}};
+    saw.outputs = {{"Plank"}};
+    saw.outputRatio = 200;
+    saw.workTime = 1000;
+    desc.workshops.push_back(saw);
+    hut.cost = {{{"HutMaterial"}, 20}};
+    desc.workshops.push_back(hut);
+    const BuildingType fellerType = getCustomBuilding(2), sawType = getCustomBuilding(3),
+                       hutType = getCustomBuilding(4);
+    startGame(desc);
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(hutType).isValid());
+    // 1 Fäller steht. Die Hütte braucht 20 in 10 Minuten = 2 je Minute, der Fäller gibt weniger
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(6, 2));
+    BuildingFactory::CreateBuilding(world, fellerType, pos, curPlayer, Nation::Romans);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+    this->BuildRoadForBlds(pos, hqPos);
     startAI();
     step();
     BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(world.GetSpecObj<nobUsual>(forester)->IsProductionDisabled());
+    const civai::PlanLine* line = planLine(sawType);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST(line->target >= 1u);
+    BOOST_TEST((line->goal == civai::PlanGoal::Material));
+    // Ihr Eingang kommt aus dem Bedarf selbst (die Säge gibt netto 1 je Schritt), und die Säge steht mit dem Vergleich
+    // im Bericht
+    BOOST_TEST(line->compare.find("Amortisation") != std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(HuntersShareTheAnimals, PlannerFixture)
+{
+    // Nutzer, 2026-12-17: Jäger brauchen genug eigene Tiere. 12 Hirsche reichen für einen Jäger (9). Ein zweiter, der
+    // dieselben erreicht, bekäme 12 ÷ 2 = 6
+    startGame(makeDesc());
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(4, 4));
+    for(unsigned i = 0; i < 12; ++i)
+        world.AddFigure(pt, std::make_unique<noAnimal>(Species::Deer, pt));
+    startAI();
+    const MapPoint place = world.MakeMapPoint(hqPos + Position(-4, 2));
+    BOOST_TEST(planner()->GetAnimalsForHunter(place) == 12.);
+    const MapPoint hunter = world.MakeMapPoint(hqPos + Position(4, -2));
+    BuildingFactory::CreateBuilding(world, BuildingType::Hunter, hunter, curPlayer, Nation::Romans);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(hunter));
+    BOOST_TEST(planner()->GetAnimalsForHunter(place) == 6.);
+    BOOST_TEST(planner()->GetAnimalsForHunter(place) < civai::EconomyPlanner::ANIMALS_PER_HUNTER);
+}
+
+BOOST_FIXTURE_TEST_CASE(ToolGainOfTheBronzeAxe, PlannerFixture)
+{
+    // Rechnung des Nutzers (Konzept 7.2): Tempo und Ausbeute multiplizieren sich. Bronzeaxt: Tempo +25 %, Ausbeute
+    // +0,25. In einer Werkstatt 1,25 × 1,25 = 1,5625, also 56 % mehr. Der Holzfäller geht zu seinem Baum, der Weg wird
+    // nicht kürzer: Das Tempo zählt halb, 1,125 × 1,25 = 1,406, also 41 % mehr
+    WorldDescription desc = makeDesc();
+    ToolMaterialDesc bronze;
+    bronze.name = "Bronze";
+    bronze.title = "Bronze";
+    desc.toolMaterials = {bronze};
+    ToolDesc axe;
+    axe.ware = "Axe";
+    axe.material = "Bronze";
+    axe.durability = 150;
+    axe.speed = 25;
+    axe.outputRatio = 25;
+    desc.tools = {axe};
+    BuildingToolsDesc tools;
+    tools.baseSpeed = 100;
+    tools.tools = {{"Axe"}};
+    desc.buildingTools = {{"Woodcutter", tools}, {"Sawmill", tools}};
+    startGame(desc);
+    startAI();
+    const auto gainOf = [&](const BuildingType bld) {
+        for(const civai::Recipe& recipe : world.GetDistributionData().graph.GetRecipes())
+        {
+            if(recipe.building == bld)
+                return planner()->GetToolGain(recipe, GoodType::Axe);
+        }
+        return 0.;
+    };
+    BOOST_TEST(gainOf(BuildingType::Sawmill) == 0.5625, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(gainOf(BuildingType::Woodcutter) == 1.125 * 1.25 - 1., boost::test_tools::tolerance(1e-9));
 }
 
 BOOST_FIXTURE_TEST_CASE(ConsumerWaitsForItsInput, PlannerFixture)
@@ -891,10 +1100,10 @@ BOOST_FIXTURE_TEST_CASE(SitesPlanNoInputSpaces, PlannerFixture)
 
 BOOST_FIXTURE_TEST_CASE(QuarryForStones, PlannerFixture)
 {
-    // Die Baustelle der Hütte braucht 30 Steine, 40 sind im Lager: (30 − 40 ÷ 2) ÷ 10 = 1 Stein je Minute (Ziel
+    // Die Baustelle der Hütte braucht 50 Steine, 40 sind im Lager: (50 − 40) ÷ 10 = 1 Stein je Minute (Ziel
     // Baumaterial). MIN_DEPOSITS_IN_REACH stone piles are enough for a quarry
     WorldDescription desc = makeDesc();
-    const BuildingType hut = addHut(desc, 30, "Stones");
+    const BuildingType hut = addHut(desc, 50, "Stones");
     startGame(desc);
     hq().AddToInventory(GoodCounts::make(GoodType::PickAxe, 2), true);
     for(unsigned i = 0; i < civai::EconomyPlanner::MIN_DEPOSITS_IN_REACH; ++i)

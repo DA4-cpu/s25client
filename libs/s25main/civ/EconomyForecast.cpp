@@ -594,8 +594,10 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
               static_cast<Amount>(onTheWay[good] > status.inTransit ? onTheWay[good] - status.inTransit : 0u)
               * AMOUNT_UNIT;
             status.balance = stats.GetBalance(good, BALANCE_MINUTES, gf_);
+            // In der ersten Spielminute gilt sie als ganze Minute (measuredGFs_): 4 Waren in den ersten Sekunden sind
+            // kein Verbrauch von Hunderten je Minute
             status.consumptionPerMinute = static_cast<Amount>(stats.GetConsumed(good, BALANCE_MINUTES, gf_))
-                                          * AMOUNT_UNIT * gfsPerMinute / coveredGFs_;
+                                          * AMOUNT_UNIT * gfsPerMinute / measuredGFs_;
             if(techTree.IsAIStartStockNoSurplus(good))
             {
                 uint32_t used = 0;
