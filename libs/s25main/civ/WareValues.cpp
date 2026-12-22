@@ -16,6 +16,7 @@
 #include "civ/Content.h"
 #include "civ/EconomyForecast.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -277,9 +278,10 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
         const Worth nominalSteps = std::max<Amount>(1, forecast.GetNominalSteps(recipe.building));
         const Worth walk = walksToSource(recipe) ? WALK_FACTOR : 1;
         // Gemessen: Ist-Arbeitszeit ÷ hergestellte Waren. Nur bei einem Produkt oder wenn das Gebäude sein Produkt
-        // nicht wählt (der Holzfäller bringt das Holz des gefällten Baums)
+        // nicht wählt (der Holzfäller bringt das Holz des gefällten Baums). Bei mehreren Gruppen verteilt sich die
+        // Arbeitszeit auf ihre Produkte: Dort gilt die Zeit der Spieldaten
         Worth measured = UNKNOWN;
-        if(recipe.outputs.size() == 1u || recipe.source.kind == civai::SourceKind::Trees)
+        if(recipe.numGroups == 1u && (recipe.outputs.size() == 1u || recipe.source.kind == civai::SourceKind::Trees))
         {
             Worth made = 0;
             for(const GoodType good : recipe.outputs)
@@ -342,8 +344,7 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
         for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
         {
             const GoodType good = recipe.byproducts[j];
-            const int tech = recipe.byproductTechs[j];
-            if(base[good] <= 0 || (tech >= 0 && !player.GetResearch().IsResearched(static_cast<TechIdx>(tech))))
+            if(base[good] <= 0 || !isProductUnlocked(player, recipe.byproductTechs[j]))
                 continue;
             credit += base[good] * static_cast<Worth>(recipe.byproductAmounts[j]) / 100;
         }
@@ -362,7 +363,7 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
                 for(unsigned k = 0; k < recipes[i].outputs.size(); ++k)
                 {
                     const GoodType good = recipes[i].outputs[k];
-                    if(fixed[good])
+                    if(fixed[good] || (!withLocked && !isProductUnlocked(player, recipes[i].outputTechs[k])))
                         continue;
                     const Worth cost = calcCost(i, k);
                     if(cost != UNKNOWN && (base[good] == UNKNOWN || cost < base[good]))

@@ -18,6 +18,7 @@
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareValues.h"
+#include "civRecipeHelpers.h"
 #include "factories/BuildingFactory.h"
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "gameData/WorldDescription.h"
@@ -58,7 +59,7 @@ WorkshopDesc makeWorkshop(const std::string& name, std::vector<InputDesc> inputs
 }
 
 /// Raw (Ware 0) macht die Werkstatt Digger ohne Eingang in 1200 GFs (1 Minute), Part (Ware 1) macht Maker aus 2 Raw in
-/// 600 GFs (eine halbe Minute). Ash (Ware 2) ist nur Nebenprodukt des Makers. FoodA und FoodB (Waren
+/// 600 GFs (eine halbe Minute). Ash (Ware 2) entsteht nur als weiteres Produkt des Makers. FoodA und FoodB (Waren
 /// 3 und 4) isst der Eater, eins davon je Schritt, und macht Meals (Ware 5). Locked (Ware 6) macht eine Werkstatt, die
 /// erst die Technologie „tech“ freischaltet, aus Part
 WorldDescription makeDesc()
@@ -78,11 +79,7 @@ WorldDescription makeDesc()
     desc.workshops.push_back(makeWorkshop("CookB", {}, "FoodB", 1200));
     desc.workshops.push_back(makeWorkshop("Eater", {InputDesc{{"TestFood"}}}, "Meals", 235));
     desc.workshops.push_back(makeWorkshop("LockedShop", {InputDesc{{"Part"}}}, "Locked", 1200));
-    ByproductDesc ash;
-    ash.building = "Maker";
-    ash.ware = {"Ash"};
-    ash.amount = 100;
-    desc.byproducts.push_back(ash);
+    civTest::addProducts(desc.workshops[1], {civTest::makeOutput({"Ash"})});
     TechnologyDesc tech;
     tech.name = "tech";
     tech.title = "Tech";

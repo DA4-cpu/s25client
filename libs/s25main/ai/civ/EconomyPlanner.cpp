@@ -20,6 +20,7 @@
 #include "civ/Content.h"
 #include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -1051,8 +1052,10 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
     WayCheck result;
     result.recipe = recipeIdx;
     result.cost = getTotalCost(recipe.building);
-    result.output =
-      IsMultiProduct(recipe) ? OutputPerWorkingMinute(recipe.building) : ProducedPerBuilding(recipe.building, good);
+    // Mehrere Gruppen: Wie oft das Gebäude diese Gruppe bisher gewählt hat, sagt nichts darüber, was sie schafft
+    result.output = recipe.numGroups > 1u  ? PlanOutputPerBuilding(recipe, good, {good}) :
+                    IsMultiProduct(recipe) ? OutputPerWorkingMinute(recipe.building) :
+                                             ProducedPerBuilding(recipe.building, good);
 
     // Ein Gebäude, das die Ware selbst als Eingang nimmt, ist kein Weg zu ihr. Beispiel: Die Papyrusfarm sät je Pflanze
     // ein PapyrusSeed und bekommt bei der Ernte eines zurück. Eine weitere Papyrusfarm deckt ihren eigenen Bedarf, aber
@@ -1300,20 +1303,9 @@ std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodTy
         const Recipe& recipe = graph.GetRecipes()[idx];
         if(!managed_[recipe.building])
             continue;
-        // A byproduct is only a way once its technology is researched
-        if(!helpers::contains(recipe.outputs, good))
-        {
-            bool researched = false;
-            for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
-            {
-                const int tech = recipe.byproductTechs[i];
-                if(recipe.byproducts[i] == good
-                   && (tech < 0 || player_.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech))))
-                    researched = true;
-            }
-            if(!researched)
-                continue;
-        }
+        // A product is only a way once its technology is researched (technology in outputs)
+        if(!ProducesWare(recipe, good))
+            continue;
         result.push_back(CheckWay(idx, good, depth));
     }
     std::stable_sort(result.begin(), result.end(), isBetterWay<WayCheck>);
@@ -1637,12 +1629,14 @@ void EconomyPlanner::RemoveUnplacedChildren(const unsigned id)
 
 const Recipe* EconomyPlanner::FindRecipe(const BuildingType bld) const
 {
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
-    {
-        if(recipe.building == bld)
-            return &recipe;
-    }
-    return nullptr;
+    return civAI_.GetGraph().FindBuildingRecipe(bld);
+}
+
+bool EconomyPlanner::AnyRecipeOf(const BuildingType bld, const std::function<bool(const Recipe&)>& predicate) const
+{
+    const EconomyGraph& graph = civAI_.GetGraph();
+    return helpers::contains_if(graph.GetRecipesOf(bld),
+                                [&](const unsigned idx) { return predicate(graph.GetRecipes()[idx]); });
 }
 
 bool EconomyPlanner::IsRenewable(const Source& source) const
@@ -1763,7 +1757,7 @@ void EconomyPlanner::UpdateProducible()
     // wartet, bleibt so herstellbar). Nicht bei nichts mehr in Reichweite: Es kann nichts mehr herstellen. Ein
     // Nebenprodukt ist herstellbar, wenn sein Gebäude so Waren herstellen kann und seine Technologie erforscht ist
     producible_ = {};
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
     {
         if(!managed_[recipe.building])
             continue;
@@ -1794,12 +1788,29 @@ void EconomyPlanner::UpdateProducible()
         }
         if(!works)
             continue;
-        for(const GoodType good : recipe.outputs)
-            producible_[good] = true;
-        for(const GoodType good : recipe.byproducts)
+        for(const std::vector<GoodType>* wares : {&recipe.outputs, &recipe.byproducts})
         {
-            if(ProducesWare(recipe, good))
+            for(const GoodType good : *wares)
+            {
+                if(!ProducesWare(recipe, good))
+                    continue;
+                // Mehrere Gruppen: Das Gebäude arbeitet vielleicht nur mit einer davon. Herstellbar ist eine Ware, die
+                // es in der Bilanzlänge hergestellt hat oder für deren Gruppe jeder Eingang im Lager liegt
+                if(recipe.numGroups > 1u
+                   && player_.GetEconomyStatistics().GetProducedBy(recipe.building, good, BALANCE_MINUTES, currentGF_)
+                        == 0
+                   && !AnyRecipeOf(recipe.building, [&](const Recipe& group) {
+                          return ProducesWare(group, good)
+                                 && std::all_of(group.inputs.begin(), group.inputs.end(),
+                                                [&](const RecipeInput& input) {
+                                                    return helpers::contains_if(input.wares, [&](const GoodType ware) {
+                                                        return snapshot_.inWarehouses[ware] > 0;
+                                                    });
+                                                });
+                      }))
+                    continue;
                 producible_[good] = true;
+            }
         }
     }
 }
@@ -1980,33 +1991,32 @@ double EconomyPlanner::PlanStepsPerBuilding(const Recipe& recipe)
     return std::max(0.01, recipe.nominalStepsPerMinute * efficiency);
 }
 
+double EconomyPlanner::GetPiecesPerStep(const Recipe& recipe, const GoodType good)
+{
+    // Ein Produkt: Ausbeute je Schritt (outputRatio / outputSteps)
+    const double ratio = std::max(1u, recipe.outputRatio);
+    const auto out = std::find(recipe.outputs.begin(), recipe.outputs.end(), good);
+    if(out != recipe.outputs.end())
+        return ratio / std::max(1u, recipe.outputSteps[static_cast<std::size_t>(out - recipe.outputs.begin())]);
+    // Ein weiteres Produkt der Gruppe: byproductAmounts je Stück des Hauptprodukts (in Hundertsteln). Der Holzfäller
+    // hat je Holzart ein Produkt mit denselben steps, eine Gruppe mit Wissensmedien auch
+    const double main = recipe.outputs.empty() ? 1. : ratio / std::max(1u, recipe.outputSteps.front());
+    for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
+    {
+        if(recipe.byproducts[i] == good)
+            return main * std::max(1u, recipe.byproductAmounts[i]) / 100.;
+    }
+    return main;
+}
+
 double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodType good,
                                              const std::vector<GoodType>& wares) const
 {
-    // Nach den Spieldaten: Schritte je Minute mal Ausbeute je Schritt (outputRatio / outputSteps), ein Nebenprodukt
-    // mit jedem Schritt (byproductAmounts)
-    double nominal = 0;
-    const auto out = std::find(recipe.outputs.begin(), recipe.outputs.end(), good);
-    if(out != recipe.outputs.end())
-    {
-        const auto k = static_cast<std::size_t>(out - recipe.outputs.begin());
-        const unsigned outSteps = k < recipe.outputSteps.size() ? std::max(1u, recipe.outputSteps[k]) : 100u;
-        nominal = PlanStepsPerBuilding(recipe) * std::max(1u, recipe.outputRatio) / outSteps;
-    } else
-    {
-        // Nebenprodukte je Produkt (byproductAmounts in Hundertsteln, 0.9 = 9 von 10 Produkten)
-        double amount = 1;
-        for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
-        {
-            if(recipe.byproducts[i] == good)
-                amount = std::max(1u, recipe.byproductAmounts[i]) / 100.;
-        }
-        nominal = PlanStepsPerBuilding(recipe) * amount;
-    }
-    nominal = std::max(0.01, nominal);
-    // Ein Gebäude, das zwischen Produkten wählt, teilt seine Zeit auf: nach den Spieldaten. Der Holzfäller wählt nicht,
-    // er bringt das Holz des gefällten Baums
-    if((recipe.outputs.size() > 1u && recipe.source.kind != SourceKind::Trees)
+    // Nach den Spieldaten: Schritte je Minute mal Stück je Schritt (GetPiecesPerStep)
+    const double nominal = std::max(0.01, PlanStepsPerBuilding(recipe) * GetPiecesPerStep(recipe, good));
+    // Ein Gebäude, das zwischen Produkten oder Gruppen wählt, teilt seine Zeit auf: nach den Spieldaten. Der Holzfäller
+    // wählt nicht, er bringt das Holz des gefällten Baums
+    if((recipe.outputs.size() > 1u && recipe.source.kind != SourceKind::Trees) || recipe.numGroups > 1u
        || !BuildingProperties::IsUsual(recipe.building))
         return nominal;
     // Gemessen: nur die Zeit, in der die Gebäude arbeiten sollten und Eingänge hatten. Pausen (Überschuss) und Warten
@@ -2108,9 +2118,40 @@ PlanLine& EconomyPlanner::GetPlanLine(const BuildingType bld, const PlanGoal goa
     return plan_.back();
 }
 
-int EconomyPlanner::GetResearchDistance(const BuildingType bld) const
+std::vector<civ::TechIdx> EconomyPlanner::GetTechsFor(const ResearchTarget& target) const
 {
-    // Summe der Wissenspunkte aller noch nicht erforschten Technologien bis zum Gebäude (je Oder-Gruppe die billigste)
+    const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
+    std::vector<civ::TechIdx> result;
+    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        const civ::Technology& technology = techTree.get(tech);
+        if(target.product == GoodType::Nothing ?
+             helpers::contains(technology.unlockedBuildings, target.building) :
+             helpers::contains(technology.unlockedProducts, std::make_pair(target.building, target.product)))
+            result.push_back(tech);
+    }
+    return result;
+}
+
+std::optional<ResearchTarget> EconomyPlanner::GetLockedTarget(const Recipe& recipe, const GoodType good) const
+{
+    if(!player_.IsBuildingEnabled(recipe.building))
+        return ResearchTarget(recipe.building);
+    if(!ProducesWare(recipe, good))
+        return ResearchTarget(recipe.building, good);
+    return std::nullopt;
+}
+
+std::string EconomyPlanner::GetTargetName(const ResearchTarget& target)
+{
+    return buildingName(target.building)
+           + (target.product == GoodType::Nothing ? std::string() : " (" + wareName(target.product) + ")");
+}
+
+int EconomyPlanner::GetResearchDistance(const ResearchTarget& target) const
+{
+    // Summe der Wissenspunkte aller noch nicht erforschten Technologien bis zum Gebäude oder Produkt (je Oder-Gruppe
+    // die billigste)
     const GameWorldBase& world = player_.GetGameWorld();
     const civ::TechTree& techTree = world.GetTechTree();
     const unsigned playerId = player_.GetPlayerId();
@@ -2138,11 +2179,8 @@ int EconomyPlanner::GetResearchDistance(const BuildingType bld) const
         return result;
     };
     int best = unreachable;
-    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
-    {
-        if(helpers::contains(techTree.get(tech).unlockedBuildings, bld))
-            best = std::min(best, cost(tech, 0));
-    }
+    for(const civ::TechIdx tech : GetTechsFor(target))
+        best = std::min(best, cost(tech, 0));
     return best;
 }
 
@@ -2212,7 +2250,7 @@ unsigned EconomyPlanner::GetMaterialForKnowledge(const BuildingType bld) const
     return result;
 }
 
-civ::KnowledgePoints EconomyPlanner::GetPathKnowledge(const BuildingType bld) const
+civ::KnowledgePoints EconomyPlanner::GetPathKnowledge(const ResearchTarget& target) const
 {
     // Alle noch nicht erforschten Technologien bis zum Gebäude, je Oder-Gruppe die billigste (wie GetResearchDistance),
     // jede einmal
@@ -2254,10 +2292,8 @@ civ::KnowledgePoints EconomyPlanner::GetPathKnowledge(const BuildingType bld) co
     };
     std::optional<civ::TechIdx> first;
     int firstCost = unreachable;
-    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
+    for(const civ::TechIdx tech : GetTechsFor(target))
     {
-        if(!helpers::contains(techTree.get(tech).unlockedBuildings, bld))
-            continue;
         const int techCost = cost(tech, 0);
         if(techCost < firstCost)
         {
@@ -2390,7 +2426,7 @@ void EconomyPlanner::CollectChainBuildings(const BuildingType bld, std::vector<B
             for(const unsigned idx : graph.GetProducers(good))
             {
                 const Recipe& producer = graph.GetRecipes()[idx];
-                if(helpers::contains(producer.outputs, good) && CanAddBuilding(producer)
+                if(helpers::contains(producer.outputs, good) && ProducesWare(producer, good) && CanAddBuilding(producer)
                    && (!cheapest || GetFixedCost(producer.building) < GetFixedCost(cheapest->building)))
                     cheapest = &producer;
             }
@@ -2412,11 +2448,11 @@ BuildingType EconomyPlanner::ChooseKnowledgeBuilding(const civ::KnowledgeType ty
     const civ::WareDistribution& distribution = player_.GetWareDistribution();
     std::vector<BuildingType> chain;
     for(const auto& need : researchNeeds_)
-        CollectChainBuildings(need.first, chain, 0);
+        CollectChainBuildings(need.first.building, chain, 0);
     BuildingType best = BuildingType::Headquarters;
     double bestPrice = 0;
     onlyKnowledge = false;
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
     {
         const BuildingType bld = recipe.building;
         const int points = techTree.GetBuildingKnowledge(bld)[type];
@@ -2425,10 +2461,13 @@ BuildingType EconomyPlanner::ChooseKnowledgeBuilding(const civ::KnowledgeType ty
         const PlanLine* line = FindPlanLine(bld);
         if(line && !line->canAdd)
             continue;
-        const bool inputsThere = std::all_of(recipe.inputs.begin(), recipe.inputs.end(), [&](const RecipeInput& input) {
-            return std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
-                return producible_[good] || snapshot_.inWarehouses[good] >= KNOWLEDGE_INPUT_STOCK
-                       || ProducesWare(recipe, good);
+        // Bei mehreren Gruppen reicht eine, deren Eingänge es gibt
+        const bool inputsThere = AnyRecipeOf(bld, [&](const Recipe& group) {
+            return std::all_of(group.inputs.begin(), group.inputs.end(), [&](const RecipeInput& input) {
+                return std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+                    return producible_[good] || snapshot_.inWarehouses[good] >= KNOWLEDGE_INPUT_STOCK
+                           || ProducesWare(group, good);
+                });
             });
         });
         // Dieselbe Regel wie für jeden Auftrag (CheckInputs): Wartet schon ein Gebäude des Typs auf Eingänge, würde der
@@ -2589,7 +2628,7 @@ double EconomyPlanner::GetKnowledgePrice(const civ::KnowledgeType type) const
         return cached->second;
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
     double best = 0;
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
     {
         const int points = techTree.GetBuildingKnowledge(recipe.building)[type];
         if(points <= 0 || !CanAddBuilding(recipe))
@@ -2636,23 +2675,21 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
     };
     if(option.mainProduct)
     {
-        const auto k = static_cast<std::size_t>(out - recipe.outputs.begin());
-        const unsigned outSteps = k < recipe.outputSteps.size() ? std::max(1u, recipe.outputSteps[k]) : 100u;
-        steps = static_cast<double>(outSteps) / std::max(1u, recipe.outputRatio);
+        steps = 1. / GetPiecesPerStep(recipe, good);
         credit = byproductsPerProduct(GoodType::Nothing);
     } else
     {
-        // Ein Nebenprodukt: Je Stück entstehen die Produkte des Gebäudes mit
+        // Ein weiteres Produkt der Gruppe: Je Stück entsteht das Hauptprodukt mit
         double amount = 1;
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
         {
             if(recipe.byproducts[i] == good)
                 amount = std::max(1u, recipe.byproductAmounts[i]) / 100.;
         }
-        steps = 1. / amount;
+        steps = 1. / GetPiecesPerStep(recipe, good);
         double product = 0;
         for(const GoodType output : recipe.outputs)
-            product += toMinutes(worths.GetWorth(output)) / recipe.outputs.size();
+            product += ProducesWare(recipe, output) ? toMinutes(worths.GetWorth(output)) / recipe.outputs.size() : 0.;
         credit = (product + byproductsPerProduct(good)) / amount;
     }
     double cost = GetWearPerStep(recipe.building), used = 0;
@@ -2737,7 +2774,7 @@ double EconomyPlanner::GetSpareOutput(const std::vector<GoodType>& wares)
         for(const unsigned idx : graph.GetProducers(ware))
         {
             const Recipe& recipe = graph.GetRecipes()[idx];
-            if(!managed_[recipe.building] || !helpers::contains(recipe.outputs, ware)
+            if(!managed_[recipe.building] || !helpers::contains(recipe.outputs, ware) || !ProducesWare(recipe, ware)
                || helpers::contains(recipe.inputWares, ware) || helpers::contains(counted, recipe.building))
                 continue;
             counted.push_back(recipe.building);
@@ -2772,7 +2809,7 @@ EconomyPlanner::SupplyCost EconomyPlanner::GetSupplyCost(const std::vector<GoodT
         {
             const Recipe& recipe = graph.GetRecipes()[idx];
             if(helpers::contains(seen, recipe.building) || !helpers::contains(recipe.outputs, ware)
-               || helpers::contains(recipe.inputWares, ware) || !CanAddBuilding(recipe))
+               || !ProducesWare(recipe, ware) || helpers::contains(recipe.inputWares, ware) || !CanAddBuilding(recipe))
                 continue;
             seen.push_back(recipe.building);
             const std::optional<PlanOption> option = MakePlanOption(recipe, ware, wares);
@@ -2958,7 +2995,7 @@ void EconomyPlanner::UpdateToolOptions()
         makers.emplace(tool, maker);
         return maker;
     };
-    for(const Recipe& recipe : graph.GetRecipes())
+    for(const Recipe& recipe : graph.GetBuildingRecipes())
     {
         if(!managed_[recipe.building] || !BuildingProperties::IsUsual(recipe.building) || recipe.outputs.empty())
             continue;
@@ -3078,7 +3115,7 @@ void EconomyPlanner::UpdateToolMaterials()
     const civ::WareValues& worths = GetWorths();
     const auto numMaterials = static_cast<unsigned>(content.GetToolMaterials().size());
     std::vector<double> sum(numMaterials, 0.), weight(numMaterials, 0.);
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
     {
         if(!managed_[recipe.building] || !BuildingProperties::IsUsual(recipe.building) || recipe.outputs.empty())
             continue;
@@ -3445,8 +3482,8 @@ void EconomyPlanner::PlanBlockedDemand(const std::vector<GoodType>& wares, const
         for(const unsigned idx : civAI_.GetGraph().GetProducers(ware))
         {
             const Recipe& recipe = recipes[idx];
-            if(!managed_[recipe.building] || player_.IsBuildingEnabled(recipe.building)
-               || !helpers::contains(recipe.outputs, ware))
+            const std::optional<ResearchTarget> target = GetLockedTarget(recipe, ware);
+            if(!managed_[recipe.building] || !target || !helpers::contains(recipe.outputs, ware))
                 continue;
             // Ein Umwandler nützt nichts ohne seinen Eingang. Beispiel: Ohne Bäume im Gebiet und ohne Holzfäller deckt
             // ein Sägewerk kein Baumaterial, seine Forschung kostet nur Gebäude für Wissenspunkte
@@ -3459,11 +3496,11 @@ void EconomyPlanner::PlanBlockedDemand(const std::vector<GoodType>& wares, const
             });
             if(noInput)
                 continue;
-            const int distance = GetResearchDistance(recipe.building);
+            const int distance = GetResearchDistance(*target);
             if(distance >= 1000000)
                 continue;
-            AddResearchNeed(recipe.building, static_cast<double>(goal) * GOAL_URGENCY_STEP
-                                               + (someCovered ? PARTLY_COVERED_URGENCY : 0.) + distance);
+            AddResearchNeed(*target, static_cast<double>(goal) * GOAL_URGENCY_STEP
+                                       + (someCovered ? PARTLY_COVERED_URGENCY : 0.) + distance);
             research = true;
         }
     }
@@ -3520,11 +3557,11 @@ void EconomyPlanner::PlanBlockedDemand(const std::vector<GoodType>& wares, const
         planBlocked_[good] = text + " – für " + shortenWhy(why);
 }
 
-void EconomyPlanner::AddResearchNeed(const BuildingType bld, const double urgency)
+void EconomyPlanner::AddResearchNeed(const ResearchTarget& target, const double urgency)
 {
-    const auto it = researchNeeds_.find(bld);
+    const auto it = researchNeeds_.find(target);
     if(it == researchNeeds_.end())
-        researchNeeds_.emplace(bld, urgency);
+        researchNeeds_.emplace(target, urgency);
     else
         it->second = std::min(it->second, urgency);
 }
@@ -3548,14 +3585,16 @@ void EconomyPlanner::PlanResearchByValue(const std::vector<GoodType>& wares, con
     for(unsigned idx = 0; idx < recipes.size(); ++idx)
     {
         const Recipe& recipe = recipes[idx];
-        if(!managed_[recipe.building] || player_.IsBuildingEnabled(recipe.building))
+        if(!managed_[recipe.building])
             continue;
         const auto good = std::find_if(recipe.outputs.begin(), recipe.outputs.end(), [&](const GoodType output) {
-            return helpers::contains(wares, output) && !helpers::contains(recipe.inputWares, output);
+            return helpers::contains(wares, output) && !helpers::contains(recipe.inputWares, output)
+                   && GetLockedTarget(recipe, output);
         });
         if(good == recipe.outputs.end())
             continue;
-        const int distance = GetResearchDistance(recipe.building);
+        const ResearchTarget target = *GetLockedTarget(recipe, *good);
+        const int distance = GetResearchDistance(target);
         if(distance >= 1000000)
             continue;
         const Source source = GetNeededSource(recipe);
@@ -3572,9 +3611,8 @@ void EconomyPlanner::PlanResearchByValue(const std::vector<GoodType>& wares, con
           GetPayback(*option, part, value) + std::max(0., distance - freePoints) * price / (net * part);
         if(payback < RESEARCH_ADVANTAGE * bestPayback)
         {
-            AddResearchNeed(recipe.building,
-                            static_cast<double>(goal) * GOAL_URGENCY_STEP + VALUE_RESEARCH_URGENCY + distance);
-            goalNotes_.push_back("Forschung nach Wert: " + buildingName(recipe.building) + " für " + shortWares(wares)
+            AddResearchNeed(target, static_cast<double>(goal) * GOAL_URGENCY_STEP + VALUE_RESEARCH_URGENCY + distance);
+            goalNotes_.push_back("Forschung nach Wert: " + GetTargetName(target) + " für " + shortWares(wares)
                                  + ", Amortisation mit Forschung " + num(payback) + " min gegen " + num(bestPayback)
                                  + " min ohne");
         }
@@ -3620,7 +3658,7 @@ void EconomyPlanner::PlanGoals()
         }
         // Jedes fertige Gebäude der verwalteten Typen wird angesehen (die Diagnosen dieses Schritts sind hier noch
         // nicht alle berechnet)
-        for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+        for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
         {
             if(!managed_[recipe.building] || !BuildingProperties::IsUsual(recipe.building))
                 continue;
@@ -3981,7 +4019,7 @@ void EconomyPlanner::PlanDisposal()
     // was netto hinzukommt (Bilanz der letzten Bilanzlänge, wenn sie positiv ist)
     const civ::WareDistribution& distribution = player_.GetWareDistribution();
     std::ostringstream out;
-    for(const Recipe& recipe : civAI_.GetGraph().GetRecipes())
+    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
     {
         if(recipe.surplusInputs.empty() || !managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building))
             continue;
@@ -4726,30 +4764,45 @@ std::string EconomyPlanner::CheckInputs(const Order& order) const
             break;
         }
     }
-    for(const RecipeInput& input : recipe->inputs)
+    const auto checkRecipe = [&](const Recipe& group) -> std::string {
+        for(const RecipeInput& input : group.inputs)
+        {
+            // Ein Eingang, den es selbst herstellt (Saatgut der Plantagen): es fängt mit den Pflanzen auf der Karte an
+            if(std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+                   return MakesOwnInput(group, good) || ProducesWare(group, good);
+               }))
+                continue;
+            const bool surplus = std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+                return GetWareStatus(good).state == SupplyState::Surplus;
+            });
+            if(typeWaits && !surplus)
+            {
+                return "Eingang " + shortWares(input.wares) + ": ein " + buildingName(order.building)
+                       + " wartet schon auf Eingänge";
+            }
+            const bool made = std::any_of(input.wares.begin(), input.wares.end(),
+                                          [&](const GoodType good) { return producible_[good]; });
+            if(made || surplus || InputSlotSuffices(input, group))
+                continue;
+            if(std::any_of(input.wares.begin(), input.wares.end(), producerComing))
+                continue;
+            return "Eingang " + shortWares(input.wares)
+                   + " fehlt: nicht im Lager, kein Gebäude stellt ihn her, kein "
+                     "Erzeuger im Bau";
+        }
+        return std::string();
+    };
+    // Mehrere Gruppen: Es reicht, wenn eine arbeiten kann. Sonst der Grund der ersten
+    std::string reason;
+    for(const unsigned idx : graph.GetRecipesOf(order.building))
     {
-        // Ein Eingang, den es selbst herstellt (Saatgut der Plantagen): es fängt mit den Pflanzen auf der Karte an
-        if(std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
-               return MakesOwnInput(*recipe, good) || ProducesWare(*recipe, good);
-           }))
-            continue;
-        const bool surplus = std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
-            return GetWareStatus(good).state == SupplyState::Surplus;
-        });
-        if(typeWaits && !surplus)
-            return "Eingang " + shortWares(input.wares) + ": ein " + buildingName(order.building)
-                   + " wartet schon auf Eingänge";
-        const bool made =
-          std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) { return producible_[good]; });
-        if(made || surplus || InputSlotSuffices(input, *recipe))
-            continue;
-        if(std::any_of(input.wares.begin(), input.wares.end(), producerComing))
-            continue;
-        return "Eingang " + shortWares(input.wares)
-               + " fehlt: nicht im Lager, kein Gebäude stellt ihn her, kein "
-                 "Erzeuger im Bau";
+        const std::string groupReason = checkRecipe(graph.GetRecipes()[idx]);
+        if(groupReason.empty())
+            return std::string();
+        if(reason.empty())
+            reason = groupReason;
     }
-    return std::string();
+    return reason;
 }
 
 std::string EconomyPlanner::CheckRules(const Order& order, RetryCondition& retry) const
@@ -5195,7 +5248,7 @@ void EconomyPlanner::MarkSelfSolving()
         if(DescribeMissingMaterial(order.building, missing).empty())
             continue;
         const Recipe* recipe = FindRecipe(order.building);
-        if(!recipe || !InputsSuffice(*recipe))
+        if(!recipe || !AnyRecipeOf(order.building, [this](const Recipe& group) { return InputsSuffice(group); }))
             continue;
         for(const GoodType good : missing)
         {
@@ -5762,13 +5815,14 @@ const EconomyPlanner::FreeSourceInfo& EconomyPlanner::GetFreeSource(const Recipe
 
 bool EconomyPlanner::ProducesWare(const Recipe& recipe, const GoodType good) const
 {
-    if(helpers::contains(recipe.outputs, good))
-        return true;
+    for(unsigned i = 0; i < recipe.outputs.size(); ++i)
+    {
+        if(recipe.outputs[i] == good && civ::isProductUnlocked(player_, recipe.outputTechs[i]))
+            return true;
+    }
     for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
     {
-        const int tech = recipe.byproductTechs[i];
-        if(recipe.byproducts[i] == good
-           && (tech < 0 || player_.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech))))
+        if(recipe.byproducts[i] == good && civ::isProductUnlocked(player_, recipe.byproductTechs[i]))
             return true;
     }
     return false;
@@ -5778,22 +5832,22 @@ std::vector<civ::TechIdx> EconomyPlanner::GetResearchWanted() const
 {
     // L6: Für jedes vorgemerkte Gebäude (das dringendste zuerst) die Technologien, die es freischalten, bzw. deren
     // erste erforschbare Voraussetzung (CollectTechsToward)
-    std::vector<std::pair<double, BuildingType>> needs;
-    for(const auto& [bld, urgency] : researchNeeds_)
-        needs.emplace_back(urgency, bld);
+    std::vector<std::pair<double, ResearchTarget>> needs;
+    for(const auto& [target, urgency] : researchNeeds_)
+        needs.emplace_back(urgency, target);
     std::stable_sort(needs.begin(), needs.end(),
                      [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
     std::vector<civ::TechIdx> result;
-    for(const auto& [urgency, bld] : needs)
-        CollectTechsToward(bld, result);
+    for(const auto& [urgency, target] : needs)
+        CollectTechsToward(target, result);
     return result;
 }
 
-void EconomyPlanner::CollectTechsToward(const BuildingType bld, std::vector<civ::TechIdx>& result) const
+void EconomyPlanner::CollectTechsToward(const ResearchTarget& target, std::vector<civ::TechIdx>& result) const
 {
-    // Die Technologien, die das Gebäude freischalten. Kann der Spieler eine davon jetzt erforschen, kommt sie in die
-    // Liste; fehlt ihr eine Voraussetzung, deren erste, die er erforschen kann (auch über mehrere Stufen). Nicht
-    // verfügbare (Addon aus, exklusiv bei einem anderen Spieler) fallen weg
+    // Die Technologien, die das Gebäude oder sein Produkt freischalten. Kann der Spieler eine davon jetzt erforschen,
+    // kommt sie in die Liste; fehlt ihr eine Voraussetzung, deren erste, die er erforschen kann (auch über mehrere
+    // Stufen). Nicht verfügbare (Addon aus, exklusiv bei einem anderen Spieler) fallen weg
     const GameWorldBase& world = player_.GetGameWorld();
     const civ::TechTree& techTree = world.GetTechTree();
     const unsigned playerId = player_.GetPlayerId();
@@ -5834,11 +5888,8 @@ void EconomyPlanner::CollectTechsToward(const BuildingType bld, std::vector<civ:
         }
         return false;
     };
-    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
-    {
-        if(helpers::contains(techTree.get(tech).unlockedBuildings, bld))
-            addResearchable(tech, 0);
-    }
+    for(const civ::TechIdx tech : GetTechsFor(target))
+        addResearchable(tech, 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -6540,13 +6591,13 @@ std::string EconomyPlanner::GetReport() const
         out << "\n  Forschung: aktuell " << (current ? techTree.get(*current).name : std::string("-"));
         if(!researchNeeds_.empty())
         {
-            std::vector<std::pair<double, BuildingType>> sortedNeeds;
-            for(const auto& [bld, urgency] : researchNeeds_)
-                sortedNeeds.emplace_back(urgency, bld);
+            std::vector<std::pair<double, ResearchTarget>> sortedNeeds;
+            for(const auto& [target, urgency] : researchNeeds_)
+                sortedNeeds.emplace_back(urgency, target);
             std::sort(sortedNeeds.begin(), sortedNeeds.end());
             out << "; gebraucht:";
-            for(const auto& [urgency, bld] : sortedNeeds)
-                out << " " << buildingName(bld) << " (noch " << GetResearchDistance(bld) << " WP);";
+            for(const auto& [urgency, target] : sortedNeeds)
+                out << " " << GetTargetName(target) << " (noch " << GetResearchDistance(target) << " WP);";
             out << " als nächstes:";
             for(const civ::TechIdx tech : GetResearchWanted())
                 out << " " << techTree.get(tech).name;

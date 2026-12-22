@@ -15,9 +15,11 @@
 #include <vector>
 
 class GameWorldBase;
+struct BldWorkDescription;
 namespace civ {
 class Content;
-}
+struct ProductionRecipe;
+} // namespace civ
 
 namespace civai {
 
@@ -74,9 +76,13 @@ struct RecipeInput
     unsigned AverageAmount() const;
 };
 
+/// Ein Rezept: eine Gruppe aus Eingängen und Produkten eines Gebäudes (recipes in workshops.lua) oder, ohne Gruppen,
+/// das ganze Gebäude
 struct Recipe
 {
     BuildingType building;
+    /// Nummer der Gruppe im Gebäude und Zahl seiner Gruppen
+    unsigned group = 0, numGroups = 1;
     /// Inputs, one per input of the building (InputSlot). A work step needs the wares of every one of them. Built-in
     /// mines: one input with all their foods (a step needs any of them)
     std::vector<RecipeInput> inputs;
@@ -87,15 +93,21 @@ struct Recipe
     /// wie auf einen Eingang. Die KI baut ein solches Gebäude nur, um Überschuss zu verwerten (EconomyPlanner, Ziel
     /// „Überschuss verwerten“)
     std::vector<GoodType> surplusInputs;
-    /// Products. Several: the building chooses one per product (e.g. the metalworks)
+    /// Products. Several: the building chooses one per product (e.g. the metalworks). Bei einer Gruppe das
+    /// Hauptprodukt (ihr erstes Produkt); mehrere nur, wenn der Regler "Wissen" eins davon wählt oder der Holzfäller
+    /// das Holz der gefällten Art bringt
     std::vector<GoodType> outputs;
     /// Work steps each product costs in hundredths (same order as outputs, 100 = 1 step)
     std::vector<unsigned> outputSteps;
+    /// Technologie, nach der es das Produkt erst gibt (same order as outputs, -1: from the start)
+    std::vector<int> outputTechs;
     /// Output ratio of the building without tools in hundredths (work steps saved per work step)
     unsigned outputRatio = 100;
-    /// Byproducts (byproducts.lua), how many per product and the technology each needs (-1: none)
+    /// Die weiteren Produkte der Gruppe (Nebenprodukte): Sie entstehen mit dem Hauptprodukt. The technology each needs
+    /// (-1: none)
     std::vector<GoodType> byproducts;
-    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1, 90 = 9 von 10 Produkten)
+    /// So viele je Stück des Hauptprodukts in Hundertsteln (100 = 1, 90 = 9 von 10), nach steps, amount und outputRatio
+    /// der Spieldaten (ohne Werkzeuge)
     std::vector<unsigned> byproductAmounts;
     std::vector<int> byproductTechs;
     Source source;
@@ -136,7 +148,15 @@ class EconomyGraph
 public:
     explicit EconomyGraph(const GameWorldBase& world);
 
+    /// Alle Rezepte, bei Gebäuden mit Gruppen eins je Gruppe
     const std::vector<Recipe>& GetRecipes() const { return recipes_; }
+    /// Je Gebäude, das Waren herstellt, ein Rezept. Mit mehreren Gruppen das Mittel aller Gruppen (jede gleich oft):
+    /// für alles, was das ganze Gebäude betrifft (Diagnose, Prognose eines neuen Gebäudes)
+    const std::vector<Recipe>& GetBuildingRecipes() const { return buildingRecipes_; }
+    /// Das Rezept des ganzen Gebäudes (GetBuildingRecipes) oder nullptr
+    const Recipe* FindBuildingRecipe(BuildingType bld) const;
+    /// Indizes der Rezepte des Gebäudes in GetRecipes (eins je Gruppe)
+    const std::vector<unsigned>& GetRecipesOf(BuildingType bld) const { return recipesOf_[bld]; }
     /// Indices of the recipes making the ware (as product or byproduct)
     const std::vector<unsigned>& GetProducers(GoodType good) const { return producers_[good]; }
     const std::vector<Renewer>& GetRenewers() const { return renewers_; }
@@ -152,10 +172,15 @@ public:
 private:
     void AddBuiltinRecipes(const GameWorldBase& world);
     void AddCustomRecipes(const GameWorldBase& world);
-    void AddRecipe(const GameWorldBase& world, Recipe recipe, unsigned cycleGFs);
+    /// Die Rezepte eines Gebäudes: base mit building und source, dazu Eingänge (workDesc) und Produkte, je Gruppe eins
+    void AddBuilding(const GameWorldBase& world, const Recipe& base, const BldWorkDescription& workDesc,
+                     std::vector<GoodType> outputs, unsigned cycleGFs);
+    /// Trägt die Werte ein, die für alle Rezepte eines Gebäudes gleich sind, und räumt leere Einträge auf
+    void FinishRecipe(const GameWorldBase& world, Recipe& recipe, unsigned cycleGFs) const;
     void AddRenewers(const GameWorldBase& world);
 
-    std::vector<Recipe> recipes_;
+    std::vector<Recipe> recipes_, buildingRecipes_;
+    helpers::EnumArray<std::vector<unsigned>, BuildingType> recipesOf_;
     std::vector<Renewer> renewers_;
     helpers::EnumArray<std::vector<unsigned>, GoodType> producers_;
     std::vector<std::string> mapObjectNames_;

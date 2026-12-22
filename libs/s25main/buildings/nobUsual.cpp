@@ -12,6 +12,7 @@
 #include "addons/const_addons.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
@@ -28,6 +29,7 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/CivContentDesc.h"
+#include "gameData/ShieldConsts.h"
 #include <algorithm>
 #include <numeric>
 
@@ -42,7 +44,10 @@ nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation
 {
     toolSlots_.resize(GetToolsDesc().slots.size());
     for(const InputSlot& slot : BLD_WORK_DESC[bldType_].inputs)
-        inputs_.push_back(InputStock{std::vector<uint8_t>(slot.wares.size(), 0), {}, 0});
+    {
+        inputs_.push_back(
+          InputStock{std::vector<uint8_t>(slot.wares.size(), 0), {}, std::vector<uint32_t>(GetNumRecipes(), 0u)});
+    }
 
     // Tür aufmachen,bis Gebäude besetzt ist
     OpenDoor();
@@ -80,16 +85,11 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         for(uint8_t& count : input.counts)
             count = sgd.PopUnsignedChar();
         sgd.PopObjectContainer(input.ordered, GO_Type::Ware);
-        if(sgd.GetGameDataVersion() >= 39)
-            input.prepaid = sgd.PopUnsignedInt();
-        else
-        {
-            // Bis Version 38: Hundertstel einer Ware bei der Menge des Eingangs. Eine Ware deckt 100 / amount Schritte
-            const unsigned oldPrepaid = sgd.PopUnsignedShort();
-            input.prepaid = slot.amount == 0u ?
-                              0u :
-                              static_cast<uint32_t>(static_cast<uint64_t>(oldPrepaid) * INPUT_STEP_PARTS / slot.amount);
-        }
+        // Je Gruppe des Gebäudes (recipes); gibt es inzwischen mehr oder weniger Gruppen, fehlen sie oder fallen weg
+        input.prepaid.resize(sgd.PopUnsignedChar());
+        for(uint32_t& prepaid : input.prepaid)
+            prepaid = sgd.PopUnsignedInt();
+        input.prepaid.resize(GetNumRecipes(), 0u);
         inputs_.push_back(std::move(input));
     }
     lastConsumedWare_ = sgd.PopOptionalEnum<GoodType>();
@@ -134,26 +134,24 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         for(GoodType& tool : stepTools_)
             tool = helpers::popEnum<GoodType>(sgd);
         productSavings_.resize(sgd.PopUnsignedShort());
-        for(auto& entry : productSavings_)
+        for(ProductSaving& entry : productSavings_)
         {
-            entry.first = helpers::popEnum<GoodType>(sgd);
-            entry.second = sgd.PopUnsignedShort();
+            entry.recipe = sgd.PopUnsignedChar();
+            entry.good = helpers::popEnum<GoodType>(sgd);
+            entry.saved = sgd.PopUnsignedShort();
         }
         chosenProduct_ = sgd.PopOptionalEnum<GoodType>();
+        if(sgd.PopBool())
+        {
+            const unsigned recipe = sgd.PopUnsignedChar();
+            if(recipe < GetNumRecipes())
+                chosenRecipe_ = recipe;
+        }
     }
     if(sgd.GetGameDataVersion() >= 30)
     {
         finishedGF_ = sgd.PopUnsignedInt();
         workerSinceGF_ = sgd.PopUnsignedInt();
-    }
-    if(sgd.GetGameDataVersion() >= 41)
-    {
-        byproductSavings_.resize(sgd.PopUnsignedShort());
-        for(auto& entry : byproductSavings_)
-        {
-            entry.first = helpers::popEnum<GoodType>(sgd);
-            entry.second = sgd.PopUnsignedShort();
-        }
     }
     // The lua files may have changed (and older savegames have no tools): Buildings start without the new tools
     const std::size_t numSlots = GetToolsDesc().slots.size();
@@ -185,7 +183,9 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
         for(const uint8_t count : input.counts)
             sgd.PushUnsignedChar(count);
         sgd.PushObjectContainer(input.ordered, true);
-        sgd.PushUnsignedInt(input.prepaid);
+        sgd.PushUnsignedChar(static_cast<uint8_t>(input.prepaid.size()));
+        for(const uint32_t prepaid : input.prepaid)
+            sgd.PushUnsignedInt(prepaid);
     }
     sgd.PushOptionalEnum<uint16_t>(lastConsumedWare_);
     workMeasure_.Serialize(sgd);
@@ -224,20 +224,18 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     for(const GoodType tool : stepTools_)
         helpers::pushEnum<uint16_t>(sgd, tool);
     sgd.PushUnsignedShort(static_cast<uint16_t>(productSavings_.size()));
-    for(const auto& entry : productSavings_)
+    for(const ProductSaving& entry : productSavings_)
     {
-        helpers::pushEnum<uint16_t>(sgd, entry.first);
-        sgd.PushUnsignedShort(entry.second);
+        sgd.PushUnsignedChar(entry.recipe);
+        helpers::pushEnum<uint16_t>(sgd, entry.good);
+        sgd.PushUnsignedShort(entry.saved);
     }
     sgd.PushOptionalEnum<uint16_t>(chosenProduct_);
+    sgd.PushBool(chosenRecipe_.has_value());
+    if(chosenRecipe_)
+        sgd.PushUnsignedChar(static_cast<uint8_t>(*chosenRecipe_));
     sgd.PushUnsignedInt(finishedGF_);
     sgd.PushUnsignedInt(workerSinceGF_);
-    sgd.PushUnsignedShort(static_cast<uint16_t>(byproductSavings_.size()));
-    for(const auto& entry : byproductSavings_)
-    {
-        helpers::pushEnum<uint16_t>(sgd, entry.first);
-        sgd.PushUnsignedShort(entry.second);
-    }
 }
 
 nobUsual::~nobUsual() = default;
@@ -465,7 +463,8 @@ void nobUsual::HandleEvent(const unsigned id)
             const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
             RTTR_Assert(lastOrderedWare < workDesc.inputs.size());
             // One ware for the next input, if it has space left
-            if(GetNumStoredAndOrdered(lastOrderedWare) < workDesc.inputs[lastOrderedWare].storage)
+            if(GetNumStoredAndOrdered(lastOrderedWare) < workDesc.inputs[lastOrderedWare].storage
+               && IsInputNeeded(lastOrderedWare))
                 OrderInput(lastOrderedWare);
 
             ++lastOrderedWare;
@@ -640,11 +639,11 @@ int nobUsual::CalcInputBonus(const unsigned input, const std::vector<GoodType>& 
     return bonus;
 }
 
-unsigned nobUsual::CalcWareAmount(const unsigned input, const unsigned wareIdx,
-                                  const std::vector<GoodType>& tools) const
+unsigned nobUsual::CalcWareAmount(const unsigned input, const unsigned wareIdx, const std::vector<GoodType>& tools,
+                                  const unsigned recipe) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
-    const int amount = static_cast<int>(slot.GetAmount(wareIdx)) + CalcInputBonus(input, tools);
+    const int amount = static_cast<int>(slot.GetAmount(wareIdx, recipe)) + CalcInputBonus(input, tools);
     // More than the input holds: the building could never work
     return static_cast<unsigned>(std::clamp(amount, 0, slot.storage * 100));
 }
@@ -662,13 +661,16 @@ unsigned nobUsual::GetNextWareOfInput(const unsigned input) const
     return best;
 }
 
-bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<GoodType>& tools) const
+bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<GoodType>& tools,
+                                    const unsigned recipe) const
 {
+    if(!BLD_WORK_DESC[bldType_].inputs[input].IsUsedBy(recipe))
+        return true;
     const InputStock& stock = inputs_[input];
     bool allZero = true;
     for(unsigned w = 0; w < stock.counts.size(); ++w)
     {
-        if(CalcWareAmount(input, w, tools) != 0u)
+        if(CalcWareAmount(input, w, tools, recipe) != 0u)
             allZero = false;
         else if(stock.counts[w] != 0)
             return true;
@@ -676,18 +678,19 @@ bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<Good
     return allZero;
 }
 
-bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodType>& tools) const
+bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodType>& tools, const unsigned recipe) const
 {
-    if(CalcStepNeedsNothing(input, tools))
+    if(CalcStepNeedsNothing(input, tools, recipe))
         return true;
     // Alle Waren im Eingang zusammen mit dem, was schon vorausbezahlt ist (keine Ware hier hat Menge 0, sonst bräuchte
     // der Schritt nichts)
     const InputStock& stock = inputs_[input];
-    uint64_t parts = stock.prepaid;
+    uint64_t parts = stock.prepaid[recipe];
     for(unsigned w = 0; w < stock.counts.size() && parts < INPUT_STEP_PARTS; ++w)
     {
         if(stock.counts[w] != 0)
-            parts += static_cast<uint64_t>(stock.counts[w]) * GetStepPartsOfWare(CalcWareAmount(input, w, tools));
+            parts +=
+              static_cast<uint64_t>(stock.counts[w]) * GetStepPartsOfWare(CalcWareAmount(input, w, tools, recipe));
     }
     return parts >= INPUT_STEP_PARTS;
 }
@@ -695,17 +698,80 @@ bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodTyp
 unsigned nobUsual::GetInputAmount(const unsigned input) const
 {
     const std::vector<GoodType> tools = GetToolsInUse();
-    if(GetNumWares(input) != 0)
-        return CalcWareAmount(input, GetNextWareOfInput(input), tools);
-    // Leerer Eingang: die Menge ohne amounts
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    // Mit mehreren Gruppen: die nächste, nutzt sie den Eingang nicht, die erste, die ihn nutzt
+    unsigned recipe = GetNextRecipe();
+    for(unsigned r = 0; !slot.IsUsedBy(recipe) && r < GetNumRecipes(); ++r)
+    {
+        if(slot.IsUsedBy(r))
+            recipe = r;
+    }
+    if(GetNumWares(input) != 0)
+        return CalcWareAmount(input, GetNextWareOfInput(input), tools, recipe);
+    // Leerer Eingang: die höchste Menge der Gruppe
+    if(!slot.recipeAmounts.empty())
+    {
+        unsigned highest = 0;
+        for(unsigned w = 0; w < slot.wares.size(); ++w)
+            highest = std::max(highest, CalcWareAmount(input, w, tools, recipe));
+        return highest;
+    }
+    // Ohne Gruppen: die Menge ohne amounts
     return static_cast<unsigned>(
       std::clamp(static_cast<int>(slot.amount) + CalcInputBonus(input, tools), 0, slot.storage * 100));
 }
 
 bool nobUsual::InputSufficesForStep(const unsigned input) const
 {
-    return CalcInputSuffices(input, GetToolsInUse());
+    return CalcInputSuffices(input, GetToolsInUse(), GetNextRecipe());
+}
+
+const civ::Products* nobUsual::GetRecipes() const
+{
+    const civ::Products* products = civ::isEnabled(*world) ? civ::getActiveContent().GetProducts(bldType_) : nullptr;
+    return products && !products->recipes.empty() ? products : nullptr;
+}
+
+unsigned nobUsual::GetNumRecipes() const
+{
+    const civ::Products* products = GetRecipes();
+    return products ? static_cast<unsigned>(products->recipes.size()) : 1u;
+}
+
+bool nobUsual::HasWaresForRecipe(const unsigned recipe, const bool inStep) const
+{
+    const std::vector<GoodType> tools = inStep ? stepTools_ : GetToolsInUse();
+    for(unsigned i = 0; i < inputs_.size(); ++i)
+    {
+        if(!CalcInputSuffices(i, tools, recipe))
+            return false;
+    }
+    return true;
+}
+
+unsigned nobUsual::GetNextRecipe() const
+{
+    if(GetNumRecipes() == 1u)
+        return 0;
+    if(chosenRecipe_)
+        return *chosenRecipe_;
+    if(const auto recipe = civ::chooseRecipe(*world, *this, civ::RecipeInputs::InBuilding))
+        return *recipe;
+    return civ::chooseRecipe(*world, *this, civ::RecipeInputs::Any).value_or(0u);
+}
+
+bool nobUsual::IsInputNeeded(const unsigned input) const
+{
+    const unsigned numRecipes = GetNumRecipes();
+    if(numRecipes == 1u)
+        return true;
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    for(unsigned r = 0; r < numRecipes; ++r)
+    {
+        if(slot.IsUsedBy(r) && civ::isRecipeWanted(*world, *this, r))
+            return true;
+    }
+    return false;
 }
 
 bool nobUsual::WaresAvailable() const
@@ -713,13 +779,14 @@ bool nobUsual::WaresAvailable() const
     const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
     if(workDesc.useOneWareEach)
     {
-        // Every input has the wares of a step
-        for(unsigned i = 0; i < inputs_.size(); ++i)
+        // Every input has the wares of a step. Mit mehreren Gruppen reicht eine, die etwas Gewolltes herstellt
+        const unsigned numRecipes = GetNumRecipes();
+        for(unsigned r = 0; r < numRecipes; ++r)
         {
-            if(!InputSufficesForStep(i))
-                return false;
+            if((numRecipes == 1u || civ::isRecipeWanted(*world, *this, r)) && HasWaresForRecipe(r))
+                return true;
         }
-        return true;
+        return false;
     } else
     {
         // Built-in mines: any ware there
@@ -738,6 +805,8 @@ std::vector<GoodType> nobUsual::ConsumeWares()
     std::vector<GoodType> consumed;
     if(inputs_.empty())
         return consumed;
+    // Gruppe des Arbeitsschritts (gewählt beim Beginn, nofBuildingWorker::ChooseStepProduct)
+    const unsigned recipe = GetNextRecipe();
 
     GamePlayer& owner = world->GetPlayer(player);
     // Diese Ware (Index in InputSlot::wares) aus dem Eingang verbrauchen
@@ -759,7 +828,7 @@ std::vector<GoodType> nobUsual::ConsumeWares()
         const std::vector<GoodType> tools = GetToolsInUse();
         unsigned highest = 0;
         for(unsigned w = 0; w < workDesc.inputs[i].wares.size(); ++w)
-            highest = std::max(highest, CalcWareAmount(i, w, tools));
+            highest = std::max(highest, CalcWareAmount(i, w, tools, recipe));
         const unsigned perStep = std::max(1u, (highest + 99u) / 100u);
         if(GetNumWares(i) >= perStep + 1u)
             return;
@@ -787,21 +856,25 @@ std::vector<GoodType> nobUsual::ConsumeWares()
     // With the tools of the work step (BeginWorkStep)
     for(unsigned i = 0; i < inputs_.size(); ++i)
     {
-        if(!CalcStepNeedsNothing(i, stepTools_))
+        // Ein Eingang, den die Gruppe nicht nutzt, bleibt, wie er ist
+        if(!workDesc.inputs[i].IsUsedBy(recipe))
+            continue;
+        if(!CalcStepNeedsNothing(i, stepTools_, recipe))
         {
             // Waren nehmen (jeweils die, von der am meisten da ist), bis sie mit dem Vorausbezahlten einen Schritt
             // decken. Jede Ware deckt nach ihrer eigenen Menge (amounts) einen Teil eines Schritts
-            uint64_t parts = inputs_[i].prepaid;
+            uint64_t parts = inputs_[i].prepaid[recipe];
             while(parts < INPUT_STEP_PARTS && GetNumWares(i) != 0)
             {
                 const unsigned w = GetNextWareOfInput(i);
-                parts += GetStepPartsOfWare(CalcWareAmount(i, w, stepTools_));
+                parts += GetStepPartsOfWare(CalcWareAmount(i, w, stepTools_, recipe));
                 const GoodType good = takeWare(i, w);
                 if(i == 0)
                     lastConsumedWare_ = good;
             }
             // What was taken beyond this step counts for the next ones
-            inputs_[i].prepaid = static_cast<uint32_t>(parts > INPUT_STEP_PARTS ? parts - INPUT_STEP_PARTS : 0u);
+            inputs_[i].prepaid[recipe] =
+              static_cast<uint32_t>(parts > INPUT_STEP_PARTS ? parts - INPUT_STEP_PARTS : 0u);
         }
         refill(i);
     }
@@ -845,13 +918,14 @@ int nobUsual::FindInputFor(const GoodType good) const
 bool nobUsual::AcceptsWare(const unsigned input, const GoodType good) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    if(!IsInputNeeded(input))
+        return false;
     if(!slot.surplusOnly)
         return true;
     // Nie ein eigenes Produkt (der Kompost nimmt keinen Kompost) und nur, was die Gesamtverteilung nicht will
     if(!civ::isDistributionActive(*world))
         return false;
-    const civ::BuildingProducts& products = civ::getBuildingProducts(*world, bldType_);
-    if(helpers::contains(products.products, good) || helpers::contains(products.byproducts, good))
+    if(helpers::contains(civ::getBuildingProducts(*world, bldType_).products, good))
         return false;
     return world->GetPlayer(player).GetWareDistribution().IsUnwanted(good);
 }
@@ -982,10 +1056,32 @@ unsigned nobUsual::GetStepOutputRatio(const helpers::OptionalEnum<GoodType> prod
     return CalcOutputRatio(stepTools_, product);
 }
 
+unsigned nobUsual::GetSaving(const unsigned recipe, const GoodType good) const
+{
+    const auto it = helpers::find_if(productSavings_, [recipe, good](const ProductSaving& entry) {
+        return entry.recipe == recipe && entry.good == good;
+    });
+    return it == productSavings_.end() ? 0u : it->saved;
+}
+
+void nobUsual::SetSaving(const unsigned recipe, const GoodType good, const unsigned saved)
+{
+    const auto it = helpers::find_if(productSavings_, [recipe, good](const ProductSaving& entry) {
+        return entry.recipe == recipe && entry.good == good;
+    });
+    if(saved == 0)
+    {
+        if(it != productSavings_.end())
+            productSavings_.erase(it);
+    } else if(it != productSavings_.end())
+        it->saved = static_cast<uint16_t>(saved);
+    else
+        productSavings_.push_back(ProductSaving{static_cast<uint8_t>(recipe), good, static_cast<uint16_t>(saved)});
+}
+
 unsigned nobUsual::GetSavedSteps(const GoodType product) const
 {
-    const auto it = helpers::find_if(productSavings_, [product](const auto& entry) { return entry.first == product; });
-    return it == productSavings_.end() ? 0u : it->second;
+    return GetSaving(0, product);
 }
 
 unsigned nobUsual::GetProductSteps(const GoodType product) const
@@ -1004,22 +1100,48 @@ unsigned nobUsual::TakeNumProducts(const GoodType product)
 {
     const unsigned steps = GetProductSteps(product);
     const unsigned total = GetSavedSteps(product) + GetStepOutputRatio(product);
-    const auto rest = static_cast<uint16_t>(total % steps);
-    auto it = helpers::find_if(productSavings_, [product](const auto& entry) { return entry.first == product; });
-    if(rest == 0)
-    {
-        if(it != productSavings_.end())
-            productSavings_.erase(it);
-    } else if(it != productSavings_.end())
-        it->second = rest;
-    else
-        productSavings_.emplace_back(product, rest);
+    SetSaving(0, product, total % steps);
     return total / steps;
 }
 
-std::vector<GoodType> nobUsual::TakeByproducts(const GoodType product, const std::optional<unsigned> felledTree)
+unsigned nobUsual::GetNumMadeInStep(const unsigned recipe, const civ::RecipeProduct& product, const GoodType ware) const
 {
-    return civ::takeByproducts(*world, player, bldType_, product, felledTree, byproductSavings_);
+    // Eine feste Menge kommt mit jedem Schritt dazu, ohne outputRatio und Werkzeuge
+    const unsigned saved = GetSaving(recipe, ware);
+    if(product.fixedAmount > 0)
+        return (saved + product.fixedAmount) / 100u;
+    return (saved + GetStepOutputRatio(ware)) / product.steps;
+}
+
+std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, const std::optional<unsigned> felledTree)
+{
+    std::vector<GoodType> result;
+    const civ::Products* products = GetRecipes();
+    const unsigned recipe = chosenRecipe_.value_or(0u);
+    if(products)
+    {
+        const GamePlayer& owner = world->GetPlayer(player);
+        const std::vector<civ::RecipeProduct>& entries = products->recipes[recipe].products;
+        for(unsigned k = 0; k < entries.size(); ++k)
+        {
+            const civ::RecipeProduct& entry = entries[k];
+            if(!civ::isProductUnlocked(owner, entry.technology) || !entry.AppliesTo(felledTree))
+                continue;
+            GoodType ware = k == 0 ? mainWare : entry.ware;
+            if(!entry.media.empty())
+                ware = chosenProduct_ ? *chosenProduct_ : entry.ware;
+            const bool isFixed = entry.fixedAmount > 0;
+            const unsigned total = GetSaving(recipe, ware) + (isFixed ? entry.fixedAmount : GetStepOutputRatio(ware));
+            const unsigned perPiece = isFixed ? 100u : entry.steps;
+            SetSaving(recipe, ware, total % perPiece);
+            // Schilde: Die Gruppe nennt das Schild der Römer, hergestellt wird das Schild des eigenen Volkes
+            const GoodType made = ConvertShields(ware) == GoodType::ShieldRomans ? SHIELD_TYPES[owner.nation] : ware;
+            result.insert(result.end(), total / perPiece, made);
+        }
+    }
+    chosenRecipe_ = std::nullopt;
+    chosenProduct_ = std::nullopt;
+    return result;
 }
 
 bool nobUsual::CanYieldProducts() const
@@ -1027,6 +1149,17 @@ bool nobUsual::CanYieldProducts() const
     if(!civ::isEnabled(*world))
         return true;
     const civ::Content& content = civ::getActiveContent();
+    // Gruppen: irgendein Produkt irgendeiner Gruppe (eine feste Menge gibt es immer)
+    if(const civ::Products* withRecipes = GetRecipes())
+    {
+        return helpers::contains_if(withRecipes->recipes, [&](const civ::ProductionRecipe& recipe) {
+            return helpers::contains_if(recipe.products, [&](const civ::RecipeProduct& entry) {
+                return entry.fixedAmount > 0 || helpers::contains_if(entry.GetWares(), [&](const GoodType good) {
+                           return GetStepOutputRatio(good) > 0;
+                       });
+            });
+        });
+    }
     // Without bonuses of the tools for tags the ratio is the same for every product
     const bool hasTagBonus = helpers::contains_if(stepTools_, [&](const GoodType tool) {
         const civ::ToolInfo* info = content.GetTool(tool);

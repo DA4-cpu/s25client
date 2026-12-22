@@ -13,6 +13,7 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -108,22 +109,26 @@ void nofBuildingWorker::ProducedWare()
     carryList_.clear();
     if(!ware || !workplace)
         return;
-    const unsigned numProducts = workplace->TakeNumProducts(*ware);
-    if(numProducts == 0)
+    const civ::Products* products = GetCivProducts();
+    if(products && !products->recipes.empty())
     {
-        // The saved work steps of the ware do not suffice yet (output ratio below 1, ware costing several steps)
+        // Gruppen: Jedes Produkt der Gruppe kommt einen Schritt weiter. Wer draußen arbeitet (Sammler, Plantage), hat
+        // noch keine Gruppe gewählt: Es gibt dort nur eine
+        if(!workplace->GetChosenRecipe())
+            ChooseRecipe(*products, false);
+        carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree());
         ware = std::nullopt;
-        return;
-    }
-    // Every product with its byproducts. Nebenprodukte mit Kommazahl (amount = 0.9) werden je Produkt angespart: Das
-    // Gebäude bestimmt sie hier einmal, GetWaresToCarryOut nimmt die Liste
-    for(unsigned i = 0; i < numProducts; ++i)
+        if(!carryList_.empty())
+            ware = carryList_.front();
+    } else
     {
-        carryList_.push_back(*ware);
-        const std::vector<GoodType> byproducts = workplace->TakeByproducts(*ware, GetFelledTree());
-        carryList_.insert(carryList_.end(), byproducts.begin(), byproducts.end());
+        // Every product of the work step is the same ware. None: the saved work steps of the ware do not suffice yet
+        // (output ratio below 1, ware costing several steps)
+        carryList_.assign(workplace->TakeNumProducts(*ware), *ware);
+        if(carryList_.empty())
+            ware = std::nullopt;
     }
-    // Ein Produkt ohne Nebenprodukt: keine Liste (GetWaresToCarryOut trägt die Ware allein)
+    // Eine einzige Ware: keine Liste (GetWaresToCarryOut trägt die Ware allein)
     if(carryList_.size() == 1u)
         carryList_.clear();
 }
@@ -208,7 +213,7 @@ void nofBuildingWorker::WorkingReady()
     // Trage ich eine Ware?
     if(ware)
     {
-        // Ist noch Platz an der Fahne (auch für evtl. Nebenprodukte und weitere Produkte)?
+        // Ist noch Platz an der Fahne (auch für die weiteren Produkte des Arbeitsschritts)?
         // Sonst wird die Ware wieder mit hinein genommen und auf Platz gewartet.
         // Mehr als eine volle Fahne wird nacheinander abgelegt
         std::vector<GoodType> waresToPut = GetWaresToCarryOut();
@@ -253,8 +258,7 @@ std::vector<GoodType> nofBuildingWorker::GetWaresToCarryOut() const
         return result;
     if(!carryList_.empty())
         return carryList_;
-    // Die Nebenprodukte (Zivilisationsmodus, rttr:AddByproduct, z.B. Knochen beim Jäger) stehen schon in carryList_
-    // (ProducedWare); ohne Liste trägt der Arbeiter nur die Ware
+    // Mehrere Waren stehen in carryList_ (ProducedWare); ohne Liste trägt der Arbeiter nur die eine Ware
     result.push_back(*ware);
     return result;
 }
@@ -349,7 +353,7 @@ void nofBuildingWorker::GoalReached()
 bool nofBuildingWorker::FreePlaceAtFlag()
 {
     // Hinaus gehen, um Ware abzulegen, falls wir auf einen freien Platz warten
-    // (mit Nebenprodukten müssen genug Plätze für alle frei sein)
+    // (mit mehreren Waren müssen genug Plätze für alle frei sein)
     if(state == State::WaitForWareSpace && HasSpaceForWaresAtFlag())
     {
         StartWalking(Direction::SouthEast);
@@ -452,21 +456,22 @@ const civ::Products* nofBuildingWorker::GetCivProducts() const
     return civ::getActiveContent().GetProducts(workplace->GetBuildingType());
 }
 
-GoodType nofBuildingWorker::ChooseKnowledgeProduct(const civ::Products& products) const
+GoodType nofBuildingWorker::ChooseKnowledgeProduct(const std::vector<GoodType>& media,
+                                                   const std::vector<civ::KnowledgeType>& types) const
 {
     // Gewichtet nach dem Regler "Wissen" des Besitzers (synchroner Zufall des Spiels, alle Rechner wählen gleich).
     // Sind alle Gewichte der möglichen Produkte 0, sind alle gleich wahrscheinlich. Produkte, die mit den Werkzeugen
     // des Schritts keine Ware ergeben, sind nicht möglich (außer keines ergibt eine)
     std::vector<bool> possible;
-    for(const GoodType good : products.productChoices)
+    for(const GoodType good : media)
         possible.push_back(workplace->GetStepOutputRatio(good) > 0);
     if(std::none_of(possible.begin(), possible.end(), [](const bool value) { return value; }))
         possible.assign(possible.size(), true);
     std::vector<unsigned> weights;
     const civ::PlayerResearch& research = world->GetPlayer(player).GetResearch();
     const auto distribution = research.GetKnowledgeDistribution(world->GetTechTree());
-    for(unsigned i = 0; i < products.productChoiceTypes.size(); ++i)
-        weights.push_back(possible[i] ? distribution[products.productChoiceTypes[i]] : 0u);
+    for(unsigned i = 0; i < types.size(); ++i)
+        weights.push_back(possible[i] ? distribution[types[i]] : 0u);
     unsigned totalWeight = 0;
     for(const unsigned weight : weights)
         totalWeight += weight;
@@ -480,10 +485,45 @@ GoodType nofBuildingWorker::ChooseKnowledgeProduct(const civ::Products& products
     for(unsigned i = 0; i < weights.size(); ++i)
     {
         if(pick < weights[i])
-            return products.productChoices[i];
+            return media[i];
         pick -= weights[i];
     }
-    return products.productChoices.back();
+    return media.back();
+}
+
+void nofBuildingWorker::ChooseRecipe(const civ::Products& products, const bool needsInputs)
+{
+    const auto best = civ::chooseRecipe(*world, *workplace,
+                                        needsInputs ? civ::RecipeInputs::InBuildingForStep : civ::RecipeInputs::Any);
+    unsigned recipe = best.value_or(0u);
+    if(!best && needsInputs)
+    {
+        // Seit dem Beginn des Wartens ist keine Gruppe mit ihren Waren mehr gewollt: Der Schritt läuft trotzdem, mit
+        // der ersten, deren Waren da sind
+        for(unsigned r = 0; r < products.recipes.size(); ++r)
+        {
+            if(workplace->HasWaresForRecipe(r, true))
+            {
+                recipe = r;
+                break;
+            }
+        }
+    }
+    workplace->SetChosenRecipe(recipe);
+    workplace->SetChosenProduct(std::nullopt);
+    for(const civ::RecipeProduct& product : products.recipes[recipe].products)
+    {
+        if(!civ::isProductUnlocked(world->GetPlayer(player), product.technology) || !product.AppliesTo(GetFelledTree()))
+            continue;
+        GoodType made = product.ware;
+        if(!product.media.empty())
+        {
+            made = ChooseKnowledgeProduct(product.media, product.mediaTypes);
+            workplace->SetChosenProduct(made);
+        }
+        // Bestellungen: so viele, wie der Schritt davon macht
+        civ::processOrders(*world, player, made, workplace->GetNumMadeInStep(recipe, product, made));
+    }
 }
 
 GoodType nofBuildingWorker::ChooseProduct(const civ::Products& products)
@@ -492,18 +532,40 @@ GoodType nofBuildingWorker::ChooseProduct(const civ::Products& products)
     {
         case civ::ProductChoice::Distribution:
         {
-            std::vector<GoodType> candidates;
+            // Nur erforschte Produkte (technology in outputs), davon die, die mit den Werkzeugen des Schritts etwas
+            // ergeben
+            const GamePlayer& owner = world->GetPlayer(player);
+            std::vector<GoodType> unlocked, candidates;
             for(const GoodType good : products.productChoices)
             {
+                if(!civ::isProductUnlocked(owner, products.GetProductTechnology(good)))
+                    continue;
+                unlocked.push_back(good);
                 if(workplace->GetStepOutputRatio(good) > 0)
                     candidates.push_back(good);
             }
             if(candidates.empty())
-                candidates = products.productChoices;
+                candidates = unlocked.empty() ? products.productChoices : unlocked;
             return civ::chooseProduct(*world, player, candidates, GetObjId(),
                                       [this](const GoodType good) { return workplace->GetNumMadeInStep(good); });
         }
-        case civ::ProductChoice::Knowledge: return ChooseKnowledgeProduct(products);
+        case civ::ProductChoice::Knowledge:
+        {
+            // Nur erforschte Medien (technology in outputs), wenn es welche gibt
+            std::vector<GoodType> media;
+            std::vector<civ::KnowledgeType> types;
+            for(unsigned i = 0; i < products.productChoices.size(); ++i)
+            {
+                const GoodType good = products.productChoices[i];
+                if(!civ::isProductUnlocked(world->GetPlayer(player), products.GetProductTechnology(good)))
+                    continue;
+                media.push_back(good);
+                types.push_back(products.productChoiceTypes[i]);
+            }
+            if(media.empty())
+                return ChooseKnowledgeProduct(products.productChoices, products.productChoiceTypes);
+            return ChooseKnowledgeProduct(media, types);
+        }
         case civ::ProductChoice::None: break;
     }
     const auto consumed = workplace->GetLastConsumedWare();
@@ -515,6 +577,13 @@ void nofBuildingWorker::ChooseStepProduct(const bool beforeConsume)
     const civ::Products* products = GetCivProducts();
     if(!products)
         return;
+    if(!products->recipes.empty())
+    {
+        // Gruppen: vor dem Verbrauch der Eingänge, denn die Gruppe bestimmt sie
+        if(beforeConsume)
+            ChooseRecipe(*products, true);
+        return;
+    }
     const bool choice = products->productChoice != civ::ProductChoice::None;
     if(beforeConsume)
     {
@@ -542,6 +611,15 @@ helpers::OptionalEnum<GoodType> nofBuildingWorker::TakeStepProduct(const helpers
         return original;
     if(!products->HasProduct())
         return std::nullopt;
+    if(!products->recipes.empty())
+    {
+        // Das Hauptprodukt der Gruppe. Was der Schritt wirklich bringt, bestimmt ProducedWare
+        if(!workplace->GetChosenRecipe())
+            ChooseRecipe(*products, false);
+        const civ::RecipeProduct& main = products->recipes[*workplace->GetChosenRecipe()].products.front();
+        const auto medium = workplace->GetChosenProduct();
+        return main.media.empty() || !medium ? main.ware : *medium;
+    }
     const auto chosen = workplace->GetChosenProduct();
     workplace->SetChosenProduct(std::nullopt);
     GoodType product = chosen ? *chosen : ChooseProduct(*products);

@@ -48,14 +48,14 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
       nur cost, knowledge, tools, outputRatio, aiNearBorder. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
-      inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
+      recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
       und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten).
       Welche davon ein Gebäude hat, hängt von seiner Arbeitsweise ab:
         Sammler (geht zu Objekten und bringt das Produkt): keine inputs und kein storage, kein waitAfterTime, genau
-          ein Produkt.
-        Plantage (pflanzt und erntet): inputs (bei jedem Pflanzen verbraucht), kein waitAfterTime, ein Produkt oder
-          keins (dann pflanzt sie nur, wie der Förster).
-        Arbeiter im Gebäude (Werkstatt, Mine): inputs, outputs (eine Mine genau eins), waitAfterTime.
+          ein Produkt in outputs oder eine Gruppe in recipes.
+        Plantage (pflanzt und erntet): inputs (bei jedem Pflanzen verbraucht), kein waitAfterTime, ein Produkt in
+          outputs, eine Gruppe in recipes oder keins (dann pflanzt sie nur, wie der Förster).
+        Arbeiter im Gebäude (Werkstatt, Mine): inputs, outputs (eine Mine genau eins) oder recipes, waitAfterTime.
       Ausnahmen: Der Brunnen (Well) hat kein worker (sein Arbeiter ist der Gehilfe). Der Jäger (Hunter) hat in der
       Arbeitsweise des Originals kein workTime, in jeder anderen braucht er eins. storage haben nur Gebäude mit
       Eingängen. Der Förster (Forester) hat in der Arbeitsweise des Originals keine outputs, inheritProperties und
@@ -142,7 +142,10 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                Warenart ist, eigene Namen (wares.lua): Cobblestones (Tag Stones), IronAxe, IronSaw usw. (Tags Axe,
                Saw ...), IronSword (Sword), IronShield (Shield), LeatherArmor (Armor). "Stones" träfe auch LoamBrick,
                "Axe" auch die Kupfer-, Bronze- und Obsidianäxte.
-    inheritProperties, outputChoice  wie bei rttr:AddWorkshop, nur zusammen mit outputs im selben Eintrag.
+    recipes    Gruppen aus Eingängen und Produkten wie bei rttr:AddWorkshop (dort beschrieben), statt inputs und
+               outputs. Ersetzen Eingänge und Produkte des Originalspiels.
+    inheritProperties, outputChoice  wie bei rttr:AddWorkshop, nur zusammen mit outputs (outputChoice auch mit
+               recipes) im selben Eintrag.
     outputRatio Standard 1. Bedeutung wie bei rttr:AddWorkshop. Ein Holzfäller mit 2 bringt 2 Holz je Baum. Minen und
                Sammler nehmen je Arbeitsschritt genau 1 Einheit ihres Vorkommens, egal wie viele Waren herauskommen:
                Ein Steinbruch mit 2 nimmt 1 Stück vom Steinhaufen und bringt 2 Steine, ein Fischer mit 2 fängt 1 Fisch
@@ -235,12 +238,60 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               outputs = { "CopperAxe", { "Hammer", "Copper" } }: die Kupferaxt und der Hammer mit dem Tag Copper.
               outputs = { "GeritzterKnochen" }: alle geritzten Knochen (mehrere Produkte mit einem Eintrag).
               Eine Ware darf nur einmal vorkommen. Sammler, Plantagen und Minen haben genau ein Produkt. Ohne
-              outputs: nur eine Bibliothek oder eine Plantage, die nur pflanzt. (Das frühere Feld output gibt es
+              outputs und recipes: nur eine Bibliothek oder eine Plantage, die nur pflanzt. (Das frühere Feld output gibt es
               nicht mehr: output = "Clay" heißt jetzt outputs = { "Clay" }.)
               Arbeitsschritte je Produkt: { "CopperSword", steps = 1.5 } (Standard 1, mehr als 0 bis 99, auch
               Kommazahlen; trifft der Eintrag mehrere Waren, gilt es für jede). Ein Produkt kostet so viele für dieses Produkt angesparte Arbeitsschritte (siehe
               outputRatio), z.B. outputs = { "CopperSpear", { "CopperSword", steps = 1.5 } }: ein Speer kostet 1
               Schritt, ein Schwert 1.5.
+              Erst nach einer Technologie: { "IronPlough", technology = "ploughing" }. Die Werkstatt stellt das Produkt
+              erst her, wenn der Spieler die Technologie erforscht hat (Bezeichner aus techtree.lua). Das
+              Forschungsfenster zeigt es bei der Technologie an.
+              Soll ein Arbeitsschritt mehrere Produkte zugleich machen (Fleisch und Knochen), gehört das in recipes.
+  recipes     Gruppen aus Eingängen und Produkten, statt inputs, outputs und inheritProperties:
+              recipes = {
+                  { inputs = { "Grain" }, outputs = { "Cow" } },
+                  { inputs = { "Grain", { tags = "Bucket", amount = 0.2 } },
+                    outputs = { "CowMilk", { "Cow", steps = 3 } } },
+              },
+              Jeder Arbeitsschritt gehört zu einer Gruppe: Er verbraucht alle Eingänge dieser Gruppe und bringt JEDES
+              ihrer Produkte einen Schritt weiter. Im Beispiel macht ein Schritt der ersten Gruppe aus 1 Getreide 1 Kuh.
+              Ein Schritt der zweiten macht aus 1 Getreide und 0.2 Eimern 1 Milch und ein Drittel einer Kuh; nach 3
+              solchen Schritten ist die Kuh da.
+              Mit nur einer Gruppe stellt das Gebäude immer alle ihre Produkte her:
+              recipes = { { inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } } }.
+              inputs   wie oben beschrieben (Tag-Abfragen, amount, amounts, storage, surplusOnly), auch ganz ohne.
+                       Gruppen mit denselben Waren teilen sich einen Platz (im Beispiel Grain). Überschneiden sich die
+                       Waren nur zum Teil, gehört eine Ware der ersten Gruppe, die sie nennt: Steht erst eine Gruppe mit
+                       "Cow" und dann eine mit "Animal", nimmt die zweite alle Tiere außer Kühen. Höchstens 10
+                       verschiedene Eingänge und höchstens 10 Gruppen je Gebäude.
+              outputs  Liste der Produkte, jedes genau eine Ware. Das erste ist das Hauptprodukt (so rechnet die KI).
+                       Felder hinter den Tags:
+                       steps       Arbeitsschritte je Stück wie bei outputs (Standard 1). Jeder Schritt spart
+                                   outputRatio mit dem Bonus der Werkzeuge dafür an: Mit outputRatio 2 entstehen je
+                                   Schritt 2 Stück jedes Produkts mit steps = 1.
+                       amount      statt steps: feste Menge je Arbeitsschritt, über 0 bis 8, auch Kommazahlen, immer
+                                   gleich, egal welcher outputRatio und welche Werkzeuge. 0.9 = 9 von 10 Schritten
+                                   bringen eins. Beispiel Küche: { "WoodenBucket", amount = 0.9 }: Der Eimer des Wassers
+                                   kommt zurück, 1 von 10 geht kaputt, auch wenn je Schritt 3 Mahlzeiten entstehen.
+                       technology  das Produkt gibt es erst nach dieser Technologie (wie bei outputs), z.B.
+                                   { "Bones", technology = "bone_carving" }.
+                       tree        nur beim Holzfäller in der Arbeitsweise des Originals: nur wenn er einen Baum dieser
+                                   Art gefällt hat, z.B. { "BirchBark", tree = "Birch" }, auch eine Liste
+                                   { "Pine", "Fir" } (Baumarten: mapobjects.lua, Bäume).
+              Mehrere Gruppen (nur Arbeiter im Gebäude): Zu Beginn jedes Arbeitsschritts wählt die Gesamtverteilung die
+              Gruppe mit dem höchsten Wert: die Werte der Produkte, die der Schritt bringt, minus die der Waren, die er
+              verbraucht. Es kommen nur Gruppen infrage, deren Eingänge im Gebäude liegen und von deren Produkten
+              mindestens eins gebraucht wird (kein Überschuss). Eine Gruppe mit einem bestellten Produkt geht vor. Für
+              Gruppen, deren Produkte alle Überschuss sind, bestellt das Gebäude keine Waren.
+              Das Gebäude hält erst an, wenn alle Produkte aller Gruppen Überschuss sind.
+              Sammler und Plantagen haben genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
+              die Eingänge, das Ernten bringt die Produkte.
+              Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
+              ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht eins davon nach dem Regler "Wissen", dazu die
+              anderen Produkte der Gruppe.
+              Wann recipes, wann outputs: Mit outputs wählt das Gebäude je Arbeitsschritt EINS seiner Produkte (die
+              Schlosserei eine Axt oder eine Säge). Mit recipes macht es ALLE Produkte der Gruppe.
   outputRatio optional (Standard 1): Waren pro Arbeitsschritt, 0 bis 8, auch Kommazahlen. 0.5 = eine Ware jeden 2.
               Schritt, 2 = zwei Waren je Schritt, 1.5 = abwechselnd 1 und 2.
               Genau: Jedes Produkt hat einen eigenen Sparwert. Zu Beginn jedes Arbeitsschritts wird das Produkt des
@@ -258,7 +309,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Die Werkzeuge in Gebrauch zählen ihr outputRatio aus tools.lua dazu (0.5 + Werkzeug 1 = 1.5), auch je
               Produkt (es zählt der Bonus für das gewählte Produkt), höchstens 8 insgesamt, mindestens 0. Ein Produkt
               mit Summe 0 wird nicht gewählt; ist die Summe für alle Produkte 0, arbeitet die Werkstatt nicht.
-              Nebenprodukte (byproducts.lua) gibt es je Ware. Minen, Sammler und Plantagen nehmen je Arbeitsschritt
+              Minen, Sammler und Plantagen nehmen je Arbeitsschritt
               genau 1 Einheit ihres Erzes bzw. Objekts, egal wie viele Waren herauskommen. Der Arbeiter legt alle
               zusammen an die Fahne, mehr als 8 nacheinander.
               Eingebaute Gebäude: outputRatio in rttr:SetBuilding.
@@ -503,8 +554,25 @@ rttr:SetBuilding{
     worker = { title = "Woodchopper", look = "Woodcutter" },
     -- Bäume mit einem wilden Bienenstock lässt er stehen (spare)
     collect = { radius = 6, spare = { "Beehive" } },
-    -- Er bringt das Holz der gefällten Baumart (mapobjects.lua, Bäume), PineLog nur bei Arten ohne eigenes Holz
-    outputs = { "PineLog" },
+    -- Er bringt das Holz der gefällten Baumart (mapobjects.lua, Bäume), PineLog nur bei Arten ohne eigenes Holz. Dazu
+    -- den Setzling der gefällten Art (der Förster pflanzt ihn wieder) und Rinde bzw. Bast einzelner Arten
+    recipes = {
+        { outputs = {
+            "PineLog",
+            { "PineSapling", tree = "Pine" },
+            { "BirchSapling", tree = "Birch" },
+            { "OakSapling", tree = "Oak" },
+            { "Palm1Sapling", tree = "Palm1" },
+            { "Palm2Sapling", tree = "Palm2" },
+            { "PineappleSapling", tree = "Pineapple" },
+            { "CypressSapling", tree = "Cypress" },
+            { "CherrySapling", tree = "Cherry" },
+            { "FirSapling", tree = "Fir" },
+            { "LindenSapling", tree = "Linden" },
+            { "BirchBark", tree = "Birch" },
+            { "LindenBast", tree = "Linden" },
+        } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Axe" } },
     workTime = 148,
@@ -690,7 +758,7 @@ rttr:SetBuilding{
     look = "Hunter",
     worker = { title = "Huntsman", look = "Hunter" },
     collect = { radius = 19 },
-    outputs = { "Meat" },
+    recipes = { { outputs = { "Meat", { "Bones", technology = "bone_carving" } } } }, -- je Tier 1 Fleisch und 1 Knochen
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Bow" } },
     waitTime = 900,
@@ -721,9 +789,11 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 4 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = {"WheatSeed"},
     plant = { object = "WheatDeposit", radius = 4 }, -- pflanzt und erntet WheatDeposit statt Getreidefeldern
-    outputs = { "Wheat" },
+    recipes = {
+        { inputs = { "WheatSeed" },
+          outputs = { "Wheat", { "Thatch", technology = "agriculture" }, { "WheatSeed", technology = "agriculture" } } },
+    },
     outputRatio = 2,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
     workTime = 117,
@@ -757,9 +827,11 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Stones = 3 },
     look = "Bakery",
     worker = { title = "Baker", look = "Baker" },
-    inputs = { "Flour", {tags = "Water", amount = 0.5}, {tags = "Firewood", amount = 0.3 } },
     storage = 6,
-    outputs = { "Bread" },
+    recipes = {
+        { inputs = { "Flour", { tags = "Water", amount = 0.5 }, { tags = "Firewood", amount = 0.3 } },
+          outputs = { "Bread", { "WoodenBucket", amount = 0.4 } } }, -- die Eimer des Wassers kommen zurück, 1 von 5 geht kaputt
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Rollingpin" } },
     workTime = 470,
@@ -776,9 +848,8 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
     look = "PigFarm",
     worker = { title = "Pig breeder", look = "PigBreeder" },
-    inputs = { "Grain", "Water" },
     storage = 6,
-    outputs = { "Pig" },
+    recipes = { { inputs = { "Grain", "Water" }, outputs = { "Pig", { "WoodenBucket", amount = 0.9 } } } },
     outputRatio = 2,
     workTime = 390,
     waitTime = 660,
@@ -794,9 +865,15 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
     look = "Slaughterhouse",
     worker = { title = "Butcher", look = "Butcher" },
-    inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } }, -- Schwein: 1 Stück je 2 Arbeitsschritte
     storage = 6,
-    outputs = { "Meat" },
+    recipes = {
+        -- Kuh: dazu 3 Häute je 10 Kühe
+        { inputs = { "Cow" },
+          outputs = { "Meat", { "Bones", technology = "bone_carving" }, { "CowSkin", amount = 0.3 } } },
+        -- Alle anderen Tiere. Schwein: 1 Stück je 2 Arbeitsschritte
+        { inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } },
+          outputs = { "Meat", { "Bones", technology = "bone_carving" } } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
     workTime = 478,
@@ -813,9 +890,8 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 5 },
     look = "Brewery",
     worker = { title = "Brewer", look = "Brewer" },
-    inputs = { "Grain", "Water" },
     storage = 6,
-    outputs = { "Beer" },
+    recipes = { { inputs = { "Grain", "Water" }, outputs = { "Beer", { "WoodenBucket", amount = 0.9 } } } },
     outputRatio = 1,
     workTime = 530,
     waitTime = 500,
@@ -839,9 +915,8 @@ rttr:SetBuilding{
     look = "Vineyard",
     worker = { title = "Winegrower", look = "Winegrower" },
     plant = { radius = 2 },
-    inputs = { "Wood", "Water" },
     storage = 6,
-    outputs = { "Grapes" },
+    recipes = { { inputs = { "Wood", "Water" }, outputs = { "Grapes", { "WoodenBucket", amount = 0.9 } } } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Shovel" } },
     workTime = 117,
@@ -901,7 +976,7 @@ rttr:SetBuilding{
     inputs = { "Iron", "Boards" },
     storage = 6,
     outputs = { "IronTongs", "IronHammer", "IronAxe", "IronSaw", "IronPickAxe", "IronShovel", "IronCrucible",
-         "IronScythe", "IronCleaver", "IronKnife", "IronPlough" }, -- Man sollte mit Technologien auch bestimmte Warenoutputs für Gebäude freischalten könenn wie zB den IronPlough. Dieser ist erst nach erforschung einer bestimmten Technologie als output Verfügbar. 
+         "IronScythe", "IronCleaver", "IronKnife", "IronPlough" }, -- IronPlough erst nach einer Technologie: { "IronPlough", technology = "Bezeichner aus techtree.lua" }
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Tongs", "Mold" } },
     workTime = 850,
@@ -973,9 +1048,11 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 1 },
     look = "Skinner",
     worker = { title = "Skinner", look = "Skinner" },
-    inputs = { "SkinAnimal" },
     storage = 3,
-    outputs = { "Skins" },
+    recipes = {
+        { inputs = { "Cow" }, outputs = { "CowSkin" } },
+        { inputs = { "Seal" }, outputs = { "SealSkins" } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
     workTime = 470,
@@ -1079,8 +1156,11 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
     look = "Slaughterhouse",
     worker = { title = "Presser", look = "Miller" },
-    inputs = { { tags = "PapyrusPlant", amount = 1 }, { tags = "Water" } },
-    outputs = { { "Scroll", "Papyrus", steps = 4 } },
+    -- Je Arbeitsschritt eine Schriftrolle nach dem Regler "Wissen" (sie kostet 4 Schritte)
+    recipes = {
+        { inputs = { "PapyrusPlant", "Water" },
+          outputs = { { "Scroll", "Papyrus", steps = 4 }, { "WoodenBucket", amount = 0.9 } } },
+    },
     outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 120,
@@ -1296,9 +1376,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Well",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "CabbageSeed" },
     plant = { object = "CabbageDeposit", radius = 4 },
-    outputs = { "Cabbage" },
+    recipes = { { inputs = { "CabbageSeed" }, outputs = { "Cabbage", "CabbageSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1313,9 +1392,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Well",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "WarrigalGreensSeed" },
     plant = { object = "WarrigalGreensDeposit", radius = 4 },
-    outputs = { "WarrigalGreens" },
+    recipes = { { inputs = { "WarrigalGreensSeed" }, outputs = { "WarrigalGreens", "WarrigalGreensSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1330,9 +1408,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "CornSeed" },
     plant = { object = "CornDeposit", radius = 4 },
-    outputs = { "Corn" },
+    recipes = { { inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
     workTime = 120,
@@ -1347,9 +1424,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "TomatoSeed" },
     plant = { object = "TomatoDeposit", radius = 4 },
-    outputs = { "Tomato" },
+    recipes = { { inputs = { "TomatoSeed" }, outputs = { "Tomato", "TomatoSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1364,9 +1440,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "PotatoSeed" },
     plant = { object = "PotatoDeposit", radius = 4 },
-    outputs = { "Potato" },
+    recipes = { { inputs = { "PotatoSeed" }, outputs = { "Potato", "PotatoSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Shovel" } },
     workTime = 120,
@@ -1381,9 +1456,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "KangarooGrassSeed" },
     plant = { object = "KangarooGrassDeposit", radius = 4 },
-    outputs = { "KangarooGrass" },
+    recipes = { { inputs = { "KangarooGrassSeed" }, outputs = { "KangarooGrass", "KangarooGrassSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Shovel" } },
     workTime = 120,
@@ -1399,8 +1473,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "SheepBreeder", look = "PigBreeder" },
-    inputs = { "Grain" },
-    outputs = { {"Sheep", steps = 2} },
+    recipes = { { inputs = { "Grain" }, outputs = { { "Sheep", steps = 2 }, { "SheepWool", steps = 2 } } } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1415,17 +1488,13 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "CowBreeder", look = "PigBreeder" },
-    inputs = { "Grain"},
-    outputs = { {"Cow", steps = 3} },--Die Funktionsweise von Inputs und Outputs müssen überarbeitet werden: Jeder Input oder eine Gruppe mehrerer Inputs 
-    -- soll direkt mit einem oder mehreren Outputs verknüpft werden können. Man kann dann zwischen den Inputgruppen wechseln bzw. die Gesamtverteilung wechselt
-    -- automatisch. Das ist ein bisschen schwierig zu erklären deshalb mal ein Beispiel. 
-    -- Hier ist meine Vorstellung wie es funktionieren sollte: Es gibt die Inputgruppe {"Grain"} die folgende Outputs hat {"Cow", steps = 1} daneben gibt es die Inputgruppe
-    -- {"Grain", {"Bucket", amount = 0.2} mit den Outputs {"CowMilk", {"Cow", steps = 3}} (Alle funktionen von Inputs und Outputs wie amount, steps, etc. sollen weiterhin)
-    -- möglich sein). Jeder Output einer Outputgruppe wird wie ein byproduct produziert, also wird von der Inputgruppe der Arbeitsschritt iniziiert und jede Outputware
-    -- dieser Outputgruppe kommt dann einen step weiter. Mit dieser Änderung werden byproducts überflüssig und können entfernt werden. 
-    -- Die KI muss dann auch entsprechend angepasst werden, damit sie versteht mit welchen und wie vielen Inputs sie welche und wie viele Outputs erhält.
+    -- Zwei Gruppen: Schlachtvieh, oder Milch und nebenbei jeden 3. Schritt eine Kuh. Die Gesamtverteilung wählt je
+    -- Arbeitsschritt die Gruppe, die gerade mehr wert ist
+    recipes = {
+        { inputs = { "Grain" }, outputs = { "Cow" } },
+        { inputs = { "Grain", { tags = "Bucket", amount = 0.2 } }, outputs = { "CowMilk", { "Cow", steps = 3 } } },
+    },
     outputRatio = 1,
-    --tools = { baseSpeed = 100, tools = { "Bucket" } },
     workTime = 120,
     waitTime = 1020,
     knowledge = { LWP = 3 },
@@ -1439,9 +1508,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "Fishery",
     worker = { title = "Huntsman", look = "Hunter" },
-    --inputs = { "Grain" },
     collect = { object = "SealColony", radius = 5 }, 
-    outputs = { {"SealSkins", steps = 2}},
+    recipes = { { outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 2 } } } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Spear", "Boat" } },
     workTime = 120,
@@ -1457,8 +1525,10 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
     look = "Bakery",
     worker = { title = "Baker", look = "Baker" },
-    inputs = { { tags = "Ingredient", amount = 2}, "Water", {tags="Firewood", amount = 0.3} },
-    outputs = { "Meal" },
+    recipes = {
+        { inputs = { { tags = "Ingredient", amount = 2 }, "Water", { tags = "Firewood", amount = 0.3 } },
+          outputs = { "Meal", { "WoodenBucket", amount = 0.9 } } },
+    },
     outputRatio = 3,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1478,9 +1548,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "PapyrusSeed" },
     plant = { object = "PapyrusDeposit", radius = 9 },
-    outputs = { "PapyrusPlant" },
+    recipes = { { inputs = { "PapyrusSeed" }, outputs = { "PapyrusPlant", "PapyrusSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1495,9 +1564,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "LinSeed" },
     plant = { object = "LinDeposit", radius = 4 },
-    outputs = { "Lin" },
+    recipes = { { inputs = { "LinSeed" }, outputs = { "Lin", "LinSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
     workTime = 120,
@@ -1512,9 +1580,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "HempSeed" },
     plant = { object = "HempDeposit", radius = 4 },
-    outputs = { "Hemp" },
+    recipes = { { inputs = { "HempSeed" }, outputs = { "Hemp", "HempSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
     workTime = 120,
@@ -1529,9 +1596,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "ReedSeed" },
     plant = { object = "ReedDeposit", radius = 9 },
-    outputs = { "Reed" },
+    recipes = { { inputs = { "ReedSeed" }, outputs = { "Reed", "ReedSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
     workTime = 120,
@@ -1546,9 +1612,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "OldWorldCottonSeed" },
     plant = { object = "OldWorldCottonDeposit", radius = 9 },
-    outputs = { "Cotton" },
+    recipes = { { inputs = { "OldWorldCottonSeed" }, outputs = { "Cotton", "OldWorldCottonSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1563,9 +1628,8 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Forester",
     worker = { title = "Farmer", look = "Farmer" },
-    inputs = { "NewWorldCottonSeed" },
     plant = { object = "NewWorldCottonDeposit", radius = 9 },
-    outputs = { "Cotton" },
+    recipes = { { inputs = { "NewWorldCottonSeed" }, outputs = { "Cotton", "NewWorldCottonSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
     outputRatio = 2,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1618,7 +1682,7 @@ rttr:AddWorkshop{
     look = "Sawmill",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Wood", {tags = "fastener", amount = 0.5} }, 
-    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3}, {"WoodenWheelbarrows", steps = 2} }, --WoodenPress solll erst durhc eine Technologie freigeschalten werden. 
+    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3}, {"WoodenWheelbarrows", steps = 2} }, -- WoodenPress erst nach einer Technologie: { "WoodenPress", steps = 3, technology = "Bezeichner aus techtree.lua" }
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
     workTime = 700,
@@ -1632,7 +1696,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
-    inputs = { "Obsidian", "Wood", "adhesive" }, -- "adhesive" ergänzen wenn diese endlich collectable auf der Map sind
+    inputs = { "Obsidian", "Wood", "adhesive" },
     outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow", "ObsidianKnife"}, -- eigentlich ObsidianSword auch für Rekrutierung nutzbar sein, aber das funktioniert noch nicht. 
     outputRatio = 0.8,
     workTime = 600,
@@ -1745,9 +1809,9 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Hunter",
     worker = { title = "HoneyCollector", look = "Forester" },
-    -- Honig aus wilden Bienenstöcken in Laubbäumen (Gast, mapobjects.lua), Bienenwachs als Nebenprodukt
+    -- Honig aus wilden Bienenstöcken in Laubbäumen (Gast, mapobjects.lua), dazu Bienenwachs
     collect = { object = "Beehive", radius = 8 },
-    outputs = { "Honey" },
+    recipes = { { outputs = { "Honey", "Beeswax" } } },
     workTime = 140,
     waitTime = 540,
     knowledge = { IWP = 1 },
@@ -1814,7 +1878,7 @@ rttr:AddWorkshop{
 }
 
 rttr:AddWorkshop{
-    name = "Composter", -- sollte vond er Gesamtverteilung nicht automatisch ausgeschaltet werden, sondern immer laufen
+    name = "Composter",
     title = "Composter",
     size = "small",
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },

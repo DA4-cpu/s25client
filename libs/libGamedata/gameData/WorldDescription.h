@@ -62,8 +62,6 @@ struct WorldDescription
     std::vector<WorkshopDesc> workshops;
     /// Built-in buildings changed in lua (rttr:SetBuilding) in order of definition, at most one entry each
     std::vector<BuiltinBuildingDesc> builtinBuildings;
-    /// Byproducts of buildings in the civilization mode in order of definition
-    std::vector<ByproductDesc> byproducts;
     /// Tool reform (civilization mode): materials and tools in order of definition
     std::vector<ToolMaterialDesc> toolMaterials;
     std::vector<ToolDesc> tools;

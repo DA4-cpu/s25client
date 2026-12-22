@@ -26,6 +26,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civRecipeHelpers.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
@@ -126,8 +127,9 @@ WorldDescription makeBuiltinInputDesc()
     return desc;
 }
 
-/// Shop without inputs making "Product", with byproduct "Raw" (amount, after technology "tech" if requireTech)
-WorldDescription makeByproductDesc(unsigned amount, bool requireTech)
+/// Shop without inputs, one recipe: each work step makes 1 "Product" and `amount` "Raw" (fixed amount in hundredths,
+/// after technology "tech" if requireTech)
+WorldDescription makeTwoProductsDesc(unsigned amount, bool requireTech)
 {
     WorldDescription desc;
     desc.wares.push_back(makeWare("Raw", "RawKind"));
@@ -137,13 +139,10 @@ WorldDescription makeByproductDesc(unsigned amount, bool requireTech)
     tech.name = "tech";
     tech.title = "Tech";
     desc.technologies.add(tech);
-    ByproductDesc byproduct;
-    byproduct.building = "Shop";
-    byproduct.ware = {"Raw"};
-    byproduct.amount = amount * 100u; // Hundertstel
+    OutputDesc raw = civTest::makeFixedOutput({"Raw"}, amount);
     if(requireTech)
-        byproduct.technology = "tech";
-    desc.byproducts.push_back(byproduct);
+        raw.technology = "tech";
+    civTest::addProducts(desc.workshops.front(), {raw});
     return desc;
 }
 
@@ -716,85 +715,6 @@ BOOST_AUTO_TEST_CASE(TechTreeUsesCustomNames)
     BOOST_TEST(tree.GetContent().GetNumBuildings() == 1u);
 }
 
-BOOST_AUTO_TEST_CASE(ByproductsAreResolved)
-{
-    WorldDescription desc = makeByproductDesc(2, true);
-    ByproductDesc hunter;
-    hunter.building = "Hunter";
-    hunter.ware = {"RawKind"};
-    hunter.per = {"Meat"};
-    desc.byproducts.push_back(hunter);
-    const civ::TechTree tree(desc);
-    const auto& shopBps = tree.GetByproducts(BuildingType::Custom0);
-    BOOST_TEST_REQUIRE(shopBps.size() == 1u);
-    BOOST_TEST((shopBps[0].ware == GoodType::Custom0));
-    BOOST_TEST(shopBps[0].amount == 200u);
-    BOOST_TEST_REQUIRE(shopBps[0].technology.has_value());
-    BOOST_TEST(*shopBps[0].technology == 0u);
-    BOOST_TEST(shopBps[0].AppliesTo(getCustomGood(1)));
-    // Never a byproduct of itself
-    BOOST_TEST(!shopBps[0].AppliesTo(GoodType::Custom0));
-
-    const auto& hunterBps = tree.GetByproducts(BuildingType::Hunter);
-    BOOST_TEST_REQUIRE(hunterBps.size() == 1u);
-    BOOST_TEST(!hunterBps[0].technology.has_value());
-    BOOST_TEST(hunterBps[0].AppliesTo(GoodType::Meat));
-    BOOST_TEST(!hunterBps[0].AppliesTo(GoodType::Ham));
-    BOOST_TEST(tree.GetByproducts(BuildingType::Slaughterhouse).empty());
-}
-
-BOOST_AUTO_TEST_CASE(InvalidByproducts)
-{
-    const auto expectError = [](const WorldDescription& desc) {
-        BOOST_CHECK_THROW(civ::TechTree{desc}, GameDataError);
-    };
-    {
-        WorldDescription desc = makeByproductDesc(1, true);
-        desc.byproducts.front().building = "NoBuilding";
-        expectError(desc);
-    }
-    {
-        // Warehouses have no worker who carries out products
-        WorldDescription desc = makeByproductDesc(1, true);
-        desc.byproducts.front().building = "Storehouse";
-        expectError(desc);
-    }
-    {
-        WorldDescription desc = makeByproductDesc(1, true);
-        desc.byproducts.front().ware = {"Unknown"};
-        expectError(desc);
-    }
-    {
-        // Must match exactly one ware
-        WorldDescription desc = makeInheritDesc();
-        TechnologyDesc tech;
-        tech.name = "tech";
-        tech.title = "Tech";
-        desc.technologies.add(tech);
-        ByproductDesc byproduct;
-        byproduct.building = "Hunter";
-        byproduct.ware = {"Holz"};
-        desc.byproducts.push_back(byproduct);
-        expectError(desc);
-    }
-    {
-        WorldDescription desc = makeByproductDesc(1, true);
-        desc.byproducts.front().technology = "unknownTech";
-        expectError(desc);
-    }
-    {
-        WorldDescription desc = makeByproductDesc(1, true);
-        desc.byproducts.front().per = {"Unknown"};
-        expectError(desc);
-    }
-    {
-        // At most 7 per building in total (flag holds 8 wares)
-        WorldDescription desc = makeByproductDesc(4, true);
-        desc.byproducts.push_back(desc.byproducts.front());
-        expectError(desc);
-    }
-}
-
 BOOST_AUTO_TEST_CASE(OutputChoiceByKnowledge)
 {
     const civ::Content content(makeKnowledgeChoiceDesc());
@@ -816,7 +736,7 @@ BOOST_AUTO_TEST_CASE(OutputChoiceByKnowledge)
     }
 }
 
-BOOST_AUTO_TEST_CASE(ByproductsAndOutputChoiceFromLua)
+BOOST_AUTO_TEST_CASE(OutputChoiceFromLua)
 {
     rttr::test::TmpFolder tmp;
     const auto load = [&tmp](const std::string& script, WorldDescription& desc) {
@@ -840,32 +760,15 @@ rttr:AddTechnology{ name = "bones", title = "Bones", knowledge = { LWP = 1 }, un
 )";
     {
         WorldDescription desc;
-        BOOST_TEST_REQUIRE(load(wares + R"(
-rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 2, per = "Meat", technology = "bones" }
-rttr:AddByproduct{ building = "Slaughterhouse", ware = "Bones" }
-rttr:AddByproduct{ building = "Well", ware = "Bones", amount = 0.9 }
-)",
-                                desc));
-        BOOST_TEST_REQUIRE(desc.byproducts.size() == 3u);
-        BOOST_TEST(desc.byproducts[2].amount == 90u);
-        BOOST_TEST(desc.byproducts[0].amount == 200u);
-        BOOST_TEST((desc.byproducts[0].per == TagQuery{"Meat"}));
-        BOOST_TEST(desc.byproducts[0].technology == "bones");
-        BOOST_TEST(desc.byproducts[1].amount == 100u);
-        BOOST_TEST(desc.byproducts[1].technology.empty());
+        BOOST_TEST_REQUIRE(load(wares, desc));
         BOOST_TEST(desc.workshops.front().outputChoice == "knowledge");
         const civ::TechTree tree(desc);
-        BOOST_TEST(tree.GetByproducts(BuildingType::Hunter).size() == 1u);
         BOOST_TEST(tree.GetContent().GetBuilding(BuildingType::Custom0)->productChoices.size() == 2u);
     }
-    for(const std::string invalid : {R"(rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 0 })",
-                                     R"(rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 8 })",
-                                     R"(rttr:AddByproduct{ building = "Hunter" })",
-                                     R"(rttr:AddByproduct{ building = "Hunter", ware = "Bones", typo = 1 })"})
     {
+        // Nebenprodukte gibt es nicht mehr als eigene Funktion (Nutzer, 2026-12-22): Gruppen in workshops.lua (recipes)
         WorldDescription desc;
-        BOOST_TEST_INFO(invalid);
-        BOOST_TEST(!load(wares + invalid, desc));
+        BOOST_TEST(!load(wares + R"(rttr:AddByproduct{ building = "Hunter", ware = "Bones" })", desc));
     }
     {
         // outputChoice: only "knowledge"
@@ -1244,46 +1147,43 @@ BOOST_FIXTURE_TEST_CASE(SerializeDepositsAndCollectors, CollectorWorldFixture)
 }
 
 namespace {
-struct ByproductWorldFixture : public ContentWorldFixture
+struct TwoProductsWorldFixture : public ContentWorldFixture
 {
-    ByproductWorldFixture(unsigned amount = 1) : ContentWorldFixture(makeByproductDesc(amount, true)) {}
+    TwoProductsWorldFixture(unsigned amount = 100) : ContentWorldFixture(makeTwoProductsDesc(amount, true)) {}
     const GoodType raw = GoodType::Custom0, product = getCustomGood(1);
     unsigned inInventory(GoodType good) { return world.GetPlayer(0).GetInventory()[good]; }
 };
-struct ByproductWorldFixture2 : public ByproductWorldFixture
+struct ThreeWaresWorldFixture : public TwoProductsWorldFixture
 {
-    ByproductWorldFixture2() : ByproductWorldFixture(2) {}
+    ThreeWaresWorldFixture() : TwoProductsWorldFixture(200) {}
 };
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(ByproductOnlyAfterTechnology, ByproductWorldFixture)
+BOOST_FIXTURE_TEST_CASE(ProductOfARecipeOnlyAfterTechnology, TwoProductsWorldFixture)
 {
     hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
     placeConnectedBuilding(BuildingType::Custom0);
     RTTR_EXEC_TILL(8000, countInHQ(product) >= 2u);
-    // Technology not researched yet -> no byproduct
+    // Technology not researched yet -> only the first product
     BOOST_TEST(inInventory(raw) == 0u);
 
     civ::completeResearch(world, 0, 0);
     const unsigned productsBefore = inInventory(product);
     RTTR_EXEC_TILL(8000, countInHQ(product) >= productsBefore + 3u);
-    // One byproduct per product made after the research. Die Nebenprodukte bestimmt der Arbeitsschritt, der das
-    // Produkt macht (ProducedWare): Ein Produkt, das vor der Forschung entstand und danach an die Fahne kommt, hat
-    // keins
+    // Danach bringt jeder Arbeitsschritt beide. Was er bringt, steht an seinem Ende fest (ProducedWare): Ein Produkt,
+    // das vor der Forschung entstand und danach an die Fahne kommt, hat kein zweites
     const unsigned newProducts = inInventory(product) - productsBefore;
     BOOST_TEST(inInventory(raw) + 1u >= newProducts);
     BOOST_TEST(inInventory(raw) <= newProducts);
     RTTR_EXEC_TILL(2000, countInHQ(raw) >= 2u);
 }
 
-BOOST_FIXTURE_TEST_CASE(ByproductWithAFraction, ContentWorldFixture)
+BOOST_FIXTURE_TEST_CASE(FixedAmountWithAFraction, ContentWorldFixture)
 {
-    // amount = 0.9 (Hundertstel 90): Der Anteil wird je Gebäude angespart. Das 1. Produkt bringt keins, das 2. bis 10.
-    // je eins: 9 Nebenprodukte zu 10 Produkten
+    // amount = 0.9 (Hundertstel 90): Der Anteil wird je Gebäude angespart. Der 1. Schritt bringt keins, der 2. bis 10.
+    // je eins: 9 in 10 Schritten
     {
-        WorldDescription desc = makeByproductDesc(1, false);
-        desc.byproducts.front().amount = 90;
-        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        world.SetTechTree(std::make_unique<civ::TechTree>(makeTwoProductsDesc(90, false)));
         civ::startGame(world);
     }
     hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
@@ -1292,18 +1192,22 @@ BOOST_FIXTURE_TEST_CASE(ByproductWithAFraction, ContentWorldFixture)
     RTTR_EXEC_TILL(30000, world.GetPlayer(0).GetInventory()[product] >= 10u);
     RTTR_SKIP_GFS(1);
     const unsigned numProducts = world.GetPlayer(0).GetInventory()[product];
-    const unsigned numByproducts = world.GetPlayer(0).GetInventory()[raw];
-    BOOST_TEST_INFO(numProducts << " products, " << numByproducts << " byproducts");
-    // Je 10 Produkte 9 Nebenprodukte; gezählt wird beim Ablegen an der Fahne, das letzte Produkt kann noch fehlen
-    BOOST_TEST(numByproducts == numProducts * 9u / 10u);
+    const unsigned numRaw = world.GetPlayer(0).GetInventory()[raw];
+    BOOST_TEST_INFO(numProducts << " products, " << numRaw << " raw");
+    BOOST_TEST(numRaw == numProducts * 9u / 10u);
 }
 
-BOOST_FIXTURE_TEST_CASE(BuiltinBuildingGetsByproduct, ContentWorldFixture)
+BOOST_FIXTURE_TEST_CASE(BuiltinBuildingWithARecipe, ContentWorldFixture)
 {
-    // Slaughterhouse (built-in building): 1 byproduct per meat
+    // Slaughterhouse (built-in building): each ham gives 1 meat and 1 raw
     {
-        WorldDescription desc = makeByproductDesc(1, false);
-        desc.byproducts.front().building = "Slaughterhouse";
+        WorldDescription desc = makeTwoProductsDesc(100, false);
+        BuiltinBuildingDesc slaughterhouse;
+        slaughterhouse.name = "Slaughterhouse";
+        slaughterhouse.fields = {"recipes"};
+        slaughterhouse.recipes = std::vector<RecipeDesc>{
+          RecipeDesc{{InputDesc{{"Ham"}}}, {civTest::makeOutput({"Meat"}), civTest::makeOutput({"Raw"})}}};
+        desc.builtinBuildings.push_back(slaughterhouse);
         world.SetTechTree(std::make_unique<civ::TechTree>(desc));
         civ::startGame(world);
     }
@@ -1315,7 +1219,7 @@ BOOST_FIXTURE_TEST_CASE(BuiltinBuildingGetsByproduct, ContentWorldFixture)
     RTTR_EXEC_TILL(2000, countInHQ(GoodType::Custom0) == 3u);
 }
 
-BOOST_FIXTURE_TEST_CASE(ByproductsWaitForSpaceAtFlag, ByproductWorldFixture2)
+BOOST_FIXTURE_TEST_CASE(ProductsWaitForSpaceAtFlag, ThreeWaresWorldFixture)
 {
     civ::completeResearch(world, 0, 0);
     hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
@@ -1334,7 +1238,7 @@ BOOST_FIXTURE_TEST_CASE(ByproductsWaitForSpaceAtFlag, ByproductWorldFixture2)
     }
     const noFlag& flag = *world.GetSpecObj<noFlag>(flagPos);
     BOOST_TEST_REQUIRE(flag.GetNumWares() == 0u);
-    // Product + 2 byproducts each time: 3, 6, then only 2 places are left -> wait instead of leaving a part behind
+    // Product + 2 raw each time: 3, 6, then only 2 places are left -> wait instead of leaving a part behind
     RTTR_EXEC_TILL(8000, flag.GetNumWares() == 6u);
     for(unsigned i = 0; i < 3000; ++i)
         em.ExecuteNextGF();

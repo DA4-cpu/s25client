@@ -13,6 +13,7 @@
 #include "civ/Content.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civRecipeHelpers.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "lua/GameDataLoader.h"
@@ -57,8 +58,8 @@ WareDesc makeWare(const std::string& name)
     return desc;
 }
 
-/// Raw (ware 0) -> Product (ware 1) with the given output ratio, optionally with the byproduct Bone (ware 2)
-WorldDescription makeDesc(unsigned outputRatio, bool withByproduct = false)
+/// Raw (ware 0) -> Product (ware 1) with the given output ratio, optionally in a recipe with Bone (ware 2)
+WorldDescription makeDesc(unsigned outputRatio, bool withBone = false)
 {
     WorldDescription desc;
     desc.wares.push_back(makeWare("Raw"));
@@ -77,13 +78,8 @@ WorldDescription makeDesc(unsigned outputRatio, bool withByproduct = false)
     shop.workTime = 40;
     shop.outputRatio = outputRatio;
     desc.workshops.push_back(shop);
-    if(withByproduct)
-    {
-        ByproductDesc byproduct;
-        byproduct.building = "Shop";
-        byproduct.ware = {"Bone"};
-        desc.byproducts.push_back(byproduct);
-    }
+    if(withBone)
+        civTest::addProducts(desc.workshops.front(), {civTest::makeOutput({"Bone"})});
     return desc;
 }
 
@@ -227,7 +223,7 @@ BOOST_FIXTURE_TEST_CASE(ZeroRatioDoesNotWork, RatioFixture)
 
 BOOST_FIXTURE_TEST_CASE(MoreWaresThanAFlagHolds, RatioFixture)
 {
-    // 8 products and 8 byproducts per step: the worker puts them at the flag in 2 rounds
+    // 8 products and 8 bones per step: the worker puts them at the flag in 2 rounds
     init(makeDesc(800, true));
     BOOST_TEST(produce(1) == 8u);
     BOOST_TEST(inInventory(BONE) == 8u);
@@ -236,7 +232,7 @@ BOOST_FIXTURE_TEST_CASE(MoreWaresThanAFlagHolds, RatioFixture)
 
 BOOST_FIXTURE_TEST_CASE(MoreWaresThanMayLieAtTheFlag, RatioFixture)
 {
-    // rttr:SetFlagWorkLimit(7): Ein Platz der Flagge bleibt frei. 5 Produkte und 5 Nebenprodukte je Schritt: Der
+    // rttr:SetFlagWorkLimit(7): Ein Platz der Flagge bleibt frei. 5 Produkte und 5 Knochen je Schritt: Der
     // Arbeiter legt höchstens 7 auf einmal ab, den Rest danach. Bis 2026-12-22 wollte er 8 auf einmal ablegen und
     // wartete für immer (die Farm mit Sense stand so mit „Fahne voll“ an einer leeren Flagge)
     WorldDescription desc = makeDesc(500, true);

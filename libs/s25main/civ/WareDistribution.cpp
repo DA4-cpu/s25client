@@ -12,6 +12,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "figures/nofBuildingWorker.h"
 #include "helpers/EnumRange.h"
@@ -32,13 +33,28 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
 {
     for(const civai::Recipe& recipe : graph.GetRecipes())
     {
+        // Mehrere Gruppen: ein Rezept je Gruppe, hier alle Waren zusammen. Gibt es eine Ware in einer Gruppe von Anfang
+        // an, zählt das
         BuildingProducts& entry = products[recipe.building];
-        if(!entry.products.empty() || !entry.byproducts.empty())
-            continue;
-        entry.products = recipe.outputs;
-        entry.byproducts = recipe.byproducts;
-        entry.byproductTechs = recipe.byproductTechs;
+        const auto add = [&entry](const GoodType good, const int tech) {
+            const auto it = std::find(entry.products.begin(), entry.products.end(), good);
+            if(it == entry.products.end())
+            {
+                entry.products.push_back(good);
+                entry.techs.push_back(tech);
+            } else if(tech < 0)
+                entry.techs[static_cast<unsigned>(it - entry.products.begin())] = -1;
+        };
+        for(unsigned i = 0; i < recipe.outputs.size(); ++i)
+            add(recipe.outputs[i], recipe.outputTechs[i]);
+        for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
+            add(recipe.byproducts[i], recipe.byproductTechs[i]);
     }
+}
+
+bool BuildingProducts::IsUnlocked(const GamePlayer& player, const unsigned idx) const
+{
+    return isProductUnlocked(player, techs[idx]);
 }
 
 } // namespace civ
@@ -88,21 +104,18 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     forecast.Compute(player, gf, snapshot, extra);
     worths_.Update(player, forecast, snapshot, gf);
 
-    // Made by a finished building of the player, als Produkt oder als Nebenprodukt, dessen Technologie erforscht ist
-    // (E5, Nutzer 2026-12-22: Saatgut, Setzlinge und Knochen galten als „kein Gebäude“, obwohl sie hergestellt werden)
+    // Made by a finished building of the player: jedes Produkt, dessen Technologie erforscht ist (E5, Nutzer
+    // 2026-12-22: Saatgut, Setzlinge und Knochen galten als „kein Gebäude“, obwohl sie hergestellt werden)
     helpers::EnumArray<bool, GoodType> made{};
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(!BuildingProperties::IsUsual(bld) || player.GetBuildingRegister().GetBuildings(bld).empty())
             continue;
         const BuildingProducts& entry = data.products[bld];
-        for(const GoodType good : entry.products)
-            made[good] = true;
-        for(unsigned i = 0; i < entry.byproducts.size(); ++i)
+        for(unsigned i = 0; i < entry.products.size(); ++i)
         {
-            const int tech = entry.byproductTechs[i];
-            if(tech < 0 || player.GetResearch().IsResearched(static_cast<TechIdx>(tech)))
-                made[entry.byproducts[i]] = true;
+            if(entry.IsUnlocked(player, i))
+                made[entry.products[i]] = true;
         }
     }
     // The number of a ware: its own, or the lower one of a group with it a consumer asks for exactly (what none of the
@@ -281,18 +294,12 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         return false;
     const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
     const WareDistribution& distribution = owner.GetWareDistribution();
-    for(const GoodType good : products.products)
+    // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21)
+    for(unsigned i = 0; i < products.products.size(); ++i)
     {
-        if(!isInDistribution(good) || !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0)
-            return false;
-    }
-    // A byproduct still wanted keeps it working (both must be surplus, Nutzer 2026-11-21)
-    for(unsigned i = 0; i < products.byproducts.size(); ++i)
-    {
-        const int tech = products.byproductTechs[i];
-        if(tech >= 0 && !owner.GetResearch().IsResearched(static_cast<TechIdx>(tech)))
-            continue;
-        if(!isInDistribution(products.byproducts[i]) || !distribution.IsUnwanted(products.byproducts[i]))
+        const GoodType good = products.products[i];
+        if(products.IsUnlocked(owner, i)
+           && (!isInDistribution(good) || !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0))
             return false;
     }
     return true;
@@ -417,8 +424,10 @@ void startedWorkStep(GameWorld& world, const nobUsual& building)
     if(!isDistributionActive(world))
         return;
     const BuildingProducts& products = getBuildingProducts(world, building.GetBuildingType());
-    // Several products: the orders are processed when the product is chosen (chooseProduct)
-    if(products.products.size() != 1u)
+    // Several products or recipes: the orders are processed when the product is chosen (chooseProduct,
+    // nofBuildingWorker::ChooseRecipe)
+    const Products* desc = getActiveContent().GetProducts(building.GetBuildingType());
+    if(products.products.size() != 1u || (desc && !desc->recipes.empty()))
         return;
     const GoodType good = products.products.front();
     processOrders(world, building.GetPlayer(), good, building.GetNumMadeInStep(good));
@@ -477,7 +486,7 @@ GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vec
         processOrders(world, playerId, good, numMadeOf(good));
         return good;
     }
-    // The wanted ones. None (a byproduct keeps the building working): all, equally
+    // The wanted ones. None (they became surplus since the step began): all, equally
     for(const GoodType good : products)
     {
         if(!distribution.IsUnwanted(good))

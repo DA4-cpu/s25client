@@ -246,39 +246,90 @@ int parseToolRatio(const kaguya::LuaRef& value, std::vector<std::pair<std::strin
     return 0;
 }
 
-/// An entry of outputs: a tag query ("CopperSpear", { "Saw", "Copper" }) or { "CopperSword", steps = 1.5 }. Returns
-/// the work steps of the product in hundredths
-unsigned parseOutput(const kaguya::LuaRef& value, TagQuery& tags, const std::string& context)
+/// Liest eine Zahl über 0 als Hundertstel (1.5 -> 150), höchstens maxHundredths
+unsigned readHundredths(const kaguya::LuaRef& value, const unsigned maxHundredths, const std::string& what,
+                        const std::string& context)
 {
+    if(value.type() != kaguya::LuaRef::TYPE_NUMBER || !(value.get<double>() > 0)
+       || value.get<double>() * 100 > maxHundredths)
+    {
+        throw GameDataError(context + ": " + what + " must be a number above 0 and at most "
+                            + std::to_string(maxHundredths / 100u));
+    }
+    const auto result = static_cast<unsigned>(std::lround(value.get<double>() * 100));
+    if(result == 0)
+        throw GameDataError(context + ": " + what + " must be at least 0.01");
+    return result;
+}
+
+/// Ein Eintrag von outputs: eine Tag-Abfrage ("CopperSpear", { "Saw", "Copper" }), dahinter Felder:
+/// { "CopperSword", steps = 1.5, technology = "smithing" }. In einer Gruppe (recipes) auch eine feste Menge
+/// { "WoodenBucket", amount = 0.9 } und die gefällte Baumart { "BirchBark", tree = "Birch" }
+OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const std::string& context)
+{
+    OutputDesc result;
+    bool hasFields = false;
     if(value.type() == kaguya::LuaRef::TYPE_TABLE)
     {
-        const auto table = value.get<kaguya::LuaTable>();
-        const kaguya::LuaRef steps = table["steps"];
-        if(!steps.isNilref())
-        {
-            if(steps.type() != kaguya::LuaRef::TYPE_NUMBER || !(steps.get<double>() > 0) || steps.get<double>() > 99)
-                throw GameDataError(context + ": steps must be above 0 and at most 99 (work steps of the product)");
-            const auto result = static_cast<unsigned>(std::lround(steps.get<double>() * 100));
-            if(result == 0)
-                throw GameDataError(context + ": steps must be at least 0.01");
-            for(const kaguya::LuaRef& key : table.keys())
-            {
-                if(key.type() == kaguya::LuaRef::TYPE_STRING && key.get<std::string>() != "steps")
-                    throw GameDataError(context + ": unknown field '" + key.get<std::string>() + "'");
-            }
-            for(unsigned i = 1; !table[i].isNilref(); ++i)
-            {
-                if(table[i].type() != kaguya::LuaRef::TYPE_STRING || table[i].get<std::string>().empty())
-                    throw GameDataError(context + ": tag lists may only contain strings");
-                tags.push_back(table[i].get<std::string>());
-            }
-            if(tags.empty())
-                throw GameDataError(context + ": the product is missing, e.g. { \"CopperSword\", steps = 1.5 }");
-            return result;
-        }
+        for(const kaguya::LuaRef& key : value.get<kaguya::LuaTable>().keys())
+            hasFields |= key.type() == kaguya::LuaRef::TYPE_STRING;
     }
-    tags = parseTagQuery(value, context);
-    return 100;
+    if(!hasFields)
+    {
+        result.tags = parseTagQuery(value, context);
+        return result;
+    }
+    const auto table = value.get<kaguya::LuaTable>();
+    for(unsigned i = 1; !table[i].isNilref(); ++i)
+    {
+        if(table[i].type() != kaguya::LuaRef::TYPE_STRING || table[i].get<std::string>().empty())
+            throw GameDataError(context + ": tag lists may only contain strings");
+        result.tags.push_back(table[i].get<std::string>());
+    }
+    if(result.tags.empty())
+        throw GameDataError(context + ": the product is missing, e.g. { \"CopperSword\", steps = 1.5 }");
+    bool hasSteps = false;
+    for(const kaguya::LuaRef& key : table.keys())
+    {
+        if(key.type() != kaguya::LuaRef::TYPE_STRING)
+            continue;
+        const std::string field = key.get<std::string>();
+        const kaguya::LuaRef fieldValue = table[field];
+        if(field == "steps")
+        {
+            hasSteps = true;
+            result.steps = readHundredths(fieldValue, 9900, "steps (work steps of the product)", context);
+        } else if(field == "technology")
+        {
+            if(fieldValue.type() != kaguya::LuaRef::TYPE_STRING || fieldValue.get<std::string>().empty())
+                throw GameDataError(context + ": technology must be the name of a technology (techtree.lua)");
+            result.technology = fieldValue.get<std::string>();
+        } else if(field == "amount" || field == "tree")
+        {
+            // Ohne Gruppen wählt das Gebäude je Arbeitsschritt eins seiner Produkte. Mehrere zugleich gibt es nur in
+            // einer Gruppe: der Hinweis dazu, damit niemand den Eimer als Wahl neben dem Essen angibt
+            if(!inRecipe)
+            {
+                throw GameDataError(context + ": '" + field
+                                    + "' is only possible in recipes = { { inputs = { ... }, outputs = { ... } } }: "
+                                      "there a work step makes all outputs of its recipe. In outputs of the building "
+                                      "a work step makes only one of them");
+            }
+            if(field == "amount")
+                result.fixedAmount =
+                  readHundredths(fieldValue, MAX_FIXED_AMOUNT, "amount (wares per work step)", context);
+            else
+                result.trees = parseTagQuery(fieldValue, context + ", tree");
+        } else
+            throw GameDataError(context + ": unknown field '" + field + "'");
+    }
+    if(hasSteps && result.fixedAmount > 0)
+    {
+        throw GameDataError(context
+                            + ": use either steps (work steps per ware, outputRatio and tools count) or amount "
+                              "(wares per work step, always the same), not both");
+    }
+    return result;
 }
 } // namespace
 
@@ -382,6 +433,86 @@ InputDesc parseInput(const kaguya::LuaRef& value, const std::string& context)
     result.surplusOnly = data.getOrDefault("surplusOnly", false);
     data.checkUnused();
     return result;
+}
+
+/// Liest die Eingänge (inputs) eines Gebäudes oder einer Gruppe
+std::vector<InputDesc> parseInputs(const kaguya::LuaTable& table, const std::string& context)
+{
+    std::vector<InputDesc> result;
+    for(const kaguya::LuaRef& entry : table.values())
+        result.push_back(parseInput(entry, context));
+    if(result.size() > MAX_WORKSHOP_INPUTS)
+        throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_INPUTS) + " inputs are possible");
+    return result;
+}
+
+/// Liest die Produkte (outputs) eines Gebäudes oder einer Gruppe
+std::vector<OutputDesc> parseOutputs(const kaguya::LuaTable& table, const bool inRecipe, const std::string& context)
+{
+    std::vector<OutputDesc> result;
+    for(const kaguya::LuaRef& entry : table.values())
+        result.push_back(parseOutput(entry, inRecipe, context));
+    if(result.empty())
+        throw GameDataError(context + " is empty");
+    if(result.size() > MAX_WORKSHOP_OUTPUTS)
+    {
+        throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_OUTPUTS) + " entries are possible");
+    }
+    return result;
+}
+
+/// Liest die Gruppen eines Gebäudes: recipes = { { inputs = { ... }, outputs = { ... } }, ... }
+std::vector<RecipeDesc> parseRecipes(const kaguya::LuaTable& table, const std::string& context)
+{
+    std::vector<RecipeDesc> result;
+    for(const kaguya::LuaRef& entry : table.values())
+    {
+        const std::string recipeContext = context + ", recipe " + std::to_string(result.size() + 1);
+        if(entry.type() != kaguya::LuaRef::TYPE_TABLE)
+        {
+            throw GameDataError(recipeContext
+                                + ": every recipe is a table like { inputs = { \"Grain\" }, outputs = { \"Cow\" } }");
+        }
+        CheckedLuaTable data(entry.get<kaguya::LuaTable>());
+        RecipeDesc recipe;
+        if(const auto inputTable = data.getOptional<kaguya::LuaTable>("inputs"))
+            recipe.inputs = parseInputs(*inputTable, recipeContext + ", inputs");
+        const auto outputsTable = data.getOptional<kaguya::LuaTable>("outputs");
+        if(!outputsTable)
+            throw GameDataError(recipeContext + ": outputs is missing");
+        recipe.outputs = parseOutputs(*outputsTable, true, recipeContext + ", outputs");
+        data.checkUnused();
+        result.push_back(std::move(recipe));
+    }
+    if(result.empty())
+        throw GameDataError(context + ": recipes is empty");
+    if(result.size() > MAX_RECIPES)
+        throw GameDataError(context + ": at most " + std::to_string(MAX_RECIPES) + " recipes are possible");
+    return result;
+}
+
+/// Verteilt die Produkte in einfacher Schreibweise auf die Listen des Gebäudes
+void splitOutputs(const std::vector<OutputDesc>& entries, std::vector<TagQuery>& tags, std::vector<unsigned>& steps,
+                  std::vector<std::string>& techs)
+{
+    for(const OutputDesc& entry : entries)
+    {
+        tags.push_back(entry.tags);
+        steps.push_back(entry.steps);
+        techs.push_back(entry.technology);
+    }
+}
+
+/// recipes ersetzt inputs und outputs. Eine Liste mit beidem ist ein Fehler
+void checkNoFieldsBesideRecipes(CheckedLuaTable& luaData, const std::string& context)
+{
+    for(const char* key : {"inputs", "outputs", "inheritProperties"})
+    {
+        if(luaData.getOptional<kaguya::LuaRef>(key))
+            throw GameDataError(context + ": '" + key
+                                + "' and recipes can not be combined (inputs and outputs belong "
+                                  "into every recipe)");
+    }
 }
 } // namespace
 
@@ -500,9 +631,10 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         military = parseMilitary(*militaryTable, context);
         if(size == "mine")
             throw GameDataError(context + ": a military building can not stand on a mine place (size = \"mine\")");
-        for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "warehouse",
-                               "output", "outputs", "inheritProperties", "outputChoice", "storage", "workTime",
-                               "waitTime", "waitAfterTime", "tools", "outputRatio", "aiNearBorder"})
+        for(const char* key :
+            {"worker",    "inputs",   "consume",       "library", "collect",           "plant",        "mine",
+             "warehouse", "output",   "outputs",       "recipes", "inheritProperties", "outputChoice", "storage",
+             "workTime",  "waitTime", "waitAfterTime", "tools",   "outputRatio",       "aiNearBorder"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
             {
@@ -531,9 +663,9 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         warehouseData.checkUnused();
         if(size == "mine")
             throw GameDataError(context + ": a warehouse is no mine");
-        for(const char* key :
-            {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs", "inheritProperties",
-             "outputChoice", "storage", "workTime", "waitTime", "waitAfterTime", "tools", "outputRatio"})
+        for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs",
+                               "recipes", "inheritProperties", "outputChoice", "storage", "workTime", "waitTime",
+                               "waitAfterTime", "tools", "outputRatio"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
                 throw GameDataError(context + ": a warehouse has no '" + key + "' (it only stores wares)");
@@ -553,15 +685,16 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         workerData.checkUnused();
     }
 
+    if(const auto recipesTable = luaData.getOptional<kaguya::LuaTable>("recipes"))
+    {
+        checkNoFieldsBesideRecipes(luaData, context);
+        recipes = parseRecipes(*recipesTable, context);
+    }
     if(const auto inputTable = luaData.getOptional<kaguya::LuaTable>("inputs"))
-    {
-        for(const kaguya::LuaRef& entry : inputTable->values())
-            inputs.push_back(parseInput(entry, context + ", inputs"));
-    }
-    if(inputs.size() > MAX_WORKSHOP_INPUTS)
-    {
-        throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_INPUTS) + " inputs are possible");
-    }
+        inputs = parseInputs(*inputTable, context + ", inputs");
+    const bool hasInputs = !inputs.empty() || std::any_of(recipes.begin(), recipes.end(), [](const RecipeDesc& recipe) {
+        return !recipe.inputs.empty();
+    });
     if(luaData.getOptional<kaguya::LuaRef>("consume"))
     {
         throw GameDataError(
@@ -589,7 +722,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         collectData.checkUnused();
         if(collectRadius == 0 || collectRadius > 20)
             throw GameDataError(context + ": collect radius must be in [1, 20] (nodes)");
-        if(!inputs.empty() || isLibrary)
+        if(hasInputs || isLibrary)
             throw GameDataError(context + ": a workshop that collects map objects has no inputs and is no library");
     }
     if(auto plantTable = luaData.getOptional<kaguya::LuaTable>("plant"))
@@ -632,24 +765,11 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     const auto outputsTable = luaData.getOptional<kaguya::LuaTable>("outputs");
     if(isLibrary)
     {
-        if(outputsTable)
+        if(outputsTable || !recipes.empty())
             throw GameDataError(context + ": a library produces nothing (no outputs)");
     } else if(outputsTable)
-    {
-        for(const kaguya::LuaRef& entry : outputsTable->values())
-        {
-            TagQuery tags;
-            outputSteps.push_back(parseOutput(entry, tags, context + ", outputs"));
-            outputs.push_back(std::move(tags));
-        }
-        if(outputs.empty())
-            throw GameDataError(context + ": outputs is empty");
-        if(outputs.size() > MAX_WORKSHOP_OUTPUTS)
-        {
-            throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_OUTPUTS)
-                                + " entries in outputs are possible");
-        }
-    } else if(plantObject.empty())
+        splitOutputs(parseOutputs(*outputsTable, false, context + ", outputs"), outputs, outputSteps, outputTechs);
+    else if(recipes.empty() && plantObject.empty())
         throw GameDataError(context + ": outputs is missing (only a plantation may have none: then it only plants)");
     inheritProperties = luaData.getOrDefault("inheritProperties", false);
     outputChoice = luaData.getOrDefault("outputChoice", std::string());
@@ -688,7 +808,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         tools = parseBuildingTools(*toolsTable, context);
     if(const auto ratio = luaData.getOptional<double>("outputRatio"))
     {
-        if(isLibrary || outputs.empty())
+        if(isLibrary || (outputs.empty() && recipes.empty()))
             throw GameDataError(context + ": outputRatio needs a product (outputs)");
         outputRatio = parseOutputRatio(*ratio, context);
     }
@@ -761,37 +881,23 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
         warehouseCapacity = static_cast<unsigned>(*capacity);
         warehouseData.checkUnused();
     }
-    if(const auto inputTable = luaData.getOptional<kaguya::LuaTable>("inputs"))
+    if(const auto recipesTable = luaData.getOptional<kaguya::LuaTable>("recipes"))
     {
-        // Eine leere Liste ist erlaubt: das Gebäude arbeitet dann ohne Eingänge
-        std::vector<InputDesc> parsed;
-        for(const kaguya::LuaRef& entry : inputTable->values())
-            parsed.push_back(parseInput(entry, context + ", inputs"));
-        if(parsed.size() > MAX_WORKSHOP_INPUTS)
-            throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_INPUTS) + " inputs are possible");
-        inputs = std::move(parsed);
+        checkNoFieldsBesideRecipes(luaData, context);
+        recipes = parseRecipes(*recipesTable, context);
     }
+    // Eine leere Liste ist erlaubt: das Gebäude arbeitet dann ohne Eingänge
+    if(const auto inputTable = luaData.getOptional<kaguya::LuaTable>("inputs"))
+        inputs = parseInputs(*inputTable, context + ", inputs");
     if(const auto outputsTable = luaData.getOptional<kaguya::LuaTable>("outputs"))
     {
         std::vector<TagQuery> parsed;
-        for(const kaguya::LuaRef& entry : outputsTable->values())
-        {
-            TagQuery tags;
-            outputSteps.push_back(parseOutput(entry, tags, context + ", outputs"));
-            parsed.push_back(std::move(tags));
-        }
-        if(parsed.empty())
-            throw GameDataError(context + ": outputs is empty");
-        if(parsed.size() > MAX_WORKSHOP_OUTPUTS)
-        {
-            throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_OUTPUTS)
-                                + " entries in outputs are possible");
-        }
+        splitOutputs(parseOutputs(*outputsTable, false, context + ", outputs"), parsed, outputSteps, outputTechs);
         outputs = std::move(parsed);
     }
     inheritProperties = luaData.getOptional<bool>("inheritProperties");
     outputChoice = luaData.getOptional<std::string>("outputChoice");
-    if((inheritProperties || outputChoice) && !outputs)
+    if((inheritProperties || outputChoice) && !outputs && !recipes)
         throw GameDataError(context + ": inheritProperties and outputChoice need outputs in the same entry");
     luaData.checkUnused();
 }
@@ -846,33 +952,6 @@ OreDesc::OreDesc(const kaguya::LuaTable& luaTable)
     tint = luaData.getOrDefault("tint", tint);
     if(tint > 0xFFFFFF)
         throw GameDataError(context + ": tint must be a color like 0xB07040");
-    luaData.checkUnused();
-}
-
-ByproductDesc::ByproductDesc(const kaguya::LuaTable& luaTable)
-{
-    CheckedLuaTable luaData(luaTable);
-    luaData.getOrThrow(building, "building");
-    const std::string context = "Byproduct of '" + building + "'";
-    const auto wareValue = luaData.getOptional<kaguya::LuaRef>("ware");
-    if(!wareValue)
-        throw GameDataError(context + ": ware is missing");
-    ware = parseTagQuery(*wareValue, context + ", ware");
-    // Auch Kommazahlen (2026-12-16): 0.9 = 9 von 10 Produkten bringen das Nebenprodukt (wie outputRatio angespart)
-    const double amountValue = luaData.getOrDefault("amount", 1.);
-    if(!(amountValue > 0) || amountValue > 7)
-        throw GameDataError(context + ": amount must be above 0 and at most 7 (a flag holds at most 8 wares)");
-    amount = static_cast<unsigned>(std::lround(amountValue * 100));
-    if(amount == 0)
-        throw GameDataError(context + ": amount must be at least 0.01");
-    if(const auto perValue = luaData.getOptional<kaguya::LuaRef>("per"))
-        per = parseTagQuery(*perValue, context + ", per");
-    technology = luaData.getOrDefault("technology", std::string());
-    if(const auto treeValue = luaData.getOptional<kaguya::LuaRef>("tree"))
-    {
-        // Eine Art oder eine Liste von Arten
-        trees = parseTagQuery(*treeValue, context + ", tree");
-    }
     luaData.checkUnused();
 }
 

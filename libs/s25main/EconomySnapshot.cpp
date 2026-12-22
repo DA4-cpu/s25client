@@ -106,6 +106,9 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             // Ein Platz „nur Überschuss“ fragt nichts an: Er nimmt nur, was übrig ist
             if(slot.surplusOnly)
                 continue;
+            // Mit mehreren Gruppen (recipes): nur Eingänge von Gruppen, die gerade etwas Gewolltes herstellen
+            if(!building.IsInputNeeded(i))
+                continue;
             const unsigned have = building.GetNumWares(i) + building.GetNumOrderedWares(i);
             const unsigned missing = slot.storage > have ? slot.storage - have : 0u;
             if(missing == 0)

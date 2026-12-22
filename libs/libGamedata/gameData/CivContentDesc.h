@@ -139,8 +139,8 @@ struct MapObjectDesc
 /// Tiere), mit den Bildern einer eingebauten Art
 struct TreeDesc
 {
-    /// Bezeichner, in mapgen.lua (Zonenpakete), rttr:AddMapResource (host), rttr:AddByproduct (tree) und in Karten und
-    /// Spielständen verwendet
+    /// Bezeichner, in mapgen.lua (Zonenpakete), rttr:AddMapResource (host), beim Holzfäller (tree in recipes) und in
+    /// Karten und Spielständen verwendet
     std::string name;
     /// Anzeigename
     std::string title;
@@ -201,6 +201,31 @@ struct InputDesc
     bool surplusOnly = false;
 };
 
+/// Ein Produkt: ein Eintrag von outputs, im Gebäude selbst oder in einer Gruppe (recipes)
+struct OutputDesc
+{
+    /// Tag-Abfrage der Ware
+    TagQuery tags;
+    /// Arbeitsschritte, die 1 Stück kostet, in Hundertsteln (steps = 1.5: 150). Jeder Schritt spart die Ausbeute des
+    /// Gebäudes (outputRatio mit den Werkzeugen) dafür an
+    unsigned steps = 100;
+    /// Nur in recipes: feste Menge je Arbeitsschritt in Hundertsteln (amount = 0.9: 90), ohne outputRatio und
+    /// Werkzeuge. 0: keine feste Menge, es gelten steps und outputRatio
+    unsigned fixedAmount = 0;
+    /// Bezeichner der Technologie, nach der es das Produkt erst gibt. Leer: von Anfang an
+    std::string technology;
+    /// Nur in recipes, nur beim Holzfäller: nur wenn er einen Baum einer dieser Arten gefällt hat. Leer: immer
+    std::vector<std::string> trees;
+};
+
+/// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22): Ein Arbeitsschritt der Gruppe verbraucht alle
+/// ihre Eingänge und bringt jedes ihrer Produkte einen Schritt weiter
+struct RecipeDesc
+{
+    std::vector<InputDesc> inputs;
+    std::vector<OutputDesc> outputs;
+};
+
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })
 struct MilitaryDesc
 {
@@ -248,6 +273,10 @@ struct WorkshopDesc
     std::vector<TagQuery> outputs;
     /// Work steps each product of outputs costs in hundredths (same order as outputs, 100 = 1 step)
     std::vector<unsigned> outputSteps;
+    /// Technologie je Eintrag von outputs, nach der es das Produkt erst gibt (gleiche Reihenfolge, "" = von Anfang an)
+    std::vector<std::string> outputTechs;
+    /// Gruppen aus Eingängen und Produkten statt inputs und outputs. Leer: inputs und outputs gelten
+    std::vector<RecipeDesc> recipes;
     /// True: the product gets the properties of the consumed input ware
     bool inheritProperties = false;
     /// "knowledge": the products (several) are chosen by their knowledge type (regulator "Wissen"). Empty: one product,
@@ -344,33 +373,15 @@ struct BuiltinBuildingDesc
     std::optional<std::vector<TagQuery>> outputs;
     /// Arbeitsschritte je Eintrag von outputs in Hundertsteln (gleiche Reihenfolge, 100 = 1 Schritt)
     std::vector<unsigned> outputSteps;
+    /// Technologie je Eintrag von outputs (gleiche Reihenfolge, "" = von Anfang an)
+    std::vector<std::string> outputTechs;
+    /// Gruppen aus Eingängen und Produkten statt inputs und outputs
+    std::optional<std::vector<RecipeDesc>> recipes;
     std::optional<bool> inheritProperties;
     std::optional<std::string> outputChoice;
 
     BuiltinBuildingDesc() = default;
     explicit BuiltinBuildingDesc(const kaguya::LuaTable& luaData);
-};
-
-/// Byproduct of a building as read from lua (rttr:AddByproduct):
-/// Whenever the worker of the building carries out a product, he also brings the byproduct to the flag
-struct ByproductDesc
-{
-    /// Identifier of the building (built-in or workshop)
-    std::string building;
-    /// Tag query of the byproduct, must match exactly one ware
-    TagQuery ware;
-    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1 je Produkt, 90 = 9 von 10 Produkten, 250 = abwechselnd 2 und
-    /// 3). Der Anteil unter 1 wird je Gebäude angespart wie outputRatio
-    unsigned amount = 100;
-    /// Only for these products (tag query). Empty: for every product of the building
-    TagQuery per;
-    /// Name of the technology after which the byproduct is produced. Empty: always
-    std::string technology;
-    /// Nur wenn der Arbeiter einen Baum einer dieser Arten gefällt hat (Holzfäller), z.B. { "Birch" }. Leer: immer
-    std::vector<std::string> trees;
-
-    ByproductDesc() = default;
-    explicit ByproductDesc(const kaguya::LuaTable& luaData);
 };
 
 /// Read an output ratio (wares per work step, e.g. 1.5) from lua and return it in hundredths. Throws if it is not in
@@ -398,3 +409,7 @@ constexpr unsigned MAX_TOTAL_COST = 31;
 constexpr unsigned MAX_WORKSHOP_OUTPUTS = 16;
 /// Maximum number of inputs of a workshop (rows in the building window)
 constexpr unsigned MAX_WORKSHOP_INPUTS = 10;
+/// Höchste Zahl der Gruppen eines Gebäudes (recipes)
+constexpr unsigned MAX_RECIPES = 10;
+/// Höchste feste Menge eines Produkts je Arbeitsschritt (amount in recipes) in Hundertsteln
+constexpr unsigned MAX_FIXED_AMOUNT = 800;

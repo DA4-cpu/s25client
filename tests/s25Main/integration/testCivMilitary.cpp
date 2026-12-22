@@ -162,12 +162,11 @@ BOOST_AUTO_TEST_CASE(InvalidMilitaryIsRefused)
     military = { soldiers = 3, radius = 9, coins = 1 } })",
               lookDesc));
     BOOST_CHECK_THROW(civ::Content{lookDesc}, GameDataError);
-    // No byproducts
-    WorldDescription byproductDesc;
-    BOOST_TEST_REQUIRE(loadLua((boost::format(palisadeLua) % "").str() + R"(
-rttr:AddByproduct{ building = "Palisade", ware = "Boards" })",
-                               byproductDesc));
-    BOOST_CHECK_THROW(civ::TechTree{byproductDesc}, GameDataError);
+    // No recipes
+    WorldDescription recipesDesc;
+    BOOST_TEST(!loadLua(R"(rttr:AddWorkshop{ name = "Palisade", size = "small", cost = { Boards = 3 },
+    look = "Barracks", military = { soldiers = 3, radius = 9, coins = 1 }, recipes = { { outputs = { "Boards" } } } })",
+                        recipesDesc));
 }
 
 BOOST_AUTO_TEST_CASE(MilitaryBuildingsAreSorted)

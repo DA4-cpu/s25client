@@ -18,7 +18,7 @@ rttr:SetToolMaterialPriorities{...}: Startwerte des Reglers "Werkzeuge" (nur mit
 
 Alle anderen Waren steuert die Gesamtverteilung (Fenster "Gesamtverteilung", doc/humankind/DESIGN.md): Ihre Werte
 stellen sich selbst ein und steuern jedes Gebäude, das die Waren herstellt. Gebäude mit mehreren Produkten wählen
-danach, Gebäude halten an, wenn alle ihre Produkte und Nebenprodukte Überschuss sind. Hier gibt es dafür nichts
+danach, Gebäude halten an, wenn alle ihre Produkte Überschuss sind. Hier gibt es dafür nichts
 einzustellen.
 ]]
 

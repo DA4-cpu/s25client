@@ -388,6 +388,17 @@ void iwResearch::RefreshSelection()
         }
         description->AddString(helpers::format(_("Schaltet frei: %1%"), buildings), COLOR_GREEN, false);
     }
+    if(!technology.unlockedProducts.empty())
+    {
+        // Produkte, die ein Gebäude erst danach herstellt (technology in outputs, workshops.lua)
+        std::string products;
+        for(const auto& [bld, good] : technology.unlockedProducts)
+        {
+            products += (products.empty() ? "" : ", ")
+                        + helpers::format("%1% (%2%)", _(WARE_NAMES[good]), _(BUILDING_NAMES[bld]));
+        }
+        description->AddString(helpers::format(_("New products: %1%"), products), COLOR_GREEN, false);
+    }
     if(!technology.requirements.empty())
     {
         std::string reqs;

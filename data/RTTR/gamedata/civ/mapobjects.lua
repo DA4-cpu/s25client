@@ -81,7 +81,7 @@ Palm1 (Palme 1), Palm2 (Palme 2), Pineapple (Ananas), Cypress (Zypresse), Cherry
 Der Holzfäller fällt jeden ausgewachsenen Baum einer Art mit Holz (ohne Eintrag hier alle außer der Ananas, wie im
 Original; die Ananas fällt er, sobald sie wood hat, wie unten in rttr:SetTree) und
 bringt das Holz dieser Art an die Flagge. Hat die Art kein wood, bringt er das Produkt aus workshops.lua (outputs des
-Holzfällers). Nebenprodukte nur für bestimmte Baumarten: byproducts.lua (tree).
+Holzfällers). Weitere Waren nur für bestimmte Baumarten: workshops.lua, recipes (tree).
 Der Förster pflanzt die Art des Setzlings, den er für das Pflanzen verbraucht (seine inputs in workshops.lua). Ohne
 Setzling pflanzt er wie im Original eine zufällige Art der Landschaft (Grünland: Pine, Birch, Oak, Cypress, Cherry,
 Fir; Ödland: Pine, Birch, Cherry; Winterwelt: Pine, Birch, Cypress, Fir).
@@ -94,7 +94,7 @@ rttr:SetTree{...} ändert eingebaute Baumarten. Tabelle aus Baumart = { Felder }
   Beispiel: rttr:SetTree{ Birch = { wood = "BirchLog", sapling = "BirchSapling" } }
 
 rttr:AddTree{...} definiert eine neue Baumart:
-  name     Bezeichner. Nur A-Z, a-z, 0-9 und _. Wird hier (look der Kartenobjekte), in byproducts.lua (tree), in
+  name     Bezeichner. Nur A-Z, a-z, 0-9 und _. Wird hier (look der Kartenobjekte), in workshops.lua (tree), in
            world/mapgen.lua (trees der Zonenpakete) und in Karten verwendet. Darf nicht der Name eines Kartenobjekts
            sein.
   title    optional: Anzeigename (Standard: name)

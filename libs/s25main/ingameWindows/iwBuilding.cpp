@@ -8,6 +8,7 @@
 #include "WindowManager.h"
 #include "buildings/nobShipYard.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlPercent.h"
 #include "controls/ctrlText.h"
@@ -39,13 +40,34 @@ constexpr unsigned NUM_INPUTS_IN_DEFAULT_SIZE = 3;
 /// At most this many places of an input are shown (the text shows all)
 constexpr unsigned MAX_SHOWN_PLACES = 8;
 
-/// The window is higher for buildings with more than 3 inputs (civilization mode)
+/// Zivilisationsmodus, Gruppen (recipes): die Produkte der Gruppe, die das Gebäude gerade macht oder als Nächstes
+/// machen will. Leer ohne Gruppen und bei einer einzigen Gruppe mit nur einem Produkt (es steht schon oben rechts).
+/// Ohne die Produkte, die nur bei bestimmten Baumarten entstehen (Setzlinge des Holzfällers)
+std::vector<const civ::RecipeProduct*> getShownProducts(const nobUsual& building)
+{
+    std::vector<const civ::RecipeProduct*> result;
+    const civ::Products* products = civ::getActiveContent().GetProducts(building.GetBuildingType());
+    if(!products || products->recipes.empty())
+        return result;
+    for(const civ::RecipeProduct& product :
+        products->recipes[std::min<std::size_t>(building.GetNextRecipe(), products->recipes.size() - 1u)].products)
+    {
+        if(product.trees.empty())
+            result.push_back(&product);
+    }
+    if(products->recipes.size() == 1u && result.size() <= 1u)
+        result.clear();
+    return result;
+}
+
+/// The window is higher for buildings with more than 3 rows: one per input, one for the products of its recipe
+/// (civilization mode)
 Extent getExtent(const nobUsual& building, Extent extent)
 {
-    const auto& inputs = BLD_WORK_DESC[building.GetBuildingType()].inputs;
-    if(inputs.size() > NUM_INPUTS_IN_DEFAULT_SIZE)
-        extent.y +=
-          static_cast<unsigned>(INPUT_ROW_HEIGHT) * static_cast<unsigned>(inputs.size() - NUM_INPUTS_IN_DEFAULT_SIZE);
+    const auto numRows = static_cast<unsigned>(BLD_WORK_DESC[building.GetBuildingType()].inputs.size())
+                         + (getShownProducts(building).empty() ? 0u : 1u);
+    if(numRows > NUM_INPUTS_IN_DEFAULT_SIZE)
+        extent.y += static_cast<unsigned>(INPUT_ROW_HEIGHT) * (numRows - NUM_INPUTS_IN_DEFAULT_SIZE);
     return extent;
 }
 
@@ -220,8 +242,33 @@ void iwBuilding::Msg_PaintAfter()
             NormalFont->Draw(curPos + DrawPoint(0, 12), text.str(), FontStyle::CENTER | FontStyle::VCENTER);
             curPos.y += INPUT_ROW_HEIGHT;
         }
+        DrawRecipe(curPos);
     }
     DrawTools();
+}
+
+void iwBuilding::DrawRecipe(const DrawPoint& pos)
+{
+    const std::vector<const civ::RecipeProduct*> products = getShownProducts(*building);
+    if(products.empty())
+        return;
+    // Die Produkte der Gruppe nebeneinander, noch nicht erforschte dunkel. Davor bei mehreren Gruppen ihre Nummer
+    const auto numShown = std::min<unsigned>(static_cast<unsigned>(products.size()), MAX_SHOWN_PLACES);
+    DrawPoint curPos = pos - DrawPoint(24 * static_cast<int>(numShown) / 2, 0);
+    if(building->GetNumRecipes() > 1u)
+    {
+        NormalFont->Draw(curPos + DrawPoint(-6, 12),
+                         std::to_string(building->GetNextRecipe() + 1u) + "/"
+                           + std::to_string(building->GetNumRecipes()),
+                         FontStyle::RIGHT | FontStyle::VCENTER, COLOR_YELLOW);
+    }
+    const GamePlayer& owner = gwv.GetWorld().GetPlayer(building->GetPlayer());
+    for(unsigned i = 0; i < numShown; ++i)
+    {
+        const bool unlocked = civ::isProductUnlocked(owner, products[i]->technology);
+        LOADER.GetWareTex(products[i]->ware)->DrawFull(curPos + DrawPoint(12, 12), unlocked ? COLOR_WHITE : 0xFF404040);
+        curPos.x += 24;
+    }
 }
 
 void iwBuilding::DrawTools()

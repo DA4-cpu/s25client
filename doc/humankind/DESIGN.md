@@ -75,6 +75,9 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-11-25 | **C1 Teil 2:** `inputs`, `outputs`, `steps`, `inheritProperties`, `outputChoice` für die eingebauten Produktionsgebäude; eingebaute Waren mit eindeutigem Namen (Cobblestones, IronAxe …, IronSword, IronShield, LeatherArmor, alter Name als Tag); Nahrung der Minen als gemischter Platz `Food` mit 6 Plätzen (Abschnitt „Schritt 5“, Teil 2). |
 | 2026-12-22 | **Warenkosten der Technologien nach Tags:** `cost = { Stones = 4 }` nimmt jede Ware mit dem Tag Stones, auch gemischt, wie die Baukosten der Gebäude (Abschnitt „Technologiebaum“). |
 | 2026-12-22 | **Alte KI-Listen entfernt:** `rttr:SetAIBasicEconomy` und `rttr:SetAIBuildingLimit` wirkten seit der Zielplanung nicht mehr; ein Aufruf ist jetzt ein Ladefehler. |
+| 2026-12-22 | **Gruppen aus Eingängen und Produkten** (`recipes`, F-126 bis F-128): Ein Gebäude hat eine oder mehrere Gruppen. Ein Arbeitsschritt verbraucht die Eingänge **einer** Gruppe und bringt **alle** ihre Produkte einen Schritt weiter. Nebenprodukte (`byproducts.lua`, `rttr:AddByproduct`) entfallen, sie sind normale Produkte der Gruppe. Produkte können eine feste Menge je Schritt haben (`amount`), unabhängig von `outputRatio` und Werkzeugen. |
+| 2026-12-22 | **Wahl der Gruppe:** Die Gesamtverteilung nimmt je Arbeitsschritt die Gruppe mit dem höchsten Wert (Produkte minus Eingänge), nur unter Gruppen, deren Eingänge im Gebäude liegen. `inputs`/`outputs` bleibt für Gebäude, die je Schritt **ein** Produkt wählen (Metalworks, WoodWorkshop). |
+| 2026-12-22 | **Technologie je Produkt** (T27): `{ "Bones", technology = "bone_carving" }` in `outputs` und `recipes`: Das Gebäude stellt das Produkt erst her, wenn der Spieler die Technologie erforscht hat. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -185,11 +188,11 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Tests | `tests/s25Main/integration/testResearch.cpp`, `testCivContent.cpp`, `tests/libGameData/testGameData.cpp` |
 | Wissenspunkte (Arten, Berechnung) | `libs/s25main/civ/Knowledge.*` |
 | Waren, Werkstätten, Tags aus Lua | `libs/libGamedata/gameData/CivContentDesc.*`, `libs/s25main/civ/Content.*`, `civ/Looks.h`, `figures/nofCustomWorker.*` |
-| Nebenprodukte | `ByproductDesc` (`CivContentDesc.*`), `civ::Byproduct` (`TechTree.*`), `civ::getByproducts` (`Research.*`), `nofBuildingWorker::WorkingReady` |
+| Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
 | Regler „Wissen“ | `PlayerResearch::Get/SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`, `iwDistribution` (Reiter), `nofCustomWorker::ProduceWare` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
 | Medien-WP, Bibliothek | `civ::calcTotalKnowledge` (`Knowledge.cpp`), `nobUsual` (Bibliotheks-Modus), `iwBuilding`, KI: `BuildingPlanner::UpdateCustomBuildingsWanted` |
-| Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `distribution.lua`, `tools.lua`, `techtree.lua`, `byproducts.lua`) |
+| Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `distribution.lua`, `tools.lua`, `techtree.lua`) |
 
 ## Wissenspunkte
 
@@ -263,15 +266,80 @@ Die WP-Kosten der Technologien sind Startwerte von Claude (2026-10-21). Alle Wer
 - In der Lager- und Warenübersicht stehen neue Waren und Arbeiter auf eigenen Seiten. Neue Werkstätten erscheinen im
   Baumenü (nach Größe), in der Gebäudestatistik, der Produktivitätsübersicht und der Baureihenfolge.
 
-### Nebenprodukte
+### Gruppen aus Eingängen und Produkten: `recipes` (Stand 2026-12-22, ersetzt die Nebenprodukte)
 
-- `rttr:AddByproduct{ building = "Hunter", ware = "Bones", amount = 1, technology = "bone_carving" }` in
-  `civ/byproducts.lua`: Jedes Mal, wenn der Arbeiter des Gebäudes ein Produkt an die Flagge bringt, legt er das
-  Nebenprodukt mit dazu. Optional `per` (nur für bestimmte Produkte) und `technology` (erst danach). Geht für
-  eingebaute Produktionsgebäude und Werkstätten, höchstens 7 Nebenprodukte pro Gebäude.
-- Umgesetzt an einer Stelle für alle Arbeiter (`nofBuildingWorker::WorkingReady`). Ob es ein Nebenprodukt gibt, wird
-  beim Ablegen geprüft. Ist an der Flagge nicht für alles Platz, wartet der Arbeiter mit dem Produkt wie bei voller
-  Flagge, bis genug Plätze frei sind. Es wird also nichts zurückgelassen, und der Spielstand braucht keine neuen Daten.
+Idee des Nutzers (Kommentar bei der CowFarm in `workshops.lua`, Aufgabe T47, Antworten zu F-126, F-127 und F-128 vom
+22.12.). Vorher gab es Produkte in `workshops.lua` und Nebenprodukte in einer eigenen Datei `byproducts.lua`. Jetzt steht
+alles, was ein Gebäude herstellt, an einer Stelle.
+
+```lua
+rttr:AddWorkshop{ name = "CowFarm", ...,
+    recipes = {
+        { inputs = { "Grain" }, outputs = { "Cow" } },
+        { inputs = { "Grain", { tags = "Bucket", amount = 0.2 } }, outputs = { "CowMilk", { "Cow", steps = 3 } } },
+    },
+}
+```
+
+**Regeln**
+
+1. **Ein Arbeitsschritt gehört zu genau einer Gruppe.** Er verbraucht alle Eingänge dieser Gruppe und bringt jedes ihrer
+   Produkte einen Schritt weiter. Beispiel oben: Ein Schritt der 2. Gruppe macht aus 1 Grain und 0,2 Bucket 1 CowMilk und
+   ein Drittel Cow; nach 3 solchen Schritten ist die Kuh da.
+2. **Menge eines Produkts:**
+   - ohne Angabe oder mit `steps`: Jeder Schritt spart `outputRatio` + Bonus der Werkzeuge für das Produkt an; hat es
+     `steps` zusammen (Standard 1), entsteht es.
+   - `amount` (über 0 bis 8, Kommazahlen): **feste Menge je Schritt**, egal welcher `outputRatio` und welche Werkzeuge.
+     Beispiel Kitchen mit `outputRatio = 3` und `{ "WoodenBucket", amount = 0.9 }`: je Schritt 3 Meal, aber nur 0,9
+     Eimer, weil ein Schritt auch nur einen Eimer Wasser verbraucht. `steps` und `amount` zusammen sind ein Ladefehler.
+   - Jede Gruppe spart für sich: Die Drittel-Kuh der 2. Gruppe zählt nicht für die Kuh der 1. Gruppe. Angefangene
+     Stücke gehen nicht verloren: Das Drittel bleibt gespeichert, bis die 2. Gruppe wieder arbeitet.
+3. **Technologie je Produkt:** `technology = "bone_carving"` (Bezeichner aus `techtree.lua`, ein unbekannter ist ein
+   Ladefehler). Vorher spart das Gebäude nichts dafür an. Gilt auch in `outputs`. Das Forschungsfenster zeigt bei der
+   Technologie „New products: Bones (Hunter, Slaughterhouse)“.
+4. **Wahl der Gruppe** (`civ::chooseRecipe`, bei mehreren Gruppen zu Beginn jedes Arbeitsschritts):
+   - Möglich sind nur Gruppen, deren Eingänge für den Schritt im Gebäude liegen und von deren erforschten Produkten
+     mindestens eins gebraucht wird (kein Überschuss, nicht vom Spieler angehalten) oder bestellt ist.
+   - Gruppen mit einem bestellten Produkt gehen vor.
+   - Sonst gewinnt der höchste Wert: Summe der Produkte des Schritts (Menge × Warenwert) minus Summe der Eingänge (Menge
+     × Warenwert der billigsten Ware, die der Platz nimmt). Warenwert = Grundwert × Knappheit (Abschnitt „Warenwerte“).
+     Hat der Spieler im Fenster „Gesamtverteilung“ einen Wert von Hand eingestellt, ersetzt er die Knappheit (0 = 0,
+     500 = 5, 1000 = 10). Gleicher Wert: die zuerst genannte Gruppe.
+   - Beispiel: Cow ist 20 wert, CowMilk 9, Grain 5, Bucket 10. Gruppe 1: 20 − 5 = 15. Gruppe 2: 9 + 20 ÷ 3 − 5 − 0,2 × 10
+     = 8,7. Das Gebäude macht eine Kuh. Wird Milch knapp und steigt auf 18, ist Gruppe 2 mit 17,7 besser.
+5. **Eingänge:** Gruppen, die genau dieselben Waren nennen, teilen sich einen Platz im Gebäude (Grain). Überschneiden sie
+   sich nur zum Teil, gehört die Ware der ersten Gruppe, die sie nennt: Die Slaughterhouse hat erst eine Gruppe mit `Cow`
+   (mit CowSkin), dann eine mit `Animal`; die zweite nimmt alle Tiere außer Kühen. Waren für eine Gruppe, deren Produkte
+   gerade alle Überschuss sind, bestellt das Gebäude nicht.
+6. **Anhalten:** Das Gebäude hält erst an, wenn alle erforschten Produkte aller Gruppen Überschuss sind (Nutzer,
+   2026-11-21: Jedes noch gebrauchte Produkt hält es am Laufen).
+7. **Wo es geht:** jede Werkstatt und jedes eingebaute Produktionsgebäude. Sammler, Plantagen, Farm, Woodcutter, Hunter
+   und Skinner haben genau eine Gruppe. Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
+   Produkte. `tree = "Birch"` (nur Woodcutter): Das Produkt entsteht nur, wenn er einen Baum dieser Art gefällt hat.
+   Mit `outputChoice = "knowledge"` darf ein Eintrag je Gruppe mehrere Wissensmedien treffen; der Regler „Wissen“ wählt
+   eins davon, die anderen Produkte der Gruppe entstehen dazu (PapyrusPress).
+8. **`outputs` ohne Gruppen** heißt weiter: Das Gebäude **wählt** je Schritt **eins** seiner Produkte (Metalworks: eine Axt
+   oder eine Säge, WoodWorkshop). `inputs`, `outputs` oder `inheritProperties` neben `recipes` ist ein Ladefehler.
+   Grenzen: 10 Gruppen und 10 verschiedene Eingänge je Gebäude.
+
+**Fenster:** Das Gebäudefenster zeigt bei mehreren Gruppen, welche gerade läuft und was sie herstellt. In der
+„Gesamtverteilung“ stehen jetzt auch Saatgut, Setzlinge, Knochen usw. als normale Produkte.
+
+**KI und Prognose:** `EconomyGraph` hat je Gruppe ein Rezept (`GetRecipes`; damit plant der Bauplaner Ketten rückwärts) und je
+Gebäude eins mit dem Mittel über alle Gruppen (`GetBuildingRecipes`; damit rechnen Prognose und Bilanz, was ein Gebäude
+im Durchschnitt braucht und bringt). Braucht die KI ein Produkt, das erst eine Technologie freigibt, forscht sie danach
+(`ResearchTarget`: Gebäude oder Produkt).
+
+**Umstellung der Daten:** Hunter, Slaughterhouse, Farm, alle Plantagen, SheepFarm, CowFarm, SealHunter, Kitchen, PigFarm,
+Brewery, Vineyard, PapyrusPress, Bakery, Skinner, Woodcutter und HoneyCollector. Das bringt diese Änderungen im Spiel:
+- CowFarm nach dem Beispiel des Nutzers: Schlachtvieh kostet in Gruppe 1 einen Schritt.
+- CowSkin (0,3 je Kuh) entsteht bei der Slaughterhouse beim Schlachten der Kuh, nicht mehr bei der CowFarm.
+- Eimer kommen als feste Menge je Schritt zurück, nicht mehr je hergestelltem Produkt (vorher bei `outputRatio = 3`
+  dreimal so viele, wie Wasser verbraucht wurde).
+
+**Code:** Lader `parseRecipes`, `parseOutput`, `splitOutputs` (`CivContentDesc.cpp`); `Content::resolveRecipes`,
+`InputSlot::recipeAmounts`; `nobUsual`: gewählte Gruppe `chosenRecipe_`, Sparwerte und Vorausbezahltes je Gruppe, im
+Spielstand (Version 44, ältere laden nicht). Tests: `CivRecipesSuite`.
 
 ### Mehrere mögliche Produkte (Stand 2026-11-12)
 
@@ -311,7 +379,7 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   Vorkommens, egal wie viele Waren herauskommen (Nutzer, 2026-11-24; vorher 1 Einheit je Ware): Minen (auch Lua-Minen)
   und Brunnen eine Einheit, Steinmetz ein Stück des Steinhaufens, Sammler und Plantagen ein Stück des Objekts, Fischer
   ein Fisch. Holzfäller, Bauer, Jäger usw.: alle Waren aus demselben Baum, Feld, Tier.
-- Alle Waren eines Schritts samt Nebenprodukten liegen in `carryList_` (Spielstand) und werden zusammen an die Fahne
+- Alle Waren eines Schritts liegen in `carryList_` (Spielstand) und werden zusammen an die Fahne
   gelegt, mehr als 8 nacheinander (`GetNumWaresToPutNow`); bis 8 wartet der Arbeiter wie bisher, bis für alle Platz ist.
 - Gebäudefenster: „Ertrag xN“ unter dem Tempo (wenn nicht 1 oder das Gebäude Werkzeugplätze hat).
 - Spielstand Version 24: `stepOutputRatio_`, `outputCredit_`, `carryList_`.
@@ -2227,7 +2295,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 
 Welcher Erzeuger kommt und wie viele: siehe „KI plant nach Warenwerten“ (seit 2026-12-22; vorher entschied die kürzeste
 Kette). Ein Weg muss baubar sein (erforscht, Quelle im Gebiet, jedes Baumaterial vorhanden oder herstellbar, siehe unten),
-und die Ware muss sein Produkt sein, kein Nebenprodukt (der Holzfäller bringt LindenBast nur von Linden).
+und die Ware muss sein Hauptprodukt sein (der Holzfäller bringt LindenBast nur von Linden).
 
 **Eingänge:** Was diese Menge an Eingängen verbraucht (Schritte × Menge je Schritt), wird als neuer Bedarf
 weitergegeben, eine Stufe tiefer. Ein Eingang, den das Gebäude selbst herstellt (Saatgut der Plantagen), entfällt.
@@ -2536,7 +2604,7 @@ die Brauerei. Sobald die Baustelle der ersten Farm und die des Brunnens stehen, 
 `inputs = { { tags = "compostable", surplusOnly = true } }` beim Composter. So ein Eingang
 
 - bestellt und nimmt nur Waren, die die Gesamtverteilung des Spielers gerade nicht will (Zustand „Überschuss“ oder vom
-  Spieler angehalten), und nie ein Produkt oder Nebenprodukt des Gebäudes selbst (der Composter nimmt keinen Kompost),
+  Spieler angehalten), und nie ein Produkt des Gebäudes selbst (der Composter nimmt keinen Kompost),
 - fragt nichts an (zählt nicht als offene Anfrage) und ist kein fehlender Eingang (Diagnose, Bericht),
 - und ein Gebäude mit so einem Eingang hält die Gesamtverteilung nie an, auch wenn sein Produkt nicht gewollt ist.
 
@@ -2560,7 +2628,7 @@ Ein Composter schafft etwa 3 Schritte je Minute (je Schritt eine Ware): 88 ÷ 20
   oder keins. Jetzt ist ein leerer Platz kein Werkzeug.
 - **Gebäude hören auf zu arbeiten (Weizenfarmen):** Ein Arbeiter, der wartet, weil die Gesamtverteilung sein Gebäude
   angehalten hat, wurde nur geweckt, wenn eine Ware kam oder die Gesamtverteilung den Wechsel bei ihrer Berechnung sah.
-  Gibt eine Forschung ein noch gebrauchtes Nebenprodukt frei (Bauernhof: WheatSeed und Thatch nach „agriculture“), ist
+  Gibt eine Forschung ein noch gebrauchtes Produkt frei (Bauernhof: WheatSeed und Thatch nach „agriculture“), ist
   das Gebäude sofort frei, ohne dass es jemand merkt; mit vollen Eingängen kam keine Ware mehr, und der Arbeiter wartete
   für immer. Jetzt prüft jedes Gebäude alle 400 GF, ob sein Arbeiter wartet, obwohl es nicht angehalten ist, und stößt
   ihn an.
@@ -2574,11 +2642,8 @@ Ein Composter schafft etwa 3 Schritte je Minute (je Schritt eine Ware): 88 ÷ 20
 
 #### Nebenprodukte mit Kommazahl
 
-`rttr:AddByproduct{ ..., amount = 0.9 }`: amount darf über 0 bis 7 sein, auch mit Komma. Gespeichert in Hundertsteln.
-Der Anteil unter 1 wird je Gebäude angespart wie bei `outputRatio`: Jedes Produkt legt amount auf den Sparwert des
-Nebenprodukts, jedes volle 1 ist ein Nebenprodukt, der Rest bleibt (Spielstand-Version 41). Beispiel 0.9: Das 1.
-Produkt bringt keins, das 2. bis 10. je eins, dann von vorn. Die KI rechnet mit 0,9 je Produkt. Für die Grenze von 7
-Nebenprodukten je Gebäude zählt die Menge aufgerundet.
+Überholt (2026-12-22): Nebenprodukte gibt es nicht mehr. Eine feste Menge je Arbeitsschritt, auch mit Komma, ist jetzt
+`{ "WoodenBucket", amount = 0.9 }` in `recipes` (Abschnitt „Gruppen aus Eingängen und Produkten“).
 
 #### Leistung (Debug-Version: 0,5 Bilder je Sekunde)
 
@@ -2889,7 +2954,7 @@ Rollen nach der sortierten Reihenfolge („Ok, sieht gut aus“).
     Gebäude). `size` small, medium oder large, nicht mine.
   - Erlaubt sind nur name, title, description, size, cost, look, knowledge und military. worker, inputs, outputs,
     workTime, waitTime, storage, tools, outputRatio, library, collect, plant, mine, warehouse und aiNearBorder sind ein
-    Ladefehler, ebenso Nebenprodukte (`rttr:AddByproduct`) für ein Militärgebäude.
+    Ladefehler, ebenso `recipes`.
   - Code: `MilitaryDesc`, `WorkshopDesc::military` (`CivContentDesc`), `civ::MilitaryValues`,
     `CustomBuilding::military`, `Content::IsCustomMilitary`, `Content::GetMilitaryValues` (eingebaute aus den Tabellen in
     `MilitaryConsts.h`, je Volk). Kein Arbeiter (der Berufsplatz bleibt leer wie beim Lager aus Lua).
@@ -3181,11 +3246,10 @@ Regeln:
 - Holzfäller: fällt jeden ausgewachsenen Baum einer fällbaren Art und bringt das `wood` der gefällten Art. Fällbar sind
   ohne Eintrag alle Arten außer der Ananas (wie im Original); mit eigenem `wood` auch die Ananas (F-18, in den Daten
   so eingetragen). Ohne `wood` bringt er sein Produkt aus `outputs` (Daten: PineLog).
-  Die gefällte Art merkt er sich (`nofWoodcutter::felledTree_`, gespeichert) für das Holz und die Nebenprodukte.
-- Nebenprodukte je Art: `rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = "Birch" }` (eine Art
-  oder eine Liste). `per` reicht nicht, weil sich Arten ein Holz teilen können (Palm1 und Palm2 → PalmLog) und Arten ohne
-  eigenes Holz alle das Produkt bringen. `tree` nur beim Holzfäller in der Arbeitsweise des Originals. Grenze von 7
-  Nebenprodukten: die ohne `tree` plus die der Art mit den meisten (verschiedene Arten fallen nie zusammen an).
+  Die gefällte Art merkt er sich (`nofWoodcutter::felledTree_`, gespeichert) für das Holz und die Produkte je Art.
+- Produkte je Art (seit 2026-12-22 in `recipes`, vorher Nebenprodukte): `{ "BirchBark", tree = "Birch" }` (eine Art oder
+  eine Liste) entsteht nur, wenn er einen Baum dieser Art gefällt hat. `tree` gibt es nur beim Holzfäller in der
+  Arbeitsweise des Originals.
 - Förster: `inputs = { "Sapling" }` (Daten). Jedes Pflanzen verbraucht einen Setzling (`nobUsual::ConsumeWares` gibt
   die verbrauchten Waren zurück, aus einem Eingang mit mehreren Waren die, von der am meisten da ist). Ist darunter ein
   Setzling, pflanzt er dessen Art (`nofForester::plantSpecies_`, gespeichert), sonst wie im Original eine zufällige Art
@@ -3209,7 +3273,7 @@ Daten (Vorschlag von Claude, F-36):
 - Setzlinge (Tag Sapling): PineSapling, BirchSapling, OakSapling, Palm1Sapling, Palm2Sapling, CypressSapling,
   CherrySapling, FirSapling, LindenSapling, PineappleSapling. Die Ananas ist damit fällbar (F-18).
 - Neue Art Linden (Linde): Bilder der Eiche, eingefärbt 0xC8F0A0, in den gemäßigten Paketen von `mapgen.lua`.
-- Nebenprodukte des Holzfällers: der Setzling der gefällten Art, BirchBark bei der Birke, LindenBast bei der Linde.
+- Weitere Produkte des Holzfällers: der Setzling der gefällten Art, BirchBark bei der Birke, LindenBast bei der Linde.
 - Pech (F5): Werkstatt PitchBoiler, `inputs = { "BirchBark", "Firewood" }`, `outputs = { "Pitch" }`.
 
 Später (Nutzer 04.12.):
@@ -3219,10 +3283,10 @@ Später (Nutzer 04.12.):
 - Teil B: Wirt und Gast (Harz, Bienenstöcke), siehe Konzept.
 
 Code:
-- Lader: `TreeDesc`, `BuiltinTreeDesc`/`parseBuiltinTree`, `ByproductDesc::trees`, `WorldDescription::trees`,
+- Lader: `TreeDesc`, `BuiltinTreeDesc`/`parseBuiltinTree`, `OutputDesc::trees`, `WorldDescription::trees`,
   `builtinTrees`, `GameDataLoader::AddTree`/`SetTree`.
 - Inhalt: `civ::TreeSpecies`, `Content::GetTreeSpecies`, `FindTreeSpecies`, `GetTreeOfSapling`, `IsFellable`,
-  `CustomMapObject::lookTree`, Signatur `T:<name>`; `Byproduct::trees`, `getByproducts(..., felledTree)`,
+  `CustomMapObject::lookTree`, Signatur `T:<name>`; `RecipeProduct::trees`, `nobUsual::TakeRecipeProducts(..., felledTree)`,
   `nofBuildingWorker::GetFelledTree`.
 - Spiel: `noTree` (Bilder und Tiere nach `look`, `ProducesWood` nach `IsFellable`, `GetSpecies`), `fowTree`,
   `nofWoodcutter`, `nofForester`, `MapLoader` (0xF0), `mapGenerator/Resources.cpp` (`FindTreeCode`),
@@ -3279,7 +3343,7 @@ Daten:
   Kirschbäume bei Temperatur 40–100 und Feuchtigkeit 30–80.
 - `workshops.lua`: ResinTapper (sammelt ResinDeposit, bringt Resin), HoneyCollector (sammelt Beehive, bringt Honey),
   Holzfäller verschont Bäume mit Bienenstock (`spare = { "Beehive" }`).
-- `byproducts.lua`: Beeswax mit jedem Honig.
+- `workshops.lua`, HoneyCollector: Beeswax mit jedem Honig (`recipes`).
 
 Code: `civ/Guests.h/.cpp` (`GuestList`, `getHostGuests`, `addGuests`, `addGuestsOnMap`), `MapObjectDesc::guest/refill`,
 `MapResourceDesc::hosts`, `WorkshopDesc::collectSpare`, `BuiltinBuildingDesc::collectSpare`,
@@ -3468,23 +3532,21 @@ können? Das passt nicht zum Spiel.“
    Entscheidung des Nutzers). Der Verbrauch der Schwelle ist der gemessene, nicht der der Prognose (Nutzer,
    2026-11-22): Angehaltene Gebäude laufen wieder an, wenn die Warenzahl auf die Schwelle fällt oder der gemessene
    Verbrauch die Schwelle hebt.
-5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers als Produkt oder als Nebenprodukt mit
-   erforschter Technologie herstellt (Nebenprodukte seit 2026-12-22, F-121: Saatgut, Setzlinge und Knochen galten vorher
-   als „kein Gebäude“), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
+5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers herstellt und deren
+   Technologie erforscht ist (auch Saatgut, Setzlinge und Knochen, seit 2026-12-22, F-121), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
    Zahl − niedrigste Zahl): Der größte Mangel bekommt den höchsten Wert, die höchste Zahl 0. Alle gleich: alle den
    höchsten Wert. Angezeigt wird 0–1000. Manuelle Werte bleiben, wie der Spieler sie stellt; die Spanne ergibt sich aus
    den Zahlen aller Waren der Wertung.
-6. **Gebäude mit mehreren Produkten** (Lua-Werkstätten mit mehreren Produkten, Schlosserei, Waffenschmiede) wählen bei
-   jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
+6. **Gebäude, die ein Produkt wählen** (`outputs` mit mehreren Produkten, Schlosserei, Waffenschmiede; Gebäude mit
+   Gruppen siehe „Gruppen aus Eingängen und Produkten“) wählen bei jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
    - zuerst ein bestelltes Produkt (die Bestellung gilt für alle Gebäude, wer zuerst anfängt, erfüllt sie);
    - sonst unter den erwünschten Produkten: Gebäudewert = (Wert − niedrigster Wert der eigenen Produkte) ÷ (höchster −
      niedrigster), höchstes 100 %, niedrigstes 0 %; Wahrscheinlichkeit = Gebäudewert ÷ Summe. Beispiel Schlosserei:
      Axt −1, Sense 1, Säge 3, Hammer 9 (Überschuss, fällt heraus) → Axt 100 %, Sense 50 %, Säge 0 % → 2/3 Äxte, 1/3
      Sensen. Alle gleich: gleich verteilt;
-   - sind alle Produkte unerwünscht, aber ein Nebenprodukt gebraucht: gleich verteilt unter allen Produkten.
    - Bei Ertrag über 1 wird jede weitere Ware neu gewählt.
 7. **Anhalten:** Eine Ware ist unerwünscht, wenn sie automatisch angehalten wird und Überschuss ist, oder wenn der
-   Spieler sie angehalten hat. Ein Gebäude hält an, wenn alle seine Produkte und alle erforschten Nebenprodukte
+   Spieler sie angehalten hat. Ein Gebäude hält an, wenn alle seine erforschten Produkte
    unerwünscht sind und keines bestellt ist (Bauernhof: Getreide und Stroh). Angehalten heißt wie „Produktion
    stoppen“: kein Arbeitsschritt, keine Eingänge und Werkzeuge bestellen (`nobUsual::IsProductionStopped`). Was von
    selbst anhält, läuft von selbst wieder an; was der Spieler anhält, bleibt angehalten. Ein Gebäude speichert keinen
@@ -3527,7 +3589,8 @@ weiter ihre eigenen Werte 0–1000 (F-121).
 - **Grundwert** (F-118, Variante A): die Arbeitszeit, die in 1 Stück steckt.
   - Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück (gemessen, sonst aus den Spieldaten).
   - Hergestellte Ware: Grundwerte der Eingänge + eigene Arbeitszeit + Verschleiß der Werkzeuge.
-  - Mehrere Wege: der billigste, den der Spieler bauen darf. Nur als Nebenprodukt: 0 (keine eigene Arbeit).
+  - Mehrere Wege: der billigste, den der Spieler bauen darf. Nur als weiteres Produkt einer Gruppe (Knochen beim Jäger): 0
+    (keine eigene Arbeit), die Arbeitszeit steckt im Hauptprodukt.
   - Auch noch nicht hergestellte Waren haben einen Grundwert.
 - **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
   (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +

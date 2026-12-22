@@ -51,21 +51,6 @@ std::optional<unsigned> Technology::GetCostIdx(const std::vector<std::string>& t
     return std::nullopt;
 }
 
-bool Byproduct::AppliesTo(GoodType product) const
-{
-    // A byproduct is never produced for itself (e.g. when the worker carries a waiting byproduct out)
-    if(product == ware)
-        return false;
-    return perProducts.empty() || helpers::contains(perProducts, product);
-}
-
-bool Byproduct::AppliesTo(GoodType product, const std::optional<unsigned> felledTree) const
-{
-    if(!AppliesTo(product))
-        return false;
-    return trees.empty() || (felledTree && helpers::contains(trees, *felledTree));
-}
-
 TechTree::TechTree(const WorldDescription& desc)
 {
     content_ = std::make_shared<const Content>(desc);
@@ -160,70 +145,29 @@ TechTree::TechTree(const WorldDescription& desc)
         techs_.push_back(std::move(tech));
     }
 
-    // Byproducts (after the technologies, as they refer to them)
-    for(const ByproductDesc& bpDesc : desc.byproducts)
+    // Produkte mit technology (die Nummern in Content sind die Reihenfolge in techtree.lua, also die von techs_)
+    for(const auto bld : helpers::enumRange<BuildingType>())
     {
-        const std::string context = "Byproduct of '" + bpDesc.building + "'";
-        const auto bld = content_->FindBuilding(bpDesc.building);
-        if(!bld)
-            throw GameDataError(context + ": not a building");
-        if((!BuildingProperties::IsUsual(*bld) && !isCustomBuilding(*bld)) || content_->IsCustomMilitary(*bld))
-            throw GameDataError(context + ": only production buildings can have byproducts");
-        Byproduct byproduct;
-        const std::vector<GoodType> wares = content_->FindWares(bpDesc.ware);
-        if(wares.size() != 1u)
+        const Products* products = content_->GetProducts(bld);
+        if(!products)
+            continue;
+        const auto add = [&](const int technology, const GoodType good) {
+            if(technology < 0)
+                return;
+            auto& unlocked = techs_.at(static_cast<unsigned>(technology)).unlockedProducts;
+            if(!helpers::contains(unlocked, std::make_pair(bld, good)))
+                unlocked.emplace_back(bld, good);
+        };
+        for(const auto& [good, technology] : products->productTechs)
+            add(technology, good);
+        for(const ProductionRecipe& recipe : products->recipes)
         {
-            throw GameDataError(context + ": the ware must match exactly 1 ware, but matches "
-                                + std::to_string(wares.size()));
-        }
-        byproduct.ware = wares.front();
-        byproduct.amount = bpDesc.amount;
-        if(!bpDesc.per.empty())
-        {
-            byproduct.perProducts = content_->FindWares(bpDesc.per);
-            if(byproduct.perProducts.empty())
-                throw GameDataError(context + ": 'per' matches no ware");
-        }
-        if(!bpDesc.technology.empty())
-        {
-            byproduct.technology = find(bpDesc.technology);
-            if(!byproduct.technology)
-                throw GameDataError(context + ": unknown technology '" + bpDesc.technology + "'");
-        }
-        // Nur der Holzfäller in der Arbeitsweise des Originals fällt Bäume
-        if(!bpDesc.trees.empty() && (*bld != BuildingType::Woodcutter || content_->GetLuaWork(*bld)))
-            throw GameDataError(context
-                                + ": tree is only possible for the woodcutter felling trees (no collect object)");
-        for(const std::string& treeName : bpDesc.trees)
-        {
-            const auto tree = content_->FindTreeSpecies(treeName);
-            if(!tree)
-                throw GameDataError(context + ": unknown tree species '" + treeName + "'");
-            byproduct.trees.push_back(*tree);
-        }
-        byproducts_[*bld].push_back(std::move(byproduct));
-        // Höchstens 7 Nebenprodukte auf einmal (eine Fahne fasst 8 Waren): die ohne Baumart und die der Baumart mit den
-        // meisten. Nebenprodukte verschiedener Baumarten fallen nie zusammen an
-        unsigned withoutTree = 0, mostForTree = 0;
-        // Je Nebenprodukt höchstens so viele auf einmal, wie seine Menge aufgerundet ergibt
-        const auto atOnce = [](const Byproduct& other) { return (other.amount + 99u) / 100u; };
-        for(const Byproduct& other : byproducts_[*bld])
-        {
-            if(other.trees.empty())
-                withoutTree += atOnce(other);
-        }
-        for(unsigned species = 0; species < content_->GetTreeSpecies().size(); ++species)
-        {
-            unsigned forTree = 0;
-            for(const Byproduct& other : byproducts_[*bld])
+            for(const RecipeProduct& product : recipe.products)
             {
-                if(helpers::contains(other.trees, species))
-                    forTree += atOnce(other);
+                for(const GoodType good : product.GetWares())
+                    add(product.technology, good);
             }
-            mostForTree = std::max(mostForTree, forTree);
         }
-        if(withoutTree + mostForTree > 7u)
-            throw GameDataError(context + ": at most 7 byproducts per building (a flag holds at most 8 wares)");
     }
 }
 

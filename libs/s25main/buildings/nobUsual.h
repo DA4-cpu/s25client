@@ -11,13 +11,16 @@
 #include <array>
 #include <list>
 #include <map>
+#include <optional>
 #include <vector>
 
 class Ware;
 class nofBuildingWorker;
 namespace civ {
 struct BuildingTools;
-}
+struct Products;
+struct RecipeProduct;
+} // namespace civ
 class SerializedGameData;
 class noFigure;
 class noRoadNode;
@@ -49,8 +52,17 @@ public:
         /// Vorausbezahlte Arbeitsschritte in Teilen (INPUT_STEP_PARTS = ein Schritt): Ein Schritt, der einen Teil
         /// einer Ware braucht, nimmt sie ganz, der Rest zählt für die nächsten Schritte (Menge 0.5: Schritt 1 nimmt
         /// eine Ware, Schritt 2 nichts). Gezählt in Schritten, nicht in Waren, damit Waren mit verschiedenen Mengen
-        /// (amounts) in einem Platz zusammen rechnen
-        uint32_t prepaid = 0;
+        /// (amounts) in einem Platz zusammen rechnen. Je Gruppe des Gebäudes (recipes) ein eigener Wert, ohne Gruppen
+        /// einer
+        std::vector<uint32_t> prepaid;
+    };
+    /// Angespartes eines Produkts in Hundertsteln: Arbeitsschritte (steps) oder Teile einer Ware (feste Menge). Je
+    /// Gruppe des Gebäudes getrennt, denn eine Ware kann in jeder Gruppe andere steps haben (ohne Gruppen: Gruppe 0)
+    struct ProductSaving
+    {
+        uint8_t recipe = 0;
+        GoodType good = GoodType::Nothing;
+        uint16_t saved = 0;
     };
     /// Teile eines Arbeitsschritts für InputStock::prepaid. 720720 ist durch alle Zahlen von 1 bis 16 teilbar, damit
     /// gehen die üblichen Mengen ohne Rundung auf (eine Ware mit Menge 0.3 deckt genau 100/30 Schritte)
@@ -98,12 +110,17 @@ protected:
     std::vector<GoodType> stepTools_;
     /// Civilization mode: Saved work steps of each product in hundredths (output ratio of the past steps on it not yet
     /// spent on the product). Each product has its own (Nutzer, 2026-11-25). Products without saved steps are missing
-    std::vector<std::pair<GoodType, uint16_t>> productSavings_;
-    /// Angesparte Hundertstel je Nebenprodukt (Nebenprodukte mit Kommazahl, z. B. amount = 0.9)
-    std::vector<std::pair<GoodType, uint16_t>> byproductSavings_;
+    std::vector<ProductSaving> productSavings_;
     /// Civilization mode, workshops from lua: Product of the current work step, chosen anew when every step starts
-    /// (Nutzer, 2026-11-25). Nothing: no step running
+    /// (Nutzer, 2026-11-25). Nothing: no step running. Mit Gruppen: das Wissensmedium des Schritts, sonst nichts
     helpers::OptionalEnum<GoodType> chosenProduct_;
+    /// Gruppe des laufenden Arbeitsschritts (recipes). Nichts: kein Schritt oder noch nicht gewählt
+    std::optional<unsigned> chosenRecipe_;
+    /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
+    const civ::Products* GetRecipes() const;
+    /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
+    void SetSaving(unsigned recipe, GoodType good, unsigned saved);
+    unsigned GetSaving(unsigned recipe, GoodType good) const;
     /// Tools in use (the tools of the tool slots)
     std::vector<GoodType> GetToolsInUse() const;
     /// Output ratio with these tools in use (GetOutputRatio)
@@ -112,15 +129,16 @@ protected:
     int CalcInputBonus(unsigned input, const std::vector<GoodType>& tools) const;
     /// Waren je Schritt in Hundertsteln einer Ware des Eingangs (Index in InputSlot::wares) mit diesen Werkzeugen:
     /// ihre Menge (amount bzw. amounts) plus inputRatio der Werkzeuge, mindestens 0, höchstens was der Eingang hält
-    unsigned CalcWareAmount(unsigned input, unsigned wareIdx, const std::vector<GoodType>& tools) const;
+    unsigned CalcWareAmount(unsigned input, unsigned wareIdx, const std::vector<GoodType>& tools,
+                            unsigned recipe) const;
     /// Die Ware des Eingangs, die ein Schritt als Nächstes nimmt (Index in InputSlot::wares): die, von der am meisten
     /// im Gebäude liegt, bei Gleichstand die zuerst definierte. Nur aufrufen, wenn der Eingang Waren hat
     unsigned GetNextWareOfInput(unsigned input) const;
     /// True, wenn ein Schritt mit diesen Werkzeugen aus dem Eingang nichts braucht: Die Menge jeder seiner Waren ist
     /// 0, oder im Gebäude liegt eine Ware mit Menge 0 (sie wird nicht verbraucht)
-    bool CalcStepNeedsNothing(unsigned input, const std::vector<GoodType>& tools) const;
+    bool CalcStepNeedsNothing(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
     /// True, wenn die Waren im Eingang (mit den vorausbezahlten Teilen) für einen Schritt mit diesen Werkzeugen reichen
-    bool CalcInputSuffices(unsigned input, const std::vector<GoodType>& tools) const;
+    bool CalcInputSuffices(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
     /// Work steps the product costs in hundredths (workshops from lua: steps in outputs, otherwise 100)
     unsigned GetProductSteps(GoodType product) const;
     /// False if no product of the building yields a ware with the tools of the work step (output ratio 0)
@@ -172,8 +190,20 @@ public:
     unsigned GetNumWares(unsigned input) const;
     /// Wares in the building of the input, per ware of the input (same order as InputSlot::wares)
     const std::vector<uint8_t>& GetInputCounts(unsigned input) const { return inputs_[input].counts; }
-    /// True, wenn die Waren im Eingang für den nächsten Arbeitsschritt reichen (mit den Werkzeugen in Gebrauch)
+    /// True, wenn die Waren im Eingang für den nächsten Arbeitsschritt reichen (mit den Werkzeugen in Gebrauch). Mit
+    /// mehreren Gruppen: für einen Schritt der Gruppe GetNextRecipe, wenn sie den Eingang nutzt
     bool InputSufficesForStep(unsigned input) const;
+    /// Zahl der Gruppen aus Eingängen und Produkten (recipes), 1 ohne Gruppen
+    unsigned GetNumRecipes() const;
+    /// Die Waren für einen Arbeitsschritt der Gruppe liegen im Gebäude. `inStep`: mit den Werkzeugen des laufenden
+    /// Schritts, sonst mit denen in Gebrauch
+    bool HasWaresForRecipe(unsigned recipe, bool inStep = false) const;
+    /// Die Gruppe, die das Gebäude als Nächstes machen will: die des laufenden Schritts, sonst die beste, deren Waren
+    /// da sind, sonst die beste gewollte (civ::chooseRecipe). Ohne Gruppen 0
+    unsigned GetNextRecipe() const;
+    /// Der Eingang wird gebraucht: Eine Gruppe, die gerade etwas Gewolltes herstellt, nutzt ihn (ohne Gruppen immer).
+    /// Nur dann bestellt und nimmt er Waren
+    bool IsInputNeeded(unsigned input) const;
     /// Wares per work step of the input in hundredths with the tools in use: amount of the input plus the change of
     /// the tools (inputRatio), at least 0 and at most what the input holds. Mit amounts: die Menge der Ware, die der
     /// nächste Schritt nimmt (GetNextWareOfInput), bei leerem Eingang amount
@@ -226,9 +256,15 @@ public:
     /// saved for this product. Returns how many of it are made (saved steps / work steps of the product, 0 if they do
     /// not suffice yet), the rest stays saved for the product
     unsigned TakeNumProducts(GoodType product);
-    /// Die Nebenprodukte zu einem Produkt (rttr:AddByproduct): Anteile unter 1 werden angespart (byproductSavings_).
-    /// Je Produkt einmal aufrufen
-    std::vector<GoodType> TakeByproducts(GoodType product, std::optional<unsigned> felledTree);
+    /// Gruppen (recipes): Der Arbeitsschritt der gewählten Gruppe ist fertig. Jedes ihrer Produkte (erforscht, bei
+    /// tree nur mit der gefällten Baumart) kommt einen Schritt weiter; zurück kommen die fertigen Waren, das
+    /// Hauptprodukt zuerst. mainWare: die Ware des Hauptprodukts (Holzfäller: das Holz der gefällten Art). Danach ist
+    /// keine Gruppe mehr gewählt
+    std::vector<GoodType> TakeRecipeProducts(GoodType mainWare, std::optional<unsigned> felledTree);
+    /// So viele Stück dieses Produkts der Gruppe macht der laufende Arbeitsschritt
+    unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware) const;
+    std::optional<unsigned> GetChosenRecipe() const { return chosenRecipe_; }
+    void SetChosenRecipe(std::optional<unsigned> recipe) { chosenRecipe_ = recipe; }
     /// Saved work steps of the product in hundredths (productSavings_)
     unsigned GetSavedSteps(GoodType product) const;
     /// Number of the product the current work step makes if it is done on it (by its saved steps and the output ratio

@@ -56,6 +56,7 @@ bool loadLua(const std::string& content, WorldDescription& desc)
 /// Birke mit Holz, Setzling und Rinde, die Linde als neue Art (Bilder der Eiche), der Förster pflanzt Setzlinge.
 /// Holzfäller und Förster arbeiten schnell
 const std::string treesLua = R"(
+rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood" } } }
 rttr:AddWare{ name = "BirchLog", title = "Birkenholz", kind = "Wood", look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "LindenLog", title = "Lindenholz", kind = "Wood", look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "BirchSapling", title = "Birkensetzling", kind = "Sapling", look = "Grain", transport = "Grain" }
@@ -65,11 +66,9 @@ rttr:SetTree{ Birch = { title = "Birke", wood = "BirchLog", sapling = "BirchSapl
 rttr:AddTree{ name = "Linden", title = "Linde", look = "Oak", tint = 0xC8F0A0, wood = "LindenLog",
     sapling = "LindenSapling" }
 rttr:AddMapObject{ name = "Shrub", title = "Strauch", sizes = 4, look = "Linden" }
-rttr:SetBuilding{ name = "Woodcutter", waitTime = 20 }
+rttr:SetBuilding{ name = "Woodcutter", waitTime = 20, recipes = { { outputs = { "PineLog",
+    { "BirchSapling", tree = "Birch" }, { "LindenSapling", tree = "Linden" }, { "BirchBark", tree = { "Birch" } } } } } }
 rttr:SetBuilding{ name = "Forester", inputs = { "Sapling" }, waitTime = 20 }
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" }
-rttr:AddByproduct{ building = "Woodcutter", ware = "LindenSapling", tree = "Linden" }
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchBark", tree = { "Birch" } }
 )";
 constexpr GoodType BIRCH_LOG = GoodType::Custom0;
 const GoodType LINDEN_LOG = getCustomGood(1);
@@ -134,15 +133,19 @@ BOOST_AUTO_TEST_CASE(TreeSpeciesFromLua)
     // Neue Arten gehören zur Signatur (Karten und Spielstände speichern ihre Nummer)
     BOOST_TEST(helpers::contains(content.GetSignature(), std::string("T:Linden")));
 
-    // Nebenprodukte nur für bestimmte Arten
-    const auto& byproducts = techTree.GetByproducts(BuildingType::Woodcutter);
-    BOOST_TEST_REQUIRE(byproducts.size() == 3u);
-    BOOST_TEST(byproducts[0].trees == std::vector<unsigned>{BIRCH});
-    BOOST_TEST(byproducts[1].trees == std::vector<unsigned>{LINDEN});
-    BOOST_TEST(byproducts[0].AppliesTo(BIRCH_LOG, BIRCH));
-    BOOST_TEST(!byproducts[0].AppliesTo(BIRCH_LOG, LINDEN));
-    BOOST_TEST(!byproducts[0].AppliesTo(BIRCH_LOG, std::nullopt));
-    BOOST_TEST(byproducts[2].AppliesTo(GoodType::Wood, BIRCH));
+    // Weitere Produkte des Holzfällers nur für bestimmte Arten (tree)
+    const auto& recipes = content.GetProducts(BuildingType::Woodcutter)->recipes;
+    BOOST_TEST_REQUIRE(recipes.size() == 1u);
+    const auto& products = recipes.front().products;
+    BOOST_TEST_REQUIRE(products.size() == 4u);
+    BOOST_TEST((products[0].ware == GoodType::Wood));
+    BOOST_TEST(products[0].AppliesTo(LINDEN));
+    BOOST_TEST(products[1].trees == std::vector<unsigned>{BIRCH});
+    BOOST_TEST(products[2].trees == std::vector<unsigned>{LINDEN});
+    BOOST_TEST(products[1].AppliesTo(BIRCH));
+    BOOST_TEST(!products[1].AppliesTo(LINDEN));
+    BOOST_TEST(!products[1].AppliesTo(std::nullopt));
+    BOOST_TEST((products[3].ware == BIRCH_BARK));
 
     // Ohne Holz bringt der Holzfäller sein Produkt, ohne Setzling pflanzt der Förster die Art nie: Felder optional
     WorldDescription minimal;
@@ -174,7 +177,7 @@ BOOST_AUTO_TEST_CASE(ShippedTreeSpecies)
     BOOST_TEST(trees[LINDEN].name == "Linden");
     const std::vector<std::string> woods = {"PineLog",      "BirchLog",   "OakLog",    "PalmLog", "PalmLog",
                                             "PineappleLog", "CypressLog", "CherryLog", "FirLog",  "LindenLog"};
-    const auto& byproducts = techTree.GetByproducts(BuildingType::Woodcutter);
+    const auto& products = content.GetProducts(BuildingType::Woodcutter)->recipes.at(0).products;
     for(unsigned i = 0; i < trees.size(); ++i)
     {
         BOOST_TEST_INFO(trees[i].name);
@@ -183,8 +186,8 @@ BOOST_AUTO_TEST_CASE(ShippedTreeSpecies)
         BOOST_TEST((content.FindWares({woods[i]}) == std::vector<GoodType>{trees[i].wood}));
         BOOST_TEST_REQUIRE((trees[i].sapling != GoodType::Nothing));
         BOOST_TEST((content.FindWares({trees[i].name + "Sapling"}) == std::vector<GoodType>{trees[i].sapling}));
-        BOOST_TEST(helpers::contains_if(byproducts, [&](const civ::Byproduct& byproduct) {
-            return byproduct.ware == trees[i].sapling && byproduct.trees == std::vector<unsigned>{i};
+        BOOST_TEST(helpers::contains_if(products, [&](const civ::RecipeProduct& product) {
+            return product.ware == trees[i].sapling && product.trees == std::vector<unsigned>{i};
         }));
     }
 }
@@ -205,7 +208,10 @@ rttr:AddWare{ name = "BirchSapling", look = "Grain", transport = "Grain" }
           std::string(R"(rttr:SetTree{ Birch = "BirchLog" })"),
           std::string(R"(rttr:SetTree{ Birch = { typo = 1 } })"),
           std::string(R"(rttr:SetTree{ Birch = { wood = "Wood" } } rttr:SetTree{ Birch = { title = "Birke" } })"),
-          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "Wood", tree = 5 })"),
+          std::string(
+            R"(rttr:SetBuilding{ name = "Woodcutter", recipes = { { outputs = { { "Wood", tree = 5 } } } } })"),
+          // tree nur in recipes
+          std::string(R"(rttr:SetBuilding{ name = "Woodcutter", outputs = { { "Wood", tree = "Birch" } } })"),
         })
     {
         WorldDescription desc;
@@ -238,34 +244,33 @@ rttr:AddTree{ name = "Linden", look = "Oak" })"),
         BOOST_TEST_REQUIRE(loadLua(wares + invalid, desc));
         BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
-    // Nebenprodukte mit tree (die Prüfung macht der Technologiebaum)
+    // Produkte mit tree
     for(const std::string& invalid : {
           // Unbekannte Art
-          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Maple" })"),
+          std::string(R"(rttr:SetBuilding{ name = "Woodcutter",
+    recipes = { { outputs = { "PineLog", { "BirchSapling", tree = "Maple" } } } } })"),
           // Nur der Holzfäller fällt Bäume
-          std::string(R"(rttr:AddByproduct{ building = "Quarry", ware = "BirchSapling", tree = "Birch" })"),
+          std::string(R"(rttr:SetBuilding{ name = "Quarry",
+    recipes = { { outputs = { "Stones", { "BirchSapling", tree = "Birch" } } } } })"),
           std::string(R"(rttr:AddMapObject{ name = "Shrub", sizes = 2, look = "Granite1" }
-rttr:SetBuilding{ name = "Woodcutter", collect = { object = "Shrub", radius = 4 } }
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", tree = "Birch" })"),
-          // 4 ohne Art und 4 für die Birke: mehr als 7 auf einmal
-          std::string(R"(rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", amount = 4 }
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchLog", amount = 4, tree = "Birch" })"),
+rttr:SetBuilding{ name = "Woodcutter", collect = { object = "Shrub", radius = 4 },
+    recipes = { { outputs = { "PineLog", { "BirchSapling", tree = "Birch" } } } } })"),
         })
     {
         WorldDescription desc;
         BOOST_TEST_INFO(invalid);
-        BOOST_TEST_REQUIRE(loadLua(wares + invalid, desc));
+        BOOST_TEST_REQUIRE(loadLua(wares + R"(rttr:SetWare{ Wood = { name = "PineLog" } })" + invalid, desc));
         BOOST_CHECK_THROW(civ::TechTree{desc}, GameDataError);
     }
-    // Nebenprodukte verschiedener Arten fallen nie zusammen an: 3 ohne Art + 4 je Art sind erlaubt
+    // Mehrere Arten für ein Produkt
     {
         WorldDescription desc;
-        BOOST_TEST_REQUIRE(loadLua(wares + R"(
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchSapling", amount = 3 }
-rttr:AddByproduct{ building = "Woodcutter", ware = "BirchLog", amount = 4, tree = "Birch" }
-rttr:AddByproduct{ building = "Woodcutter", ware = "LindenLog", amount = 4, tree = { "Oak", "Fir" } })",
+        BOOST_TEST_REQUIRE(loadLua(wares + R"(rttr:SetWare{ Wood = { name = "PineLog" } }
+rttr:SetBuilding{ name = "Woodcutter",
+    recipes = { { outputs = { "PineLog", { "BirchSapling", tree = { "Oak", "Fir" } } } } } })",
                                    desc));
-        BOOST_CHECK_NO_THROW(civ::TechTree{desc});
+        const civ::Content content(desc);
+        BOOST_TEST(content.GetProducts(BuildingType::Woodcutter)->recipes.at(0).products.at(1).trees.size() == 2u);
     }
 }
 

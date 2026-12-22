@@ -65,7 +65,6 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("AddTree", &GameDataLoader::AddTree)
         .addFunction("SetTree", &GameDataLoader::SetTree)
         .addFunction("AddOre", &GameDataLoader::AddOre)
-        .addFunction("AddByproduct", &GameDataLoader::AddByproduct)
         .addFunction("SetKnowledgeDistribution", &GameDataLoader::SetKnowledgeDistribution)
         .addFunction("AddToolMaterial", &GameDataLoader::AddToolMaterial)
         .addFunction("AddTool", &GameDataLoader::AddTool)
@@ -232,11 +231,6 @@ void GameDataLoader::SetTree(const kaguya::LuaTable& data)
         if(!worldDesc_.builtinTrees.emplace(species, parseBuiltinTree(value.get<kaguya::LuaTable>(), species)).second)
             throw GameDataError("Tree species '" + species + "' (rttr:SetTree) is set twice");
     }
-}
-
-void GameDataLoader::AddByproduct(const kaguya::LuaTable& data)
-{
-    worldDesc_.byproducts.emplace_back(data);
 }
 
 void GameDataLoader::SetKnowledgeDistribution(const kaguya::LuaTable& data)

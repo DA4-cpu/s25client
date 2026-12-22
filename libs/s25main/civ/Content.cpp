@@ -200,8 +200,39 @@ unsigned Products::GetProductSteps(const GoodType good) const
     return 100;
 }
 
+int Products::GetProductTechnology(const GoodType good) const
+{
+    for(const auto& entry : productTechs)
+    {
+        if(entry.first == good)
+            return entry.second;
+    }
+    return -1;
+}
+
+bool RecipeProduct::AppliesTo(const std::optional<unsigned> felledTree) const
+{
+    return trees.empty() || (felledTree && helpers::contains(trees, *felledTree));
+}
+
 std::vector<GoodType> Products::GetAllProducts() const
 {
+    if(!recipes.empty())
+    {
+        std::vector<GoodType> all;
+        for(const ProductionRecipe& recipe : recipes)
+        {
+            for(const RecipeProduct& entry : recipe.products)
+            {
+                for(const GoodType good : entry.GetWares())
+                {
+                    if(!helpers::contains(all, good))
+                        all.push_back(good);
+                }
+            }
+        }
+        return all;
+    }
     if(!productChoices.empty())
         return productChoices;
     std::vector<GoodType> result;
@@ -554,16 +585,21 @@ Content::Content(const WorldDescription& desc) : Content()
 
         // Inputs: a place for all wares of the tag query each
         bld.workDesc.inputs = resolveInputs(wsDesc.inputs, wsDesc.storage, context);
-        const bool hasOutput = !wsDesc.outputs.empty();
-        if(!hasOutput)
+        const bool hasOutput = !wsDesc.outputs.empty() || !wsDesc.recipes.empty();
+        if(!wsDesc.recipes.empty())
+        {
+            resolveRecipes(bld, bld.workDesc.inputs, wsDesc.recipes, wsDesc.storage, wsDesc.outputChoice,
+                           bld.IsCollector() || bld.IsPlanter(), false, desc, context);
+        } else if(!hasOutput)
         {
             // Plantation that only plants (like the forester)
             if(wsDesc.inheritProperties || !wsDesc.outputChoice.empty())
                 throw GameDataError(context + ": inheritProperties and outputChoice need outputs");
         } else
         {
-            resolveProducts(bld, wsDesc.outputs, wsDesc.outputSteps, wsDesc.inheritProperties, wsDesc.outputChoice,
-                            bld.workDesc.inputs, bld.IsCollector() || bld.IsPlanter() || bld.IsMine(), context);
+            resolveProducts(bld, wsDesc.outputs, wsDesc.outputSteps, wsDesc.outputTechs, wsDesc.inheritProperties,
+                            wsDesc.outputChoice, bld.workDesc.inputs,
+                            bld.IsCollector() || bld.IsPlanter() || bld.IsMine(), desc, context);
         }
 
         bld.workDesc.job = getCustomJob(i);
@@ -946,10 +982,189 @@ std::vector<InputSlot> Content::resolveInputs(const std::vector<InputDesc>& inpu
     return result;
 }
 
+namespace {
+    /// Nummer der Technologie (Reihenfolge in techtree.lua, dieselbe wie in TechTree). Leer: -1
+    int resolveTechnology(const WorldDescription& desc, const std::string& name, const std::string& context)
+    {
+        if(name.empty())
+            return -1;
+        const auto idx = desc.technologies.getIndex(name);
+        if(idx)
+            return static_cast<int>(idx.value);
+        throw GameDataError(context + ": unknown technology '" + name + "' (techtree.lua)");
+    }
+} // namespace
+
+void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, const std::vector<RecipeDesc>& recipes,
+                             const unsigned defaultStorage, const std::string& outputChoice, const bool singleRecipe,
+                             const bool fellsTrees, const WorldDescription& desc, const std::string& context) const
+{
+    result = Products{};
+    inputs.clear();
+    if(!outputChoice.empty() && outputChoice != "knowledge")
+        throw GameDataError(context + ": outputChoice '" + outputChoice
+                            + "' does not exist. Only \"knowledge\" is left");
+    if(singleRecipe && recipes.size() != 1u)
+    {
+        throw GameDataError(context
+                            + ": collectors and plantations have exactly one recipe (a plantation uses its inputs "
+                              "when planting and makes its outputs when harvesting)");
+    }
+    bool hasMedia = false;
+    for(unsigned r = 0; r < recipes.size(); ++r)
+    {
+        const std::string recipeContext = context + ", recipe " + std::to_string(r + 1);
+        // Eingänge: Dieselben Waren wie bei einer früheren Gruppe sind derselbe Platz. Sonst gehört eine Ware, die
+        // schon eine frühere Gruppe nimmt, nur dieser (erst Cow, dann Animal: die zweite Gruppe nimmt alle anderen
+        // Tiere)
+        const std::vector<InputSlot> own = resolveInputs(recipes[r].inputs, defaultStorage, recipeContext);
+        const std::size_t numBefore = inputs.size();
+        std::vector<bool> taken(numBefore, false);
+        for(unsigned i = 0; i < own.size(); ++i)
+        {
+            InputSlot slot = own[i];
+            std::vector<uint16_t> amounts;
+            for(unsigned w = 0; w < slot.wares.size(); ++w)
+                amounts.push_back(static_cast<uint16_t>(slot.GetAmount(w)));
+            const auto findShared = [&]() {
+                for(unsigned k = 0; k < numBefore; ++k)
+                {
+                    if(!taken[k] && inputs[k].wares == slot.wares && inputs[k].surplusOnly == slot.surplusOnly)
+                        return static_cast<int>(k);
+                }
+                return -1;
+            };
+            int shared = findShared();
+            if(shared < 0)
+            {
+                for(unsigned w = 0; w < slot.wares.size();)
+                {
+                    const bool isTaken =
+                      std::any_of(inputs.begin(), inputs.begin() + numBefore,
+                                  [&](const auto& other) { return helpers::contains(other.wares, slot.wares[w]); });
+                    if(isTaken)
+                    {
+                        slot.wares.erase(slot.wares.begin() + w);
+                        amounts.erase(amounts.begin() + w);
+                    } else
+                        ++w;
+                }
+                if(slot.wares.empty())
+                {
+                    throw GameDataError(recipeContext + ": all wares of the input "
+                                        + joinTags(recipes[r].inputs[i].tags)
+                                        + " are already used by an earlier recipe with other wares in the same input. "
+                                          "Put the recipe with fewer wares first (e.g. Cow before Animal)");
+                }
+                // Eine dritte Gruppe mit derselben Abfrage wie die zweite: ihr Rest ist derselbe Platz
+                shared = findShared();
+            }
+            const auto highest = *std::max_element(amounts.begin(), amounts.end());
+            if(shared < 0)
+            {
+                slot.amount = highest;
+                slot.amounts.clear();
+                slot.recipeAmounts.assign(recipes.size(), {});
+                slot.recipeAmounts[r] = std::move(amounts);
+                inputs.push_back(std::move(slot));
+            } else
+            {
+                InputSlot& other = inputs[shared];
+                taken[shared] = true;
+                other.amount = std::max(other.amount, highest);
+                other.storage = std::max(other.storage, slot.storage);
+                other.recipeAmounts[r] = std::move(amounts);
+            }
+        }
+        if(inputs.size() > MAX_WORKSHOP_INPUTS)
+        {
+            throw GameDataError(context + ": at most " + std::to_string(MAX_WORKSHOP_INPUTS)
+                                + " inputs are possible in all recipes together");
+        }
+        // Produkte
+        ProductionRecipe recipe;
+        std::vector<GoodType> used;
+        for(const OutputDesc& output : recipes[r].outputs)
+        {
+            const std::string outputContext = recipeContext + ", output " + joinTags(output.tags);
+            const std::vector<GoodType> matches = FindWares(output.tags);
+            if(matches.empty())
+                throw GameDataError(outputContext + " matches no ware");
+            RecipeProduct product;
+            product.ware = matches.front();
+            product.steps = output.steps;
+            product.fixedAmount = output.fixedAmount;
+            product.technology = resolveTechnology(desc, output.technology, outputContext);
+            if(!output.trees.empty() && !fellsTrees)
+            {
+                throw GameDataError(outputContext
+                                    + ": tree is only possible for the woodcutter felling trees (no collect object)");
+            }
+            for(const std::string& treeName : output.trees)
+            {
+                const auto tree = FindTreeSpecies(treeName);
+                if(!tree)
+                    throw GameDataError(outputContext + ": unknown tree species '" + treeName + "'");
+                product.trees.push_back(*tree);
+            }
+            if(matches.size() > 1u)
+            {
+                // Mehrere Waren: nur Wissensmedien, dann wählt der Regler "Wissen" eins je Arbeitsschritt
+                if(outputChoice.empty())
+                {
+                    std::string names;
+                    for(const GoodType good : matches)
+                        names += (names.empty() ? "" : ", ") + getIdentifierOf(good);
+                    throw GameDataError(outputContext + " must match exactly 1 ware, but matches " + names
+                                        + ". A recipe makes all its outputs with every work step");
+                }
+                for(const GoodType good : matches)
+                {
+                    const KnowledgePoints knowledge = GetKnowledgeOf(good);
+                    std::vector<KnowledgeType> types;
+                    for(const auto type : helpers::enumRange<KnowledgeType>())
+                    {
+                        if(knowledge[type] != 0)
+                            types.push_back(type);
+                    }
+                    if(types.size() != 1u)
+                    {
+                        throw GameDataError(outputContext + ": with outputChoice = \"knowledge\" every ware needs "
+                                            + "knowledge points of exactly one type (LWP, IWP or MWP), but '"
+                                            + getIdentifierOf(good) + "' has " + std::to_string(types.size()));
+                    }
+                    product.mediaTypes.push_back(types.front());
+                }
+                product.media = matches;
+                if(std::any_of(recipe.products.begin(), recipe.products.end(),
+                               [](const RecipeProduct& other) { return !other.media.empty(); }))
+                    throw GameDataError(outputContext + ": a recipe can choose only one knowledge medium");
+                hasMedia = true;
+            }
+            for(const GoodType good : matches)
+            {
+                if(helpers::contains(used, good))
+                    throw GameDataError(outputContext + ": the ware '" + getIdentifierOf(good) + "' is there twice");
+                used.push_back(good);
+            }
+            recipe.products.push_back(std::move(product));
+        }
+        result.recipes.push_back(std::move(recipe));
+    }
+    if(!outputChoice.empty() && !hasMedia)
+    {
+        throw GameDataError(context
+                            + ": outputChoice = \"knowledge\" needs an output matching several knowledge media, e.g. "
+                              "{ \"Scroll\", steps = 4 }");
+    }
+    result.product = result.recipes.front().products.front().ware;
+}
+
 void Content::resolveProducts(Products& result, const std::vector<TagQuery>& outputs,
-                              const std::vector<unsigned>& outputSteps, const bool inheritProperties,
-                              const std::string& outputChoice, const std::vector<InputSlot>& inputs,
-                              const bool singleProduct, const std::string& context) const
+                              const std::vector<unsigned>& outputSteps, const std::vector<std::string>& outputTechs,
+                              const bool inheritProperties, const std::string& outputChoice,
+                              const std::vector<InputSlot>& inputs, const bool singleProduct,
+                              const WorldDescription& desc, const std::string& context) const
 {
     result = Products{};
     // Products: every ware matching an entry of outputs (an entry may match several, e.g. all carved bones)
@@ -961,6 +1176,8 @@ void Content::resolveProducts(Products& result, const std::vector<TagQuery>& out
         if(matches.empty())
             throw GameDataError(context + ": entry " + joinTags(query) + " of outputs matches no ware");
         const unsigned steps = k < outputSteps.size() ? outputSteps[k] : 100u;
+        const int technology =
+          k < outputTechs.size() ? resolveTechnology(desc, outputTechs[k], context + ", outputs") : -1;
         for(const GoodType good : matches)
         {
             if(helpers::contains(outputMatches, good))
@@ -971,6 +1188,8 @@ void Content::resolveProducts(Products& result, const std::vector<TagQuery>& out
             outputMatches.push_back(good);
             if(steps != 100u)
                 result.productSteps.emplace_back(good, steps);
+            if(technology >= 0)
+                result.productTechs.emplace_back(good, technology);
         }
     }
     if(!outputChoice.empty() && singleProduct)
@@ -1164,13 +1383,14 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             {
                 allowed.push_back("inputs");
                 // Plätze gibt es nur für Eingänge (die des Originalspiels oder inputs aus Lua)
-                if(!building.workDesc.inputs.empty() || (bldDesc.inputs && !bldDesc.inputs->empty()))
+                if(!building.workDesc.inputs.empty() || (bldDesc.inputs && !bldDesc.inputs->empty()) || bldDesc.recipes)
                     allowed.push_back("storage");
             }
             // Der Förster pflanzt im Original nur, er hat kein Produkt
             if(*bld != BuildingType::Forester || work != BuiltinWork::Original)
             {
                 allowed.push_back("outputs");
+                allowed.push_back("recipes");
                 allowed.push_back("inheritProperties");
                 allowed.push_back("outputChoice");
             }
@@ -1258,7 +1478,24 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             }
             setting.building = bldDesc.name;
         }
-        if(work == BuiltinWork::Collector)
+        if(bldDesc.recipes)
+        {
+            // Gruppen aus Eingängen und Produkten (recipes) ersetzen Eingänge und Produkte des Originalspiels
+            const unsigned defaultStorage = bldDesc.storage.value_or(building.workDesc.numSpacesPerWare);
+            const bool fellsTrees = *bld == BuildingType::Woodcutter && work == BuiltinWork::Original;
+            const bool singleRecipe = work == BuiltinWork::Collector || work == BuiltinWork::Plantation
+                                      || (work == BuiltinWork::Original && (origCollector || origPlantation));
+            resolveRecipes(building.products, building.workDesc.inputs, *bldDesc.recipes, defaultStorage,
+                           bldDesc.outputChoice.value_or(std::string()), singleRecipe, fellsTrees, desc, context);
+            building.workDesc.producedWare = building.products.GetProduct(std::nullopt);
+            building.workDesc.numSpacesPerWare = static_cast<uint8_t>(defaultStorage);
+            building.workDesc.useOneWareEach = true;
+            if(!building.workDesc.inputs.empty()
+               && ((work == BuiltinWork::Original && origCollector) || work == BuiltinWork::Collector))
+            {
+                throw GameDataError(context + ": a collector has no inputs (its worker takes objects on the map)");
+            }
+        } else if(work == BuiltinWork::Collector)
         {
             // Ein Sammler nimmt nichts aus Eingängen: die Eingänge des Originals entfallen (z.B. Sägewerk als Sammler)
             building.workDesc.inputs.clear();
@@ -1281,9 +1518,9 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                                    || (work == BuiltinWork::Original && (origCollector || origPlantation));
         if(bldDesc.outputs)
         {
-            resolveProducts(building.products, *bldDesc.outputs, bldDesc.outputSteps,
+            resolveProducts(building.products, *bldDesc.outputs, bldDesc.outputSteps, bldDesc.outputTechs,
                             bldDesc.inheritProperties.value_or(false), bldDesc.outputChoice.value_or(std::string()),
-                            building.workDesc.inputs, singleProduct, context);
+                            building.workDesc.inputs, singleProduct, desc, context);
             building.workDesc.producedWare = building.products.GetProduct(std::nullopt);
         }
         if(work != BuiltinWork::Original)

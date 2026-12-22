@@ -21,6 +21,7 @@
 #include "civ/NodeInfo.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civRecipeHelpers.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
@@ -601,7 +602,7 @@ BOOST_FIXTURE_TEST_CASE(AIFindsTheAreaOfAPlantationAtTheShore, PlantWorldFixture
 }
 
 namespace {
-/// Die Plantage sät PapyrusSeed (Ware 2) und bekommt mit jeder Papyruspflanze ein PapyrusSeed (Nebenprodukt)
+/// Die Plantage sät PapyrusSeed (Ware 2) und bekommt mit jeder Papyruspflanze ein PapyrusSeed zurück
 WorldDescription makeSeedDesc()
 {
     WorldDescription desc = makeDesc();
@@ -609,12 +610,11 @@ WorldDescription makeSeedDesc()
     for(WorkshopDesc& workshop : desc.workshops)
     {
         if(workshop.name == "Plantation")
+        {
             workshop.inputs = {InputDesc{{"PapyrusSeed"}}};
+            civTest::addProducts(workshop, {civTest::makeOutput({"PapyrusSeed"})});
+        }
     }
-    ByproductDesc seed;
-    seed.building = "Plantation";
-    seed.ware = {"PapyrusSeed"};
-    desc.byproducts.push_back(seed);
     return desc;
 }
 struct SeedWorldFixture : public PlantWorldFixture
@@ -625,7 +625,7 @@ struct SeedWorldFixture : public PlantWorldFixture
 
 BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
 {
-    // Die Plantage braucht ihr eigenes Nebenprodukt als Eingang. Ohne PapyrusSeed erntet sie die wilde Pflanze. Das
+    // Die Plantage braucht ihr eigenes Produkt als Eingang. Ohne PapyrusSeed erntet sie die wilde Pflanze. Das
     // PapyrusSeed bleibt nicht an ihrer Fahne liegen (dort holt es kein Träger ab): Es geht ins Lager und von dort
     // zurück, dann pflanzt sie damit
     hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);

@@ -12,6 +12,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/TechTree.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofCustomPlanter.h"
@@ -158,7 +159,8 @@ Diagnosis diagnose(const GamePlayer& player, const nobUsual& building, const civ
             const unsigned have = building.GetNumWares(i);
             if(have != 0)
                 anyThere = true;
-            // Ein Platz „nur Überschuss“ ist kein fehlender Eingang: Das Gebäude wartet auf Überschuss
+            // Ein Platz „nur Überschuss“ ist kein fehlender Eingang: Das Gebäude wartet auf Überschuss. Mit mehreren
+            // Gruppen zählen die Eingänge der, die es als Nächstes machen will (InputSufficesForStep)
             if(workDesc.inputs[i].surplusOnly)
                 continue;
             if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
@@ -258,7 +260,7 @@ void addToolDemand(const EconomySnapshot& snapshot, std::vector<OpenDemand>& dem
 
 EconomyForecast::EconomyForecast(const civai::EconomyGraph& graph) : graph_(graph)
 {
-    for(const civai::Recipe& recipe : graph_.GetRecipes())
+    for(const civai::Recipe& recipe : graph_.GetBuildingRecipes())
     {
         const auto steps = static_cast<Amount>(std::llround(recipe.nominalStepsPerMinute * AMOUNT_UNIT));
         nominalSteps_.push_back(steps);
@@ -279,17 +281,12 @@ EconomyForecast::EconomyForecast(const civai::EconomyGraph& graph) : graph_(grap
 
 const civai::Recipe* EconomyForecast::FindRecipe(const BuildingType bld) const
 {
-    for(const civai::Recipe& recipe : graph_.GetRecipes())
-    {
-        if(recipe.building == bld)
-            return &recipe;
-    }
-    return nullptr;
+    return graph_.FindBuildingRecipe(bld);
 }
 
 Amount EconomyForecast::GetNominalSteps(const BuildingType bld) const
 {
-    const auto& recipes = graph_.GetRecipes();
+    const auto& recipes = graph_.GetBuildingRecipes();
     for(unsigned i = 0; i < recipes.size(); ++i)
     {
         if(recipes[i].building == bld)
@@ -350,7 +347,7 @@ void EconomyForecast::ComputeMeasures(const GamePlayer& player)
         measure.stoppedGFs = std::min(measure.buildingGFs, stats.GetStoppedBy(bld, BALANCE_MINUTES, gf_));
     }
     // A type whose buildings made anything in the window has worked (also if they are gone now)
-    for(const civai::Recipe& recipe : graph_.GetRecipes())
+    for(const civai::Recipe& recipe : graph_.GetBuildingRecipes())
     {
         TypeMeasure& measure = measures_[recipe.building];
         for(const GoodType good : recipe.outputs)
@@ -373,7 +370,7 @@ Amount EconomyForecast::ProducedPerBuilding(const BuildingType bld, const GoodTy
         return made * AMOUNT_UNIT * gfsPerMinute / runningGFs;
     }
     // No building of the type worked yet, or they stood stopped (almost) all the time: by the work time
-    const auto& recipes = graph_.GetRecipes();
+    const auto& recipes = graph_.GetBuildingRecipes();
     for(unsigned i = 0; i < recipes.size(); ++i)
     {
         const civai::Recipe& recipe = recipes[i];
@@ -411,7 +408,7 @@ Amount EconomyForecast::UsedPerBuilding(const BuildingType bld, const GoodType g
         return used * AMOUNT_UNIT * gfsPerMinute / runningGFs;
     }
     // By the work time: the amount of each input per work step, an input with several wares shared out among them
-    const auto& recipes = graph_.GetRecipes();
+    const auto& recipes = graph_.GetBuildingRecipes();
     for(unsigned i = 0; i < recipes.size(); ++i)
     {
         const civai::Recipe& recipe = recipes[i];
@@ -445,7 +442,7 @@ Amount EconomyForecast::OutputPerWorkingMinute(const BuildingType bld) const
         if(made > 0)
             return made * AMOUNT_UNIT * gfsPerMinute / static_cast<Amount>(measure.workedGFs);
     }
-    const auto& recipes = graph_.GetRecipes();
+    const auto& recipes = graph_.GetBuildingRecipes();
     return nominalProducts_[static_cast<size_t>(recipe - recipes.data())];
 }
 
@@ -474,7 +471,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     // work time counts always (nicht bei voller Fahne)
     const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
     const GameWorld& world = player.GetGameWorld();
-    const auto& recipes = graph_.GetRecipes();
+    const auto& recipes = graph_.GetBuildingRecipes();
     std::vector<BuildingType> counted;
     for(unsigned idx = 0; idx < recipes.size(); ++idx)
     {
@@ -517,23 +514,28 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
             const auto addStopped = [&](const GoodType good) {
                 production_[good] += stoppedGFs * ProducedPerBuilding(recipe.building, good) * length / measuredGFs_;
             };
-            for(const GoodType good : recipe.outputs)
-                addStopped(good);
+            for(unsigned i = 0; i < recipe.outputs.size(); ++i)
+            {
+                if(isProductUnlocked(player, recipe.outputTechs[i]))
+                    addStopped(recipe.outputs[i]);
+            }
             for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
             {
-                const int tech = recipe.byproductTechs[i];
-                if(tech < 0 || player.GetResearch().IsResearched(static_cast<TechIdx>(tech)))
+                if(isProductUnlocked(player, recipe.byproductTechs[i]))
                     addStopped(recipe.byproducts[i]);
             }
         }
         if(coming > 0)
         {
-            for(const GoodType good : recipe.outputs)
-                production_[good] += coming * ProducedPerBuilding(recipe.building, good) * length / AMOUNT_UNIT;
+            for(unsigned i = 0; i < recipe.outputs.size(); ++i)
+            {
+                const GoodType good = recipe.outputs[i];
+                if(isProductUnlocked(player, recipe.outputTechs[i]))
+                    production_[good] += coming * ProducedPerBuilding(recipe.building, good) * length / AMOUNT_UNIT;
+            }
             for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
             {
-                const int tech = recipe.byproductTechs[i];
-                if(tech < 0 || player.GetResearch().IsResearched(static_cast<TechIdx>(tech)))
+                if(isProductUnlocked(player, recipe.byproductTechs[i]))
                 {
                     production_[recipe.byproducts[i]] +=
                       coming * ProducedPerBuilding(recipe.building, recipe.byproducts[i]) * length / AMOUNT_UNIT;

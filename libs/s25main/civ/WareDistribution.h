@@ -23,7 +23,7 @@ namespace civ {
 
 /// Distribution of all wares (Gesamtverteilung, DESIGN.md): one value per ware, set by itself from the forecast or the
 /// number of wares of the player. The values steer every building that makes the wares: a building with several
-/// products chooses by them, a building stops when all its products and byproducts are not wanted.
+/// products chooses by them, a building stops when all its products are not wanted.
 /// Every player computes it every DISTRIBUTION_INTERVAL GFs, staggered: player p at GF % interval == p * interval / n
 constexpr unsigned DISTRIBUTION_INTERVAL = 200;
 /// Values are computed in 0..DISTRIBUTION_SCALE and shown as 0..DISTRIBUTION_SHOWN
@@ -136,13 +136,14 @@ bool isInDistribution(GoodType good);
 /// Is the distribution of all wares active (civilization mode)?
 bool isDistributionActive(const GameWorldBase& world);
 
-/// Products of a building type (several: it chooses by the distribution) and its byproducts with the technology each
-/// needs (-1: none), from the production graph of the game data
+/// Alle Waren, die ein Gebäudetyp herstellt (die Produkte aller seiner Gruppen), je Ware die Technologie, nach der er
+/// sie erst herstellt (-1: von Anfang an), aus dem Produktionsgraphen der Spieldaten
 struct BuildingProducts
 {
     std::vector<GoodType> products;
-    std::vector<GoodType> byproducts;
-    std::vector<int> byproductTechs;
+    std::vector<int> techs;
+    /// Hat der Spieler die Technologie des Produkts mit diesem Index (oder braucht es keine)?
+    bool IsUnlocked(const GamePlayer& player, unsigned idx) const;
 };
 const BuildingProducts& getBuildingProducts(const GameWorldBase& world, BuildingType bld);
 
@@ -165,10 +166,12 @@ void recordStoppedBuildings(GameWorld& world, unsigned playerId, unsigned gf);
 void updateDistribution(GameWorld& world, unsigned playerId);
 /// Wake the buildings of the player making the ware (an order was placed)
 void wakeBuildingsFor(GameWorld& world, unsigned playerId, GoodType good);
-/// Is the building stopped by the distribution? All its products and byproducts are not wanted and none is ordered
+/// Is the building stopped by the distribution? All its products are not wanted and none is ordered. Produkte, deren
+/// Technologie fehlt, zählen nicht; fehlt sie für alle, steht das Gebäude auch
 bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building);
 /// A building with one product started a work step: as many orders of its product are processed as the step makes
-/// of it (nobUsual::GetNumMadeInStep, 0 if the step only saves for it)
+/// of it (nobUsual::GetNumMadeInStep, 0 if the step only saves for it). Gebäude mit Gruppen (recipes) nicht: Dort
+/// werden die Bestellungen abgehakt, wenn die Gruppe gewählt ist (nofBuildingWorker::ChooseRecipe)
 void startedWorkStep(GameWorld& world, const nobUsual& building);
 /// The work step of a building makes `numMade` of the ware: as many of its orders are processed
 void processOrders(GameWorld& world, unsigned playerId, GoodType good, unsigned numMade);

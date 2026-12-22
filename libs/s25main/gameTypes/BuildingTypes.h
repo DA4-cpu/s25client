@@ -71,9 +71,25 @@ struct InputSlot
     /// Nur Überschuss (surplusOnly in Lua): bestellt und nimmt nur Waren, die die Gesamtverteilung gerade nicht will,
     /// und nie ein Produkt des Gebäudes selbst (nobUsual::AcceptsWare)
     bool surplusOnly = false;
+    /// Gruppen des Gebäudes (recipes in Lua, Nutzer 2026-12-22): je Gruppe die Menge je Ware in Hundertsteln (gleiche
+    /// Reihenfolge wie wares), leer: Die Gruppe nimmt nichts aus diesem Eingang. Ohne Gruppen leer. Gruppen mit
+    /// denselben Waren teilen sich einen Eingang (z. B. Grain); amount ist dann die höchste Menge aller Gruppen
+    std::vector<std::vector<uint16_t>> recipeAmounts = {};
 
     /// Waren je Arbeitsschritt in Hundertsteln für die Ware mit diesem Index in wares (ohne Werkzeuge)
     unsigned GetAmount(unsigned wareIdx) const { return amounts.empty() ? amount : amounts[wareIdx]; }
+    /// Dasselbe für einen Arbeitsschritt der Gruppe (ohne Gruppen: Gruppe 0). 0, wenn sie den Eingang nicht nutzt
+    unsigned GetAmount(unsigned wareIdx, unsigned recipe) const
+    {
+        if(recipeAmounts.empty())
+            return GetAmount(wareIdx);
+        return IsUsedBy(recipe) ? recipeAmounts[recipe][wareIdx] : 0u;
+    }
+    /// Ein Arbeitsschritt der Gruppe braucht Waren aus diesem Eingang (ohne Gruppen: immer)
+    bool IsUsedBy(unsigned recipe) const
+    {
+        return recipeAmounts.empty() || (recipe < recipeAmounts.size() && !recipeAmounts[recipe].empty());
+    }
 };
 
 /// Describes the work the building does

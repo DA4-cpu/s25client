@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/Knowledge.h"
 #include "figures/noFigure.h"
 #include "gameTypes/GoodTypes.h"
 #include <optional>
@@ -60,15 +61,16 @@ protected:
     bool was_sounding;
     /// Tool reform (civilization mode): Tools of the demolished workplace the worker brings back to a warehouse
     std::vector<GoodType> carriedTools_;
-    /// Civilization mode: All wares still to put at the flag (front = `ware`): the products of the work step (output
-    /// ratio) and their byproducts. Empty while `ware` is set: only `ware` and its byproducts (older savegames)
+    /// Civilization mode: All wares still to put at the flag (front = `ware`): all wares the work step made (several of
+    /// one product by the output ratio, all products of a recipe). Empty while `ware` is set: only `ware`
     std::vector<GoodType> carryList_;
 
     /// To be called by derived classes right after a work step was done on `ware` (or produced nothing).
     /// Civilization mode: The output ratio of the step is saved for this ware (nobUsual::TakeNumProducts). Clears
     /// `ware` if its saved steps do not suffice yet, otherwise the step yields this many of `ware` (all the same ware,
-    /// Nutzer, 2026-11-25) with their byproducts. Mines and harvesters take exactly one unit of their resource per
-    /// work step, whatever the output ratio (Nutzer, 2026-11-24)
+    /// Nutzer, 2026-11-25). Mit Gruppen (recipes) bringt der Schritt jedes Produkt der gewählten Gruppe weiter
+    /// (nobUsual::TakeRecipeProducts), `ware` ist dann die erste fertige Ware. Mines and harvesters take exactly one
+    /// unit of their resource per work step, whatever the output ratio (Nutzer, 2026-11-24)
     void ProducedWare();
 
     /// wird von abgeleiteten Klassen aufgerufen, wenn sie die Ware an der Fahne vorm Gebäude ablegen wollen (oder auch
@@ -93,8 +95,14 @@ protected:
     /// Produkt (mit inheritProperties nach der zuletzt aus dem ersten Eingang verbrauchten Ware). Bei einer Wahl nur
     /// Produkte, die mit den Werkzeugen des Schritts eine Ware ergeben (wenn es solche gibt)
     GoodType ChooseProduct(const civ::Products& products);
-    /// outputChoice = "knowledge": Produkt gewichtet nach dem Regler "Wissen" des Besitzers
-    GoodType ChooseKnowledgeProduct(const civ::Products& products) const;
+    /// outputChoice = "knowledge": eins der Medien, gewichtet nach dem Regler "Wissen" des Besitzers. types: ihre
+    /// Wissensarten in derselben Reihenfolge
+    GoodType ChooseKnowledgeProduct(const std::vector<GoodType>& media,
+                                    const std::vector<civ::KnowledgeType>& types) const;
+    /// Gruppen (recipes): wählt die Gruppe des Arbeitsschritts (civ::chooseRecipe) und ihr Wissensmedium und hakt die
+    /// Bestellungen ihrer Produkte ab. needsInputs: nur Gruppen, deren Waren im Gebäude liegen (Arbeiter im Gebäude).
+    /// Ohne: Er hat draußen gearbeitet und nichts verbraucht (Sammler, Ernte, Kadaver beim Abdecker)
+    void ChooseRecipe(const civ::Products& products, bool needsInputs);
     /// Wählt das Produkt beim Beginn der Arbeit im Gebäude (nofWorkman::StartWorking): Bei einer Wahl
     /// (outputChoice, mehrere Produkte) vor dem Verbrauch der Eingänge (beforeConsume), sonst danach (dann entscheidet
     /// die verbrauchte Ware über das Produkt). Ohne Produkte aus dem Inhalt geschieht nichts
@@ -110,7 +118,7 @@ protected:
     bool DrawCarryingOtherWare(DrawPoint drawPt);
 
 private:
-    /// Wares to put at the flag when carrying out `ware`: the ware itself and its byproducts (civilization mode)
+    /// Wares to put at the flag when carrying out `ware`: carryList_ or only the ware itself
     std::vector<GoodType> GetWaresToCarryOut() const;
     /// True if the flag has space for the wares put there together (GetNumWaresToPutNow)
     bool HasSpaceForWaresAtFlag() const;
@@ -137,7 +145,7 @@ protected:
     virtual void WorkAborted();
     /// Arbeitsplatz wurde erreicht
     virtual void WorkplaceReached();
-    /// Baumart, die der Arbeiter für das jetzige Produkt gefällt hat (Holzfäller), für Nebenprodukte mit tree
+    /// Baumart, die der Arbeiter für das jetzige Produkt gefällt hat (Holzfäller), für Produkte mit tree
     virtual std::optional<unsigned> GetFelledTree() const { return std::nullopt; }
 
     /// Draws the figure while returning home / entering the building (often carrying wares)

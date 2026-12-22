@@ -582,7 +582,7 @@ void BuildingPlanner::UpdateCustomBuildingsWanted(const AIPlayerJH& aijh)
             buildingsWanted[bld] = std::min(1u, potentialWorkers);
         }
 
-        else if(building.productChoice == civ::ProductChoice::Distribution)
+        else if(building.productChoice == civ::ProductChoice::Distribution || building.recipes.size() > 1u)
         {
             // The scarcest input (an input with several wares: all of them together)
             unsigned numScarcest = std::numeric_limits<unsigned>::max();

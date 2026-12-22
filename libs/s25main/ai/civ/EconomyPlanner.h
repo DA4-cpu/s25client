@@ -16,6 +16,7 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/MapCoordinates.h"
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -154,6 +155,23 @@ enum class PlanGoal : uint8_t
     /// Überschuss verwerten (2026-12-16): Gebäude mit einem Eingang „nur Überschuss“ (Composter) für Waren, die sich
     /// im Lager stauen (Saatgut, Setzlinge)
     Disposal
+};
+
+/// Wofür die KI forscht: ein gesperrtes Gebäude oder ein Produkt, das ein Gebäude erst nach einer Technologie herstellt
+/// (technology in outputs, workshops.lua)
+struct ResearchTarget
+{
+    BuildingType building;
+    /// Nothing: das Gebäude selbst
+    GoodType product;
+
+    // NOLINTNEXTLINE(google-explicit-constructor)
+    ResearchTarget(BuildingType building, GoodType product = GoodType::Nothing) : building(building), product(product)
+    {}
+    bool operator<(const ResearchTarget& rhs) const
+    {
+        return building != rhs.building ? building < rhs.building : product < rhs.product;
+    }
 };
 
 /// Eine Zeile der Zielwirtschaft: so viele Gebäude des Typs braucht die KI für ihre Ziele
@@ -670,8 +688,13 @@ private:
     /// schneller bezahlt macht als der beste baubare
     void PlanResearchByValue(const std::vector<GoodType>& wares, double amount, double value, double bestPayback,
                              PlanGoal goal);
-    /// Forschung zu einem Gebäude vormerken (niedrige Dringlichkeit zuerst; die niedrigste gilt)
-    void AddResearchNeed(BuildingType bld, double urgency);
+    /// Forschung zu einem Gebäude oder Produkt vormerken (niedrige Dringlichkeit zuerst; die niedrigste gilt)
+    void AddResearchNeed(const ResearchTarget& target, double urgency);
+    /// Was für die Ware aus diesem Rezept noch erforscht werden muss: das Gebäude, sonst das Produkt. Nichts: nichts
+    std::optional<ResearchTarget> GetLockedTarget(const Recipe& recipe, GoodType good) const;
+    /// Die Technologien, die das Gebäude bzw. das Produkt freischalten
+    std::vector<civ::TechIdx> GetTechsFor(const ResearchTarget& target) const;
+    static std::string GetTargetName(const ResearchTarget& target);
     /// Fixkosten für einen Wissenspunkt: das billigste Gebäude, das die Art gibt und gebaut werden kann. 0: keins
     double GetKnowledgePrice(civ::KnowledgeType type) const;
     /// Ein weiteres Gebäude des Rezepts kann einen Platz bekommen: erforscht, Quelle im Gebiet, freies Vorkommen, und
@@ -704,6 +727,9 @@ private:
     /// Arbeitsschritte je Minute, die ein Gebäude des Rezepts im Mittel schafft (Arbeitszeit aus den Spieldaten mal
     /// Wirkungsgrad: Sammler und Plantagen laufen weit, Werkstätten warten auf Träger)
     static double PlanStepsPerBuilding(const Recipe& recipe);
+    /// Stück je Arbeitsschritt nach den Spieldaten (ohne Werkzeuge): outputRatio ÷ steps, die weiteren Produkte einer
+    /// Gruppe nach ihrer Menge je Hauptprodukt
+    static double GetPiecesPerStep(const Recipe& recipe, GoodType good);
     /// So viel von den Waren stellt ein Gebäude des Rezepts je Minute her, wenn es Eingänge hat und nicht pausiert (für
     /// die Zahl der Gebäude im Plan): hergestellt ÷ (Soll-Arbeitszeit − Wartezeit auf Eingänge) aller Gebäude des Typs,
     /// wenn das zusammen mindestens MIN_OUTPUT_MINUTES Minuten sind; zwischen der Hälfte und dem Dreifachen des Werts
@@ -715,11 +741,11 @@ private:
     unsigned CountPlanHave(BuildingType bld);
     /// Baumaterial-Ziel: je Kostengruppe Waren je Minute (Baustellen, Aufträge, Ausdehnung; abzüglich Lager)
     std::vector<std::pair<std::vector<GoodType>, double>> GetMaterialGoal(std::string& note);
-    /// Kosten der Forschung zu einem Gebäude in Wissenspunkten (alle noch nicht erforschten Technologien bis dahin,
-    /// je Oder-Gruppe die billigste). Groß, wenn es nicht erforschbar ist
-    int GetResearchDistance(BuildingType bld) const;
+    /// Kosten der Forschung zu einem Gebäude oder Produkt in Wissenspunkten (alle noch nicht erforschten Technologien
+    /// bis dahin, je Oder-Gruppe die billigste). Groß, wenn es nicht erforschbar ist
+    int GetResearchDistance(const ResearchTarget& target) const;
     /// Wissenspunkte je Art (Zehntel), die alle Technologien bis zum Gebäude zusammen belegen
-    civ::KnowledgePoints GetPathKnowledge(BuildingType bld) const;
+    civ::KnowledgePoints GetPathKnowledge(const ResearchTarget& target) const;
     /// Wissensziel (F-117, Nutzer 2026-12-17): der Gebäudetyp mit den geringsten Fixkosten je Wissenspunkt der Art.
     /// Zuerst Gebäude, deren Produkt die Wirtschaft braucht (Zielwirtschaft, Ketten der gewünschten Forschung), erst
     /// danach Gebäude nur für Wissen. Immer nur mit gültigem Bauplatz. onlyKnowledge: nur für Wissen
@@ -782,12 +808,12 @@ private:
     const FreeSourceInfo& GetFreeSource(const Recipe& recipe) const;
     /// Das Rezept verlangt die Platzregel für seine Quelle (Sammler einer Quelle auf der Karte mit Reichweite)
     static bool UsesFreeSource(const Recipe& recipe);
-    /// Das Gebäude des Rezepts stellt die Ware selbst her: als Produkt oder als Nebenprodukt, dessen Technologie
-    /// erforscht ist (L9)
+    /// Das Rezept stellt die Ware her: eins seiner Produkte, dessen Technologie erforscht ist (L9)
     bool ProducesWare(const Recipe& recipe, GoodType good) const;
 
-    /// Die Technologien, die das Gebäude freischalten, bzw. deren erste erforschbare Voraussetzung (GetResearchWanted)
-    void CollectTechsToward(BuildingType bld, std::vector<civ::TechIdx>& result) const;
+    /// Die Technologien, die das Gebäude oder Produkt freischalten, bzw. deren erste erforschbare Voraussetzung
+    /// (GetResearchWanted)
+    void CollectTechsToward(const ResearchTarget& target, std::vector<civ::TechIdx>& result) const;
     /// Buildings and sites making an input of the recipe or using its product, the most central first (nearest to a
     /// warehouse), at most `max`
     std::vector<MapPoint> GetPartners(const Recipe& recipe, unsigned max) const;
@@ -860,7 +886,10 @@ private:
     /// not built in yet and which are not the site of an order of the list, until enough comes back. Returns what was
     /// cancelled, for the reason
     std::string CancelSitesFor(const std::vector<std::pair<GoodType, unsigned>>& lacking);
+    /// Das Rezept des ganzen Gebäudes (bei mehreren Gruppen ihr Mittel, EconomyGraph::GetBuildingRecipes)
     const Recipe* FindRecipe(BuildingType bld) const;
+    /// Eines der Rezepte des Gebäudes (bei mehreren Gruppen eins je Gruppe) erfüllt die Bedingung
+    bool AnyRecipeOf(BuildingType bld, const std::function<bool(const Recipe&)>& predicate) const;
     /// Recipes making the source the renewer renews (harvesters)
     bool IsRenewable(const Source& source) const;
     /// The renewer of the source which the player may build, nullptr if there is none
@@ -1053,9 +1082,9 @@ private:
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
     /// L2: je Quelle (Art, Index), was ein weiterer Sammler bekäme (je Planungsschritt neu)
     mutable std::map<std::pair<SourceKind, unsigned>, FreeSourceInfo> freeSourceCache_;
-    /// Gebäude der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel × GOAL_URGENCY_STEP +
-    /// fehlende Wissenspunkte; niedriger ist dringender)
-    std::map<BuildingType, double> researchNeeds_;
+    /// Gebäude (und Produkte) der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel ×
+    /// GOAL_URGENCY_STEP + fehlende Wissenspunkte; niedriger ist dringender)
+    std::map<ResearchTarget, double> researchNeeds_;
 
     /// The calculation of the game (also for the distribution of all wares)
     std::unique_ptr<civ::EconomyForecast> forecast_;

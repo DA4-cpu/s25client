@@ -5,6 +5,7 @@
 #include "ai/civ/CivAI.h"
 #include "GamePlayer.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 #include "civ/TechTree.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -85,12 +86,14 @@ namespace {
                         }
                     }
                 };
-                markReachable(recipe.outputs);
+                for(unsigned i = 0; i < recipe.outputs.size(); ++i)
+                {
+                    if(allTechnologies || civ::isProductUnlocked(player, recipe.outputTechs[i]))
+                        markReachable({recipe.outputs[i]});
+                }
                 for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
                 {
-                    const int tech = recipe.byproductTechs[i];
-                    if(allTechnologies || tech < 0
-                       || player.GetResearch().IsResearched(static_cast<civ::TechIdx>(tech)))
+                    if(allTechnologies || civ::isProductUnlocked(player, recipe.byproductTechs[i]))
                         markReachable({recipe.byproducts[i]});
                 }
             }

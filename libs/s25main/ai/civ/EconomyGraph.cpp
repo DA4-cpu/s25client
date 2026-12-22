@@ -17,6 +17,7 @@
 #include "gameData/JobConsts.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace civai {
 
@@ -41,6 +42,7 @@ unsigned RecipeInput::AverageAmount() const
 namespace {
     /// The inputs of a building for the AI: one per input slot. Built-in mines (any of their inputs): one with all.
     /// Plätze „nur Überschuss“ (surplusOnly) sind keine Eingänge: ihre Waren kommen nach surplusInputs
+    /// Mit Gruppen: nur die Eingänge der Gruppe des Rezepts mit ihren Mengen
     void setRecipeInputs(Recipe& recipe, const BldWorkDescription& workDesc)
     {
         recipe.inputs.clear();
@@ -56,6 +58,8 @@ namespace {
         }
         for(const InputSlot& slot : workDesc.inputs)
         {
+            if(!slot.IsUsedBy(recipe.group))
+                continue;
             if(slot.surplusOnly)
             {
                 for(const GoodType good : slot.wares)
@@ -63,10 +67,173 @@ namespace {
                     if(good != GoodType::Nothing && !helpers::contains(recipe.surplusInputs, good))
                         recipe.surplusInputs.push_back(good);
                 }
-            } else
+            } else if(slot.recipeAmounts.empty())
+            {
                 recipe.inputs.push_back(
                   RecipeInput{slot.wares, slot.amount, {slot.amounts.begin(), slot.amounts.end()}});
+            } else
+            {
+                const std::vector<uint16_t>& amounts = slot.recipeAmounts[recipe.group];
+                RecipeInput input{slot.wares, *std::max_element(amounts.begin(), amounts.end()), {}};
+                if(std::any_of(amounts.begin(), amounts.end(), [&](const uint16_t a) { return a != input.amount; }))
+                    input.wareAmounts.assign(amounts.begin(), amounts.end());
+                recipe.inputs.push_back(std::move(input));
+            }
         }
+    }
+
+    /// Das Holz der Baumarten (rttr:SetTree, rttr:AddTree) sind weitere Produkte des Holzfällers: Er bringt das der
+    /// gefällten Art
+    void addTreeWood(const civ::Content& content, Recipe& recipe)
+    {
+        if(recipe.source.kind != SourceKind::Trees || recipe.outputs.empty())
+            return;
+        for(const civ::TreeSpecies& species : content.GetTreeSpecies())
+        {
+            if(species.fellable && species.wood != GoodType::Nothing
+               && !helpers::contains(recipe.outputs, species.wood))
+            {
+                recipe.outputs.push_back(species.wood);
+                // Es kostet so viele Arbeitsschritte wie das Produkt des Holzfällers
+                recipe.outputSteps.push_back(recipe.outputSteps.front());
+                recipe.outputTechs.push_back(recipe.outputTechs.front());
+            }
+        }
+    }
+
+    /// Produkte einer Gruppe: das erste ist das Hauptprodukt (outputs), die anderen sind Nebenprodukte (byproducts) mit
+    /// ihrer Menge je Stück des Hauptprodukts
+    void setGroupProducts(Recipe& recipe, const civ::ProductionRecipe& group, const unsigned outputRatio)
+    {
+        const unsigned ratio = std::max(1u, outputRatio);
+        const civ::RecipeProduct& main = group.products.front();
+        // Eine feste Menge des Hauptprodukts als Arbeitsschritte: Mit outputRatio 1 und amount 0.5 kostet es 2 Schritte
+        const unsigned mainSteps = std::max(1u, main.fixedAmount > 0 ? ratio * 100u / main.fixedAmount : main.steps);
+        for(const GoodType good : main.GetWares())
+        {
+            recipe.outputs.push_back(good);
+            recipe.outputSteps.push_back(mainSteps);
+            recipe.outputTechs.push_back(main.technology);
+        }
+        for(unsigned k = 1; k < group.products.size(); ++k)
+        {
+            const civ::RecipeProduct& product = group.products[k];
+            const std::vector<GoodType> wares = product.GetWares();
+            const unsigned perMain =
+              product.fixedAmount > 0 ? product.fixedAmount * mainSteps / ratio : mainSteps * 100u / product.steps;
+            for(const GoodType good : wares)
+            {
+                recipe.byproducts.push_back(good);
+                recipe.byproductAmounts.push_back(std::max(1u, perMain / static_cast<unsigned>(wares.size())));
+                recipe.byproductTechs.push_back(product.technology);
+            }
+        }
+    }
+
+    /// Das Mittel aller Gruppen eines Gebäudes, jede gleich oft (für GetBuildingRecipes)
+    Recipe combineGroups(const std::vector<Recipe>& groups)
+    {
+        const auto num = static_cast<double>(groups.size());
+        const double ratio = std::max(1u, groups.front().outputRatio);
+        Recipe result = groups.front();
+        // Eingänge: die gleichen Waren zusammen, die Menge je Ware im Mittel
+        result.inputs.clear();
+        std::vector<std::vector<double>> amounts;
+        for(const Recipe& group : groups)
+        {
+            for(const RecipeInput& input : group.inputs)
+            {
+                auto it = std::find_if(result.inputs.begin(), result.inputs.end(),
+                                       [&](const RecipeInput& other) { return other.wares == input.wares; });
+                if(it == result.inputs.end())
+                {
+                    result.inputs.push_back(RecipeInput{input.wares, 0, {}});
+                    amounts.emplace_back(input.wares.size(), 0.);
+                    it = result.inputs.end() - 1;
+                }
+                std::vector<double>& sums = amounts[static_cast<unsigned>(it - result.inputs.begin())];
+                for(unsigned w = 0; w < input.wares.size(); ++w)
+                    sums[w] += input.AmountOf(input.wares[w]) / num;
+            }
+            for(const GoodType good : group.inputWares)
+            {
+                if(!helpers::contains(result.inputWares, good))
+                    result.inputWares.push_back(good);
+            }
+            for(const GoodType good : group.surplusInputs)
+            {
+                if(!helpers::contains(result.surplusInputs, good))
+                    result.surplusInputs.push_back(good);
+            }
+        }
+        for(unsigned i = 0; i < result.inputs.size(); ++i)
+        {
+            RecipeInput& input = result.inputs[i];
+            for(const double sum : amounts[i])
+                input.wareAmounts.push_back(std::max(1u, static_cast<unsigned>(std::lround(sum))));
+            input.amount = *std::max_element(input.wareAmounts.begin(), input.wareAmounts.end());
+        }
+        // Produkte: Stück je Arbeitsschritt im Mittel. Die Hauptprodukte aller Gruppen bleiben outputs, die Steps so,
+        // dass ein gleicher Teil der Schritte für jedes Hauptprodukt genau dieses Mittel ergibt
+        std::vector<std::pair<GoodType, double>> perStep;
+        std::vector<int> techs;
+        const auto add = [&](const GoodType good, const double pieces, const int tech) {
+            const auto it =
+              std::find_if(perStep.begin(), perStep.end(), [good](const auto& entry) { return entry.first == good; });
+            if(it == perStep.end())
+            {
+                perStep.emplace_back(good, pieces / num);
+                techs.push_back(tech);
+            } else
+            {
+                it->second += pieces / num;
+                if(tech < 0)
+                    techs[static_cast<unsigned>(it - perStep.begin())] = -1;
+            }
+        };
+        std::vector<GoodType> mains;
+        for(const Recipe& group : groups)
+        {
+            double products = 0;
+            for(unsigned k = 0; k < group.outputs.size(); ++k)
+            {
+                const double pieces = ratio / group.outputSteps[k] / static_cast<double>(group.outputs.size());
+                products += pieces;
+                add(group.outputs[k], pieces, group.outputTechs[k]);
+                if(!helpers::contains(mains, group.outputs[k]))
+                    mains.push_back(group.outputs[k]);
+            }
+            for(unsigned k = 0; k < group.byproducts.size(); ++k)
+                add(group.byproducts[k], products * group.byproductAmounts[k] / 100., group.byproductTechs[k]);
+        }
+        result.outputs.clear();
+        result.outputSteps.clear();
+        result.outputTechs.clear();
+        result.byproducts.clear();
+        result.byproductAmounts.clear();
+        result.byproductTechs.clear();
+        double allMains = 0;
+        for(unsigned i = 0; i < perStep.size(); ++i)
+        {
+            if(!helpers::contains(mains, perStep[i].first))
+                continue;
+            allMains += perStep[i].second;
+            result.outputs.push_back(perStep[i].first);
+            result.outputSteps.push_back(std::max(
+              1u, static_cast<unsigned>(std::lround(ratio / (perStep[i].second * static_cast<double>(mains.size()))))));
+            result.outputTechs.push_back(techs[i]);
+        }
+        for(unsigned i = 0; i < perStep.size(); ++i)
+        {
+            if(helpers::contains(mains, perStep[i].first))
+                continue;
+            result.byproducts.push_back(perStep[i].first);
+            result.byproductAmounts.push_back(
+              std::max(1u, static_cast<unsigned>(std::lround(perStep[i].second * 100. / allMains))));
+            result.byproductTechs.push_back(techs[i]);
+        }
+        result.group = 0;
+        return result;
     }
 
     /// What the built-in buildings take from the map. These buildings have their own figures in the code, so this is
@@ -181,24 +348,13 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
             continue;
         Recipe recipe;
         recipe.building = bld;
-        setRecipeInputs(recipe, workDesc);
-        recipe.outputs = getBuiltinOutputs(world.GetTechTree().GetContent(), bld);
         // Mit einer Arbeitsweise aus Lua (rttr:SetBuilding) wie eine Werkstatt mit derselben Arbeitsweise
         const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(bld);
         recipe.source = luaWork ? getLuaWorkSource(*luaWork) : getBuiltinSource(bld);
-        // Der Holzfäller bringt das Holz der gefällten Art (rttr:SetTree, rttr:AddTree): jedes ist ein Produkt
-        if(recipe.source.kind == SourceKind::Trees)
-        {
-            for(const civ::TreeSpecies& species : world.GetTechTree().GetContent().GetTreeSpecies())
-            {
-                if(species.fellable && species.wood != GoodType::Nothing
-                   && !helpers::contains(recipe.outputs, species.wood))
-                    recipe.outputs.push_back(species.wood);
-            }
-        }
         // Frames of the worker (original or rttr:SetBuilding)
         const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
-        AddRecipe(world, std::move(recipe), times.wait + times.work + times.waitAfter);
+        AddBuilding(world, recipe, workDesc, getBuiltinOutputs(world.GetTechTree().GetContent(), bld),
+                    times.wait + times.work + times.waitAfter);
     }
 }
 
@@ -213,31 +369,73 @@ void EconomyGraph::AddCustomRecipes(const GameWorldBase& world)
             continue;
         Recipe recipe;
         recipe.building = bld;
-        setRecipeInputs(recipe, building.workDesc);
-        recipe.outputs = building.GetAllProducts();
         recipe.source = getLuaWorkSource(building);
-        AddRecipe(world, std::move(recipe), building.workGFs + building.waitGFs);
+        AddBuilding(world, recipe, building.workDesc, building.GetAllProducts(), building.workGFs + building.waitGFs);
     }
 }
 
-void EconomyGraph::AddRecipe(const GameWorldBase& world, Recipe recipe, const unsigned cycleGFs)
+void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, const BldWorkDescription& workDesc,
+                               std::vector<GoodType> outputs, const unsigned cycleGFs)
 {
     // Buildings of disabled addons (wine, leather ...) do not exist in this game
-    if(makeIsUnusedBuilding(world.GetGGS())(recipe.building))
+    if(makeIsUnusedBuilding(world.GetGGS())(base.building))
         return;
-    for(const civ::Byproduct& byproduct : world.GetTechTree().GetByproducts(recipe.building))
+    const civ::Content& content = world.GetTechTree().GetContent();
+    const civ::Products* products = content.GetProducts(base.building);
+    std::vector<Recipe> groups;
+    if(products && !products->recipes.empty())
     {
-        if(byproduct.ware == GoodType::Nothing)
-            continue;
-        recipe.byproducts.push_back(byproduct.ware);
-        recipe.byproductAmounts.push_back(byproduct.amount);
-        recipe.byproductTechs.push_back(byproduct.technology ? static_cast<int>(*byproduct.technology) : -1);
+        for(unsigned r = 0; r < products->recipes.size(); ++r)
+        {
+            Recipe recipe = base;
+            recipe.group = r;
+            recipe.numGroups = static_cast<unsigned>(products->recipes.size());
+            setRecipeInputs(recipe, workDesc);
+            setGroupProducts(recipe, products->recipes[r], content.GetOutputRatio(base.building));
+            addTreeWood(content, recipe);
+            groups.push_back(std::move(recipe));
+        }
+    } else
+    {
+        Recipe recipe = base;
+        setRecipeInputs(recipe, workDesc);
+        // GoodType::Nothing is no ware (some buildings use it for "no product")
+        helpers::erase(outputs, GoodType::Nothing);
+        for(const GoodType good : outputs)
+        {
+            recipe.outputs.push_back(good);
+            recipe.outputSteps.push_back(products ? products->GetProductSteps(good) : 100u);
+            recipe.outputTechs.push_back(products ? products->GetProductTechnology(good) : -1);
+        }
+        addTreeWood(content, recipe);
+        groups.push_back(std::move(recipe));
     }
-    // GoodType::Nothing is no ware (some buildings use it for "no product")
-    const auto isNothing = [](const GoodType good) { return good == GoodType::Nothing; };
-    helpers::erase_if(recipe.outputs, isNothing);
+    for(Recipe& recipe : groups)
+        FinishRecipe(world, recipe, cycleGFs);
+    helpers::erase_if(groups, [](const Recipe& recipe) { return recipe.outputs.empty(); });
+    if(groups.empty())
+        return; // Makes no wares (forester, donkey breeder ...)
+    buildingRecipes_.push_back(groups.size() == 1u ? groups.front() : combineGroups(groups));
+    for(Recipe& recipe : groups)
+    {
+        const auto idx = static_cast<unsigned>(recipes_.size());
+        for(const std::vector<GoodType>* wares : {&recipe.outputs, &recipe.byproducts})
+        {
+            for(const GoodType good : *wares)
+            {
+                if(!helpers::contains(producers_[good], idx))
+                    producers_[good].push_back(idx);
+            }
+        }
+        recipesOf_[recipe.building].push_back(idx);
+        recipes_.push_back(std::move(recipe));
+    }
+}
+
+void EconomyGraph::FinishRecipe(const GameWorldBase& world, Recipe& recipe, const unsigned cycleGFs) const
+{
     for(RecipeInput& input : recipe.inputs)
-        helpers::erase_if(input.wares, isNothing);
+        helpers::erase(input.wares, GoodType::Nothing);
     helpers::erase_if(recipe.inputs, [](const RecipeInput& input) { return input.wares.empty(); });
     for(const RecipeInput& input : recipe.inputs)
     {
@@ -247,34 +445,20 @@ void EconomyGraph::AddRecipe(const GameWorldBase& world, Recipe recipe, const un
                 recipe.inputWares.push_back(good);
         }
     }
-    if(recipe.outputs.empty() && recipe.byproducts.empty())
-        return; // Makes no wares (forester, donkey breeder ...)
     const civ::Content& content = world.GetTechTree().GetContent();
     recipe.outputRatio = content.GetOutputRatio(recipe.building);
-    const civ::Products* products = content.GetProducts(recipe.building);
-    for(const GoodType good : recipe.outputs)
-    {
-        // Das Holz der Baumarten kostet so viele Arbeitsschritte wie das Produkt des Holzfällers
-        if(recipe.source.kind == SourceKind::Trees && !recipe.outputSteps.empty())
-            recipe.outputSteps.push_back(recipe.outputSteps.front());
-        else
-            recipe.outputSteps.push_back(products ? products->GetProductSteps(good) : 100u);
-    }
     recipe.requiredTools = GetWorkTools(content, recipe.building);
     recipe.lockedAtStart = world.GetTechTree().IsLockedAtStart(recipe.building);
     recipe.reach = getReach(recipe.source, recipe.building);
     const double gfsPerMinute = static_cast<double>(duration_to_gfs(std::chrono::minutes(1)));
     recipe.nominalStepsPerMinute = gfsPerMinute / std::max(1u, cycleGFs);
+}
 
-    const auto idx = static_cast<unsigned>(recipes_.size());
-    for(const GoodType good : recipe.outputs)
-        producers_[good].push_back(idx);
-    for(const GoodType good : recipe.byproducts)
-    {
-        if(!helpers::contains(producers_[good], idx))
-            producers_[good].push_back(idx);
-    }
-    recipes_.push_back(std::move(recipe));
+const Recipe* EconomyGraph::FindBuildingRecipe(const BuildingType bld) const
+{
+    const auto it = std::find_if(buildingRecipes_.begin(), buildingRecipes_.end(),
+                                 [bld](const Recipe& r) { return r.building == bld; });
+    return it == buildingRecipes_.end() ? nullptr : &*it;
 }
 
 void EconomyGraph::AddRenewers(const GameWorldBase& world)

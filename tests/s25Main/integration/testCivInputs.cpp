@@ -14,6 +14,7 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "civRecipeHelpers.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "lua/GameDataLoader.h"
@@ -483,21 +484,17 @@ rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "
 
 BOOST_FIXTURE_TEST_CASE(WorkerWakesWhenTheDistributionReleasesTheBuilding, InputFixture)
 {
-    // Die Gesamtverteilung hält die Werkstatt an: Ihr Produkt ist vom Spieler angehalten, ihr Nebenprodukt zählt vor
-    // seiner Forschung nicht. Die Forschung schaltet das Nebenprodukt frei, das noch gewollt ist: Die Werkstatt ist
+    // Die Gesamtverteilung hält die Werkstatt an: Ihr Produkt ist vom Spieler angehalten, ihr zweites Produkt zählt vor
+    // seiner Forschung nicht. Die Forschung schaltet es frei, und es ist noch gewollt: Die Werkstatt ist
     // frei, ohne dass ihr Arbeiter eine Nachricht bekommt. Er hat noch Waren im Eingang, und es kommen keine neuen.
     // Er fängt trotzdem wieder an (nobUsual prüft das alle 400 GF). Vorher wartete er für immer (Bauernhof mit
-    // WheatSeed als Nebenprodukt nach "agriculture": Eingang voll, Gebäude steht)
+    // WheatSeed nach "agriculture": Eingang voll, Gebäude steht)
     WorldDescription desc = makeDesc({InputDesc{{"Raw"}}});
     TechnologyDesc tech;
     tech.name = "byproducts";
     tech.title = "Byproducts";
     desc.technologies.add(tech);
-    ByproductDesc byproduct;
-    byproduct.building = "Shop";
-    byproduct.ware = {"Fish2"};
-    byproduct.technology = "byproducts";
-    desc.byproducts.push_back(byproduct);
+    civTest::addProducts(desc.workshops[0], {civTest::makeOutput({"Fish2"}, "byproducts")});
     desc.workshops[0].workTime = 400;
     init(desc);
     hq().AddToInventory(GoodCounts::make(RAW, 6), true);

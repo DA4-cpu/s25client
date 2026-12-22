@@ -25,6 +25,9 @@ private:
     void Msg_PaintAfter() override;
     /// Civilization mode, tool reform: Draw the tools of the building and its work speed
     void DrawTools();
+    /// Zivilisationsmodus, Gruppen (recipes): die Produkte der Gruppe, die das Gebäude gerade macht oder als Nächstes
+    /// machen will, und ihre Nummer
+    void DrawRecipe(const DrawPoint& pos);
 
 protected:
     void Msg_ButtonClick(unsigned ctrl_id) override;

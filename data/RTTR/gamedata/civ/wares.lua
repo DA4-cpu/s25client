@@ -94,7 +94,7 @@ rttr:AddWare{ name = "ClayMold", title = "Clay Mold", kind = "Mold", look = "Win
 
 -------------------------------------------------------------------------------
 -- Knochen-Kette (Schritt 4a). Entscheidungen des Nutzers: Jäger 1 Knochen pro Tier, Fleischerei 1 pro Schinken,
--- erst nach der Knochen-Technologie (siehe byproducts.lua). Geritzte Knochen: drei Waren mit gemeinsamer Warenart,
+-- erst nach der Knochen-Technologie (workshops.lua, recipes). Geritzte Knochen: drei Waren mit gemeinsamer Warenart,
 -- je 1 WP. Anzeigenamen (title) dürfen jederzeit geändert werden, Bezeichner (name) nicht.
 -------------------------------------------------------------------------------
 -- Wissenschaft
@@ -197,10 +197,10 @@ rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", pr
 rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Cotton", title = "Cotton", kind = {"Fibers", "Wool"}, look = "Grain", properties = { "compostable"}, transport = "Grain"}
-rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- Nebenprodukt des Holzfällers, wenn er eine Linde fällt (byproducts.lua, tree = "Linden")
-rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- Nebenprodukt des Holzfällers, wenn er eine Birke fällt (byproducts.lua, tree = "Birch")
+rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- vom Holzfäller, wenn er eine Linde fällt (workshops.lua, recipes, tree = "Linden")
+rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- vom Holzfäller, wenn er eine Birke fällt (workshops.lua, recipes, tree = "Birch")
 
-rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- Nebenprodukt des HoneyCollector (byproducts.lua). Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
+rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- vom HoneyCollector, mit jedem Honig eins. Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
@@ -241,8 +241,8 @@ rttr:AddWare{ name = "LoamBrick", title = "LoamBrick", kind = { "Stones", "Basic
 -- Mörtel bzw. römischen Beton hinzufügen. Basierend auf Bindemittel wie Kalk oder Gips
 
 -- Holz und Setzlinge der Baumarten (rttr:SetTree und rttr:AddTree in mapobjects.lua).
--- Der Holzfäller bringt das Holz der Art, die er gefällt hat, und den Setzling der Art als Nebenprodukt
--- (byproducts.lua). Der Förster pflanzt die Art des Setzlings, den er verbraucht (workshops.lua, inputs).
+-- Der Holzfäller bringt das Holz der Art, die er gefällt hat, und dazu den Setzling der Art
+-- (workshops.lua, recipes). Der Förster pflanzt die Art des Setzlings, den er verbraucht (workshops.lua, inputs).
 -- Hartholz (Hardwood): Laubbäume, Weichholz (Softwood): Nadelbäume. Palmen und Ananas haben kein Holz im engeren Sinn,
 -- nur Wood.
 rttr:AddWare{ name = "BirchLog", title = "BirchLog", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }

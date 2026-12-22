@@ -148,9 +148,11 @@
 /// 41: Angesparte Anteile der Nebenprodukte je Gebäude (Nebenprodukte mit Kommazahl, z. B. amount = 0.9)
 /// 42: Warenwerte der Gesamtverteilung (Grundwert und Knappheit je Ware, Bauplatz, Arbeiter, Soldat, freie Bauplätze)
 /// 43: Warenkosten der Technologien nach Tags: je Eintrag die Tags statt der Ware, dazu die bezahlten Waren
-static const unsigned currentGameDataVersion = 43;
-/// Oldest game data that can still be loaded (die Forschung speichert ab 43 die Tags der Warenkosten)
-static const unsigned minGameDataVersion = 43;
+/// 44: Gruppen aus Eingängen und Produkten (recipes): je Gebäude die Gruppe des Arbeitsschritts, das Gesparte und
+///     Vorausbezahlte je Gruppe; das Gesparte der Nebenprodukte entfällt
+static const unsigned currentGameDataVersion = 44;
+/// Oldest game data that can still be loaded (Gebäude speichern ab 44 ihre Gruppen)
+static const unsigned minGameDataVersion = 44;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

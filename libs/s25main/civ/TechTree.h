@@ -53,6 +53,8 @@ struct Technology
     /// Minimum research time in game frames
     unsigned minResearchGFs = 0;
     std::vector<BuildingType> unlockedBuildings;
+    /// Produkte, die ein Gebäude erst nach dieser Technologie herstellt (technology in outputs, workshops.lua)
+    std::vector<std::pair<BuildingType, GoodType>> unlockedProducts;
     bool exclusive = false;
     /// Addon which must be enabled for this technology to be available at all
     std::optional<AddonId> requiredAddon;
@@ -64,26 +66,6 @@ struct Technology
     bool HasKnowledgeCost() const { return GetTotalKnowledgeCost() > 0u; }
     /// Index des Kosteneintrags mit genau diesen Tags (nullopt: keiner)
     std::optional<unsigned> GetCostIdx(const std::vector<std::string>& tags) const;
-};
-
-/// Byproduct of a building (rttr:AddByproduct) with all identifiers resolved
-struct Byproduct
-{
-    GoodType ware;
-    /// Nebenprodukte je Produkt in Hundertsteln (100 = 1 je Produkt, 90 = 9 von 10 Produkten). Der Anteil unter 1 wird
-    /// je Gebäude angespart (nobUsual::TakeByproducts)
-    unsigned amount = 100;
-    /// Only for these products of the building. Empty: for every product
-    std::vector<GoodType> perProducts;
-    /// Produced only after this technology was researched. Empty: always
-    std::optional<TechIdx> technology;
-    /// Nur wenn der Arbeiter einen Baum einer dieser Arten gefällt hat (Nummern der Baumarten). Leer: immer
-    std::vector<unsigned> trees;
-
-    /// True if a product of this type yields the byproduct
-    bool AppliesTo(GoodType product) const;
-    /// Wie oben, dazu die gefällte Baumart (nichts: kein Baum, dann nur die Nebenprodukte ohne trees)
-    bool AppliesTo(GoodType product, std::optional<unsigned> felledTree) const;
 };
 
 /// The tech tree of the civilization mode. Created from the WorldDescription (Lua game data)
@@ -109,8 +91,6 @@ public:
     bool IsAIStartStockNoSurplus(GoodType good) const { return aiStartStockNoSurplus_[good]; }
     /// AI: the storage counts as full at this percentage of its capacity (ai.lua)
     unsigned GetAIStorageFullPercent() const { return aiStorageFullPercent_; }
-    /// Byproducts of the building (in order of definition)
-    const std::vector<Byproduct>& GetByproducts(BuildingType bld) const { return byproducts_[bld]; }
     /// Wares, workshops and tags defined in lua
     const Content& GetContent() const { return *content_; }
     const std::shared_ptr<const Content>& GetContentPtr() const { return content_; }
@@ -122,7 +102,6 @@ private:
     helpers::EnumArray<KnowledgePoints, BuildingType> buildingKnowledge_;
     helpers::EnumArray<bool, GoodType> aiStartStockNoSurplus_;
     unsigned aiStorageFullPercent_;
-    helpers::EnumArray<std::vector<Byproduct>, BuildingType> byproducts_;
 };
 
 /// Load the tech tree from the Lua file `default.lua` in the given folder. Throws on error

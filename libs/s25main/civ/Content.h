@@ -26,6 +26,7 @@
 struct WorldDescription;
 struct CostDesc;
 struct InputDesc;
+struct RecipeDesc;
 
 namespace civ {
 
@@ -147,9 +148,40 @@ struct WorkTimes
     unsigned work = 0, wait = 0, waitAfter = 0;
 };
 
+/// Ein Produkt einer Gruppe (recipes). Mit jedem Arbeitsschritt der Gruppe kommt es einen Schritt weiter
+struct RecipeProduct
+{
+    GoodType ware = GoodType::Nothing;
+    /// outputChoice = "knowledge": die Wissensmedien, von denen der Arbeitsschritt eins macht (nach dem Regler
+    /// "Wissen"), und ihre Wissensart. ware ist dann das erste. Sonst leer
+    std::vector<GoodType> media;
+    std::vector<KnowledgeType> mediaTypes;
+    /// Arbeitsschritte je Stück in Hundertsteln. Jeder Schritt spart die Ausbeute des Gebäudes (outputRatio) dafür an
+    unsigned steps = 100;
+    /// Feste Menge je Arbeitsschritt in Hundertsteln, ohne outputRatio und Werkzeuge (amount = 0.9: 90). 0: keine,
+    /// dann gelten steps und outputRatio
+    unsigned fixedAmount = 0;
+    /// Technologie, nach der es das Produkt erst gibt (Nummer wie in TechTree). -1: von Anfang an
+    int technology = -1;
+    /// Holzfäller: nur wenn er einen Baum einer dieser Arten gefällt hat (Nummern der Baumarten). Leer: immer
+    std::vector<unsigned> trees;
+
+    /// Das Produkt gibt es bei dieser gefällten Baumart (nichts: kein Baum, dann nur Produkte ohne trees)
+    bool AppliesTo(std::optional<unsigned> felledTree) const;
+    /// Die Waren des Produkts: die Medien oder die eine Ware
+    std::vector<GoodType> GetWares() const { return media.empty() ? std::vector<GoodType>{ware} : media; }
+};
+
+/// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22). Ihre Eingänge stehen im Gebäude
+/// (InputSlot::recipeAmounts). Das erste Produkt ist das Hauptprodukt
+struct ProductionRecipe
+{
+    std::vector<RecipeProduct> products;
+};
+
 /// Workshop defined in lua (rttr:AddWorkshop)
-/// Produkte eines Gebäudes (outputs, steps, inheritProperties, outputChoice): Werkstätten aus rttr:AddWorkshop und
-/// eingebaute Gebäude aus rttr:SetBuilding (ohne Angabe die Produkte des Originalspiels)
+/// Produkte eines Gebäudes (outputs, steps, inheritProperties, outputChoice, recipes): Werkstätten aus
+/// rttr:AddWorkshop und eingebaute Gebäude aus rttr:SetBuilding (ohne Angabe die Produkte des Originalspiels)
 struct Products
 {
     /// Product made from the given input ware (input may be empty, e.g. if nothing was consumed yet)
@@ -160,6 +192,15 @@ struct Products
     std::vector<GoodType> GetAllProducts() const;
     /// Makes a product (not a library or a plantation that only plants)
     bool HasProduct() const { return product != GoodType::Nothing || !productByInput.empty(); }
+    /// Technologie, nach der es das Produkt erst gibt (technology in outputs, ohne Gruppen). -1: von Anfang an
+    int GetProductTechnology(GoodType product) const;
+
+    /// Gruppen aus Eingängen und Produkten (recipes). Leer: Das Gebäude hat die Produkte darunter, je Arbeitsschritt
+    /// eins. Mit Gruppen wählt es je Arbeitsschritt eine Gruppe und macht alle ihre Produkte; product ist dann das
+    /// Hauptprodukt der ersten Gruppe
+    std::vector<ProductionRecipe> recipes;
+    /// Produkte aus outputs, die es erst nach einer Technologie gibt
+    std::vector<std::pair<GoodType, int>> productTechs;
 
     /// Work steps of the products of outputs which cost more or less than 1 step (hundredths)
     std::vector<std::pair<GoodType, unsigned>> productSteps;
@@ -473,6 +514,13 @@ private:
     /// Original costs of a built-in building (boards and stones)
     BuildingCosts makeBuiltinCost(BuildingType bld) const;
     BuildingCosts resolveCost(const std::vector<CostDesc>& desc, const std::string& context) const;
+    /// Gruppen aus Lua (recipes): legt die Produkte in result und die Eingänge aller Gruppen in inputs an. Gruppen mit
+    /// denselben Waren teilen sich einen Eingang; überschneiden sich die Waren nur zum Teil, gehört eine Ware der
+    /// ersten Gruppe, die sie nennt. singleRecipe: Sammler und Plantagen (genau eine Gruppe). fellsTrees: Holzfäller
+    /// in der Arbeitsweise des Originals (tree ist erlaubt)
+    void resolveRecipes(Products& result, std::vector<InputSlot>& inputs, const std::vector<RecipeDesc>& recipes,
+                        unsigned defaultStorage, const std::string& outputChoice, bool singleRecipe, bool fellsTrees,
+                        const WorldDescription& desc, const std::string& context) const;
     /// Eingänge aus Lua (inputs): je Eintrag ein Platz für alle Waren der Tag-Abfrage. defaultStorage: Plätze eines
     /// Eingangs ohne eigenes storage
     std::vector<InputSlot> resolveInputs(const std::vector<InputDesc>& inputs, unsigned defaultStorage,
@@ -480,9 +528,9 @@ private:
     /// Produkte aus Lua (outputs mit steps, inheritProperties, outputChoice). inputs: die Eingänge des Gebäudes (für
     /// inheritProperties). singleProduct: Sammler, Plantagen und Minen (genau ein Produkt, keine Wahl)
     void resolveProducts(Products& result, const std::vector<TagQuery>& outputs,
-                         const std::vector<unsigned>& outputSteps, bool inheritProperties,
-                         const std::string& outputChoice, const std::vector<InputSlot>& inputs, bool singleProduct,
-                         const std::string& context) const;
+                         const std::vector<unsigned>& outputSteps, const std::vector<std::string>& outputTechs,
+                         bool inheritProperties, const std::string& outputChoice, const std::vector<InputSlot>& inputs,
+                         bool singleProduct, const WorldDescription& desc, const std::string& context) const;
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
