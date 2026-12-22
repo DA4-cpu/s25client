@@ -62,6 +62,8 @@ namespace {
         const std::string name = obj ? obj->title : _("Map object");
         const unsigned units = deposit.GetSize() + 1u;
         const unsigned maxUnits = obj ? obj->sizes : units;
+        if(deposit.IsFertilized())
+            return helpers::format(_("%1% %2%/%3% (growing, fertilized)"), name, units, maxUnits);
         if(deposit.IsGrowing())
             return helpers::format(_("%1% %2%/%3% (growing)"), name, units, maxUnits);
         return helpers::format("%1% %2%/%3%", name, units, maxUnits);

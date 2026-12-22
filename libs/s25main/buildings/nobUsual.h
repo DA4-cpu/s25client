@@ -137,8 +137,11 @@ protected:
     /// True, wenn ein Schritt mit diesen Werkzeugen aus dem Eingang nichts braucht: Die Menge jeder seiner Waren ist
     /// 0, oder im Gebäude liegt eine Ware mit Menge 0 (sie wird nicht verbraucht)
     bool CalcStepNeedsNothing(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
-    /// True, wenn die Waren im Eingang (mit den vorausbezahlten Teilen) für einen Schritt mit diesen Werkzeugen reichen
+    /// True, wenn die Waren im Eingang (mit den vorausbezahlten Teilen) für einen Schritt mit diesen Werkzeugen
+    /// reichen. Dünger (InputSlot::fertilizer) fehlt nie: Er ist freiwillig
     bool CalcInputSuffices(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
+    /// Dasselbe für jeden Eingang, auch für Dünger
+    bool CalcCoversStep(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
     /// Work steps the product costs in hundredths (workshops from lua: steps in outputs, otherwise 100)
     unsigned GetProductSteps(GoodType product) const;
     /// False if no product of the building yields a ware with the tools of the work step (output ratio 0)
@@ -210,8 +213,9 @@ public:
     unsigned GetInputAmount(unsigned input) const;
     /// True if the wares for a work step are there
     bool WaresAvailable() const;
-    /// Use the wares of a work step. Returns the wares used (the forester plants the species of a sapling among them)
-    std::vector<GoodType> ConsumeWares();
+    /// Use the wares of a work step. Returns the wares used (the forester plants the species of a sapling among them).
+    /// fertilized: Eine Plantage hatte Dünger für diese Pflanzung
+    std::vector<GoodType> ConsumeWares(bool* fertilized = nullptr);
     /// Ware consumed last from the first input (built-in mines: the ware consumed last), nothing if none yet
     helpers::OptionalEnum<GoodType> GetLastConsumedWare() const { return lastConsumedWare_; }
 

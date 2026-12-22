@@ -60,6 +60,8 @@ struct WorldDescription
     std::map<std::string, BuiltinTreeDesc> builtinTrees;
     /// Workshops (simple production buildings) of the civilization mode in order of definition
     std::vector<WorkshopDesc> workshops;
+    /// Dünger der Plantagen (rttr:SetFertilizer). Nicht gesetzt: keiner
+    std::optional<FertilizerDesc> fertilizer;
     /// Built-in buildings changed in lua (rttr:SetBuilding) in order of definition, at most one entry each
     std::vector<BuiltinBuildingDesc> builtinBuildings;
     /// Tool reform (civilization mode): materials and tools in order of definition

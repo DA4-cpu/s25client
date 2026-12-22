@@ -227,15 +227,18 @@ void nofCustomPlanter::WorkFinished()
         // Das Saatgut wird erst jetzt verbraucht; liegt es nicht mehr im Gebäude, wird auch nicht gepflanzt
         if(!CanPlantAt(*world, pos, work))
             return;
+        bool fertilized = false;
         if(HasInputs())
         {
             if(!workplace || !workplace->WaresAvailable())
                 return;
-            workplace->ConsumeWares();
+            workplace->ConsumeWares(&fertilized);
         }
         const auto objIdx = static_cast<unsigned>(work.plantObject);
         world->DestroyNO(pos, false);
-        world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx));
+        // Mit Dünger (rttr:SetFertilizer, z. B. Compost) wächst es schneller
+        const unsigned growthSpeed = fertilized ? civ::getActiveContent().GetFertilizedGrowthSpeed() : 100u;
+        world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx, growthSpeed));
         world->RecalcBQAroundPoint(pos);
     }
     if(world->GetGameInterface())

@@ -22,6 +22,8 @@ class noDeposit final : public noCoordBase
     uint8_t state;
     /// Size the object grows to (only while growing)
     uint8_t grownState;
+    /// Wachstumstempo in Prozent (mit Dünger gepflanzt: mehr als 100)
+    uint16_t growthSpeed_;
     /// Next growth step or nullptr if grown
     const GameEvent* growEvent;
     /// Gäste auf dem Objekt (es ist ihr Wirt), nur wenn es gewachsen ist
@@ -30,8 +32,9 @@ class noDeposit final : public noCoordBase
 public:
     noDeposit(MapPoint pos, unsigned objIdx, unsigned state);
     noDeposit(SerializedGameData& sgd, unsigned obj_id);
-    /// New planted object of the map object (index): Smallest size, grows to its plantSize within its growTime
-    static noDeposit* CreatePlanted(MapPoint pos, unsigned objIdx);
+    /// New planted object of the map object (index): Smallest size, grows to its plantSize within its growTime.
+    /// growthSpeed: Wachstumstempo in Prozent, 150 wächst 1,5-mal so schnell (Dünger, rttr:SetFertilizer)
+    static noDeposit* CreatePlanted(MapPoint pos, unsigned objIdx, unsigned growthSpeed = 100);
 
     void Destroy() override;
     void Serialize(SerializedGameData& sgd) const override;
@@ -54,6 +57,8 @@ public:
     bool IsSmall() const { return state == 0; }
     /// True while a planted object grows (it can not be collected yet)
     bool IsGrowing() const { return growEvent != nullptr; }
+    /// Mit Dünger gepflanzt und noch im Wachsen
+    bool IsFertilized() const { return IsGrowing() && growthSpeed_ > 100u; }
     /// Collect one ware: one size smaller
     void Collect();
     civ::GuestList& GetGuests() { return guests_; }

@@ -150,9 +150,10 @@
 /// 43: Warenkosten der Technologien nach Tags: je Eintrag die Tags statt der Ware, dazu die bezahlten Waren
 /// 44: Gruppen aus Eingängen und Produkten (recipes): je Gebäude die Gruppe des Arbeitsschritts, das Gesparte und
 ///     Vorausbezahlte je Gruppe; das Gesparte der Nebenprodukte entfällt
-static const unsigned currentGameDataVersion = 44;
-/// Oldest game data that can still be loaded (Gebäude speichern ab 44 ihre Gruppen)
-static const unsigned minGameDataVersion = 44;
+/// 45: Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo gepflanzter Kartenobjekte
+static const unsigned currentGameDataVersion = 45;
+/// Oldest game data that can still be loaded (Kartenobjekte speichern ab 45 ihr Wachstumstempo)
+static const unsigned minGameDataVersion = 45;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

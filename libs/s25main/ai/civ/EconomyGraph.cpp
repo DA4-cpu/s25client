@@ -58,7 +58,8 @@ namespace {
         }
         for(const InputSlot& slot : workDesc.inputs)
         {
-            if(!slot.IsUsedBy(recipe.group))
+            // Dünger ist freiwillig: Keine Plantage wartet darauf, für die KI ist er kein Eingang
+            if(!slot.IsUsedBy(recipe.group) || slot.fertilizer)
                 continue;
             if(slot.surplusOnly)
             {

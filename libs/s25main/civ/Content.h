@@ -500,6 +500,9 @@ public:
     /// A worker puts his product at the flag only if not more than this many wares lie there afterwards
     /// (rttr:SetFlagWorkLimit). 8: all places of the flag
     unsigned GetFlagWorkLimit() const { return flagWorkLimit_; }
+    /// Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo in Prozent, wenn beim Pflanzen Dünger verbraucht
+    /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
+    unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
 
     /// Names of the used custom slots in order. Used to check that a savegame fits the lua definitions
     std::vector<std::string> GetSignature() const;
@@ -531,6 +534,8 @@ private:
                          const std::vector<unsigned>& outputSteps, const std::vector<std::string>& outputTechs,
                          bool inheritProperties, const std::string& outputChoice, const std::vector<InputSlot>& inputs,
                          bool singleProduct, const WorldDescription& desc, const std::string& context) const;
+    /// Dünger aus rttr:SetFertilizer: Jede Plantage (plant mit object) bekommt einen Eingang dafür
+    void applyFertilizer(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
@@ -566,6 +571,7 @@ private:
     unsigned toolReorderPercent_ = 10;
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
+    unsigned fertilizedGrowthSpeed_ = 100;
     std::vector<BuildingType> militaryBuildings_;
     unsigned militarySearchSquares_ = 3;
 

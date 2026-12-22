@@ -516,6 +516,31 @@ void checkNoFieldsBesideRecipes(CheckedLuaTable& luaData, const std::string& con
 }
 } // namespace
 
+FertilizerDesc::FertilizerDesc(const kaguya::LuaTable& luaTable)
+{
+    const std::string context = "Fertilizer (rttr:SetFertilizer)";
+    CheckedLuaTable luaData(luaTable);
+    const auto tagsValue = luaData.getOptional<kaguya::LuaRef>("tags");
+    if(!tagsValue)
+        throw GameDataError(context + ": tags is missing (the wares, e.g. tags = \"Fertilizer\")");
+    tags = parseTagQuery(*tagsValue, context + ", tags");
+    if(const auto value = luaData.getOptional<kaguya::LuaRef>("amount"))
+        amount = readHundredths(*value, 9900, "amount (wares per planting)", context);
+    if(const auto value = luaData.getOptional<double>("growthSpeed"))
+    {
+        if(!(*value >= 1) || *value * 100 > MAX_GROWTH_SPEED)
+        {
+            throw GameDataError(context + ": growthSpeed must be in [1, " + std::to_string(MAX_GROWTH_SPEED / 100)
+                                + "] (1.5: planted objects grow 1.5 times as fast)");
+        }
+        growthSpeed = static_cast<unsigned>(std::lround(*value * 100));
+    }
+    storage = luaData.getOrDefault("storage", storage);
+    if(storage == 0 || storage > 99 || amount > storage * 100u)
+        throw GameDataError(context + ": storage must be in [1, 99] and hold the amount of a planting");
+    luaData.checkUnused();
+}
+
 MilitaryDesc parseMilitary(const kaguya::LuaTable& luaTable, const std::string& context)
 {
     CheckedLuaTable militaryData(luaTable);

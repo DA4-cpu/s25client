@@ -239,6 +239,9 @@ void iwBuilding::Msg_PaintAfter()
             // Platz „nur Überschuss“ (surplusOnly in Lua)
             if(slot.surplusOnly)
                 text << "  (" << _("surplus only") << ")";
+            // Dünger der Plantage (rttr:SetFertilizer): freiwillig, das Gepflanzte wächst damit schneller
+            if(slot.fertilizer)
+                text << "  (" << _("fertilizer") << ")";
             NormalFont->Draw(curPos + DrawPoint(0, 12), text.str(), FontStyle::CENTER | FontStyle::VCENTER);
             curPos.y += INPUT_ROW_HEIGHT;
         }

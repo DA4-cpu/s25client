@@ -78,6 +78,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-22 | **Gruppen aus Eingängen und Produkten** (`recipes`, F-126 bis F-128): Ein Gebäude hat eine oder mehrere Gruppen. Ein Arbeitsschritt verbraucht die Eingänge **einer** Gruppe und bringt **alle** ihre Produkte einen Schritt weiter. Nebenprodukte (`byproducts.lua`, `rttr:AddByproduct`) entfallen, sie sind normale Produkte der Gruppe. Produkte können eine feste Menge je Schritt haben (`amount`), unabhängig von `outputRatio` und Werkzeugen. |
 | 2026-12-22 | **Wahl der Gruppe:** Die Gesamtverteilung nimmt je Arbeitsschritt die Gruppe mit dem höchsten Wert (Produkte minus Eingänge), nur unter Gruppen, deren Eingänge im Gebäude liegen. `inputs`/`outputs` bleibt für Gebäude, die je Schritt **ein** Produkt wählen (Metalworks, WoodWorkshop). |
 | 2026-12-22 | **Technologie je Produkt** (T27): `{ "Bones", technology = "bone_carving" }` in `outputs` und `recipes`: Das Gebäude stellt das Produkt erst her, wenn der Spieler die Technologie erforscht hat. |
+| 2026-12-22 | **Kompost ist Dünger der Plantagen** (T31, F-66): Jede Pflanzung verbraucht 1 Compost, wenn er im Gebäude liegt; das Gepflanzte wächst dann 1,5-mal so schnell. Ohne Compost pflanzt das Gebäude wie sonst. Menge, Tempo und Lagerplätze stellt der Nutzer in Lua ein (`rttr:SetFertilizer`). |
 
 ## Zuordnung Humankind → Siedler
 
@@ -500,6 +501,45 @@ reißt sie ab, wenn nichts mehr da ist (wie Steinbrüche).
 - KI: Plantagen und Minen will sie je 1 (wie Werkstätten ohne Eingang, begrenzt durch Arbeiter/Werkzeug).
   Plantage: Platz mit den meisten pflanzbaren Stellen und eigenen Objekten im Umkreis (mindestens 3, nicht neben einer
   gleichen Plantage), `AIPlayerJH::FindPlantationPosition`.
+
+### Dünger: Kompost (Stand 2026-12-22, T31, F-66)
+
+Eine Zeile in `workshops.lua` (unter dem Composter) stellt alles ein:
+
+```lua
+rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage = 2 }
+```
+
+| Feld | Bedeutung | Standard |
+|------|-----------|----------|
+| `tags` | Tag der Waren, die als Dünger gelten (Pflicht; Compost hat `kind = "Fertilizer"`) | – |
+| `amount` | Waren je Pflanzung, über 0 bis 99, auch mit Komma: 0.5 = eine Ware für 2 Pflanzungen | 1 |
+| `growthSpeed` | Wachstumstempo mit Dünger, 1 bis 10. 1.5 = 1,5-mal so schnell | 1.5 |
+| `storage` | Plätze für Dünger in jeder Plantage, 1 bis 99, mindestens `amount` | 2 |
+
+**Regeln**
+
+- Jedes Gebäude, das ein Kartenobjekt pflanzt (`plant = { object = ... }`: die Farm und alle Plantagen), bekommt einen
+  zusätzlichen Eingang für den Dünger. Im Gebäudefenster steht dahinter „(fertilizer)“.
+- Der Eingang ist **freiwillig**: Das Gebäude bestellt Dünger, sobald ein Lager welchen hat, wartet aber nie darauf.
+- Liegt **beim Pflanzen** genug Dünger im Gebäude, verbraucht der Arbeiter `amount` davon, und genau dieses Gepflanzte
+  wächst schneller. Reicht er nicht, bleibt er liegen, und das Gepflanzte wächst normal. Ernten verbraucht nichts, und der
+  Ertrag bleibt gleich.
+- Beispiel: WheatDeposit hat `growTime = 300` Sekunden. Mit Compost ist der Weizen nach 300 ÷ 1,5 = 200 Sekunden reif.
+  Der Tooltip am Mauszeiger zeigt „WheatDeposit 1/3 (growing, fertilized)“.
+- `inputRatio` der Werkzeuge gilt nicht für den Dünger.
+- Nicht betroffen sind die Getreidefelder, Weinfelder und Bäume des Originalspiels (`plant` ohne `object`).
+- Eine Plantage, die eine der Dünger-Waren schon als normalen Eingang hat, bekommt keinen zweiten Platz dafür.
+- Ohne den Aufruf gibt es keinen Dünger. Zweimal aufgerufen ist er ein Ladefehler, ebenso ein Tag, den keine Ware hat.
+
+**KI:** Der Dünger ist für sie kein Eingang (`EconomyGraph` lässt ihn weg): Sie hält keine Plantage für wartend und baut
+keinen Hersteller nur für Dünger. Compost entsteht weiter dort, wo sie Überschuss verwertet (Composter), und wird jetzt
+verbraucht. Freie Plätze für Dünger zählen in der Gesamtverteilung als offene Anfrage nach Compost.
+
+**Code:** `FertilizerDesc` (`CivContentDesc.*`), `GameDataLoader::SetFertilizer`, `Content::applyFertilizer`,
+`InputSlot::fertilizer`, `nobUsual::ConsumeWares(&fertilized)`, `nofCustomPlanter::WorkFinished`,
+`noDeposit::CreatePlanted(pos, objIdx, growthSpeed)`. Das Tempo steht am gepflanzten Objekt im Spielstand (Version 45,
+ältere laden nicht). Tests: `CivFertilizerSuite`.
 
 ### Klima im Spiel (`civ/Climate.*`)
 

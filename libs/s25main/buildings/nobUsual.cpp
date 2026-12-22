@@ -629,6 +629,9 @@ int nobUsual::CalcInputBonus(const unsigned input, const std::vector<GoodType>& 
     if(tools.empty() || !civ::isEnabled(*world))
         return 0;
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    // inputRatio der Werkzeuge gilt für die Eingänge der Arbeit, nicht für den Dünger
+    if(slot.fertilizer)
+        return 0;
     const civ::Content& content = civ::getActiveContent();
     int bonus = 0;
     for(const GoodType tool : tools)
@@ -679,6 +682,11 @@ bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<Good
 }
 
 bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodType>& tools, const unsigned recipe) const
+{
+    return BLD_WORK_DESC[bldType_].inputs[input].fertilizer || CalcCoversStep(input, tools, recipe);
+}
+
+bool nobUsual::CalcCoversStep(const unsigned input, const std::vector<GoodType>& tools, const unsigned recipe) const
 {
     if(CalcStepNeedsNothing(input, tools, recipe))
         return true;
@@ -799,8 +807,10 @@ bool nobUsual::WaresAvailable() const
     }
 }
 
-std::vector<GoodType> nobUsual::ConsumeWares()
+std::vector<GoodType> nobUsual::ConsumeWares(bool* fertilized)
 {
+    if(fertilized)
+        *fertilized = false;
     const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
     std::vector<GoodType> consumed;
     if(inputs_.empty())
@@ -859,6 +869,17 @@ std::vector<GoodType> nobUsual::ConsumeWares()
         // Ein Eingang, den die Gruppe nicht nutzt, bleibt, wie er ist
         if(!workDesc.inputs[i].IsUsedBy(recipe))
             continue;
+        if(workDesc.inputs[i].fertilizer)
+        {
+            // Dünger nur, wenn er für die ganze Pflanzung reicht. Sonst bleibt er liegen
+            if(!CalcCoversStep(i, stepTools_, recipe))
+            {
+                refill(i);
+                continue;
+            }
+            if(fertilized)
+                *fertilized = true;
+        }
         if(!CalcStepNeedsNothing(i, stepTools_, recipe))
         {
             // Waren nehmen (jeweils die, von der am meisten da ist), bis sie mit dem Vorausbezahlten einen Schritt

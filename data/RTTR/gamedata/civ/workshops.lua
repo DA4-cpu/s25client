@@ -1885,9 +1885,22 @@ rttr:AddWorkshop{
     look = "Forester",
     worker = { title = "Composter", look = "Forester" },
     inputs = { { tags = "compostable", surplusOnly = true } }, -- nimmt nur Waren, die gerade Überschuss sind (surplusOnly)
-    outputs = { "Compost" }, -- Funktion für die Ware Kompost einbauen. Bei Benutzung Bonus auf die Wachstumsgeschwindigkeit der gesäten Felder der jeweiligen Farm. 
+    outputs = { "Compost" }, -- Dünger der Plantagen (rttr:SetFertilizer unter dem Composter)
     outputRatio = 0.1,
     --tools = { baseSpeed = 0, tools = { "Scythe" } },
     workTime = 100,
     waitTime = 200,
 }
+
+-- rttr:SetFertilizer{ tags = ..., amount = ..., growthSpeed = ..., storage = ... }
+--   Dünger: Jedes Gebäude, das ein Kartenobjekt pflanzt (plant = { object = ... }, z. B. Farm und CabbageFarm), bekommt
+--   einen freiwilligen Eingang dafür. Liegt beim Pflanzen genug Dünger im Gebäude, verbraucht der Arbeiter ihn, und
+--   genau dieses Gepflanzte wächst schneller. Ohne Dünger pflanzt er wie sonst, das Gebäude wartet nie darauf.
+--   tags        = Tag der Ware (oder mehrere, die Ware braucht dann alle), wie bei inputs.
+--   amount      = Waren je Pflanzung (Standard 1). 0.5: eine Ware für 2 Pflanzungen, 2: zwei Waren je Pflanzung.
+--   growthSpeed = Wachstumstempo mit Dünger (1 bis 10). 1.5: wächst 1,5-mal so schnell, ein Objekt mit growTime = 300
+--                 Sekunden (mapobjects.lua, z. B. WheatDeposit) ist dann nach 200 Sekunden ausgewachsen.
+--   storage     = so viele Waren Dünger lagert jedes dieser Gebäude (Standard 2).
+--   Gilt nicht für die Getreidefelder, Weinfelder und Bäume des Originalspiels (plant ohne object).
+--   Ohne diesen Aufruf gibt es keinen Dünger.
+rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage = 2 }

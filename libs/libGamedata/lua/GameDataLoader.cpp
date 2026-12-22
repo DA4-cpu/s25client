@@ -57,6 +57,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
+        .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("AddWare", &GameDataLoader::AddWare)
         .addFunction("SetWare", &GameDataLoader::SetWare)
         .addFunction("AddWorkshop", &GameDataLoader::AddWorkshop)
@@ -393,6 +394,13 @@ void GameDataLoader::SetWarehouseCapacity(const kaguya::LuaTable& /*data*/)
     throw GameDataError("rttr:SetWarehouseCapacity does not exist anymore: warehouse capacities are set in "
                         "rttr:SetBuilding{ name = \"...\", warehouse = { capacity = 400 } } "
                         "(workshops.lua)");
+}
+
+void GameDataLoader::SetFertilizer(const kaguya::LuaTable& data)
+{
+    if(worldDesc_.fertilizer)
+        throw GameDataError("Fertilizer (rttr:SetFertilizer) is defined twice");
+    worldDesc_.fertilizer = FertilizerDesc(data);
 }
 
 void GameDataLoader::SetFlagWorkLimit(const unsigned numWares)

@@ -618,6 +618,7 @@ Content::Content(const WorldDescription& desc) : Content()
     }
 
     applyBuiltinBuildings(desc);
+    applyFertilizer(desc);
     initMilitary();
 
     // Construction costs of built-in buildings: boards and stones unless set in lua. The tags "Boards" and "Stones"
@@ -1261,6 +1262,38 @@ void Content::resolveProducts(Products& result, const std::vector<TagQuery>& out
         result.product = outputMatches.front();
     } else if(!outputMatches.empty())
         result.product = outputMatches.front();
+}
+
+void Content::applyFertilizer(const WorldDescription& desc)
+{
+    if(!desc.fertilizer)
+        return;
+    const std::string context = "Fertilizer (rttr:SetFertilizer)";
+    InputDesc input;
+    input.tags = desc.fertilizer->tags;
+    input.amount = desc.fertilizer->amount;
+    InputSlot slot = resolveInputs({input}, desc.fertilizer->storage, context).front();
+    slot.fertilizer = true;
+    fertilizedGrowthSpeed_ = desc.fertilizer->growthSpeed;
+    // Eine Plantage, die eine dieser Waren schon als Eingang nimmt, braucht sie zum Pflanzen: Dort ist sie kein Dünger
+    const auto addTo = [&](BldWorkDescription& workDesc) {
+        const bool isInput = helpers::contains_if(workDesc.inputs, [&](const InputSlot& other) {
+            return helpers::contains_if(slot.wares,
+                                        [&](const GoodType good) { return helpers::contains(other.wares, good); });
+        });
+        if(!isInput)
+            workDesc.inputs.push_back(slot);
+    };
+    for(CustomBuilding& building : buildings_)
+    {
+        if(building.IsPlanter())
+            addTo(building.workDesc);
+    }
+    for(BuiltinBuilding& building : builtin_)
+    {
+        if(building.hasLuaWork && building.luaWork.IsPlanter())
+            addTo(building.workDesc);
+    }
 }
 
 void Content::initBuiltinBuildings()

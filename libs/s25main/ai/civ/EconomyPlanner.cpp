@@ -339,6 +339,17 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const GoodType medium : content.GetKnowledgeMedia())
         hasUse_[medium] = true;
+    // Dünger der Plantagen (rttr:SetFertilizer)
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
+        {
+            if(!slot.fertilizer)
+                continue;
+            for(const GoodType good : slot.wares)
+                hasUse_[good] = true;
+        }
+    }
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         for(const CostEntry& entry : BUILDING_COSTS[bld])

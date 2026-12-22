@@ -226,6 +226,25 @@ struct RecipeDesc
     std::vector<OutputDesc> outputs;
 };
 
+/// Dünger der Plantagen (rttr:SetFertilizer, Nutzer 2026-12-22): Jedes Pflanzen verbraucht ihn, wenn er im Gebäude
+/// liegt, das Gepflanzte wächst dann schneller. Ohne Dünger pflanzt die Plantage wie sonst
+struct FertilizerDesc
+{
+    /// Tag-Abfrage der Waren
+    TagQuery tags;
+    /// Waren je Pflanzung in Hundertsteln (amount = 0.5: 50, eine Ware für 2 Pflanzungen)
+    unsigned amount = 100;
+    /// Wachstumstempo des Gepflanzten in Prozent (growthSpeed = 1.5: 150)
+    unsigned growthSpeed = 150;
+    /// Plätze für Dünger je Plantage
+    unsigned storage = 2;
+
+    FertilizerDesc() = default;
+    explicit FertilizerDesc(const kaguya::LuaTable& luaData);
+};
+/// Höchstes Wachstumstempo mit Dünger in Prozent
+constexpr unsigned MAX_GROWTH_SPEED = 1000;
+
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })
 struct MilitaryDesc
 {

@@ -71,6 +71,9 @@ struct InputSlot
     /// Nur Überschuss (surplusOnly in Lua): bestellt und nimmt nur Waren, die die Gesamtverteilung gerade nicht will,
     /// und nie ein Produkt des Gebäudes selbst (nobUsual::AcceptsWare)
     bool surplusOnly = false;
+    /// Dünger einer Plantage (rttr:SetFertilizer): Der Eingang ist freiwillig. Die Plantage pflanzt auch ohne; liegt
+    /// beim Pflanzen genug darin, wird er verbraucht, und das Gepflanzte wächst schneller
+    bool fertilizer = false;
     /// Gruppen des Gebäudes (recipes in Lua, Nutzer 2026-12-22): je Gruppe die Menge je Ware in Hundertsteln (gleiche
     /// Reihenfolge wie wares), leer: Die Gruppe nimmt nichts aus diesem Eingang. Ohne Gruppen leer. Gruppen mit
     /// denselben Waren teilen sich einen Eingang (z. B. Grain); amount ist dann die höchste Menge aller Gruppen

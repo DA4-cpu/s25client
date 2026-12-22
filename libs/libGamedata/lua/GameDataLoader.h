@@ -35,6 +35,7 @@ private:
     void SetAIStartStockNoSurplus(const kaguya::LuaTable& data);
     void SetAIStorageFull(unsigned percent);
     void SetFlagWorkLimit(unsigned numWares);
+    void SetFertilizer(const kaguya::LuaTable& data);
     void AddWare(const kaguya::LuaTable& data);
     void SetWare(const kaguya::LuaTable& data);
     void AddWorkshop(const kaguya::LuaTable& data);

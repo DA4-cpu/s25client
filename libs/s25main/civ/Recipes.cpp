@@ -85,7 +85,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
     for(unsigned i = 0; i < slots.size(); ++i)
     {
         const InputSlot& slot = slots[i];
-        if(!slot.IsUsedBy(recipe) || slot.surplusOnly)
+        if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer)
             continue;
         // Die billigste Ware des Eingangs, die der Spieler bekommen kann (nach ihrer Menge je Schritt)
         std::optional<Worth> cheapest, cheapestOfAll;
