@@ -524,7 +524,8 @@ void BuildingPlanner::UpdateCustomBuildingsWanted(const AIPlayerJH& aijh)
     // Simple generic rules for workshops defined in lua (the AI knows nothing about their purpose):
     // - Workshop with inputs: 1 as soon as an input ware is in stock, 1 more per 8 input wares in stock
     // - Workshop without inputs: 1
-    // - Library: 1 more if more knowledge media wait in warehouses than the existing libraries can still take
+    // - Library: 1 more if more knowledge media wait in warehouses than the existing libraries can still take. Media which
+    //   count there as much as in the library do not wait (Wissenspunktefaktor, e.g. the Quipu)
     // - Workshop making tools (outputChoice = "tools", like the metalworks): 1 as soon as all inputs are in stock,
     //   1 more per 20 wares of the scarcest input, at most 3. Its tools are set with the tool regulator
     //   (AdjustSettings)
@@ -562,8 +563,14 @@ void BuildingPlanner::UpdateCustomBuildingsWanted(const AIPlayerJH& aijh)
         if(building.IsLibrary())
         {
             unsigned numWaiting = 0;
-            for(const GoodType medium : content.GetKnowledgeMedia())
-                numWaiting += aijh.AmountInStorage(medium);
+            for(const nobBaseWarehouse* wh : aijh.player.GetBuildingRegister().GetStorehouses())
+            {
+                for(const GoodType medium : content.GetKnowledgeMedia())
+                {
+                    if(content.GetMediaFactor(medium, wh->GetBuildingType()) < content.GetMediaFactor(medium, bld))
+                        numWaiting += wh->GetInventory().goods[medium];
+                }
+            }
             unsigned freeSpace = 0;
             for(const nobUsual* library : aijh.player.GetBuildingRegister().GetBuildings(bld))
             {

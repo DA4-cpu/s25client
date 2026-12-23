@@ -2024,6 +2024,10 @@ namespace {
     constexpr unsigned KNOWLEDGE_INPUT_STOCK = 20;
     /// Gebäude nur für Wissen (F-129): Was von einem Eingang frei im Lager liegt, muss so viele Minuten reichen
     constexpr double KNOWLEDGE_STOCK_MINUTES = 60.;
+    /// Wissensmedien (F-156, Nutzer 2026-12-23): Die KI rechnet bei einem Gebäude so viele Minuten voraus
+    constexpr double MEDIA_MINUTES = 30.;
+    /// So viele Punkte müssen seine Wissensmedien in dieser Zeit mindestens bringen, damit es nur dafür in Frage kommt
+    constexpr double MIN_MEDIA_POINTS = 1.;
     /// Ein Gebäude nur für Wissen und seine neuen Zulieferer sind zusammen höchstens so viele Gebäude, die Zulieferer
     /// haben höchstens so viele Stufen
     constexpr unsigned MAX_KNOWLEDGE_BUNDLE = 4;
@@ -2710,7 +2714,7 @@ const helpers::EnumArray<double, GoodType>& EconomyPlanner::GetFullProduction()
     return result;
 }
 
-double EconomyPlanner::GetFreeRate(const std::vector<GoodType>& waresIn)
+double EconomyPlanner::GetFreeRate(const std::vector<GoodType>& waresIn, const double stockMinutes)
 {
     const std::vector<GoodType> wares = sorted(waresIn);
     const helpers::EnumArray<double, GoodType>& production = GetFullProduction();
@@ -2725,7 +2729,7 @@ double EconomyPlanner::GetFreeRate(const std::vector<GoodType>& waresIn)
         for(const GoodType good : wares)
             stock += std::max(0., GetWareStatus(good).free);
     }
-    result += std::max(0., stock) / KNOWLEDGE_STOCK_MINUTES;
+    result += std::max(0., stock) / (stockMinutes > 0 ? stockMinutes : KNOWLEDGE_STOCK_MINUTES);
     // Der volle Verbrauch aller Abnehmer: fertige Gebäude, Baustellen und Aufträge (ohne die Aufträge nur für Wissen,
     // über die gerade entschieden wird)
     for(const Recipe& recipe : civAI_.GetGraph().GetPlanRecipes())
@@ -2825,6 +2829,169 @@ bool EconomyPlanner::TakesLackingMaterial(const Recipe& recipe)
     });
 }
 
+bool EconomyPlanner::MakesMedia(const PlanType& type) const
+{
+    const std::vector<GoodType>& media = civ::getActiveContent().GetKnowledgeMedia();
+    return !media.empty() && AnyRecipeOf(type, [&](const Recipe& recipe) {
+        return helpers::contains_if(recipe.outputs, [&](const GoodType good) {
+            return helpers::contains(media, good) && ProducesWare(recipe, good);
+        });
+    });
+}
+
+double EconomyPlanner::GetMissingShare(const civ::KnowledgeType type,
+                                       const std::vector<civ::KnowledgeType>& types) const
+{
+    double all = 0;
+    for(const civ::KnowledgeType other : types)
+        all += std::max(0, missingKnowledge_[other]);
+    return all > 0 && helpers::contains(types, type) ? std::max(0, missingKnowledge_[type]) / all : 0.;
+}
+
+double EconomyPlanner::GetMediaPoints(const PlanType& type, const civ::KnowledgeType knowledge, const unsigned numOwn,
+                                      const std::optional<unsigned> suppliedRecipe)
+{
+    const EconomyGraph& graph = civAI_.GetGraph();
+    const civ::Content& content = civ::getActiveContent();
+    const civ::WareDistribution& distribution = player_.GetWareDistribution();
+    struct Group
+    {
+        /// Anteil der Arbeitszeit, für den die Eingänge reichen
+        double inputShare;
+        /// Bei voller Arbeitszeit in MEDIA_MINUTES Minuten: Stück je Medium der Art und Punkte zusammen
+        std::vector<std::pair<GoodType, double>> pieces;
+        double points;
+    };
+    std::vector<Group> groups;
+    unsigned numOther = 0;
+    for(const unsigned idx : GetRecipesOf(type))
+    {
+        const Recipe& recipe = graph.GetRecipes()[idx];
+        // So viel der Arbeitszeit reichen die Eingänge, die sonst niemand braucht
+        double inputShare = 1;
+        if(suppliedRecipe != idx)
+        {
+            for(const RecipeInput& input : recipe.inputs)
+            {
+                const double needed =
+                  GetFullSteps(recipe)
+                  * (input.wares.size() == 1u ? input.AmountOf(input.wares.front()) : input.AverageAmount()) / 100.;
+                if(needed <= 0 || std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+                       return ProducesWare(recipe, good);
+                   }))
+                    continue;
+                const double all = GetFreeRate(input.wares, MEDIA_MINUTES) + numOwn * needed;
+                inputShare = std::min(inputShare, std::max(0., all) / (std::max(1u, numOwn) * needed));
+            }
+            if(inputShare <= 0 || TakesLackingMaterial(recipe))
+                continue;
+        }
+        std::vector<GoodType> media;
+        std::vector<civ::KnowledgeType> types;
+        bool makesOther = false;
+        for(const GoodType good : recipe.outputs)
+        {
+            if(!ProducesWare(recipe, good) || distribution.IsUnwanted(good))
+                continue;
+            if(!helpers::contains(content.GetKnowledgeMedia(), good))
+            {
+                makesOther = true;
+                continue;
+            }
+            const civ::KnowledgePoints points = content.GetKnowledgeOf(good);
+            for(const auto kind : helpers::enumRange<civ::KnowledgeType>())
+            {
+                if(points[kind] > 0 && !helpers::contains(types, kind))
+                    types.push_back(kind);
+            }
+            if(points[knowledge] > 0)
+                media.push_back(good);
+        }
+        if(types.empty())
+        {
+            numOther += makesOther ? 1u : 0u;
+            continue;
+        }
+        Group group{inputShare, {}, 0.};
+        const double share = GetMissingShare(knowledge, types);
+        for(const GoodType medium : media)
+        {
+            const double pieces =
+              GetFullSteps(recipe) * GetPiecesPerStep(recipe, medium) * MEDIA_MINUTES * share / media.size();
+            group.pieces.emplace_back(medium, pieces);
+            group.points += pieces * content.GetKnowledgeOf(medium)[knowledge];
+        }
+        groups.push_back(std::move(group));
+    }
+    if(groups.empty())
+        return 0;
+    double time = static_cast<double>(groups.size()) / (groups.size() + numOther);
+    std::stable_sort(groups.begin(), groups.end(),
+                     [](const Group& lhs, const Group& rhs) { return lhs.points > rhs.points; });
+    double result = 0;
+    for(const Group& group : groups)
+    {
+        const double part = std::min(time, group.inputShare);
+        time -= part;
+        for(const auto& [medium, pieces] : group.pieces)
+        {
+            constexpr int64_t unit = 1000;
+            result += static_cast<double>(
+                        civ::getTenthsOfNewMedia(player_, medium, knowledge, std::llround(pieces * part * unit), unit))
+                      / (unit * civ::KNOWLEDGE_SCALE);
+        }
+    }
+    return result;
+}
+
+int EconomyPlanner::GetComingMedia(const civ::KnowledgeType type)
+{
+    const civ::Content& content = civ::getActiveContent();
+    if(content.GetKnowledgeMedia().empty())
+        return 0;
+    // Gemessen: alle Medien der Bilanzlänge, gleich welcher Art. Welche Art sie in Zukunft haben, bestimmt der Regler
+    // „Wissen“, und den stellt die KI nach den fehlenden Punkten
+    const EconomyStatistics& statistics = player_.GetEconomyStatistics();
+    std::vector<civ::KnowledgeType> types;
+    double points = 0;
+    constexpr int64_t unit = 1000;
+    for(const GoodType medium : content.GetKnowledgeMedia())
+    {
+        const double pieces =
+          statistics.GetProduced(medium, BALANCE_MINUTES, currentGF_) * MEDIA_MINUTES / BALANCE_MINUTES;
+        for(const auto kind : helpers::enumRange<civ::KnowledgeType>())
+        {
+            if(content.GetKnowledgeOf(medium)[kind] <= 0)
+                continue;
+            if(!helpers::contains(types, kind))
+                types.push_back(kind);
+            points +=
+              static_cast<double>(civ::getTenthsOfNewMedia(player_, medium, kind, std::llround(pieces * unit), unit))
+              / unit;
+        }
+    }
+    double result = points * GetMissingShare(type, types);
+    // Baustellen, und Gebäude für den Teil der Bilanzlänge, in dem sie noch nicht standen
+    const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
+    for(const Recipe& recipe : civAI_.GetGraph().GetPlanRecipes())
+    {
+        const PlanType planType = TypeOf(recipe);
+        if(!MakesMedia(planType))
+            continue;
+        double numNew = CountComing(planType);
+        for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
+        {
+            const unsigned age = currentGF_ > building->GetFinishedGF() ? currentGF_ - building->GetFinishedGF() : 0u;
+            if(age < windowGFs
+               && (planType.group < 0 || GetGroupAt(recipe.building, building->GetPos()) == planType.group))
+                numNew += 1. - static_cast<double>(age) / windowGFs;
+        }
+        if(numNew > 0)
+            result += numNew * GetMediaPoints(planType, type, GetPlanHave(planType)) * civ::KNOWLEDGE_SCALE;
+    }
+    return static_cast<int>(std::lround(result));
+}
+
 bool EconomyPlanner::AddKnowledgeInputs(const Recipe& recipe, const unsigned count, const civ::KnowledgeType type,
                                         KnowledgeOption& option, const unsigned depth)
 {
@@ -2916,8 +3083,14 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
     {
         const BuildingType bld = recipe.building;
         const PlanType planType = TypeOf(recipe);
-        const int points = techTree.GetBuildingKnowledge(bld)[type];
-        if(points <= 0 || recipe.outputs.empty() || !recipe.surplusInputs.empty() || !CanAddBuilding(recipe))
+        if(recipe.outputs.empty() || !recipe.surplusInputs.empty() || !CanAddBuilding(recipe))
+            continue;
+        // Punkte beim Bau und die der Wissensmedien der nächsten 30 Minuten (F-156). Militärpunkte beim Bau zählen hier
+        // nicht: Dafür dehnt sich die KI aus
+        const bool makesMedia = MakesMedia(planType);
+        const double built = std::max(0, techTree.GetBuildingKnowledge(bld)[type]);
+        const double media = makesMedia ? GetMediaPoints(planType, type) : 0.;
+        if(!makesMedia && (built <= 0 || type == civ::KnowledgeType::Military))
             continue;
         const PlanLine* line = FindPlanLine(planType);
         if(line && !line->canAdd)
@@ -2928,7 +3101,8 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
         option.building = bld;
         option.group = planType.group;
         option.cost = GetFixedCost(planType);
-        option.points = points;
+        option.points = option.ownPoints = built + media;
+        option.mediaPoints = media;
         option.onlyKnowledge = surplus || GetNumBuildings(planType) > 0 || !helpers::contains(chain, bld);
         if(option.onlyKnowledge)
         {
@@ -2938,14 +3112,31 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
             // Wartet schon ein Gebäude des Typs auf Eingänge, stünde ein weiteres auch still (CheckInputs)
             if(!recipe.inputs.empty() && CountWaitingForInput(planType) > 0)
                 continue;
-            // Bei mehreren Gruppen reicht eine: die mit den geringsten Kosten
+            // Bei mehreren Gruppen reicht eine: die mit den geringsten Kosten je Punkt
             std::optional<KnowledgeOption> bestGroup;
+            const auto consider = [&bestGroup](KnowledgeOption group) {
+                if(group.ownPoints > 0 && (!bestGroup || group.cost / group.points < bestGroup->cost / bestGroup->points))
+                    bestGroup = std::move(group);
+            };
             for(const unsigned idx : GetRecipesOf(planType))
             {
                 KnowledgeOption group = option;
-                if(AddKnowledgeInputs(graph.GetRecipes()[idx], 1, type, group, 0)
-                   && (!bestGroup || group.cost < bestGroup->cost))
-                    bestGroup = std::move(group);
+                // Mit den Zulieferern reichen die Eingänge dieser Gruppe für vollen Betrieb
+                if(makesMedia)
+                {
+                    group.mediaPoints = GetMediaPoints(planType, type, 0, idx);
+                    group.points = group.ownPoints = built + group.mediaPoints;
+                }
+                if(AddKnowledgeInputs(graph.GetRecipes()[idx], 1, type, group, 0))
+                    consider(std::move(group));
+            }
+            // Wissensmedien auch ohne vollen Betrieb und ohne neue Zulieferer: so viele Punkte, wie die Eingänge
+            // reichen
+            if(media >= MIN_MEDIA_POINTS)
+            {
+                KnowledgeOption group = option;
+                group.maxCount = 1;
+                consider(std::move(group));
             }
             if(!bestGroup)
                 continue;
@@ -2966,7 +3157,7 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
             Order probe;
             probe.building = bld;
             probe.group = planType.group;
-            if(!inputsThere || !CheckInputs(probe).empty())
+            if(option.points <= 0 || !inputsThere || !CheckInputs(probe).empty())
                 continue;
         }
         double price = option.cost / option.points;
@@ -4455,6 +4646,13 @@ void EconomyPlanner::PlanGoals()
                 coming[type] += static_cast<int>(planned - have)
                                 * world.GetTechTree().GetBuildingKnowledge(line.building)[type] * civ::KNOWLEDGE_SCALE;
         }
+        // Und die Wissensmedien der nächsten 30 Minuten (F-156)
+        helpers::EnumArray<int, civ::KnowledgeType> comingMedia{};
+        for(const auto type : helpers::enumRange<civ::KnowledgeType>())
+        {
+            comingMedia[type] = missingKnowledge_[type] > 0 ? GetComingMedia(type) : 0;
+            coming[type] += comingMedia[type];
+        }
         for(const auto type : helpers::enumRange<civ::KnowledgeType>())
         {
             if(missingKnowledge_[type] <= 0)
@@ -4462,23 +4660,22 @@ void EconomyPlanner::PlanGoals()
             if(missingKnowledge_[type] <= coming[type])
             {
                 out << ", fehlen " << civ::formatKnowledge(missingKnowledge_[type]) << " " << civ::getShortName(type)
-                    << " (kommen mit den Baustellen und der Zielwirtschaft)";
+                    << " (kommen mit den Baustellen und der Zielwirtschaft, " << civ::formatKnowledge(comingMedia[type])
+                    << " aus Wissensmedien)";
                 continue;
             }
             out << ", fehlen " << civ::formatKnowledge(missingKnowledge_[type]) << " " << civ::getShortName(type);
+            // Militärpunkte: mehr Militärgebäude, dazu ein Gebäude mit Wissensmedien
             if(type == civ::KnowledgeType::Military)
-            {
                 out << " (mehr Militärgebäude)";
-                continue;
-            }
             const std::optional<KnowledgeOption> option = ChooseKnowledgeBuilding(type);
             if(!option)
             {
-                out << " (kein Gebäude dafür, das genug Eingänge und Platz hätte)";
+                if(type != civ::KnowledgeType::Military)
+                    out << " (kein Gebäude dafür, das genug Eingänge und Platz hätte)";
                 continue;
             }
             const BuildingType bld = option->building;
-            const int points = world.GetTechTree().GetBuildingKnowledge(bld)[type];
             unsigned count = 1;
             if(option->onlyKnowledge)
             {
@@ -4486,8 +4683,8 @@ void EconomyPlanner::PlanGoals()
                 unsigned material = GetMaterialForKnowledge(bld);
                 for(const KnowledgeSupplier& supplier : option->suppliers)
                     material = std::min(material, GetMaterialForKnowledge(supplier.type.building));
-                const unsigned missingBuildings = static_cast<unsigned>(std::ceil(
-                  static_cast<double>(missingKnowledge_[type] - coming[type]) / (points * civ::KNOWLEDGE_SCALE)));
+                const unsigned missingBuildings = static_cast<unsigned>(
+                  std::ceil((missingKnowledge_[type] - coming[type]) / (option->ownPoints * civ::KNOWLEDGE_SCALE)));
                 count = option->suppliers.empty() ?
                           std::min({MAX_KNOWLEDGE_BUILDINGS, missingBuildings, material, option->maxCount}) :
                           (material >= option->GetNumBuildings() ? 1u : 0u);
@@ -4502,6 +4699,8 @@ void EconomyPlanner::PlanGoals()
                                     + (option->onlyKnowledge ? " (nur für Wissen)" : "");
             const std::string compare = num(option->cost / option->points) + " Arbeitsminuten je Punkt";
             out << " (+" << count << " " << buildingName(bld);
+            if(option->mediaPoints > 0)
+                out << " mit " << num(option->mediaPoints) << " Punkten aus Wissensmedien in 30 min";
             // Zuerst die Zulieferer (Stufe 1): Sie stehen über dem Gebäude in der Liste
             for(const KnowledgeSupplier& supplier : option->suppliers)
             {

@@ -91,6 +91,9 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Neun Warenketten eingetragen** (F-153, Nutzer: „Generell sind es sinnvolle Warenketten“): Torch, Bellows, ClayCrucible, Tar und BoneGlue, FishingNet und Pfeile, Limestone als Baustein, Cheese, Kupfer- und Bronzewaffen, Wissensmedien (ClayTablet, Quipu, WaxTablet, Parchment). Die Fackel braucht einen brennbaren Stoff (Tag `flammable`: Resin, Pitch, Tar, Bitumen, BirchBark, Beeswax), nicht Seil oder Leim. Pfeile gibt es aus Obsidian, Kupfer, Bronze und Eisen. |
 | 2026-12-23 | **Gleichartige Gebäude zusammengelegt** (T52, F-154, Nutzer: „Ja passt. Du musst nur zusehen, dass die KI damit auch umgehen kann“): OreCollector, DiggingPit, Mine, GrainFarm, VegetableFarm und FiberFarm ersetzen 27 Gebäude. Der Arbeiter wählt vor jedem Gang, was am meisten gebraucht wird. Die KI plant je Gebäude und Vorkommen. |
 | 2026-12-23 | **KI gibt der laufenden Forschung immer Wissenspunkte und Waren.** Vorher nur, wenn ein Ziel die Technologie brauchte; etwa jede fünfte KI blieb deshalb stundenlang bei 7 bis 13 Technologien stehen. |
+| 2026-12-23 | **Wissenspunktefaktor je Gebäude** (T6, F-52, Nutzer: „Am besten sollte man irgendwo angeben können wie hoch der Wissenspunktefaktor in welchem Gebäude ist“): `mediaFactor` an Lagern, Bibliotheken und einzelnen Medien. Ein Medium geht in den Gebäudetyp mit dem höchsten Faktor. Das Knotenschnurbündel (Quipu) liegt nur in Lagern und zählt dort voll. |
+| 2026-12-23 | **Wissensmedien haben einen Wert** (F-156, F-157, Nutzer: „Ja“): In der Gesamtverteilung sind sie so knapp wie die Wissenspunkte, die der laufenden Forschung fehlen. Die KI rechnet bei der Wahl eines Gebäudes die Punkte seiner Medien der nächsten 30 Minuten mit. |
+| 2026-12-23 | **Bessere Werkzeuge ersetzen schlechtere** (F-158, Nutzer: „Ja“): Ein Werkzeug ist Überschuss, wenn von allen mindestens gleich guten derselben Art zusammen genug da sind. Vorher entstanden bis zu 16 Stück je Material. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -222,7 +225,8 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
   Gesamt-WP nur übersteigen, wenn danach Gebäude verloren gingen.
 - Intern wird in Zehntel-WP gerechnet (für die 0,5-fache Wertung der Medien in Lagern), angezeigt mit einer
   Nachkommastelle.
-- Medien (Phase 2): zählen in Lagerhaus, Hauptquartier und Hafen 0,5-fach, in einer Bibliothek 1-fach.
+- Medien (Phase 2): zählen in Lagerhaus, Hauptquartier und Hafen 0,5-fach, in einer Bibliothek 1-fach. Einstellbar je
+  Gebäude und je Medium, siehe „Wissenspunktefaktor“.
 
 ### Datenformat
 
@@ -447,8 +451,9 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   LWP/IWP/MWP. Eigener Spielbefehl `gc::SetKnowledgeDistribution`, gespeichert in `civ::PlayerResearch`
   (Spielstand-Version 19). Das normale Verteilungssystem bleibt unverändert.
 - Startwerte: `rttr:SetKnowledgeDistribution{ LWP = 5, IWP = 5, MWP = 5 }` in `distribution.lua` (ohne Angabe 5/5/5).
-- Bibliothek: Werkstatt mit `library = { capacity = 20 }` (ohne inputs/output/workTime). Sie ist Abnehmer aller
-  Wissensmedien, bestellt sie alle 10 Sekunden aus den Lagern (eins pro Durchlauf), solange Platz ist. „Produktion
+- Bibliothek: Werkstatt mit `library = { capacity = 20 }` (ohne inputs/output/workTime). Sie ist Abnehmer der
+  Wissensmedien, die in ihr mehr zählen als im Lager (siehe „Wissenspunktefaktor“), bestellt sie alle 10 Sekunden aus
+  den Lagern (eins pro Durchlauf), solange Platz ist. „Produktion
   stoppen“ stoppt die Annahme. Das Gebäudefenster zeigt den Bestand. Wird sie zerstört, sind die Medien verloren.
 - KI: Lua-Werkstätten mit Eingängen baut sie, sobald Eingangswaren im Lager liegen (1 + 1 je 10 Waren, höchstens 3),
   Werkstätten ohne Eingang einmal, Bibliotheken, wenn mehr Medien in Lagern warten als die vorhandenen noch aufnehmen
@@ -458,6 +463,40 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   nicht benötigte 0. Forscht sie nichts oder fehlen keine WP: Startwerte aus `distribution.lua`. Einstellbar oben in
   `libs/s25main/ai/aijh/AIPlayerJH.cpp` (`KNOWLEDGE_DISTRIBUTION_INTERVAL_GF`, `KNOWLEDGE_WEIGHT_NOT_NEEDED`,
   `KNOWLEDGE_WEIGHT_MOST_NEEDED`), Logik in `AIPlayerJH::AdjustKnowledgeDistribution`.
+
+#### Wissenspunktefaktor (`mediaFactor`, T6, F-52, Nutzer 2026-12-23)
+
+Ein eingelagertes Wissensmedium bringt seine Wissenspunkte (`knowledge` in `wares.lua`) mal dem Faktor des Gebäudes, in dem
+es liegt.
+```lua
+-- workshops.lua: Faktor des Gebäudes
+warehouse = { capacity = 400, mediaFactor = 0.5 }   -- Headquarters, Storehouse, HarborBuilding und eigene Lager; Standard 0.5
+library = { capacity = 20, mediaFactor = 1 }        -- Library; Standard 1
+-- wares.lua: Ausnahme für ein einzelnes Medium, gilt vor dem Faktor des Gebäudes
+rttr:AddWare{ name = "QuipuLWP", ..., knowledge = { LWP = 2 },
+              mediaFactor = { Headquarters = 1, Storehouse = 1, HarborBuilding = 1, Library = 0 } }
+```
+Erlaubt sind 0 bis 10 mit höchstens einer Nachkommastelle. `mediaFactor` an einer Ware ohne `knowledge` oder für ein Gebäude,
+das weder Lager noch Bibliothek ist, ist ein Ladefehler.
+
+**Regeln:**
+1. **Neue Medien** gehen in den Gebäudetyp mit dem höchsten Faktor, der noch Platz hat, bei gleichem Faktor in das nächste
+   Gebäude (`GamePlayer::FindClientForMedium`). Unter Lagern mit gleichem Faktor kommt eins, in dem der Spieler die Ware
+   sammelt, zuerst.
+2. **Eine Bibliothek holt** ein Medium nur aus einem Lager, in dem es weniger zählt als in ihr
+   (`GamePlayer::OrderMedium`). Bei Faktor 0 nimmt sie es nie (`nobUsual::TakesMedium`).
+3. Zwischen Lagern wird nicht umgelagert.
+4. Forschungsfenster, Forschung und KI rechnen mit denselben Faktoren (`Content::GetMediaFactor`). Die KI baut Bibliotheken
+   nur für Medien, die dort mehr zählen.
+
+| Medium | Punkte | im Lager | in der Bibliothek | liegt am Ende |
+|---|---|---|---|---|
+| Carved Bone | 1 | 0,5 | 1 | Bibliothek |
+| Clay Tablet, Wax Tablet | 2 | 1 | 2 | Bibliothek |
+| Papyrus Scroll, Parchment | 3 | 1,5 | 3 | Bibliothek |
+| Quipu | 2 | 2 | nicht erlaubt | Lager |
+
+Tests: `MediaFactorFromLua`, `LibraryFetchesOnlyWhatCountsMoreThere`, `NewMediaGoWhereTheyCountMost`.
 
 ### Datenformat
 
@@ -2634,6 +2673,16 @@ Abschreibungszeit (F-115).
      liegt, kommt kein Gebäude nur für Wissen, das davon verbraucht. Ausnahme (von Claude): Es macht mehr Baumaterial daraus,
      als es verbraucht (Sägewerk).
   Das erste Gebäude jedes Typs, das die Kette der gewünschten Forschung braucht (Stufe 2), ist davon nicht betroffen.
+- **Wissensmedien zählen mit** (F-156, Nutzer 2026-12-23, `GetMediaPoints`): Zu den Punkten beim Bau kommen die Punkte, die
+  das Gebäude in den nächsten 30 Minuten (`MEDIA_MINUTES`) mit Wissensmedien macht: Medien je Minute × Punkte × Faktor des
+  Lagerorts × 30. Beispiel BoneCarver: 1,2 × 1 × 0,5 × 30 = 18, die Fishery bringt 2 beim Bau.
+  - Nur so viel, wie die freien Eingänge reichen: Halb so viele Bones bringen 9 Punkte. Solche Gebäude dürfen auch ohne volle
+    Eingänge kommen, die KI vergleicht die Kosten je Punkt mit und ohne neue Zulieferer.
+  - Fehlen mehrere Arten, teilen sie sich die Punkte nach dem, was fehlt (danach stellt die KI den Regler „Wissen“).
+  - Macht das Gebäude auch andere gebrauchte Waren (Pottery, CordageShop), teilt es seine Zeit gleichmäßig auf.
+  - Was vorhandene Gebäude und Baustellen in den nächsten 30 Minuten an Medien machen, fehlt nicht mehr (`GetComingMedia`).
+  - **Militärpunkte** kommen damit auch aus Medien, nicht nur aus neuen Militärgebäuden.
+  Tests: `MediaCountForTheKnowledgeBuilding`, `MediaOnlyAsFarAsTheInputsGo`, `NoMediaWithoutInputs`, `MediaForMilitaryKnowledge`.
 - **Kein Baumaterial für Wissen, das die Ausdehnung braucht** (`GetMaterialForKnowledge`): Solange die eigene Herstellung
   weniger liefert, als die Ausdehnung verbraucht, lebt die KI vom Vorrat. Dann bleibt vor jedem Gebäude nur für Wissen im
   Lager: was Baustellen und andere Aufträge brauchen, die Ausdehnung der nächsten 10 Minuten (Barracks: 20 Baumaterial) und
@@ -3778,8 +3827,15 @@ können? Das passt nicht zum Spiel.“
    von allen Waren zusammen, die er nimmt, mehr als dessen Schwelle hat. Beispiel: 400 PineLog und 0 CherryLog liegen im
    Lager. Baustellen, Sawmill und Charburner nehmen jedes Holz und haben genug. CherryLog fehlt niemandem und ist
    Überschuss. Vorher galt CherryLog als gebraucht, weil weniger als 16 davon dalagen, und die Holzfäller hörten nie auf.
-   Eine Ware ohne Abnehmer zählt allein. Werkzeuge zählen weiter allein (und mit ihren Gruppen), denn eine Eisenaxt ist
-   besser als eine Kupferaxt. Test: `InterchangeableWaresAreSurplusTogether`.
+   Eine Ware ohne Abnehmer zählt allein. Für Werkzeuge gilt der nächste Absatz. Test:
+   `InterchangeableWaresAreSurplusTogether`.
+   **Werkzeuge** (F-158, Nutzer, 2026-12-23): Ein Werkzeug zählt zusammen mit allen, die es ersetzen
+   (`DistributionData::replacingTools`): mindestens so gut (Tempo und Ausbeute zusammen, bei Gleichstand die Haltbarkeit),
+   und jeder Werkzeugplatz und Abnehmer, der das eine nimmt, nimmt auch das andere. Liegen davon zusammen mehr als 16 da
+   (und mehr als der Verbrauch von 10 Minuten), ist es Überschuss. Beispiel: 17 IronAxe, 0 CopperAxe: Keine CopperAxe,
+   BronzeAxe oder ObsidianAxe mehr. Umgekehrt ersetzen 17 CopperAxe keine IronAxe. IronHammer, IronShovel und Bow braucht
+   der Spieler genau so für Bauarbeiter, Planierer, Geologen und Späher, sie zählen allein. Tests:
+   `BetterToolsMakeWorseOnesSurplus`, `WorseToolsStopWithEnoughBetterOnes`.
    **Wissensmedien** (F-152, Nutzer, 2026-12-23): Ein Medium ist Überschuss, wenn für jede Art von Wissenspunkten, die es
    bringt, die freien Punkte des Spielers mindestens so hoch sind wie die Kosten aller Technologien zusammen, die er
    noch erforschen kann (`getOpenKnowledge`; ohne erforschte, ohne von anderen genommene und ohne solche, die nur über
@@ -3880,12 +3936,31 @@ weiter ihre eigenen Werte 0–1000 (F-121).
 - **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
   (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +
   Herstellung. Gehört die Ware zu einer Gruppe, die ein Abnehmer genau so anfragt, gilt die größere Knappheit.
+- **Wissensmedien** (F-157, Nutzer 2026-12-23): Niemand verbraucht sie, deshalb hatten sie bis dahin immer die Knappheit
+  0,1. Jetzt sind sie so knapp wie die Wissenspunkte ihrer Art (`calcKnowledgeScarcities`): Punkte, die der laufenden
+  Forschung fehlen ÷ Punkte, die in den nächsten 10 Minuten dazukommen (Herstellung der Medien und Medien unterwegs, mit
+  dem Faktor ihres Lagerorts, dazu die Punkte der Baustellen). Beispiel: 12 LWP fehlen, 4 kommen: Knappheit 3. Ohne laufende
+  Forschung oder wenn nichts fehlt: 0,1. Folge: Pottery und CordageShop machen eher Medien, solange Punkte fehlen. Je mehr
+  sie machen, desto weniger ist das nächste wert, dann kommen wieder ihre anderen Waren dran. Welche Art ein
+  Arbeitsschritt macht, bestimmt weiter der Regler „Wissen“; der Wert der Gruppe ist das Mittel der Medien nach diesen
+  Gewichten (`getMediaWeights`). Tests: `MediaAreWorthMoreWhileKnowledgeIsMissing`, `ScarcityOfKnowledgePoints`,
+  `WorthOfAMediumFollowsTheRegulator`.
 - **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe. Auf der Baustelle ist 1 Brett so viel wert wie 1
   Stamm.
-- **Bauplatz** (F-120, klein, mittel, groß, Mine): Mehr Bauplätze gibt es nur durch Ausdehnung. Grundwert = Kosten des
-  billigsten Militärgebäudes mit seinen Soldaten ÷ Bauplätze, die sein Neuland im Mittel bringt (gemessen an den letzten 5
-  Militärgebäuden). Ein größerer Bauplatz ist mindestens so knapp wie ein kleinerer. Gezählt wird jede Minute; 7 freie
-  Knoten sind 1 Bauplatz.
+- **Bauplatz** (F-120, klein, mittel, groß, Mine), `WareValues::UpdatePlacesAndPeople`: Mehr Bauplätze gibt es nur durch
+  Ausdehnung.
+  - **Grundwert** = (Baukosten des billigsten erlaubten Militärgebäudes + volle Besatzung × Wert eines Soldaten) ÷ Bauplätze
+    dieser Größe, die es bringt.
+  - **Bauplätze, die es bringt** = Neuland je Militärgebäude (Knoten, Mittel der letzten 5 Messungen; vorher die halbe Fläche
+    seines Radius) × Anteil der Knoten ohne Besitzer, auf denen diese Größe stehen kann ÷ 7, mindestens 0,1. Wasser und Gebirge
+    zählen bei diesem Anteil mit, denn auch Neuland enthält sie. 7 Knoten sind 1 Bauplatz, so viele belegt ein Gebäude.
+  - **Knappheit** = Bauplätze, die gebraucht werden ÷ freie Bauplätze im eigenen Land, 0,1 bis 10. Gebraucht: alle Baustellen
+    und die Betriebe, die in den letzten 10 Minuten fertig wurden. Ein größeres Gebäude zählt auch bei den kleineren
+    Größen mit, und ein größerer Bauplatz ist mindestens so knapp wie ein kleinerer (außer Mine).
+  - Gezählt wird jede Minute (`countPlaces`).
+  - Beispiel (Kartennummer 1, Spieler 1, Minute 100): Barracks kosten 6 Baumaterial × 0,7 = 4,2, dazu 2 Soldaten × 13,1 = 26,2,
+    zusammen 30,4. Sie bringen 114 Knoten Neuland und damit 1,5 kleine Bauplätze. Grundwert 20,7, Knappheit 0,1 (126 frei), Wert
+    2,1. Mittlere Bauplätze bringen sie nur 0,5: Grundwert 57,3, Wert 5,7.
 - **Arbeiter** (F-120): Kosten eines Lagerhauses ÷ 100, denn ein Lagerhaus stellt bis zu 100 Gehilfen bereit.
 - **Soldat** (F-120): 1 Arbeiter und die Waren der Rekrutierung.
 

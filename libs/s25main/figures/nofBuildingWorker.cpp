@@ -470,26 +470,11 @@ GoodType nofBuildingWorker::ChooseKnowledgeProduct(const std::vector<GoodType>& 
     // Sind alle Gewichte der möglichen Produkte 0, sind alle gleich wahrscheinlich. Produkte, die mit den Werkzeugen
     // des Schritts keine Ware ergeben, sind nicht möglich (außer keines ergibt eine), Medien, deren Punkte für keine
     // Technologie mehr fehlen, auch nicht (F-152, Nutzer 2026-12-23)
-    const civ::WareDistribution& wareDistribution = world->GetPlayer(player).GetWareDistribution();
-    std::vector<bool> possible;
-    for(const GoodType good : media)
-        possible.push_back(workplace->GetStepOutputRatio(good) > 0 && !wareDistribution.IsUnwanted(good));
-    if(std::none_of(possible.begin(), possible.end(), [](const bool value) { return value; }))
-        possible.assign(possible.size(), true);
-    std::vector<unsigned> weights;
-    const civ::PlayerResearch& research = world->GetPlayer(player).GetResearch();
-    const auto distribution = research.GetKnowledgeDistribution(world->GetTechTree());
-    for(unsigned i = 0; i < types.size(); ++i)
-        weights.push_back(possible[i] ? distribution[types[i]] : 0u);
+    const std::vector<unsigned> weights = civ::getMediaWeights(
+      *world, player, media, types, [this](const GoodType good) { return workplace->GetStepOutputRatio(good) > 0; });
     unsigned totalWeight = 0;
     for(const unsigned weight : weights)
         totalWeight += weight;
-    if(totalWeight == 0)
-    {
-        for(unsigned i = 0; i < weights.size(); ++i)
-            weights[i] = possible[i] ? 1u : 0u;
-        totalWeight = static_cast<unsigned>(std::count(possible.begin(), possible.end(), true));
-    }
     unsigned pick = RANDOM_RAND(totalWeight);
     for(unsigned i = 0; i < weights.size(); ++i)
     {

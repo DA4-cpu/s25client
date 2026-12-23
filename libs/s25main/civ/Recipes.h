@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include "civ/Knowledge.h"
 #include "civ/WareValues.h"
 #include "gameTypes/GoodTypes.h"
+#include <functional>
 #include <optional>
+#include <vector>
 
 class GamePlayer;
 class GameWorldBase;
@@ -35,8 +38,17 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsign
 /// „Gesamtverteilung“ einen Wert eingestellt, ersetzt er die Knappheit (0 = 0, 500 = 5, 1000 = die höchste, 10)
 Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 
+/// Wissensmedien, von denen ein Arbeitsschritt eins macht (outputChoice = "knowledge"): Gewicht je Medium nach dem
+/// Regler „Wissen“ des Spielers. Medien, deren Punkte für keine Technologie mehr fehlen (F-152) oder die er nicht
+/// machen kann (canMake), haben 0. Sind alle Gewichte 0, zählen die möglichen gleich
+std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playerId, const std::vector<GoodType>& media,
+                                      const std::vector<KnowledgeType>& types,
+                                      const std::function<bool(GoodType)>& canMake);
+
 /// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht.
-/// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket
+/// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: das Mittel nach ihren
+/// Gewichten (getMediaWeights). Beispiel: Der Regler steht auf 5 LWP, 5 IWP, 0 MWP: die Hälfte des Werts der
+/// LWP-Tafel und die Hälfte des Werts der IWP-Tafel
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
 
 enum class RecipeInputs

@@ -153,6 +153,9 @@ public:
     /// Order any of the wares (e.g. construction material matching tags): From the next warehouse having one of them
     /// the first of the list it has, otherwise a lost ware
     Ware* OrderWare(const std::vector<GoodType>& wares, noBaseBuilding& goal);
+    /// Civilization mode: Eine Bibliothek holt ein Wissensmedium aus dem nächsten Lager, in dem es weniger zählt als in
+    /// ihr (Wissenspunktefaktor, civ::Content::GetMediaFactor), sonst ein liegen gebliebenes. nullptr: Es gibt keins
+    Ware* OrderMedium(GoodType medium, nobUsual& library);
     /// Versucht einen Esel zu bestellen, gibt 0 zurück, falls keinen gefunden
     nofCarrier* OrderDonkey(RoadSegment& road) const;
     /// Versucht für einen Esel eine Straße zu finden, in goal wird die Zielflagge zurückgegeben,
@@ -163,6 +166,10 @@ public:
     /// es auch dorthin keinen Weg gibt, wird 0 zurückgegeben
     noBaseBuilding* FindClientForWare(const Ware& ware);
     nobBaseWarehouse* FindWarehouseForWare(const Ware& ware) const;
+    /// Civilization mode: Wohin ein Wissensmedium geht (Nutzer 2026-12-23): in den Gebäudetyp mit dem höchsten
+    /// Wissenspunktefaktor, der noch Platz hat (Bibliothek oder Lager), bei gleichem Faktor in das nächste Gebäude.
+    /// Beispiel: Ein Quipu zählt in Lagern 1 und in Bibliotheken 0, es geht in das nächste Lager
+    noBaseBuilding* FindClientForMedium(const Ware& ware) const;
 
     /// Sucht einen Abnehmer (sprich Militärgebäude), wenn es keinen findet, wird ein Warenhaus zurückgegeben bzw. 0
     nobBaseMilitary* FindClientForCoin(const Ware& ware) const;
@@ -402,6 +409,8 @@ private:
     /// Ware noch mindestens 1 passende Ware in allen Lagerhäusern zusammen liegt. Baustellen und alle anderen Ziele
     /// bekommen die Ware immer
     bool MayTakeFromWarehouses(GoodType ware, const noBaseBuilding& goal) const;
+    /// Eine Ware ohne Ziel (z. B. weil alle Lager voll waren) an dieses Ziel schicken: die nächste. nullptr: keine da
+    Ware* OrderLostWare(GoodType ware, noBaseBuilding& goal);
 
     /// Access to the world
     GameWorld& world;

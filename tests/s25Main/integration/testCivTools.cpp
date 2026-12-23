@@ -15,8 +15,10 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
+#include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
@@ -452,6 +454,41 @@ BOOST_FIXTURE_TEST_CASE(MaterialPriorities, ToolWorldFixture)
     RTTR_EXEC_TILL(1000, woodcutter2.GetToolSlots()[0].tool != GoodType::Nothing);
     BOOST_TEST((woodcutter2.GetToolSlots()[0].tool == COPPER_AXE));
     BOOST_TEST(woodcutter2.GetWorkSpeed() == 50u);
+}
+
+BOOST_FIXTURE_TEST_CASE(BetterToolsMakeWorseOnesSurplus, ToolWorldFixture)
+{
+    // F-158 „Werkzeuge je Material“ (Nutzer 2026-12-23): Genug Eisenäxte im Lager, also braucht niemand Kupferäxte.
+    // Umgekehrt ersetzen Kupferäxte keine Eisenäxte
+    const civ::DistributionData& data = world.GetDistributionData();
+    const std::vector<GoodType> axes{GoodType::Axe, COPPER_AXE};
+    BOOST_TEST(data.replacingTools[COPPER_AXE].size() == 2u);
+    for(const GoodType axe : axes)
+        BOOST_TEST(helpers::contains(data.replacingTools[COPPER_AXE], axe));
+    BOOST_TEST((data.replacingTools[GoodType::Axe] == std::vector<GoodType>{GoodType::Axe}));
+    // Kein Werkzeug
+    BOOST_TEST(data.replacingTools[GoodType::Boards].empty());
+
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    hq().AddToInventory(GoodCounts::make(COPPER_AXE, 20), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) <= civ::MIN_STOCK);
+    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
+    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
+}
+
+BOOST_FIXTURE_TEST_CASE(WorseToolsStopWithEnoughBetterOnes, ToolWorldFixture)
+{
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST_REQUIRE(countInHQ(COPPER_AXE) == 0u);
+    BOOST_TEST(!distribution.IsUnwanted(COPPER_AXE));
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 20), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(GoodType::Axe));
+    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
+    // Die Säge ist ein anderes Werkzeug
+    BOOST_TEST(!distribution.IsUnwanted(TEST_SAW));
 }
 
 BOOST_FIXTURE_TEST_CASE(WorkerBringsToolsBackFromDemolishedBuilding, ToolWorldFixture)

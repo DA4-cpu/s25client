@@ -996,13 +996,10 @@ unsigned nobUsual::CalcDistributionPoints(const GoodType type)
     if(IsLibrary())
     {
         // A library takes every knowledge medium while there is space. No worker -> no orders yet
-        if(!worker || !IsKnowledgeMedium(type))
-            return 0;
-        const unsigned numMedia = GetNumLibraryMedia() + GetNumOrderedLibraryMedia();
-        if(numMedia >= GetLibraryCapacity())
+        if(!TakesMedium(type))
             return 0;
         // Same rating as for other buildings: 10000 minus 30 per ware stored or on the way (capacity <= 255)
-        return 10000 - numMedia * 30;
+        return 10000 - (GetNumLibraryMedia() + GetNumOrderedLibraryMedia()) * 30;
     }
 
     // The input taking this ware (the first one with space left). None: enough, don't request more
@@ -1379,16 +1376,24 @@ bool nobUsual::IsKnowledgeMedium(const GoodType good)
     return helpers::contains(civ::getActiveContent().GetKnowledgeMedia(), good);
 }
 
+bool nobUsual::TakesMedium(const GoodType medium) const
+{
+    return worker && !IsProductionStopped() && IsKnowledgeMedium(medium)
+           && GetNumLibraryMedia() + GetNumOrderedLibraryMedia() < GetLibraryCapacity()
+           && civ::getActiveContent().GetMediaFactor(medium, bldType_) > 0;
+}
+
 void nobUsual::OrderLibraryMedium()
 {
     if(IsProductionStopped() || GetNumLibraryMedia() + GetNumOrderedLibraryMedia() >= GetLibraryCapacity())
         return;
-    // Try the media in turn, starting after the last one ordered, until one is available in a warehouse
+    // Try the media in turn, starting after the last one ordered, until one is available in a warehouse in which it
+    // counts less than here (GamePlayer::OrderMedium)
     const std::vector<GoodType>& media = civ::getActiveContent().GetKnowledgeMedia();
     for(unsigned i = 0; i < media.size(); ++i)
     {
         const unsigned idx = (lastOrderedWare + i) % media.size();
-        if(world->GetPlayer(player).OrderWare(media[idx], *this))
+        if(world->GetPlayer(player).OrderMedium(media[idx], *this))
         {
             lastOrderedWare = static_cast<unsigned char>((idx + 1) % media.size());
             return;

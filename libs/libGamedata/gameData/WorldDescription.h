@@ -43,6 +43,9 @@ struct WorldDescription
     /// Civilization mode: wares a warehouse holds at most: building identifier -> number (warehouse = { capacity }).
     /// Warehouses not listed hold any number
     std::map<std::string, unsigned> warehouseCapacity;
+    /// Civilization mode: Wissenspunktefaktor der eingebauten Lager in Zehnteln (rttr:SetBuilding, warehouse = {
+    /// mediaFactor = 0.5 })
+    std::map<std::string, unsigned> warehouseMediaFactor;
     /// Civilization mode: a worker puts his product at the flag only if not more than this many wares lie there
     /// afterwards (rttr:SetFlagWorkLimit). 8: every place of the flag is used (like the original)
     unsigned flagWorkLimit = 8;

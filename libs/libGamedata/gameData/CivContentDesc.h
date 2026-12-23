@@ -33,6 +33,9 @@ struct WareDesc
     std::string transport;
     /// Knowledge points when stored as a knowledge medium
     KnowledgeValues knowledge{};
+    /// Wissensmedium: eigener Wissenspunktefaktor je Gebäudetyp in Zehnteln (mediaFactor = { Storehouse = 1, Library =
+    /// 0 }), Bezeichner des Lagers oder der Bibliothek. Fehlende Gebäude: der Faktor des Gebäudes
+    std::map<std::string, unsigned> mediaFactor;
 
     WareDesc() = default;
     explicit WareDesc(const kaguya::LuaTable& luaData);
@@ -316,6 +319,9 @@ struct WorkshopDesc
     /// people. It has no worker and produces nothing. 0: no warehouse
     unsigned warehouseCapacity = 0;
     std::vector<TagQuery> warehouseWares;
+    /// Lager und Bibliothek: Wissenspunktefaktor der Wissensmedien darin in Zehnteln (mediaFactor = 0.5: 5). Nicht
+    /// gesetzt: Lager 0,5, Bibliothek 1
+    std::optional<unsigned> mediaFactor;
     /// Military building: soldiers occupy it and hold the land around it. It has no worker and produces nothing.
     /// Not set: no military building
     std::optional<MilitaryDesc> military;
@@ -402,6 +408,8 @@ struct BuiltinBuildingDesc
     std::optional<MilitaryDesc> military;
     /// Warehouse: wares it holds at most (warehouse = { capacity = 400 })
     std::optional<unsigned> warehouseCapacity;
+    /// Lager: Wissenspunktefaktor der Wissensmedien darin in Zehnteln (warehouse = { mediaFactor = 0.5 })
+    std::optional<unsigned> mediaFactor;
     /// Eingänge wie bei rttr:AddWorkshop. Nicht gesetzt: die Eingänge des Originalspiels
     std::optional<std::vector<InputDesc>> inputs;
     /// Produkte wie bei rttr:AddWorkshop (je Eintrag eine Tag-Abfrage). Nicht gesetzt: die des Originalspiels

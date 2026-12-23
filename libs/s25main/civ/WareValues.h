@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/Knowledge.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
@@ -152,7 +153,7 @@ public:
 private:
     void UpdateBases(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
                      unsigned gf);
-    void UpdateScarcities(const EconomyForecast& forecast);
+    void UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
     void UpdatePlacesAndPeople(const GamePlayer& player, const EconomySnapshot& snapshot, unsigned gf);
 
     helpers::EnumArray<ValueEntry, GoodType> wares_;
@@ -167,6 +168,12 @@ private:
     std::vector<uint32_t> newLandSamples_;
     uint32_t newLand_ = 0;
 };
+
+/// Knappheit der Wissensmedien je Art der Wissenspunkte in Tausendsteln (F-157, Nutzer 2026-12-23): Punkte, die der
+/// laufenden Forschung fehlen ÷ Punkte, die in der Bilanzlänge dazukommen (neue und beförderte Medien, Baustellen).
+/// Beispiel: 12 LWP fehlen, 4 kommen in 10 Minuten: 3000. Nichts fehlt oder keine Forschung: MIN_SCARCITY
+helpers::EnumArray<unsigned, KnowledgeType>
+calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
 
 /// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Auf großen Karten jeden 4. Knoten
 void countPlaces(GameWorldBase& world);

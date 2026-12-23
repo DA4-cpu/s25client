@@ -17,10 +17,12 @@
 #include "civ/EconomyForecast.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
+#include "civ/Research.h"
+#include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
-#include "world/GameWorldBase.h"
+#include "world/GameWorld.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
@@ -223,7 +225,7 @@ void WareValues::Update(const GamePlayer& player, const EconomyForecast& forecas
                         const unsigned gf)
 {
     UpdateBases(player, forecast, snapshot, gf);
-    UpdateScarcities(forecast);
+    UpdateScarcities(player, forecast, snapshot);
     UpdatePlacesAndPeople(player, snapshot, gf);
     computed_ = true;
 }
@@ -392,7 +394,45 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
     }
 }
 
-void WareValues::UpdateScarcities(const EconomyForecast& forecast)
+helpers::EnumArray<unsigned, KnowledgeType>
+calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot)
+{
+    const GameWorld& world = player.GetGameWorld();
+    const TechTree& techTree = world.GetTechTree();
+    helpers::EnumArray<unsigned, KnowledgeType> result;
+    std::fill(result.begin(), result.end(), MIN_SCARCITY);
+    const std::optional<TechIdx> current = player.GetResearch().GetCurrent();
+    if(!current)
+        return result;
+    const KnowledgePoints missing = getMissingKnowledge(world, player.GetPlayerId(), *current);
+    for(const auto type : helpers::enumRange<KnowledgeType>())
+    {
+        if(missing[type] <= 0)
+            continue;
+        // In Hundertsteln eines Zehntelpunkts: die Medien der nächsten Bilanzlänge und die unterwegs, dazu die
+        // Punkte der Gebäude, die gerade gebaut werden
+        int64_t coming = 0;
+        for(const GoodType medium : techTree.GetContent().GetKnowledgeMedia())
+        {
+            const ForecastStatus& status = forecast.GetWare(medium);
+            const int64_t pieces =
+              status.production + status.onTheWay + static_cast<Amount>(status.inTransit) * AMOUNT_UNIT;
+            coming += getTenthsOfNewMedia(player, medium, type, pieces, AMOUNT_UNIT);
+        }
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            const int points = techTree.GetBuildingKnowledge(bld)[type];
+            if(points > 0)
+                coming +=
+                  static_cast<int64_t>(snapshot.buildings[bld].numSites) * points * KNOWLEDGE_SCALE * AMOUNT_UNIT;
+        }
+        result[type] = calcScarcity(static_cast<int64_t>(missing[type]) * AMOUNT_UNIT, coming);
+    }
+    return result;
+}
+
+void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast,
+                                  const EconomySnapshot& snapshot)
 {
     // Bedarf: angefragt, geplant und was in der Bilanzlänge verbraucht wird (mindestens so viel wie in der letzten, für
     // alle Zwecke, auch auf Baustellen). Angebot: im Lager, unterwegs und was in der Bilanzlänge hergestellt wird. Gilt
@@ -417,6 +457,21 @@ void WareValues::UpdateScarcities(const EconomyForecast& forecast)
         const unsigned scarcity = scarcityOf(forecast.GetGroup(wares));
         for(const GoodType good : wares)
             scarcities[good] = std::max(scarcities[good], scarcity);
+    }
+    // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
+    const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
+    if(!media.empty())
+    {
+        const auto knowledgeScarcities = calcKnowledgeScarcities(player, forecast, snapshot);
+        for(const GoodType medium : media)
+        {
+            const KnowledgePoints points = getActiveContent().GetKnowledgeOf(medium);
+            for(const auto type : helpers::enumRange<KnowledgeType>())
+            {
+                if(points[type] > 0)
+                    scarcities[medium] = std::max(scarcities[medium], knowledgeScarcities[type]);
+            }
+        }
     }
     for(const auto good : getActiveContent().GetGoods())
     {

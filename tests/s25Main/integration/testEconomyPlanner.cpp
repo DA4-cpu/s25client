@@ -737,6 +737,108 @@ BOOST_FIXTURE_TEST_CASE(RunningResearchGetsKnowledgeWithoutOtherGoals, PlannerFi
     BOOST_TEST((maker->goal == civai::PlanGoal::Knowledge));
 }
 
+namespace {
+/// Zum BrickMaker (2 IWP beim Bau, hier weiter mit Lehm) kommt der „Scribe“: Er bringt beim Bau nichts, macht aber aus
+/// Lehm Wissensmedien, 1,2 je Minute. Die Technologie „kilns“ kostet `points` der Art
+WorldDescription makeMediaDesc(const KnowledgeValues& points)
+{
+    WorldDescription desc = makeKnowledgeDesc();
+    WareDesc medium = makeWare("TabletIWP");
+    medium.kind = {"Tablet"};
+    medium.knowledge = {{0, 1, 0}};
+    desc.wares.push_back(medium);
+    medium = makeWare("TabletMWP");
+    medium.kind = {"Tablet"};
+    medium.knowledge = {{0, 0, 1}};
+    desc.wares.push_back(medium);
+    WorkshopDesc scribe = makeWorkshop("Scribe");
+    scribe.inputs = {InputDesc{{"Loam"}}};
+    scribe.outputs = {{"Tablet"}};
+    scribe.outputChoice = "knowledge";
+    scribe.workTime = 1000;
+    desc.workshops.push_back(scribe);
+    desc.technologies.getMutable(desc.technologies.getIndex("kilns")).knowledge = points;
+    return desc;
+}
+const BuildingType SCRIBE = getCustomBuilding(5);
+
+struct MediaPlannerFixture : public PlannerFixture
+{
+    /// Die laufende Forschung „kilns“ kostet `points`, im Lager liegen `numLoam` Lehm
+    void start(const KnowledgeValues& points, const unsigned numLoam)
+    {
+        startGame(makeMediaDesc(points));
+        hq().AddToInventory(GoodCounts::make(LOAM, numLoam), true);
+        startAI();
+        const auto kilns = world.GetTechTree().find("kilns");
+        BOOST_TEST_REQUIRE(kilns.has_value());
+        world.GetPlayer(curPlayer).GetResearch().SetCurrent(*kilns);
+        step();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(MediaCountForTheKnowledgeBuilding, MediaPlannerFixture)
+{
+    // F-156 „Medien bei der Wahl der KI“ (Nutzer 2026-12-23): 10 IWP fehlen. Der BrickMaker bringt 2 beim Bau. Der
+    // Scribe bringt beim Bau nichts, aber 1,2 Medien je Minute × 30 Minuten × 0,5 im Hauptquartier = 18
+    start({{0, 10, 0}}, 300);
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Industry) == 18.,
+               boost::test_tools::tolerance(0.01));
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Agriculture) == 0.);
+    BOOST_TEST(planner()->GetMediaPoints(BRICK_MAKER, civ::KnowledgeType::Industry) == 0.);
+    const civai::PlanLine* scribe = planLine(SCRIBE);
+    BOOST_TEST_REQUIRE(scribe);
+    BOOST_TEST((scribe->goal == civai::PlanGoal::Knowledge));
+    BOOST_TEST(scribe->target == 1u);
+    BOOST_TEST(!planLine(BRICK_MAKER));
+    // Steht die Baustelle, reichen ihre Medien: kein weiteres Gebäude für Wissen
+    for(unsigned i = 0; i < 4 && countSites(SCRIBE) == 0u; i++)
+        step();
+    BOOST_TEST_REQUIRE(countSites(SCRIBE) == 1u);
+    for(unsigned i = 0; i < 3; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(SCRIBE) == 1u);
+    BOOST_TEST(findOrder(BRICK_MAKER) == -1);
+    BOOST_TEST(!planLine(BRICK_MAKER));
+}
+
+BOOST_FIXTURE_TEST_CASE(MediaOnlyAsFarAsTheInputsGo, MediaPlannerFixture)
+{
+    // 18 Lehm reichen in 30 Minuten für 0,6 je Minute, die Hälfte: 9 Punkte. Der Scribe steht jetzt im Plan und zählt
+    // als vorhanden (numOwn = 1). Für einen zweiten bleibt nichts
+    start({{0, 10, 0}}, 18);
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(planLine(SCRIBE));
+    BOOST_TEST(planLine(SCRIBE)->target == 1u);
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Industry, 1) == 9.,
+               boost::test_tools::tolerance(0.01));
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Industry) == 0.);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoMediaWithoutInputs, MediaPlannerFixture)
+{
+    start({{0, 10, 0}}, 0);
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Industry) == 0.);
+    BOOST_TEST(!planLine(SCRIBE));
+}
+
+BOOST_FIXTURE_TEST_CASE(MediaForMilitaryKnowledge, MediaPlannerFixture)
+{
+    // Militärpunkte bringt nicht nur die Ausdehnung: Der Scribe macht sie aus Lehm. Fehlen IWP und MWP, teilt er sie
+    // sich nach den fehlenden Punkten auf (danach stellt die KI den Regler „Wissen“)
+    start({{0, 5, 15}}, 300);
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Industry) == 4.5,
+               boost::test_tools::tolerance(0.01));
+    BOOST_TEST(planner()->GetMediaPoints(SCRIBE, civ::KnowledgeType::Military) == 13.5,
+               boost::test_tools::tolerance(0.01));
+    BOOST_TEST(planLine(SCRIBE));
+}
+
 BOOST_FIXTURE_TEST_CASE(PlansEverySourceOfABuildingAlone, PlannerFixture)
 {
     // Zusammengelegte Gebäude (T52): Die Grube holt Lehm oder Zinn. Die Hütte kostet Zinn. Lehm liegt näher, aber die

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "BuildingRegister.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
@@ -33,6 +34,7 @@
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
+#include <cstdlib>
 #include <memory>
 
 // Gruppen aus Eingängen und Produkten (recipes in workshops.lua, Nutzer 2026-12-22)
@@ -447,6 +449,88 @@ BOOST_FIXTURE_TEST_CASE(MediaStopWhenAllTechnologiesAreCovered, RecipeFixture)
     BOOST_TEST(inInventory(SCROLL_I) <= 9u);
     BOOST_TEST(inInventory(FEED) >= 11u);
     BOOST_TEST(distribution().IsUnwanted(SCROLL_I));
+}
+
+BOOST_FIXTURE_TEST_CASE(MediaAreWorthMoreWhileKnowledgeIsMissing, RecipeFixture)
+{
+    // F-157 „Wert der Wissensmedien“ (Nutzer 2026-12-23): Die Werkstatt macht aus Feed Hide oder ein Medium. Solange
+    // der laufenden Forschung IWP fehlen, ist das Medium knapp und viel wert, sonst fast nichts
+    init(R"(outputChoice = "knowledge",
+    recipes = { { inputs = { "Feed" }, outputs = { "Hide" } }, { inputs = { "Feed" }, outputs = { "Scroll" } } })",
+         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n");
+    const auto update = [&]() {
+        // Die Knappheit ist das Mittel der letzten Rechnungen
+        for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+            civ::updateDistribution(world, 0);
+    };
+    const civ::WareValues& worths = distribution().GetWorths();
+    nobUsual& shop = placeShop();
+    // Keine laufende Forschung: der niedrigste Wert, die Werkstatt macht lieber Hide
+    setValue(HIDE, 100);
+    update();
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) == civ::MIN_SCARCITY);
+    BOOST_TEST(worths.GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
+    BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > civ::calcRecipeWorth(world, shop, 1));
+
+    // Forschung ohne Wissenspunkte: 12 IWP fehlen, LWP nicht. 6 Baustellen wären zu viel, hier kommt nur, was die
+    // Werkstatt nach ihrer Arbeitszeit macht
+    const auto writing = world.GetTechTree().find("writing");
+    BOOST_TEST_REQUIRE(writing.has_value());
+    world.GetPlayer(0).GetResearch().SetCurrent(*writing);
+    update();
+    const unsigned scarcity = worths.GetScarcity(SCROLL_I);
+    BOOST_TEST(scarcity > civ::MIN_SCARCITY);
+    BOOST_TEST(worths.GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
+
+    // 12 Medien im Lager bringen 6 Punkte: Es fehlt noch die Hälfte, die Knappheit ist halb so groß
+    add(SCROLL_I, 12);
+    update();
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) >= scarcity / 2 - 2);
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) <= scarcity / 2 + 2);
+    // Nichts fehlt mehr
+    add(SCROLL_I, 12);
+    update();
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) == civ::MIN_SCARCITY);
+}
+
+BOOST_FIXTURE_TEST_CASE(ScarcityOfKnowledgePoints, RecipeFixture)
+{
+    // Punkte der Baustellen kommen dazu: 12 IWP fehlen, 1 Baustelle bringt 4 → 3
+    init(R"(knowledge = { IWP = 4 }, outputChoice = "knowledge", outputs = { "Scroll" }, inputs = { "Feed" })",
+         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
+           + shopLua("House", "knowledge = { IWP = 4 }, outputs = { \"Goat\" }"));
+    world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    const civ::WareValues& worths = distribution().GetWorths();
+    // Nichts kommt dazu: die höchste Knappheit
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) == civ::MAX_SCARCITY);
+    world.SetBuildingSite(getCustomBuilding(3), world.MakeMapPoint(hqPos + Position(4, 2)), 0);
+    BOOST_TEST_REQUIRE(world.GetPlayer(0).GetBuildingRegister().GetBuildingSites().size() == 1u);
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    BOOST_TEST(worths.GetScarcity(SCROLL_I) == 3000u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WorthOfAMediumFollowsTheRegulator, RecipeFixture)
+{
+    // Nur IWP fehlen. Steht der Regler „Wissen“ auf LWP, macht der Schritt LWP-Medien: Er ist wenig wert
+    init(R"(outputChoice = "knowledge",
+    recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } }, { inputs = { "Feed" }, outputs = { "Hide" } } })",
+         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
+         "rttr:AddTechnology{ name = \"farming\", title = \"Farming\", knowledge = { LWP = 12 } }\n");
+    world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
+    nobUsual& shop = placeShop();
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    this->SetKnowledgeDistribution({10, 0, 0});
+    const civ::Worth onlyL = civ::calcRecipeWorth(world, shop, 0);
+    this->SetKnowledgeDistribution({0, 10, 0});
+    const civ::Worth onlyI = civ::calcRecipeWorth(world, shop, 0);
+    this->SetKnowledgeDistribution({5, 5, 0});
+    const civ::Worth both = civ::calcRecipeWorth(world, shop, 0);
+    BOOST_TEST(onlyI > onlyL);
+    BOOST_TEST(std::abs(both - (onlyL + onlyI) / 2) <= 1);
 }
 
 BOOST_FIXTURE_TEST_CASE(OutputsAfterATechnology, RecipeFixture)

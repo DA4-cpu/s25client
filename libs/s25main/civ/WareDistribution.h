@@ -171,6 +171,14 @@ struct DistributionData
     std::vector<std::vector<GoodType>> consumers;
     /// Je Ware die Abnehmer, die sie nehmen (Nummern in consumers)
     helpers::EnumArray<std::vector<unsigned>, GoodType> consumersOf;
+    /// Je Werkzeug alle, die es ersetzen (F-158, Nutzer 2026-12-23), auch es selbst (sortiert): mindestens so gut
+    /// (getToolQuality), und jeder Werkzeugplatz und Abnehmer, der dieses nimmt, nimmt auch sie. Beispiel: CopperAxe:
+    /// CopperAxe, BronzeAxe, ObsidianAxe, IronAxe; IronAxe: nur IronAxe. Leer: kein Werkzeug eines Gebäudes, oder ein
+    /// Beruf braucht genau diese Ware (IronHammer der Bauarbeiter)
+    helpers::EnumArray<std::vector<GoodType>, GoodType> replacingTools;
+
+private:
+    void FindReplacingTools(const GameWorldBase& world);
 };
 
 /// Compute the distributions of the players whose turn it is (Game::RunGF). Before: the buildings stopped in the

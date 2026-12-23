@@ -160,9 +160,10 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                es dann nicht freischalten (Fehler beim Laden).
     aiNearBorder Standard wie im Originalspiel: true bei Holzfäller, Steinbruch, Fischer, Minen, Hafen und Katapult,
                sonst false. Militärgebäude darf die KI immer an der Grenze bauen.
-    warehouse  nur Lager: warehouse = { capacity = N }, Höchstzahl aller Waren zusammen (1 bis 100000), Bedeutung
-               wie bei rttr:AddWorkshop. Ohne warehouse fasst das Lager beliebig viel. Die aufgenommenen Waren bleiben
-               wie im Originalspiel (alle Waren und Personen).
+    warehouse  nur Lager: warehouse = { capacity = N, mediaFactor = F }, Höchstzahl aller Waren zusammen (1 bis 100000),
+               Bedeutung wie bei rttr:AddWorkshop. Ohne warehouse fasst das Lager beliebig viel. Die aufgenommenen
+               Waren bleiben wie im Originalspiel (alle Waren und Personen).
+               mediaFactor (optional, Standard 0.5): Wissenspunktefaktor, siehe library bei rttr:AddWorkshop.
   Im Zivilisationsmodus wirkungslos: die Addons für die Reichweite von Holzfäller, Förster und Steinmetz (dafür gibt es
   collect und plant).
 
@@ -352,8 +353,17 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
   storage     optional (Standard 6): Lagerplätze je Eingang (ein Eingang kann sein eigenes storage haben, siehe inputs)
   library     optional: macht die Werkstatt zur Bibliothek, z.B. library = { capacity = 20 }.
               Eine Bibliothek bestellt alle Wissensmedien (Waren mit knowledge in wares.lua) per Träger, bis capacity
-              erreicht ist, und stellt nichts her. Darin zählen die WP der Medien voll (in Lagern nur halb). Wird sie
-              zerstört, sind die Medien verloren. Ohne inputs, outputs, workTime, waitTime und waitAfterTime.
+              erreicht ist, und stellt nichts her. Wird sie zerstört, sind die Medien verloren. Ohne inputs, outputs,
+              workTime, waitTime und waitAfterTime.
+              mediaFactor (optional): Wissenspunktefaktor. Ein eingelagertes Wissensmedium bringt seine Wissenspunkte
+              (knowledge in wares.lua) mal diesem Faktor. Standard 1 in Bibliotheken, 0.5 in Lagern. Erlaubt sind 0 bis
+              10 mit höchstens einer Nachkommastelle. Eine Ware kann für einzelne Gebäude einen eigenen Faktor haben
+              (mediaFactor in wares.lua), er gilt vor dem des Gebäudes.
+              Ein neues Medium geht in den Gebäudetyp mit dem höchsten Faktor, der noch Platz hat, bei gleichem Faktor in
+              das nächste Gebäude. Eine Bibliothek holt ein Medium nur aus einem Lager, in dem es weniger zählt als in
+              ihr. Mit Faktor 0 nimmt sie es nie. Zwischen Lagern wird nicht umgelagert.
+              Beispiel: Carved Bone (1 WP) zählt im Lager 0,5, in der Bibliothek 1. Quipu (2 WP) hat in Lagern den
+              Faktor 1 und in der Bibliothek 0: Es bleibt im Lager und zählt dort 2.
   collect     optional: macht die Werkstatt zum Sammler wie den Steinbruch. Der Arbeiter geht zu Objekten auf der Karte
               (mapobjects.lua) im Umkreis radius, arbeitet dort workTime Frames und bringt sein Produkt (outputs) nach Hause:
               collect = { object = "LoamDeposit", radius = 8 }.
@@ -390,7 +400,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               "Diese Mine ist erschöpft". Eingänge wie bei jeder Werkstatt, z.B. Nahrung:
               inputs = { { tags = "Food", storage = 6 } }.
   warehouse   optional: macht das Gebäude zum Lager statt zur Werkstatt:
-              warehouse = { wares = { "Wood", "Stones", "Lehm" }, capacity = 100 }.
+              warehouse = { wares = { "Wood", "Stones", "Lehm" }, capacity = 100 }. Dazu optional mediaFactor (siehe
+              library).
               wares = die Waren, die es aufnimmt (Tag-Abfragen wie bei inputs). Es nimmt nur diese Waren auf und keine
               Personen, erzeugt keine Gehilfen und hat keinen Arbeiter. Baustellen und Werkstätten holen ihre Waren
               auch von dort.
@@ -494,7 +505,7 @@ rttr:AddWorkshop{
 rttr:SetBuilding{
     name = "Headquarters", -- Hauptquartier
     knowledge = { LWP = 7, IWP = 7, MWP = 7 },
-    warehouse = { capacity = 700 },
+    warehouse = { capacity = 700, mediaFactor = 0.5 }, -- mediaFactor: Wissensmedien zählen hier halb
 }
 
 rttr:SetBuilding{
@@ -505,14 +516,14 @@ rttr:SetBuilding{
     look = "Storehouse",
     aiNearBorder = false,
     knowledge = { LWP = 1, IWP = 1, MWP = 1 },
-    warehouse = { capacity = 400 },
+    warehouse = { capacity = 400, mediaFactor = 0.5 },
 }
 
 rttr:SetBuilding{
     name = "HarborBuilding", -- Hafen
     aiNearBorder = true,
     knowledge = { LWP = 1, IWP = 1, MWP = 1 },
-    warehouse = { capacity = 500 },
+    warehouse = { capacity = 500, mediaFactor = 0.5 },
 }
 
 -------------------------------------------------------------------------------------------------------------------
@@ -1136,7 +1147,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 6, Stones = 6  }, 
     look = "Temple",
     worker = { title = "Bibliothekar", look = "Helper" },
-    library = { capacity = 20 },
+    library = { capacity = 20, mediaFactor = 1 }, -- Wissensmedien zählen hier voll
 }
 
 -------------------------------------------------------------------------------

@@ -18,6 +18,7 @@
 #include "gameTypes/Nation.h"
 #include "gameTypes/Resource.h"
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -431,6 +432,9 @@ public:
     KnowledgePoints GetKnowledgeOf(GoodType good) const;
     /// All wares with knowledge points (knowledge media), in order of definition
     const std::vector<GoodType>& GetKnowledgeMedia() const { return knowledgeMedia_; }
+    /// Wissenspunktefaktor in Zehnteln (Nutzer 2026-12-23): So viele Zehntel zählt jeder Wissenspunkt des Mediums, wenn
+    /// es in diesem Lager oder dieser Bibliothek liegt. Aus mediaFactor der Ware, sonst des Gebäudes. Andere Gebäude: 0
+    unsigned GetMediaFactor(GoodType medium, BuildingType bld) const;
     /// Default setting of the regulator "Wissen" (weight 0..10 per knowledge type)
     const helpers::EnumArray<uint8_t, KnowledgeType>& GetDefaultKnowledgeDistribution() const
     {
@@ -574,6 +578,8 @@ private:
                          bool singleProduct, const WorldDescription& desc, const std::string& context) const;
     /// Dünger aus rttr:SetFertilizer: Jede Plantage (plant mit object) bekommt einen Eingang dafür
     void applyFertilizer(const WorldDescription& desc);
+    /// Wissenspunktefaktoren der Lager, Bibliotheken und Waren (mediaFactor)
+    void resolveMediaFactors(const WorldDescription& desc);
     /// Waren der Rekrutierung aus rttr:SetRecruitment
     void applyRecruitment(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
@@ -599,6 +605,9 @@ private:
     /// Built-in wares renamed by rttr:SetWare (empty: original identifier)
     helpers::EnumArray<std::string, GoodType> builtinNames_;
     std::vector<GoodType> knowledgeMedia_;
+    /// Wissenspunktefaktor in Zehnteln je Lager und Bibliothek, dazu die Ausnahmen einzelner Waren
+    helpers::EnumArray<unsigned, BuildingType> mediaFactors_{};
+    std::map<std::pair<GoodType, BuildingType>, unsigned> mediaFactorsOfWares_;
     helpers::EnumArray<uint8_t, KnowledgeType> defaultKnowledgeDistribution_;
     std::vector<ToolMaterial> toolMaterials_;
     helpers::EnumArray<std::optional<ToolInfo>, GoodType> tools_;

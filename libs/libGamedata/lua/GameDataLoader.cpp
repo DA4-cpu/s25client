@@ -199,6 +199,8 @@ void GameDataLoader::SetBuilding(const kaguya::LuaTable& data)
     if(building.warehouseCapacity
        && !worldDesc_.warehouseCapacity.emplace(building.name, *building.warehouseCapacity).second)
         throw GameDataError(context + ": the warehouse capacity is defined twice");
+    if(building.mediaFactor)
+        worldDesc_.warehouseMediaFactor[building.name] = *building.mediaFactor;
     worldDesc_.builtinBuildings.push_back(std::move(building));
 }
 

@@ -479,6 +479,17 @@ public:
     /// So viele Gebäude nur für Wissen dieses Typs erlaubt das Baumaterial im Lager (F-117). Unbegrenzt, sobald die
     /// eigene Herstellung die Ausdehnung deckt
     unsigned GetMaterialForKnowledge(BuildingType bld) const;
+    /// Wissenspunkte der Art, die ein Gebäude in den nächsten MEDIA_MINUTES Minuten mit seinen Wissensmedien bringt
+    /// (F-156, Nutzer 2026-12-23): volle Arbeitszeit, aber nur so viel, wie die freien Eingänge reichen; davon der
+    /// Teil, den die Art an den fehlenden Punkten hat (danach stellt die KI den Regler „Wissen“). Macht es auch andere
+    /// Waren, die gebraucht werden, teilt es seine Zeit gleichmäßig auf die Gruppen auf. Beispiel: BoneCarver, 1,2
+    /// Carved Bones je Minute, im Lager je 0,5 Punkte: 18 Punkte. Reichen die Bones nur für die Hälfte: 9
+    ///
+    /// @param numOwn So viele Gebäude des Typs gibt es schon, ihr Verbrauch ist von den freien Eingängen abgezogen. Das
+    ///   Ergebnis gilt für eins davon. 0: für ein neues
+    /// @param suppliedRecipe Diese Gruppe (Index in GetRecipes) bekommt alle ihre Eingänge
+    double GetMediaPoints(const PlanType& type, civ::KnowledgeType knowledge, unsigned numOwn = 0,
+                          std::optional<unsigned> suppliedRecipe = std::nullopt);
     /// Schneller wachsen (F-125, Nutzer 2026-12-22): Für so viele Militärgebäude (das billigste) reicht das
     /// Baumaterial, das nach allen Baustellen, Aufträgen und der normalen Ausdehnung der nächsten 10 Minuten übrig ist.
     /// 0, solange die eigene Herstellung die Ausdehnung nicht deckt; der Startvorrat zählt nicht
@@ -729,8 +740,16 @@ private:
     /// Die Technologien, die das Gebäude bzw. das Produkt freischalten
     std::vector<civ::TechIdx> GetTechsFor(const ResearchTarget& target) const;
     static std::string GetTargetName(const ResearchTarget& target);
-    /// Fixkosten für einen Wissenspunkt: das billigste Gebäude, das die Art gibt und gebaut werden kann. 0: keins
+    /// Fixkosten für einen Wissenspunkt: das billigste Gebäude, das die Art beim Bau gibt und gebaut werden kann (ohne
+    /// Wissensmedien, sie brauchen Zeit). 0: keins
     double GetKnowledgePrice(civ::KnowledgeType type) const;
+    /// Das Gebäude (eine seiner Gruppen) macht Wissensmedien, deren Technologie erforscht ist
+    bool MakesMedia(const PlanType& type) const;
+    /// Wissenspunkte der Art (Zehntel), die in den nächsten MEDIA_MINUTES Minuten aus den Wissensmedien der vorhandenen
+    /// Gebäude und der Baustellen kommen: gemessen in der Bilanzlänge, für Baustellen und neue Gebäude GetMediaPoints
+    int GetComingMedia(civ::KnowledgeType type);
+    /// Anteil der Art an allen fehlenden Wissenspunkten der Arten in `types` (0 bis 1)
+    double GetMissingShare(civ::KnowledgeType type, const std::vector<civ::KnowledgeType>& types) const;
     /// Ein weiteres Gebäude des Rezepts kann einen Platz bekommen: erforscht, Quelle im Gebiet, freies Vorkommen, und
     /// die Platzsuche ist nicht schon gescheitert
     bool CanAddBuilding(const Recipe& recipe) const;
@@ -807,7 +826,9 @@ private:
         unsigned maxCount = std::numeric_limits<unsigned>::max();
         /// Fixkosten und Wissenspunkte der Art, mit den Zulieferern
         double cost = 0;
-        int points = 0;
+        double points = 0;
+        /// Davon die eigenen des Gebäudes (Bau und Wissensmedien) und die aus seinen Wissensmedien
+        double ownPoints = 0, mediaPoints = 0;
 
         unsigned GetNumBuildings() const
         {
@@ -824,7 +845,9 @@ private:
     /// 2. Reicht ein Eingang nicht, kommen die fehlenden Zulieferer mit und zählen mit ihren Kosten und Punkten. 3.
     /// Keins verbraucht Baumaterial, das auf Baustellen fehlt. Beispiel: 1 DiggingPit bringt 1,2 Loam je Minute, 1
     /// AdobeProducer verbraucht 1,7: Zum ersten AdobeProducer kommen 2 DiggingPits, zusammen 19 Baumaterial für 4
-    /// Industrie-Wissenspunkte
+    /// Industrie-Wissenspunkte.
+    /// Wissenspunkte eines Gebäudes sind die beim Bau und die seiner Wissensmedien (GetMediaPoints, F-156). Für
+    /// Militärpunkte nur Gebäude mit Wissensmedien, sonst dehnt sich die KI aus
     std::optional<KnowledgeOption> ChooseKnowledgeBuilding(civ::KnowledgeType type);
     /// Prüft die Eingänge von `count` Gebäuden des Rezepts nach F-129 und trägt fehlende Zulieferer in option ein.
     /// false: Ein Eingang lässt sich nicht decken
@@ -836,9 +859,9 @@ private:
     /// Schritt)
     const helpers::EnumArray<double, GoodType>& GetFullProduction();
     /// So viel ist von den Waren je Minute frei: volle Herstellung minus voller Verbrauch aller Abnehmer (fertige,
-    /// Baustellen, Aufträge), dazu was frei im Lager liegt, verteilt auf KNOWLEDGE_STOCK_MINUTES. Negativ: Es reicht
-    /// schon jetzt nicht
-    double GetFreeRate(const std::vector<GoodType>& wares);
+    /// Baustellen, Aufträge), dazu was frei im Lager liegt, verteilt auf stockMinutes (0: KNOWLEDGE_STOCK_MINUTES).
+    /// Negativ: Es reicht schon jetzt nicht
+    double GetFreeRate(const std::vector<GoodType>& wares, double stockMinutes = 0);
     /// Baumaterial, das auf Baustellen fehlt: Sie brauchen mehr davon, als im Lager liegt
     const helpers::EnumArray<bool, GoodType>& GetLackingOnSites();
     /// Das Rezept verbraucht Baumaterial, das auf Baustellen fehlt, und macht daraus nicht mehr davon

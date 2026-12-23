@@ -1470,6 +1470,150 @@ BOOST_FIXTURE_TEST_CASE(ProducedMediaGoToLibrary, LibraryWorldFixture)
     BOOST_TEST(countInHQ(mediumL) + countInHQ(mediumI) + countInHQ(mediumM) == 0u);
 }
 
+namespace {
+/// Wie ein Knotenschnurbündel: Medium I zählt in Lagern voll und geht nicht in die Bibliothek. Medium M zählt überall
+/// gleich
+WorldDescription makeMediaFactorDesc()
+{
+    WorldDescription desc = makeLibraryDesc(20);
+    desc.wares[2].mediaFactor = {{"Headquarters", 10}, {"Storehouse", 10}, {"HarborBuilding", 10}, {"Library", 0}};
+    desc.wares[3].mediaFactor = {{"Headquarters", 10}, {"Storehouse", 10}, {"HarborBuilding", 10}};
+    return desc;
+}
+struct MediaFactorFixture : public ContentWorldFixture
+{
+    MediaFactorFixture() : ContentWorldFixture(makeMediaFactorDesc()) {}
+    const GoodType mediumL = getCustomGood(1), mediumI = getCustomGood(2), mediumM = getCustomGood(3);
+    const BuildingType carver = BuildingType::Custom0, library = getCustomBuilding(1);
+    civ::KnowledgePoints total() { return civ::calcTotalKnowledge(world.GetPlayer(0)); }
+    unsigned inInventory(GoodType good) { return world.GetPlayer(0).GetInventory()[good]; }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(LibraryFetchesOnlyWhatCountsMoreThere, MediaFactorFixture)
+{
+    // Nutzer 2026-12-23: Medium L zählt im Hauptquartier halb, in der Bibliothek voll: Sie holt es. Medium I ist dort
+    // nicht erlaubt (Faktor 0), Medium M zählt im Hauptquartier schon genauso viel: Beide bleiben liegen
+    const civ::KnowledgePoints before = total();
+    hq().AddToInventory(GoodCounts::make(mediumL, 3), true);
+    hq().AddToInventory(GoodCounts::make(mediumI, 3), true);
+    hq().AddToInventory(GoodCounts::make(mediumM, 3), true);
+    const civ::KnowledgePoints inHQ = total();
+    BOOST_TEST(inHQ[civ::KnowledgeType::Agriculture] - before[civ::KnowledgeType::Agriculture] == 15);
+    BOOST_TEST(inHQ[civ::KnowledgeType::Industry] - before[civ::KnowledgeType::Industry] == 30);
+    BOOST_TEST(inHQ[civ::KnowledgeType::Military] - before[civ::KnowledgeType::Military] == 30);
+    // 4 weitere Stück, ohne Bibliothek: L je 0,5, I je 1 Punkt
+    const GamePlayer& player = world.GetPlayer(0);
+    BOOST_TEST(civ::getTenthsOfNewMedia(player, mediumL, civ::KnowledgeType::Agriculture, 4, 1) == 20);
+    BOOST_TEST(civ::getTenthsOfNewMedia(player, mediumI, civ::KnowledgeType::Industry, 4, 1) == 40);
+    BOOST_TEST(civ::getTenthsOfNewMedia(player, mediumI, civ::KnowledgeType::Agriculture, 4, 1) == 0);
+
+    const MapPoint bldPos = placeConnectedBuilding(library);
+    const auto& lib = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(20000, lib.GetNumLibraryMedia() == 3u);
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(lib.GetNumLibraryMedia() == 3u);
+    BOOST_TEST(lib.GetLibraryMedia().at(mediumL) == 3u);
+    BOOST_TEST(countInHQ(mediumL) == 0u);
+    BOOST_TEST(countInHQ(mediumI) == 3u);
+    BOOST_TEST(countInHQ(mediumM) == 3u);
+    BOOST_TEST(lib.TakesMedium(mediumL));
+    BOOST_TEST(!lib.TakesMedium(mediumI));
+    BOOST_TEST(total()[civ::KnowledgeType::Agriculture] - before[civ::KnowledgeType::Agriculture] == 30);
+    // 17 freie Plätze: 17 Stück L zählen voll, 3 weitere halb
+    BOOST_TEST(civ::getTenthsOfNewMedia(player, mediumL, civ::KnowledgeType::Agriculture, 20, 1) == 185);
+}
+
+BOOST_FIXTURE_TEST_CASE(NewMediaGoWhereTheyCountMost, MediaFactorFixture)
+{
+    // Die Bibliothek steht näher am Schnitzer als das Hauptquartier. Medium L geht trotz gleicher Straße in die
+    // Bibliothek, Medium I in das Hauptquartier
+    hq().AddToInventory(GoodCounts::make(GoodType::Custom0, 8), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
+    this->SetKnowledgeDistribution({5, 5, 0});
+    const MapPoint libPos = world.MakeMapPoint(hqPos + Position(-4, 2));
+    BuildingFactory::CreateBuilding(world, library, libPos, 0, Nation::Romans);
+    this->BuildRoadForBlds(libPos, hqPos);
+    const auto& lib = *world.GetSpecObj<nobUsual>(libPos);
+    RTTR_EXEC_TILL(4000, lib.HasWorker() && lib.GetWorker()->GetState() != nofBuildingWorker::State::FigureWork);
+    placeConnectedBuilding(carver);
+    RTTR_EXEC_TILL(40000, inInventory(GoodType::Custom0) == 0u
+                            && lib.GetNumLibraryMedia() + countInHQ(mediumL) + countInHQ(mediumI) == 8u);
+    BOOST_TEST_REQUIRE(countInHQ(mediumI) > 0u);
+    BOOST_TEST_REQUIRE(lib.GetNumLibraryMedia() > 0u);
+    BOOST_TEST(lib.GetLibraryMedia().count(mediumI) == 0u);
+    BOOST_TEST(countInHQ(mediumL) == 0u);
+}
+
+BOOST_AUTO_TEST_CASE(MediaFactorFromLua)
+{
+    rttr::test::TmpFolder tmp;
+    const auto load = [&tmp](const std::string& script, WorldDescription& desc) {
+        {
+            bnw::ofstream file(tmp / "default.lua");
+            file << script;
+        }
+        GameDataLoader loader(desc, tmp);
+        rttr::test::LogAccessor logAcc;
+        return loader.Load();
+    };
+    const auto makeScript = [](const std::string& wareFactor, const std::string& libraryFactor,
+                               const std::string& warehouseFactor) {
+        return "rttr:AddWare{ name = \"Quipu\", look = \"Stones\", transport = \"Stones\", knowledge = { LWP = 2 }"
+               + wareFactor
+               + " }\n"
+                 "rttr:AddWorkshop{ name = \"Library\", size = \"medium\", cost = { Boards = 2 }, look = \"Bakery\", "
+                 "worker = { look = \"Helper\" }, library = { capacity = 20"
+               + libraryFactor
+               + " } }\n"
+                 "rttr:SetBuilding{ name = \"Storehouse\", warehouse = { capacity = 400"
+               + warehouseFactor + " } }\n";
+    };
+    const GoodType quipu = GoodType::Custom0;
+    const BuildingType library = BuildingType::Custom0;
+    {
+        // Ohne Angabe: Lager 0,5, Bibliothek 1, andere Gebäude 0
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(load(makeScript("", "", ""), desc));
+        const civ::Content content(desc);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::Headquarters) == 5u);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::Storehouse) == 5u);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::HarborBuilding) == 5u);
+        BOOST_TEST(content.GetMediaFactor(quipu, library) == 10u);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::Sawmill) == 0u);
+    }
+    {
+        // Gebäude und Ware mit eigenem Faktor: Der der Ware gilt vor dem des Gebäudes
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(load(
+          makeScript(", mediaFactor = { Headquarters = 1, Library = 0 }", ", mediaFactor = 2", ", mediaFactor = 0.7"),
+          desc));
+        const civ::Content content(desc);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::Headquarters) == 10u);
+        BOOST_TEST(content.GetMediaFactor(quipu, BuildingType::Storehouse) == 7u);
+        BOOST_TEST(content.GetMediaFactor(quipu, library) == 0u);
+        BOOST_TEST(content.GetMediaFactor(GoodType::Boards, library) == 20u);
+    }
+    for(const std::string& invalid :
+        {makeScript(", mediaFactor = { Headquarters = 0.55 }", "", ""), makeScript(", mediaFactor = { }", "", ""),
+         makeScript(", mediaFactor = { Headquarters = -1 }", "", ""), makeScript("", ", mediaFactor = 11", ""),
+         makeScript("", "", ", mediaFactor = 0.25"),
+         std::string("rttr:AddWare{ name = \"Jug\", look = \"Stones\", transport = \"Stones\", mediaFactor = { "
+                     "Headquarters = 1 } }")})
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST(!load(invalid, desc));
+    }
+    for(const std::string building : {"Sawmill", "Unknown"})
+    {
+        // Nur Lager und Bibliotheken
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(load(makeScript(", mediaFactor = { " + building + " = 1 }", "", ""), desc));
+        BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(SerializeLibraryAndRegulator, LibraryWorldFixture)
 {
     this->SetKnowledgeDistribution({7, 1, 3});

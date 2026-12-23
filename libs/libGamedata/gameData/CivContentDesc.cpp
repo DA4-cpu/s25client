@@ -352,6 +352,17 @@ ToolDesc::ToolDesc(const kaguya::LuaTable& luaTable)
     luaData.checkUnused();
 }
 
+namespace {
+/// Wissenspunktefaktor (mediaFactor) in Zehnteln: 0.5 -> 5
+unsigned parseMediaFactor(const double value, const std::string& context)
+{
+    const double tenths = value * 10;
+    if(!(value >= 0) || value > 10 || std::abs(tenths - std::round(tenths)) > 1e-6)
+        throw GameDataError(context + ": mediaFactor must be in [0, 10] with at most one decimal, e.g. 0.5");
+    return static_cast<unsigned>(std::lround(tenths));
+}
+} // namespace
+
 WareDesc::WareDesc(const kaguya::LuaTable& luaTable)
 {
     CheckedLuaTable luaData(luaTable);
@@ -365,6 +376,20 @@ WareDesc::WareDesc(const kaguya::LuaTable& luaTable)
     luaData.getOrThrow(transport, "transport");
     if(const auto knowledgeTable = luaData.getOptional<kaguya::LuaTable>("knowledge"))
         knowledge = parseKnowledge(*knowledgeTable, false, context);
+    if(const auto factorTable = luaData.getOptional<kaguya::LuaTable>("mediaFactor"))
+    {
+        if(std::all_of(knowledge.begin(), knowledge.end(), [](const int points) { return points == 0; }))
+            throw GameDataError(context + ": mediaFactor needs knowledge points (knowledge = { LWP = 1 })");
+        for(const std::string& building : factorTable->keys<std::string>())
+        {
+            const kaguya::LuaRef value = (*factorTable)[building];
+            if(value.type() != kaguya::LuaRef::TYPE_NUMBER)
+                throw GameDataError(context + ": mediaFactor of '" + building + "' must be a number");
+            mediaFactor[building] = parseMediaFactor(value.get<double>(), context + ", building '" + building + "'");
+        }
+        if(mediaFactor.empty())
+            throw GameDataError(context + ": mediaFactor is empty (e.g. { Storehouse = 1, Library = 0 })");
+    }
     luaData.checkUnused();
 }
 
@@ -730,6 +755,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
             warehouseWares.push_back(parseTagQuery(entry, context + ", warehouse wares"));
         if(warehouseWares.empty())
             throw GameDataError(context + ": warehouse wares is empty (the wares it stores, e.g. { \"Wood\" })");
+        if(const auto factor = warehouseData.getOptional<double>("mediaFactor"))
+            mediaFactor = parseMediaFactor(*factor, context + ", warehouse");
         warehouseData.checkUnused();
         if(size == "mine")
             throw GameDataError(context + ": a warehouse is no mine");
@@ -774,6 +801,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     {
         CheckedLuaTable libraryData(*libraryTable);
         libraryData.getOrThrow(libraryCapacity, "capacity");
+        if(const auto factor = libraryData.getOptional<double>("mediaFactor"))
+            mediaFactor = parseMediaFactor(*factor, context + ", library");
         libraryData.checkUnused();
         if(libraryCapacity == 0 || libraryCapacity > 255)
             throw GameDataError(context + ": library capacity must be in [1, 255]");
@@ -949,6 +978,8 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
         if(!capacity || *capacity != std::floor(*capacity) || *capacity < 1 || *capacity > 100000)
             throw GameDataError(context + ": warehouse capacity must be a whole number in [1, 100000]");
         warehouseCapacity = static_cast<unsigned>(*capacity);
+        if(const auto factor = warehouseData.getOptional<double>("mediaFactor"))
+            mediaFactor = parseMediaFactor(*factor, context + ", warehouse");
         warehouseData.checkUnused();
     }
     if(const auto recipesTable = luaData.getOptional<kaguya::LuaTable>("recipes"))

@@ -66,6 +66,29 @@ Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)
            / SCARCITY_UNIT;
 }
 
+std::vector<unsigned> getMediaWeights(const GameWorldBase& world, const unsigned playerId,
+                                      const std::vector<GoodType>& media, const std::vector<KnowledgeType>& types,
+                                      const std::function<bool(GoodType)>& canMake)
+{
+    const GamePlayer& player = world.GetPlayer(playerId);
+    const WareDistribution& distribution = player.GetWareDistribution();
+    std::vector<bool> possible;
+    for(const GoodType good : media)
+        possible.push_back(canMake(good) && !distribution.IsUnwanted(good));
+    if(std::none_of(possible.begin(), possible.end(), [](const bool value) { return value; }))
+        possible.assign(possible.size(), true);
+    const auto regulator = player.GetResearch().GetKnowledgeDistribution(world.GetTechTree());
+    std::vector<unsigned> weights;
+    for(unsigned i = 0; i < media.size(); ++i)
+        weights.push_back(possible[i] ? regulator[types[i]] : 0u);
+    if(std::all_of(weights.begin(), weights.end(), [](const unsigned weight) { return weight == 0; }))
+    {
+        for(unsigned i = 0; i < media.size(); ++i)
+            weights[i] = possible[i] ? 1u : 0u;
+    }
+    return weights;
+}
+
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe)
 {
     const ProductionRecipe* desc = getRecipe(building, recipe);
@@ -79,10 +102,27 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
     {
         if(!isProductUnlocked(owner, product.technology))
             continue;
-        const Worth perStep = product.fixedAmount > 0 ?
-                                static_cast<Worth>(product.fixedAmount) :
-                                static_cast<Worth>(building.GetOutputRatio(product.ware)) * 100 / product.steps;
-        result += perStep * getChoiceWorth(distribution, product.ware);
+        const auto worthOf = [&](const GoodType good) {
+            const Worth perStep = product.fixedAmount > 0 ?
+                                    static_cast<Worth>(product.fixedAmount) :
+                                    static_cast<Worth>(building.GetOutputRatio(good)) * 100 / product.steps;
+            return perStep * getChoiceWorth(distribution, good);
+        };
+        if(product.media.empty())
+        {
+            result += worthOf(product.ware);
+            continue;
+        }
+        const std::vector<unsigned> weights =
+          getMediaWeights(world, building.GetPlayer(), product.media, product.mediaTypes,
+                          [&](const GoodType good) { return building.GetOutputRatio(good) > 0; });
+        Worth sum = 0, total = 0;
+        for(unsigned i = 0; i < product.media.size(); ++i)
+        {
+            sum += static_cast<Worth>(weights[i]) * worthOf(product.media[i]);
+            total += weights[i];
+        }
+        result += sum / std::max<Worth>(1, total);
     }
     const auto& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
     for(unsigned i = 0; i < slots.size(); ++i)

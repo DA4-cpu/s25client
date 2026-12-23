@@ -50,7 +50,9 @@
 #include "gameData/ShieldConsts.h"
 #include "gameData/ToolConsts.h"
 #include "s25util/Log.h"
+#include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <numeric>
 
@@ -1061,30 +1063,45 @@ Ware* GamePlayer::OrderWare(const GoodType ware, noBaseBuilding& goal)
             else
                 return nullptr;
         }
-    } else // no warehouse can deliver the ware -> check all our wares for lost wares that might match the order
+    }
+    // no warehouse can deliver the ware -> check all our wares for lost wares that might match the order
+    return OrderLostWare(ware, goal);
+}
+
+Ware* GamePlayer::OrderLostWare(const GoodType ware, noBaseBuilding& goal)
+{
+    unsigned bestLength = std::numeric_limits<unsigned>::max();
+    Ware* bestWare = nullptr;
+    for(Ware* curWare : ware_list)
     {
-        unsigned bestLength = std::numeric_limits<unsigned>::max();
-        Ware* bestWare = nullptr;
-        for(Ware* curWare : ware_list)
+        if(curWare->IsLostWare() && curWare->type == ware)
         {
-            if(curWare->IsLostWare() && curWare->type == ware)
+            // got a lost ware with a road to goal -> find best
+            unsigned curLength = curWare->CheckNewGoalForLostWare(goal);
+            if(curLength < bestLength)
             {
-                // got a lost ware with a road to goal -> find best
-                unsigned curLength = curWare->CheckNewGoalForLostWare(goal);
-                if(curLength < bestLength)
-                {
-                    bestLength = curLength;
-                    bestWare = curWare;
-                }
+                bestLength = curLength;
+                bestWare = curWare;
             }
         }
-        if(bestWare)
-        {
-            bestWare->SetNewGoalForLostWare(goal);
-            return bestWare;
-        }
     }
-    return nullptr;
+    if(bestWare)
+        bestWare->SetNewGoalForLostWare(goal);
+    return bestWare;
+}
+
+Ware* GamePlayer::OrderMedium(const GoodType medium, nobUsual& library)
+{
+    const civ::Content& content = civ::getActiveContent();
+    const unsigned factor = content.GetMediaFactor(medium, library.GetBuildingType());
+    if(factor == 0)
+        return nullptr;
+    const auto countsLess = [&](const nobBaseWarehouse& wh) {
+        return wh.GetNumRealWares(medium) > 0 && content.GetMediaFactor(medium, wh.GetBuildingType()) < factor;
+    };
+    if(nobBaseWarehouse* wh = FindWarehouse(library, countsLess, false, true))
+        return wh->OrderWare(medium, library);
+    return OrderLostWare(medium, library);
 }
 
 Ware* GamePlayer::OrderWare(const std::vector<GoodType>& wares, noBaseBuilding& goal)
@@ -1218,6 +1235,10 @@ noBaseBuilding* GamePlayer::FindClientForWare(const Ware& ware)
         return FindClientForCoin(ware);
     else if(ware.type == GoodType::Armor)
         return FindClientForArmor(ware);
+
+    // Wissensmedien: nach dem Wissenspunktefaktor der Gebäude
+    if(helpers::contains(civ::getActiveContent().GetKnowledgeMedia(), ware.type))
+        return FindClientForMedium(ware);
 
     // Warentyp herausfinden
     GoodType gt = ware.type;
@@ -1387,6 +1408,65 @@ nobBaseWarehouse* GamePlayer::FindWarehouseForWare(const Ware& ware) const
             wh = FindWarehouse(*ware.GetLocation(), FW::AcceptsWare(ware.type), true, true);
     }
     return wh;
+}
+
+noBaseBuilding* GamePlayer::FindClientForMedium(const Ware& ware) const
+{
+    const civ::Content& content = civ::getActiveContent();
+    const GoodType medium = ware.type;
+    const noRoadNode& start = *ware.GetLocation();
+    // Die Bibliotheken mit Platz und die Faktoren aller Gebäude, die das Medium nehmen, der höchste zuerst
+    std::vector<std::pair<nobUsual*, unsigned>> libraries;
+    std::vector<unsigned> factors;
+    for(unsigned bldIdx = 0; bldIdx < content.GetNumBuildings(); ++bldIdx)
+    {
+        const BuildingType bld = getCustomBuilding(bldIdx);
+        if(!content.GetBuilding(bld)->IsLibrary())
+            continue;
+        for(nobUsual* library : buildings.GetBuildings(bld))
+        {
+            if(!library->IsConnected() || !library->TakesMedium(medium))
+                continue;
+            libraries.emplace_back(library, content.GetMediaFactor(medium, bld));
+            factors.push_back(libraries.back().second);
+        }
+    }
+    for(const nobBaseWarehouse* wh : buildings.GetStorehouses())
+        factors.push_back(content.GetMediaFactor(medium, wh->GetBuildingType()));
+    std::sort(factors.begin(), factors.end(), std::greater<>());
+    factors.erase(std::unique(factors.begin(), factors.end()), factors.end());
+    for(const unsigned factor : factors)
+    {
+        if(factor == 0)
+            break;
+        const auto hasFactor = [&](const nobBaseWarehouse& wh) {
+            return content.GetMediaFactor(medium, wh.GetBuildingType()) == factor;
+        };
+        // Lager: eins, in dem der Spieler die Ware sammelt, sonst das nächste, das sie nimmt und nicht gleich wieder
+        // auslagert (wie FindWarehouseForWare)
+        const FW::CollectsWare collects(medium);
+        if(nobBaseWarehouse* wh = FindWarehouse(
+             start, [&](const nobBaseWarehouse& wh) { return hasFactor(wh) && collects(wh); }, true, true))
+            return wh;
+        const FW::AcceptsWareButNoSend accepts(medium);
+        unsigned bestLength = std::numeric_limits<unsigned>::max();
+        noBaseBuilding* best = FindWarehouse(
+          start, [&](const nobBaseWarehouse& wh) { return hasFactor(wh) && accepts(wh); }, true, true, &bestLength);
+        for(const auto& [library, libraryFactor] : libraries)
+        {
+            unsigned length;
+            if(libraryFactor == factor
+               && world.FindPathForWareOnRoads(start, *library, &length, nullptr, bestLength) != RoadPathDirection::None
+               && (!best || length < bestLength))
+            {
+                best = library;
+                bestLength = length;
+            }
+        }
+        if(best)
+            return best;
+    }
+    return FindWarehouseForWare(ware);
 }
 
 template<class T_GetPriority, class T_Buildings>

@@ -690,6 +690,7 @@ Content::Content(const WorldDescription& desc) : Content()
                                 + "' is no warehouse (Headquarters, Storehouse, HarborBuilding)");
         warehouseCapacity_[*bld] = entry.second;
     }
+    resolveMediaFactors(desc);
     flagWorkLimit_ = desc.flagWorkLimit;
 
     // Output ratio of built-in buildings (workshops have it in rttr:AddWorkshop)
@@ -1957,6 +1958,51 @@ KnowledgePoints Content::GetKnowledgeOf(GoodType good) const
 {
     const CustomWare* ware = GetWare(good);
     return ware ? ware->knowledge : KnowledgePoints{};
+}
+
+unsigned Content::GetMediaFactor(const GoodType medium, const BuildingType bld) const
+{
+    const auto it = mediaFactorsOfWares_.find(std::make_pair(medium, bld));
+    return it != mediaFactorsOfWares_.end() ? it->second : mediaFactors_[bld];
+}
+
+void Content::resolveMediaFactors(const WorldDescription& desc)
+{
+    // Gebäude: Lager 0,5 und Bibliotheken 1, wenn mediaFactor nichts anderes sagt
+    for(const BuildingType bld : {BuildingType::Headquarters, BuildingType::Storehouse, BuildingType::HarborBuilding})
+        mediaFactors_[bld] = DEFAULT_WAREHOUSE_MEDIA_FACTOR;
+    for(const auto& entry : desc.warehouseMediaFactor)
+    {
+        const auto bld = FindBuilding(entry.first, true);
+        if(!bld || !BuildingProperties::IsWareHouse(*bld))
+            throw GameDataError("mediaFactor of building '" + entry.first
+                                + "': it is no warehouse (Headquarters, Storehouse, HarborBuilding)");
+        mediaFactors_[*bld] = entry.second;
+    }
+    for(unsigned i = 0; i < desc.workshops.size(); ++i)
+    {
+        const CustomBuilding& building = buildings_[i];
+        if(building.IsLibrary() || building.IsWarehouse())
+        {
+            mediaFactors_[getCustomBuilding(i)] = desc.workshops[i].mediaFactor.value_or(
+              building.IsLibrary() ? DEFAULT_LIBRARY_MEDIA_FACTOR : DEFAULT_WAREHOUSE_MEDIA_FACTOR);
+        }
+    }
+    // Ausnahmen einzelner Waren
+    for(unsigned i = 0; i < desc.wares.size(); ++i)
+    {
+        for(const auto& entry : desc.wares[i].mediaFactor)
+        {
+            const std::string context = "Ware '" + desc.wares[i].name + "': mediaFactor of '" + entry.first + "'";
+            const auto bld = FindBuilding(entry.first, true);
+            if(!bld)
+                throw GameDataError(context + ": unknown building");
+            const CustomBuilding* custom = GetBuilding(*bld);
+            if(!BuildingProperties::IsWareHouse(*bld) && !(custom && (custom->IsLibrary() || custom->IsWarehouse())))
+                throw GameDataError(context + ": only warehouses and libraries store knowledge media");
+            mediaFactorsOfWares_[std::make_pair(getCustomGood(i), *bld)] = entry.second;
+        }
+    }
 }
 
 bool Content::Matches(GoodType good, const TagQuery& query) const

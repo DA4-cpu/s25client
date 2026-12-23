@@ -17,8 +17,11 @@ rttr:AddWare{...} definiert eine neue Ware:
   look        Platzhaltergrafik: Die Ware sieht aus wie diese eingebaute Ware (z.B. "Stones").
               Eigene Bilder: Ordner data/RTTR/assets/civ/<name>/, siehe data/RTTR/assets/civ/LIESMICH.txt
   transport   Transportpriorität: gleiche Gruppe wie diese eingebaute Ware (z.B. "Stones")
-  knowledge   optional: Wissenspunkte, wenn die Ware als Wissensmedium eingelagert ist, z.B. { LWP = 1 }
-              (wird erst mit den Bibliotheken in Phase 2 ausgewertet)
+  knowledge   optional: Wissenspunkte, wenn die Ware als Wissensmedium eingelagert ist, z.B. { LWP = 1 }. Sie werden mit
+              dem Wissenspunktefaktor des Gebäudes malgenommen, in dem die Ware liegt (mediaFactor in workshops.lua)
+  mediaFactor optional, nur mit knowledge: eigener Wissenspunktefaktor in einzelnen Lagern und Bibliotheken, z.B.
+              { Storehouse = 1, Library = 0 }. Er gilt vor dem Faktor des Gebäudes. Erlaubt sind 0 bis 10 mit höchstens
+              einer Nachkommastelle. Nicht genannte Gebäude: ihr eigener Faktor
 
 rttr:SetWare{...} ändert eingebaute Waren (alle Felder optional):
   name        neuer Bezeichner, zugleich Anzeigename und Name-Tag. Nur A-Z, a-z, 0-9 und _. Danach heißt die Ware in
@@ -297,9 +300,11 @@ rttr:AddWare{ name = "Quicklime", title = "Quicklime", look = "Flour", transport
 rttr:AddWare{ name = "ClayTabletLWP", title = "Clay Tablet LWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 2 } }
 rttr:AddWare{ name = "ClayTabletIWP", title = "Clay Tablet IWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 2 } }
 rttr:AddWare{ name = "ClayTabletMWP", title = "Clay Tablet MWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "MWP" }, look = "Stones", transport = "Stones", knowledge = { MWP = 2 } }
-rttr:AddWare{ name = "QuipuLWP", title = "Quipu LWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "LWP" }, look = "Flour", transport = "Flour", knowledge = { LWP = 2 } }
-rttr:AddWare{ name = "QuipuIWP", title = "Quipu IWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "IWP" }, look = "Flour", transport = "Flour", knowledge = { IWP = 2 } }
-rttr:AddWare{ name = "QuipuMWP", title = "Quipu MWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "MWP" }, look = "Flour", transport = "Flour", knowledge = { MWP = 2 } }
+-- Knotenschnurbündel: nur in Lagern und dort voll. Bibliotheken nehmen es nicht (Faktor 0)
+local quipuFactor = { Headquarters = 1, Storehouse = 1, HarborBuilding = 1, Library = 0 }
+rttr:AddWare{ name = "QuipuLWP", title = "Quipu LWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "LWP" }, look = "Flour", transport = "Flour", knowledge = { LWP = 2 }, mediaFactor = quipuFactor }
+rttr:AddWare{ name = "QuipuIWP", title = "Quipu IWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "IWP" }, look = "Flour", transport = "Flour", knowledge = { IWP = 2 }, mediaFactor = quipuFactor }
+rttr:AddWare{ name = "QuipuMWP", title = "Quipu MWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "MWP" }, look = "Flour", transport = "Flour", knowledge = { MWP = 2 }, mediaFactor = quipuFactor }
 rttr:AddWare{ name = "WaxTabletLWP", title = "Wax Tablet LWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "LWP" }, look = "Boards", transport = "Boards", knowledge = { LWP = 2 } }
 rttr:AddWare{ name = "WaxTabletIWP", title = "Wax Tablet IWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "IWP" }, look = "Boards", transport = "Boards", knowledge = { IWP = 2 } }
 rttr:AddWare{ name = "WaxTabletMWP", title = "Wax Tablet MWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "MWP" }, look = "Boards", transport = "Boards", knowledge = { MWP = 2 } }

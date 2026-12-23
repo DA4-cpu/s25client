@@ -26,6 +26,7 @@
 #include "world/GameWorld.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/JobConsts.h"
 #include <algorithm>
 #include <memory>
 
@@ -91,6 +92,53 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     {
         for(const GoodType good : consumers[i])
             consumersOf[good].push_back(i);
+    }
+    FindReplacingTools(world);
+}
+
+void DistributionData::FindReplacingTools(const GameWorldBase& world)
+{
+    const Content& content = world.GetTechTree().GetContent();
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    // Je Werkzeug die verschiedenen Werkzeugplätze, die es nehmen
+    std::vector<std::vector<GoodType>> slots;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld))
+            continue;
+        for(const BuildingTools::Slot& slot : content.GetBuildingTools(bld).slots)
+        {
+            std::vector<GoodType> wares(slot.wares.begin(), slot.wares.end());
+            std::sort(wares.begin(), wares.end());
+            if(!helpers::contains(slots, wares))
+                slots.push_back(std::move(wares));
+        }
+    }
+    helpers::EnumArray<std::vector<unsigned>, GoodType> slotsOf;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        for(const GoodType good : slots[i])
+            slotsOf[good].push_back(i);
+    }
+    const auto isNeededByJob = [&](const GoodType good) {
+        return helpers::contains_if(helpers::enumRange<Job>(), [&](const Job job) {
+            return !isCustomJob(job) && !content.IsRecruitedWithoutTool(job) && JOB_CONSTS[job].tool == good;
+        });
+    };
+    for(const GoodType good : content.GetGoods())
+    {
+        if(good == GoodType::Nothing || !content.GetTool(good) || slotsOf[good].empty() || isNeededByJob(good))
+            continue;
+        const auto takesAll = [](const std::vector<unsigned>& taking, const std::vector<unsigned>& needed) {
+            return std::includes(taking.begin(), taking.end(), needed.begin(), needed.end());
+        };
+        for(const GoodType other : content.GetGoods())
+        {
+            if(other != GoodType::Nothing && content.GetTool(other) && getToolQuality(other) >= getToolQuality(good)
+               && takesAll(slotsOf[other], slotsOf[good]) && takesAll(consumersOf[other], consumersOf[good]))
+                replacingTools[good].push_back(other);
+        }
+        std::sort(replacingTools[good].begin(), replacingTools[good].end());
     }
 }
 
@@ -185,7 +233,10 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
             continue;
         const ForecastStatus& status = forecast.GetWare(good);
         numbers[good] = numberOf(status);
-        surplus[good] = isSurplus(status);
+        // Werkzeuge (F-158, Nutzer 2026-12-23): Alle, die es ersetzen, zählen mit. Beispiel: 20 IronAxe, 0 CopperAxe:
+        // CopperAxe ist Überschuss. 20 CopperAxe, 0 IronAxe: IronAxe wird weiter gemacht
+        const std::vector<GoodType>& tools = data.replacingTools[good];
+        surplus[good] = isSurplus(tools.size() > 1u ? forecast.GetGroup(tools) : status);
     }
     for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
     {
@@ -210,7 +261,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     // CherryLog, und jede Baustelle nimmt jedes Holz: CherryLog fehlt niemandem. Vorher galt CherryLog als gebraucht,
     // weil weniger als MIN_STOCK davon dalag, und die Holzfäller hörten nie auf. Umgekehrt ist eine Ware kein
     // Überschuss, solange ein Abnehmer zu wenig von dem hat, was er nimmt. Werkzeuge nicht: Eine Eisenaxt ist besser
-    // als eine Kupferaxt, für sie gilt weiter ihre eigene Zahl
+    // als eine Kupferaxt, für sie zählen nur die mindestens gleich guten (replacingTools)
     std::vector<bool> hasEnough;
     for(const std::vector<GoodType>& wares : data.consumers)
         hasEnough.push_back(isSurplus(forecast.GetGroup(wares)));
