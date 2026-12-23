@@ -308,6 +308,44 @@ KnowledgePoints getMissingKnowledge(const GameWorldBase& world, unsigned playerI
     return missing;
 }
 
+KnowledgePoints getOpenKnowledge(const GameWorldBase& world, const unsigned playerId)
+{
+    const TechTree& techTree = world.GetTechTree();
+    std::vector<TechState> states;
+    for(TechIdx tech = 0; tech < techTree.size(); ++tech)
+        states.push_back(getTechState(world, playerId, tech));
+    // Erreichbar: jede Gruppe der Voraussetzungen hat eine erforschte oder erreichbare Technologie. Durchgänge, bis
+    // keine mehr dazukommt
+    std::vector<bool> reachable(techTree.size(), false);
+    for(bool changed = true; changed;)
+    {
+        changed = false;
+        for(TechIdx tech = 0; tech < techTree.size(); ++tech)
+        {
+            if(reachable[tech] || states[tech] == TechState::Unavailable || states[tech] == TechState::TakenByOther)
+                continue;
+            const auto& requirements = techTree.get(tech).requirements;
+            const bool isReachable =
+              states[tech] == TechState::Researched
+              || std::all_of(requirements.begin(), requirements.end(), [&](const std::vector<TechIdx>& group) {
+                     return helpers::contains_if(group, [&](const TechIdx req) { return reachable[req]; });
+                 });
+            if(isReachable)
+                reachable[tech] = changed = true;
+        }
+    }
+    KnowledgePoints result{};
+    for(TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        if(!reachable[tech] || states[tech] == TechState::Researched)
+            continue;
+        const KnowledgePoints cost = toTenths(techTree.get(tech).knowledgeCost);
+        for(const auto type : helpers::enumRange<KnowledgeType>())
+            result[type] += std::max(0, cost[type]);
+    }
+    return result;
+}
+
 bool hasEnoughKnowledge(const GameWorldBase& world, unsigned playerId, TechIdx tech)
 {
     const KnowledgePoints missing = getMissingKnowledge(world, playerId, tech);

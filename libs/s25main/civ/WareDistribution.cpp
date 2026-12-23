@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "civ/WareDistribution.h"
+#include "AddonHelperFunctions.h"
 #include "BuildingRegister.h"
 #include "EconomySnapshot.h"
 #include "EventManager.h"
@@ -11,6 +12,7 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
@@ -54,6 +56,42 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     }
     for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
         products[recipe.building].onlyReturned = recipe.returned;
+
+    // Die Abnehmer: Wer nimmt welche Waren gleich gern?
+    const auto addConsumer = [this](std::vector<GoodType> wares) {
+        helpers::erase(wares, GoodType::Nothing);
+        std::sort(wares.begin(), wares.end());
+        wares.erase(std::unique(wares.begin(), wares.end()), wares.end());
+        if(!wares.empty() && !helpers::contains(consumers, wares))
+            consumers.push_back(std::move(wares));
+    };
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld))
+            continue;
+        for(const CostEntry& entry : BUILDING_COSTS[bld])
+            addConsumer({entry.wares.begin(), entry.wares.end()});
+        for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
+        {
+            // Ein Eingang „nur Überschuss“ (Composter) macht keine Ware knapp
+            if(!slot.surplusOnly)
+                addConsumer({slot.wares.begin(), slot.wares.end()});
+        }
+    }
+    const TechTree& techTree = world.GetTechTree();
+    for(const std::vector<GoodType>& wares : techTree.GetContent().GetRecruitmentWares())
+        addConsumer(wares);
+    for(TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        for(const TechCost& cost : techTree.get(tech).cost)
+            addConsumer(cost.wares);
+    }
+    for(unsigned i = 0; i < consumers.size(); ++i)
+    {
+        for(const GoodType good : consumers[i])
+            consumersOf[good].push_back(i);
+    }
 }
 
 bool BuildingProducts::IsReturned(const unsigned group, const GoodType good) const
@@ -167,6 +205,33 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
                 surplus[good] = false;
         }
     }
+    // Austauschbare Waren (Nutzer 2026-12-23): Nimmt jeder Abnehmer einer Ware auch andere Waren und hat von allen
+    // zusammen genug, ist sie Überschuss, auch wenn von ihr selbst wenig oder nichts daliegt. Beispiel: 400 PineLog, 0
+    // CherryLog, und jede Baustelle nimmt jedes Holz: CherryLog fehlt niemandem. Vorher galt CherryLog als gebraucht,
+    // weil weniger als MIN_STOCK davon dalag, und die Holzfäller hörten nie auf. Umgekehrt ist eine Ware kein
+    // Überschuss, solange ein Abnehmer zu wenig von dem hat, was er nimmt. Werkzeuge nicht: Eine Eisenaxt ist besser
+    // als eine Kupferaxt, für sie gilt weiter ihre eigene Zahl
+    std::vector<bool> hasEnough;
+    for(const std::vector<GoodType>& wares : data.consumers)
+        hasEnough.push_back(isSurplus(forecast.GetGroup(wares)));
+    for(const auto good : getActiveContent().GetGoods())
+    {
+        if(good == GoodType::Nothing || data.consumersOf[good].empty() || getActiveContent().GetTool(good))
+            continue;
+        const std::vector<unsigned>& consumers = data.consumersOf[good];
+        surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; });
+    }
+    // Reichen die freien Wissenspunkte einer Art für alle Technologien, die der Spieler noch erforschen kann?
+    const KnowledgePoints openKnowledge = getOpenKnowledge(world, playerId);
+    const KnowledgePoints availableKnowledge = calcAvailableKnowledge(player);
+    const auto isKnowledgeCovered = [&](const KnowledgePoints& points) {
+        for(const auto type : helpers::enumRange<KnowledgeType>())
+        {
+            if(points[type] > 0 && availableKnowledge[type] < openKnowledge[type])
+                return false;
+        }
+        return true;
+    };
     std::vector<GoodType> valued;
     for(const auto good : helpers::enumRange<GoodType>())
     {
@@ -175,7 +240,8 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
         if(good == GoodType::Nothing || !isInDistribution(good))
         {
             states_[good] = WareDistState::NoBuilding;
-            unwanted_[good] = false;
+            // Wissensmedien (F-152, Nutzer 2026-12-23): Überschuss, wenn ihre Punkte für keine Technologie mehr fehlen
+            unwanted_[good] = good != GoodType::Nothing && isKnowledgeCovered(getActiveContent().GetKnowledgeOf(good));
             continue;
         }
         const WareSetting& setting = settings_[good];
@@ -298,7 +364,27 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         if(slot.surplusOnly)
             return false;
     }
-    const BuildingProducts& products = getBuildingProducts(world, building.GetBuildingType());
+    // Holzfäller und Förster des Originals: Es zählt, ob es eine Baumart gibt, die gefällt oder gepflanzt werden soll
+    const Content& content = getActiveContent();
+    const BuildingType bld = building.GetBuildingType();
+    if((bld == BuildingType::Woodcutter || bld == BuildingType::Forester) && !content.GetLuaWork(bld))
+    {
+        const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
+        for(unsigned species = 0; species < content.GetTreeSpecies().size(); ++species)
+        {
+            const TreeSpecies& tree = content.GetTreeSpecies()[species];
+            // Ein Förster ohne Eingänge pflanzt wie im Original eine zufällige Art, mit Setzlingen nur diese Arten
+            const bool possible = bld == BuildingType::Woodcutter ?
+                                    tree.fellable :
+                                    inputs.empty() || helpers::contains_if(inputs, [&](const InputSlot& slot) {
+                                        return helpers::contains(slot.wares, tree.sapling);
+                                    });
+            if(possible && isTreeWanted(world, building.GetPlayer(), species))
+                return false;
+        }
+        return !content.GetTreeSpecies().empty();
+    }
+    const BuildingProducts& products = getBuildingProducts(world, bld);
     if(products.products.empty())
         return false;
     const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
@@ -310,7 +396,7 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     {
         const GoodType good = products.products[i];
         if(products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
-           && (!isInDistribution(good) || !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0))
+           && (!distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0))
             return false;
     }
     return true;

@@ -10,6 +10,7 @@
 #include "SoundManager.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
@@ -111,7 +112,7 @@ void nofWoodcutter::WorkFinished()
 }
 
 /// Returns the quality of this working point or determines if the worker can work here at all
-nofFarmhand::PointQuality nofWoodcutter::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
+nofFarmhand::PointQuality nofWoodcutter::GetPointQuality(const MapPoint pt, const bool isBeforeWork) const
 {
     // Gibt es hier an dieser Position einen Baum und ist dieser ausgewachsen?
     // außerdem keine Ananas fällen!
@@ -119,13 +120,26 @@ nofFarmhand::PointQuality nofWoodcutter::GetPointQuality(const MapPoint pt, bool
     if(no->GetType() == NodalObjectType::Tree)
     {
         const auto* tree = static_cast<const noTree*>(no);
-        // Zivilisationsmodus: keine Bäume mit einem verschonten Gast (collect = { spare = ... })
-        if(tree->IsFullyGrown() && tree->ProducesWood()
-           && !tree->GetGuests().HasAny(civ::getActiveContent().GetSpare(workplace->GetBuildingType())))
+        // Zivilisationsmodus: keine Bäume mit einem verschonten Gast (collect = { spare = ... }) und nur Arten, deren
+        // Holz die Gesamtverteilung will (Nutzer 2026-12-23). Das zählt beim Losgehen, danach fällt er den Baum
+        if(CanFell(*tree) && (!isBeforeWork || civ::isTreeWanted(*world, player, tree->GetSpecies())))
             return PointQuality::Class1;
     }
 
     return PointQuality::NotPossible;
+}
+
+bool nofWoodcutter::CanFell(const noTree& tree) const
+{
+    return tree.IsFullyGrown() && tree.ProducesWood()
+           && !tree.GetGuests().HasAny(civ::getActiveContent().GetSpare(workplace->GetBuildingType()));
+}
+
+bool nofWoodcutter::WaitsFor(const MapPoint pt) const
+{
+    // Bäume, deren Holz gerade Überschuss ist: Er wartet, bis es wieder gebraucht wird. Es fehlt ihm nichts
+    const auto* tree = world->GetSpecObj<noTree>(pt);
+    return tree && CanFell(*tree);
 }
 
 void nofWoodcutter::WorkAborted()

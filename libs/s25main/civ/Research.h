@@ -62,6 +62,9 @@ void completeResearch(GameWorld& world, unsigned playerId, TechIdx tech);
 /// True if the remaining costs of the technology can be paid from the current stock of the warehouses
 /// Knowledge (tenths) still missing to complete the technology: cost minus available, at least 0 per kind
 KnowledgePoints getMissingKnowledge(const GameWorldBase& world, unsigned playerId, TechIdx tech);
+/// Wissenspunkte (Zehntel) aller Technologien zusammen, die der Spieler noch erforschen kann. Nicht dabei: erforschte,
+/// von einem anderen Spieler genommene (exclusive), solche ohne ihr Addon und alle, die nur über diese erreichbar wären
+KnowledgePoints getOpenKnowledge(const GameWorldBase& world, unsigned playerId);
 /// True if the player has enough available knowledge points to complete the technology
 bool hasEnoughKnowledge(const GameWorldBase& world, unsigned playerId, TechIdx tech);
 

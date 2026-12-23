@@ -15,8 +15,10 @@
 #include "civ/Content.h"
 #include "civ/Graphics.h"
 #include "civ/MapCodes.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "files.h"
@@ -410,6 +412,81 @@ BOOST_FIXTURE_TEST_CASE(ForesterPlantsTheSpeciesOfTheSapling, TreeWorldFixture)
     saveAndLoad();
     RTTR_EXEC_TILL(20000, countTrees(BIRCH) == numBirches + 1u);
     BOOST_TEST(countTrees(LINDEN) == numLinden + 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WoodcutterFellsOnlyWantedSpecies, TreeWorldFixture)
+{
+    // Holzfäller nach der Gesamtverteilung (Nutzer 2026-12-23): Birkenholz und Birkenrinde sind angehalten, Birken
+    // bleiben stehen. Linden fällt er weiter
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
+    const auto setPaused = [&](const GoodType good, const bool paused) {
+        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+        setting.autoPause = false;
+        setting.paused = paused;
+        this->SetWareDistribution(false, {{good, setting}});
+        civ::updateDistribution(world, 0);
+    };
+    for(const GoodType good : {GoodType::Wood, BIRCH_LOG, BIRCH_BARK})
+        setPaused(good, true);
+    setPaused(LINDEN_LOG, false);
+    BOOST_TEST(!civ::isTreeWanted(world, 0, 0));
+    BOOST_TEST(!civ::isTreeWanted(world, 0, BIRCH));
+    BOOST_TEST(civ::isTreeWanted(world, 0, LINDEN));
+    BOOST_TEST(!civ::isSaplingWanted(world, 0, BIRCH_SAPLING));
+    BOOST_TEST(civ::isSaplingWanted(world, 0, LINDEN_SAPLING));
+
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
+    const MapPoint birchPt = world.MakeMapPoint(bldPos + Position(2, 2));
+    placeTree(birchPt, BIRCH);
+    placeTree(world.MakeMapPoint(bldPos + Position(1, 3)), LINDEN);
+    placeConnectedBuilding(BuildingType::Woodcutter, Position(6, 2));
+    const auto& woodcutter = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(30000, countInHQ(LINDEN_LOG) == 1u);
+    // Nur noch die Birke steht da: Er wartet
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST(countInHQ(BIRCH_LOG) == 0u);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noTree>(birchPt));
+    BOOST_TEST(!woodcutter.IsProductionStopped());
+    // Wird gar kein Holz mehr gebraucht, steht das Gebäude, auch wenn Setzlinge gebraucht werden
+    setPaused(LINDEN_LOG, true);
+    BOOST_TEST(woodcutter.IsProductionStopped());
+    // Die Rinde der Birke wird gebraucht: Er fällt die Birke, obwohl ihr Holz angehalten ist
+    setPaused(BIRCH_BARK, false);
+    BOOST_TEST(civ::isTreeWanted(world, 0, BIRCH));
+    BOOST_TEST(!woodcutter.IsProductionStopped());
+    RTTR_EXEC_TILL(30000, countInHQ(BIRCH_BARK) == 1u);
+    BOOST_TEST(!world.GetSpecObj<noTree>(birchPt));
+}
+
+BOOST_FIXTURE_TEST_CASE(ForesterPlantsOnlyWantedSpecies, TreeWorldFixture)
+{
+    // Der Förster bestellt nur Setzlinge der Arten, deren Holz gebraucht wird (Nutzer 2026-12-23)
+    const auto setPaused = [&](const GoodType good, const bool paused) {
+        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+        setting.autoPause = false;
+        setting.paused = paused;
+        this->SetWareDistribution(false, {{good, setting}});
+        civ::updateDistribution(world, 0);
+    };
+    setPaused(BIRCH_LOG, true);
+    setPaused(BIRCH_BARK, true);
+    setPaused(LINDEN_LOG, false);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
+    hq().AddToInventory(GoodCounts::make(BIRCH_SAPLING, 5), true);
+    hq().AddToInventory(GoodCounts::make(LINDEN_SAPLING, 1), true);
+    const unsigned numLinden = countTrees(LINDEN);
+    const unsigned numBirches = countTrees(BIRCH);
+    const nobUsual& forester = *world.GetSpecObj<nobUsual>(placeConnectedBuilding(BuildingType::Forester));
+    RTTR_EXEC_TILL(20000, countTrees(LINDEN) == numLinden + 1u);
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST(countTrees(BIRCH) == numBirches);
+    BOOST_TEST(countInHQ(BIRCH_SAPLING) == 5u);
+    // Keine Art wird gebraucht: Er steht. Mit gebrauchtem Birkenholz pflanzt er Birken
+    setPaused(LINDEN_LOG, true);
+    BOOST_TEST(forester.IsProductionStopped());
+    setPaused(BIRCH_LOG, false);
+    BOOST_TEST(!forester.IsProductionStopped());
+    RTTR_EXEC_TILL(20000, countTrees(BIRCH) > numBirches);
 }
 
 BOOST_FIXTURE_TEST_CASE(AIKnowsTheWoodOfAllSpecies, TreeWorldFixture)

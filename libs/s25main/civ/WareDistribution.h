@@ -102,7 +102,8 @@ public:
     uint32_t GetValue(GoodType good) const { return values_[good]; }
     Amount GetNumber(GoodType good) const { return numbers_[good]; }
     WareDistState GetState(GoodType good) const { return states_[good]; }
-    /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it
+    /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it. Wissensmedien sind
+    /// Überschuss, wenn die freien Wissenspunkte für alle noch offenen Technologien reichen (isKnowledgeCovered)
     bool IsUnwanted(GoodType good) const { return unwanted_[good]; }
 
     /// Warenwerte: Was eine Einheit jeder Ware gerade wert ist, dazu Bauplatz, Arbeiter und Soldat (DESIGN.md
@@ -132,7 +133,8 @@ private:
     WareValues worths_;
 };
 
-/// Is the ware part of the distribution? All wares but the knowledge media (regulator "Wissen")
+/// Is the ware part of the distribution? All wares but the knowledge media (regulator "Wissen"). Ob ein Wissensmedium
+/// gebraucht wird, sagt WareDistribution::IsUnwanted trotzdem
 bool isInDistribution(GoodType good);
 /// Is the distribution of all wares active (civilization mode)?
 bool isDistributionActive(const GameWorldBase& world);
@@ -163,6 +165,12 @@ struct DistributionData
     explicit DistributionData(const GameWorldBase& world);
     civai::EconomyGraph graph;
     helpers::EnumArray<BuildingProducts, BuildingType> products;
+    /// Alle Abnehmer der Spieldaten: je Eingang eines Gebäudes, Eintrag der Baukosten, der Rekrutierung und der
+    /// Technologiekosten die Waren, von denen er jede nimmt (sortiert, ohne doppelte). Beispiel: Der Baukosten-Eintrag
+    /// BasicBuildingMaterial nimmt jedes Holz, Bretter, Stein und Adobe
+    std::vector<std::vector<GoodType>> consumers;
+    /// Je Ware die Abnehmer, die sie nehmen (Nummern in consumers)
+    helpers::EnumArray<std::vector<unsigned>, GoodType> consumersOf;
 };
 
 /// Compute the distributions of the players whose turn it is (Game::RunGF). Before: the buildings stopped in the
@@ -179,7 +187,8 @@ void wakeBuildingsFor(GameWorld& world, unsigned playerId, GoodType good);
 /// Is the building stopped by the distribution? All its products are not wanted and none is ordered. Produkte, deren
 /// Technologie fehlt, zählen nicht; fehlt sie für alle, steht das Gebäude auch. Waren, die nur zurückkommen
 /// (BuildingProducts::IsOnlyReturned), zählen auch nicht: Die Kitchen steht, sobald Meal Überschuss ist, auch wenn
-/// WoodenBucket gebraucht wird
+/// WoodenBucket gebraucht wird. Holzfäller: Er steht, wenn kein Baum gefällt werden darf (isTreeWanted), Setzlinge
+/// allein halten ihn nicht am Laufen. Förster: Er steht, wenn keine Baumart gepflanzt werden soll (Nutzer 2026-12-23)
 bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building);
 /// A building with one product started a work step: as many orders of its product are processed as the step makes
 /// of it (nobUsual::GetNumMadeInStep, 0 if the step only saves for it). Gebäude mit Gruppen (recipes) nicht: Dort

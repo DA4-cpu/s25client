@@ -23,9 +23,10 @@ class WareDistribution;
 /// Das Produkt gibt es für den Spieler (technology in outputs). -1: von Anfang an
 bool isProductUnlocked(const GamePlayer& player, int technology);
 
-/// Ein erforschtes Produkt der Gruppe ist gewollt (kein Überschuss, nicht vom Spieler angehalten), bestellt oder kein
-/// Teil der Gesamtverteilung (Wissensmedien). Gruppen mit einem Eingang „nur Überschuss“ (surplusOnly): immer. Waren,
-/// die nur zurückkommen (BuildingProducts::IsReturned, z. B. der WoodenBucket des Wassers), zählen nicht
+/// Ein erforschtes Produkt der Gruppe ist gewollt (kein Überschuss, nicht vom Spieler angehalten) oder bestellt. Ein
+/// Wissensmedium ist Überschuss, wenn seine Punkte für keine Technologie mehr fehlen (F-152). Gruppen mit einem Eingang
+/// „nur Überschuss“ (surplusOnly): immer. Waren, die nur zurückkommen (BuildingProducts::IsReturned, z. B. der
+/// WoodenBucket des Wassers), zählen nicht
 bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
 
 /// Wert einer Ware für die Wahl der Gruppe: der Warenwert (Grundwert mal Knappheit). Hat der Spieler im Fenster
@@ -49,5 +50,13 @@ enum class RecipeInputs
 /// (isRecipeWanted), davon die mit dem höchsten Wert (calcRecipeWorth), bei gleichem Wert die zuerst genannte. Nichts:
 /// Keine gewollte Gruppe hat ihre Waren
 std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs);
+
+/// Soll ein Baum dieser Art gefällt oder gepflanzt werden (Nutzer 2026-12-23)? Ja, wenn sein Holz oder ein anderes
+/// Produkt, das der Holzfäller nur von ihm bekommt (LindenBast, BirchBark), gewollt oder bestellt ist. Sein Setzling
+/// zählt nicht: Er dient nur dazu, wieder Holz zu bekommen. Beispiel: 400 PineLog im Lager, jede Baustelle nimmt jedes
+/// Holz, aber LindenBast fehlt der SpinningMill: Nur Linden werden gefällt und gepflanzt
+bool isTreeWanted(const GameWorldBase& world, unsigned playerId, unsigned species);
+/// Soll der Förster diesen Setzling pflanzen (isTreeWanted für seine Baumart)? Andere Waren: ja
+bool isSaplingWanted(const GameWorldBase& world, unsigned playerId, GoodType sapling);
 
 } // namespace civ

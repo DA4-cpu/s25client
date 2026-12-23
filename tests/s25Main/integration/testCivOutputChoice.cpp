@@ -231,8 +231,8 @@ BOOST_FIXTURE_TEST_CASE(ValuesFromTheNumbers, OutputChoiceFixture)
     BOOST_TEST(distribution().GetValue(JUG) == 0u);
     // No building makes it: not valued
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::NoBuilding));
-    // More than 8 (no consumption): surplus, not valued any more. Alone in the comparison: the highest value
-    hq().AddToInventory(GoodCounts::make(JUG, 3), true);
+    // More than MIN_STOCK (no consumption): surplus, not valued any more. Alone in the comparison: the highest value
+    hq().AddToInventory(GoodCounts::make(JUG, civ::MIN_STOCK - 5), true);
     civ::updateDistribution(world, 0);
     BOOST_TEST((distribution().GetState(JUG) == civ::WareDistState::Surplus));
     BOOST_TEST(distribution().IsUnwanted(JUG));
@@ -289,22 +289,23 @@ BOOST_FIXTURE_TEST_CASE(OrdersFirst, OutputChoiceFixture)
 BOOST_FIXTURE_TEST_CASE(SurplusStopsTheBuilding, OutputChoiceFixture)
 {
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 10), true);
-    hq().AddToInventory(GoodCounts::make(BRICK, 9), true);
+    constexpr unsigned enough = civ::MIN_STOCK + 1;
+    hq().AddToInventory(GoodCounts::make(BRICK, enough), true);
     const MapPoint pos = placeConnectedBuilding(KILN);
     const nobUsual& kiln = *world.GetSpecObj<nobUsual>(pos);
     RTTR_EXEC_TILL(2000, kiln.HasWorker());
-    // 9 bricks, no consumption: surplus, the kiln stops and orders no stones
+    // More than MIN_STOCK bricks, no consumption: surplus, the kiln stops and orders no stones
     civ::updateDistribution(world, 0);
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::Surplus));
     BOOST_TEST(kiln.IsProductionStopped());
     BOOST_TEST(kiln.IsPausedByDistribution());
     BOOST_TEST(!kiln.IsProductionDisabled());
     RTTR_SKIP_GFS(1000);
-    BOOST_TEST(countInHQ(BRICK) == 9u);
+    BOOST_TEST(countInHQ(BRICK) == enough);
     // An order lets it work: it starts at once, the order is processed when the step starts
     this->ChangeWareOrders(BRICK, 1);
     BOOST_TEST(distribution().GetOrders(BRICK) == 0u);
-    RTTR_EXEC_TILL(4000, countInHQ(BRICK) == 10u);
+    RTTR_EXEC_TILL(4000, countInHQ(BRICK) == enough + 1);
     BOOST_TEST(kiln.IsProductionStopped());
     // Stopped by the player: no surplus needed, it stays stopped
     setPaused(BRICK, false, true);
@@ -313,28 +314,76 @@ BOOST_FIXTURE_TEST_CASE(SurplusStopsTheBuilding, OutputChoiceFixture)
     // By the player, running: it works again
     setPaused(BRICK, false, false);
     BOOST_TEST(!kiln.IsProductionStopped());
-    RTTR_EXEC_TILL(4000, countInHQ(BRICK) == 11u);
+    RTTR_EXEC_TILL(4000, countInHQ(BRICK) == enough + 2);
 }
 
 BOOST_FIXTURE_TEST_CASE(SurplusByTheNumberOfWares, OutputChoiceFixture)
 {
     // Forecast mode: the values come from the forecast, the surplus from the number of wares (Nutzer, 2026-11-21). The
-    // new kiln counts with what it will make: 5 bricks and its production are more than 8, it still works
+    // new kiln counts with what it will make: 13 bricks and its production are more than MIN_STOCK, it still works
     this->SetWareDistribution(true, {});
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 10), true);
-    hq().AddToInventory(GoodCounts::make(BRICK, 5), true);
+    hq().AddToInventory(GoodCounts::make(BRICK, civ::MIN_STOCK - 3), true);
     const MapPoint pos = placeConnectedBuilding(KILN);
     const nobUsual& kiln = *world.GetSpecObj<nobUsual>(pos);
     RTTR_EXEC_TILL(2000, kiln.HasWorker());
     civ::updateDistribution(world, 0);
-    BOOST_TEST(distribution().GetNumber(BRICK) > 8 * civ::AMOUNT_UNIT);
+    BOOST_TEST(distribution().GetNumber(BRICK) > int(civ::MIN_STOCK) * civ::AMOUNT_UNIT);
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::Valued));
     BOOST_TEST(!kiln.IsProductionStopped());
-    // 9 bricks: surplus, the kiln stops
+    // More than MIN_STOCK bricks: surplus, the kiln stops
     hq().AddToInventory(GoodCounts::make(BRICK, 4), true);
     civ::updateDistribution(world, 0);
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::Surplus));
     BOOST_TEST(kiln.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(InterchangeableWaresAreSurplusTogether, WorldWithGCExecution1P)
+{
+    // Austauschbare Waren (Nutzer 2026-12-23): Der Ofen nimmt jedes Holz. Reicht das Holz aller Arten, ist auch die Art
+    // Überschuss, von der nichts daliegt. Der Bogenbauer nimmt nur Eibe: Eibe bleibt gebraucht
+    WorldDescription desc;
+    desc.wares.push_back(makeWare("Pine", "Timber", "Wood"));
+    desc.wares.push_back(makeWare("Cherry", "Timber", "Wood"));
+    desc.wares.push_back(makeWare("Yew", "Timber", "Wood"));
+    desc.wares.push_back(makeWare("Ash", "", "Coal"));
+    desc.wares.push_back(makeWare("Longbow", "", "Bow"));
+    WorkshopDesc cutter = makeWorkshop("Cutter", "Coal", {{"Pine"}, {"Cherry"}, {"Yew"}});
+    cutter.inputs.clear();
+    desc.workshops.push_back(cutter);
+    desc.workshops.push_back(makeWorkshop("Oven", "Timber", {{"Ash"}}));
+    desc.workshops.push_back(makeWorkshop("Bowyer", "Yew", {{"Longbow"}}));
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+    civ::startGame(world);
+    this->SetWareDistribution(false, {});
+    const GoodType pine = GoodType::Custom0;
+    const GoodType cherry = getCustomGood(1);
+    const GoodType yew = getCustomGood(2);
+    const auto place = [&](const BuildingType bld, const Position offset) {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, bld, pos, 0, Nation::Romans);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+        return pos;
+    };
+    place(BuildingType::Custom0, Position(4, 2));
+    place(getCustomBuilding(1), Position(-4, 2));
+    place(getCustomBuilding(2), Position(0, 4));
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!distribution.IsUnwanted(pine));
+    BOOST_TEST(!distribution.IsUnwanted(cherry));
+    BOOST_TEST(!distribution.IsUnwanted(yew));
+    nobBaseWarehouse& hq = *world.GetPlayer(0).GetHQ();
+    hq.AddToInventory(GoodCounts::make(pine, 200), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(pine));
+    BOOST_TEST(distribution.IsUnwanted(cherry));
+    BOOST_TEST(!distribution.IsUnwanted(yew));
+    // Genug Eibe für den Bogenbauer: auch Eibe ist Überschuss
+    hq.AddToInventory(GoodCounts::make(yew, 200), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(yew));
 }
 
 BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixture)

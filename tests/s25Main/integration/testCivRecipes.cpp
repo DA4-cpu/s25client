@@ -393,6 +393,37 @@ BOOST_FIXTURE_TEST_CASE(MediumOfTheRegulatorAndTheOtherProducts, RecipeFixture)
     BOOST_TEST(inInventory(PAIL) == 6u);
 }
 
+BOOST_FIXTURE_TEST_CASE(MediaStopWhenAllTechnologiesAreCovered, RecipeFixture)
+{
+    // F-152 „Wissensmedien als Überschuss“ (Nutzer 2026-12-23): Die einzige offene Technologie kostet 3 IWP. Medien mit
+    // LWP braucht niemand, Medien mit IWP nur, bis die Punkte reichen. Ein Medium zählt im Hauptquartier halb
+    init(R"(outputChoice = "knowledge", recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } } })",
+         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 3 } }\n");
+    const civ::KnowledgePoints open = civ::getOpenKnowledge(world, 0);
+    BOOST_TEST(open[civ::KnowledgeType::Industry] == 30);
+    BOOST_TEST(open[civ::KnowledgeType::Agriculture] == 0);
+    BOOST_TEST(distribution().IsUnwanted(SCROLL_L));
+    BOOST_TEST(!distribution().IsUnwanted(SCROLL_I));
+    add(FEED, 20);
+    nobUsual& shop = placeShop();
+    // Im Spiel rechnet die Gesamtverteilung alle DISTRIBUTION_INTERVAL neu, hier der Test
+    const auto runGame = [&](const unsigned numGFs) {
+        for(unsigned gf = 0; gf < numGFs; gf += civ::DISTRIBUTION_INTERVAL)
+        {
+            RTTR_SKIP_GFS(civ::DISTRIBUTION_INTERVAL);
+            civ::updateDistribution(world, 0);
+        }
+    };
+    runGame(10000);
+    BOOST_TEST(shop.IsProductionStopped());
+    BOOST_TEST(inInventory(SCROLL_I) >= 6u);
+    BOOST_TEST(inInventory(SCROLL_L) == 0u);
+    // Reichen die Punkte, steht das Gebäude. Der Schritt, der schon lief, kommt noch dazu
+    BOOST_TEST(inInventory(SCROLL_I) <= 9u);
+    BOOST_TEST(inInventory(FEED) >= 11u);
+    BOOST_TEST(distribution().IsUnwanted(SCROLL_I));
+}
+
 BOOST_FIXTURE_TEST_CASE(OutputsAfterATechnology, RecipeFixture)
 {
     // outputs ohne Gruppen: Milk erst nach der Technologie. Vorher macht die Werkstatt nur Cattle

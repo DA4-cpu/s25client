@@ -655,9 +655,16 @@ unsigned nobUsual::GetNextWareOfInput(const unsigned input) const
 {
     const std::vector<uint8_t>& counts = inputs_[input].counts;
     unsigned best = 0;
+    // Förster: zuerst Setzlinge der Arten, die gepflanzt werden sollen. Liegen nur andere da (früher bestellt), pflanzt
+    // er sie, sonst käme kein neuer mehr hinein
+    const auto rate = [&](const unsigned w) {
+        const bool preferred = bldType_ == BuildingType::Forester
+                               && civ::isSaplingWanted(*world, player, BLD_WORK_DESC[bldType_].inputs[input].wares[w]);
+        return counts[w] + (counts[w] > 0 && preferred ? 256u : 0u);
+    };
     for(unsigned w = 1; w < counts.size(); ++w)
     {
-        if(counts[w] > counts[best])
+        if(rate(w) > rate(best))
             best = w;
     }
     RTTR_Assert(counts[best] != 0);
@@ -906,9 +913,10 @@ Ware* nobUsual::OrderInput(const unsigned input)
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
     std::vector<GoodType> wanted;
-    if(slot.surplusOnly)
+    const bool isSelective = slot.surplusOnly || bldType_ == BuildingType::Forester;
+    if(isSelective)
     {
-        // Nur die Waren, die gerade Überschuss sind
+        // Nur die Waren, die gerade Überschuss sind. Förster: nur Setzlinge der Arten, die gepflanzt werden sollen
         for(const GoodType good : slot.wares)
         {
             if(AcceptsWare(input, good))
@@ -918,7 +926,7 @@ Ware* nobUsual::OrderInput(const unsigned input)
             return nullptr;
     }
     orderingInput_ = static_cast<int>(input);
-    Ware* ware = world->GetPlayer(player).OrderWare(slot.surplusOnly ? wanted : slot.wares, *this);
+    Ware* ware = world->GetPlayer(player).OrderWare(isSelective ? wanted : slot.wares, *this);
     orderingInput_ = -1;
     RTTR_Assert(!ware || helpers::contains(inputs_[input].ordered, ware));
     return ware;
@@ -942,7 +950,7 @@ bool nobUsual::AcceptsWare(const unsigned input, const GoodType good) const
     if(!IsInputNeeded(input))
         return false;
     if(!slot.surplusOnly)
-        return true;
+        return bldType_ != BuildingType::Forester || civ::isSaplingWanted(*world, player, good);
     // Nie ein eigenes Produkt (der Kompost nimmt keinen Kompost) und nur, was die Gesamtverteilung nicht will
     if(!civ::isDistributionActive(*world))
         return false;

@@ -461,10 +461,12 @@ GoodType nofBuildingWorker::ChooseKnowledgeProduct(const std::vector<GoodType>& 
 {
     // Gewichtet nach dem Regler "Wissen" des Besitzers (synchroner Zufall des Spiels, alle Rechner wählen gleich).
     // Sind alle Gewichte der möglichen Produkte 0, sind alle gleich wahrscheinlich. Produkte, die mit den Werkzeugen
-    // des Schritts keine Ware ergeben, sind nicht möglich (außer keines ergibt eine)
+    // des Schritts keine Ware ergeben, sind nicht möglich (außer keines ergibt eine), Medien, deren Punkte für keine
+    // Technologie mehr fehlen, auch nicht (F-152, Nutzer 2026-12-23)
+    const civ::WareDistribution& wareDistribution = world->GetPlayer(player).GetWareDistribution();
     std::vector<bool> possible;
     for(const GoodType good : media)
-        possible.push_back(workplace->GetStepOutputRatio(good) > 0);
+        possible.push_back(workplace->GetStepOutputRatio(good) > 0 && !wareDistribution.IsUnwanted(good));
     if(std::none_of(possible.begin(), possible.end(), [](const bool value) { return value; }))
         possible.assign(possible.size(), true);
     std::vector<unsigned> weights;
@@ -516,6 +518,13 @@ void nofBuildingWorker::ChooseRecipe(const civ::Products& products, const bool n
         if(!civ::isProductUnlocked(world->GetPlayer(player), product.technology) || !product.AppliesTo(GetFelledTree()))
             continue;
         GoodType made = product.ware;
+        // Holzfäller: Das Hauptprodukt ist das Holz der gefällten Art. Eine Bestellung von OakLog erfüllt eine Eiche
+        if(&product == &products.recipes[recipe].products.front() && GetFelledTree())
+        {
+            const civ::TreeSpecies* tree = civ::getActiveContent().GetTreeSpecies(*GetFelledTree());
+            if(tree && tree->wood != GoodType::Nothing)
+                made = tree->wood;
+        }
         if(!product.media.empty())
         {
             made = ChooseKnowledgeProduct(product.media, product.mediaTypes);

@@ -86,6 +86,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-22 | **KI wächst schneller, wenn Baumaterial übrig ist** (F-125): bis zu 6 statt 2 Militärbaustellen für die Ausdehnung und ein bis zu dreifaches Soldatenziel. |
 | 2026-12-22 | **Technologien für IronPlough und WoodenPress** (F-61, Auswahl dem Entwickler überlassen): `iron_plough` (Ära 2, nach agriculture und toolmaking, 16 LWP) und `wooden_press` (Ära 1, nach der PapyrusFarm, 6 IWP). |
 | 2026-12-23 | **Sammler dürfen Eingänge haben** (Nutzer: „collect muss so angepasst werden, dass es Inputs akzeptiert“): `inputs` neben `collect`, auch bei Holzfäller, Steinbruch, Fischer und Jäger. Verbraucht wird beim Einsammeln, nicht beim Losgehen. |
+| 2026-12-23 | **Holzfäller und Förster richten sich nach der Gesamtverteilung** (Nutzer: „Der Holzfäller sollte durch die Gesamtverteilung erkennen, welche Holzart er fällen darf und welche nicht“). Dazu gelten austauschbare Waren zusammen als Überschuss. Abschnitt „Gesamtverteilung“, Punkte 4 und 7. |
+| 2026-12-23 | **Wissensmedien als Überschuss** (F-152): Reichen die freien Wissenspunkte einer Art für alle noch erforschbaren Technologien, werden keine Medien dieser Art mehr hergestellt. Kein Schalter für einzelne Rohstoffe (F-155), das regelt die Gesamtverteilung. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -3679,6 +3681,20 @@ können? Das passt nicht zum Spiel.“
    Entscheidung des Nutzers). Der Verbrauch der Schwelle ist der gemessene, nicht der der Prognose (Nutzer,
    2026-11-22): Angehaltene Gebäude laufen wieder an, wenn die Warenzahl auf die Schwelle fällt oder der gemessene
    Verbrauch die Schwelle hebt.
+   **Austauschbare Waren** (Nutzer, 2026-12-23): Für jede Ware, die kein Werkzeug ist, zählen ihre möglichen
+   Abnehmer in den Spieldaten: Eingänge der Gebäude (ohne `surplusOnly`), Baukosten, Rekrutierung und
+   Technologiekosten (`DistributionData::consumers`). Die Ware ist Überschuss, wenn **jeder** Abnehmer, der sie nimmt,
+   von allen Waren zusammen, die er nimmt, mehr als dessen Schwelle hat. Beispiel: 400 PineLog und 0 CherryLog liegen im
+   Lager. Baustellen, Sawmill und Charburner nehmen jedes Holz und haben genug. CherryLog fehlt niemandem und ist
+   Überschuss. Vorher galt CherryLog als gebraucht, weil weniger als 16 davon dalagen, und die Holzfäller hörten nie auf.
+   Eine Ware ohne Abnehmer zählt allein. Werkzeuge zählen weiter allein (und mit ihren Gruppen), denn eine Eisenaxt ist
+   besser als eine Kupferaxt. Test: `InterchangeableWaresAreSurplusTogether`.
+   **Wissensmedien** (F-152, Nutzer, 2026-12-23): Ein Medium ist Überschuss, wenn für jede Art von Wissenspunkten, die es
+   bringt, die freien Punkte des Spielers mindestens so hoch sind wie die Kosten aller Technologien zusammen, die er
+   noch erforschen kann (`getOpenKnowledge`; ohne erforschte, ohne von anderen genommene und ohne solche, die nur über
+   diese erreichbar wären). Dann stellt kein Gebäude mehr Medien dieser Art her. Beispiel: Offen sind Technologien für 20
+   LWP und 30 IWP, frei sind 25 LWP und 10 IWP: Der BoneCarver macht keine Medien mit LWP mehr, nur noch die mit IWP. Der
+   Regler „Wissen“ verteilt nur unter den gebrauchten Medien. Test: `MediaStopWhenAllTechnologiesAreCovered`.
 5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers herstellt und deren
    Technologie erforscht ist (auch Saatgut, Setzlinge und Knochen, seit 2026-12-22, F-121), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
    Zahl − niedrigste Zahl): Der größte Mangel bekommt den höchsten Wert, die höchste Zahl 0. Alle gleich: alle den
@@ -3698,6 +3714,13 @@ können? Das passt nicht zum Spiel.“
    stoppen“: kein Arbeitsschritt, keine Eingänge und Werkzeuge bestellen (`nobUsual::IsProductionStopped`). Was von
    selbst anhält, läuft von selbst wieder an; was der Spieler anhält, bleibt angehalten. Ein Gebäude speichert keinen
    eigenen Zustand dafür; ändert er sich, wird der Arbeiter geweckt bzw. gestoppt.
+   **Holzfäller und Förster** (Nutzer, 2026-12-23, `isTreeWanted`): Eine Baumart ist gebraucht, wenn ihr Holz oder ein
+   Nebenprodukt nur dieser Art (LindenBast, BirchBark) nicht unerwünscht oder bestellt ist. Setzlinge zählen dabei
+   nicht. Der Holzfäller geht nur zu Bäumen gebrauchter Arten; stehen nur andere da, wartet er, und das Gebäude gilt
+   nicht als erschöpft. Der Förster bestellt nur Setzlinge gebrauchter Arten und pflanzt sie zuerst. Ist keine Art
+   gebraucht, halten beide an. Beispiel: 400 PineLog im Lager, der SpinningMill fehlt LindenBast: Es werden nur Linden
+   gefällt und gepflanzt. Alle anderen Sammler, Plantagen und Minen haben ein Hauptprodukt und halten an, wenn alle ihre
+   Produkte Überschuss sind. Tests: `WoodcutterFellsOnlyWantedSpecies`, `ForesterPlantsOnlyWantedSpecies`.
 8. **Frequenz:** alle 200 GF (10 Sekunden), versetzt: Spieler p rechnet bei GF mod 200 = p × 200 ÷ Spielerzahl. Eine
    geänderte Einstellung wirkt sofort.
 9. **Fenster** (statt des Werkzeugfensters, Knopf „Werkzeuge“ im Hauptmenü): eine Zeile je Ware unter Überschriften

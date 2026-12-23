@@ -7,6 +7,7 @@
 #include "nofFarmhand.h"
 #include <cstdint>
 class SerializedGameData;
+class noTree;
 class nobUsual;
 
 class nofWoodcutter : public nofFarmhand
@@ -27,6 +28,10 @@ private:
 
     /// Returns the quality of this working point or determines if the worker can work here at all
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
+    /// Ausgewachsen, bringt Holz und trägt keinen verschonten Gast
+    bool CanFell(const noTree& tree) const;
+    /// Ein Baum, dessen Holz gerade nicht gebraucht wird: Er wartet, das Gebäude gilt nicht als erschöpft
+    bool WaitsFor(MapPoint pt) const override;
 
     /// wird aufgerufen, wenn die Arbeit abgebrochen wird (von nofBuildingWorker aufgerufen)
     void WorkAborted() override;

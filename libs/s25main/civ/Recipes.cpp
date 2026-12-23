@@ -11,6 +11,7 @@
 #include "helpers/containerUtils.h"
 #include "world/GameWorld.h"
 #include "gameData/BuildingConsts.h"
+#include <algorithm>
 
 namespace civ {
 
@@ -48,8 +49,7 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, const 
     return helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
         return isProductUnlocked(owner, product.technology) && !all.IsReturned(recipe, product.ware)
                && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
-                      return !isInDistribution(good) || !distribution.IsUnwanted(good)
-                             || distribution.GetOrders(good) > 0;
+                      return !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0;
                   });
     });
 }
@@ -139,6 +139,38 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
         }
     }
     return best;
+}
+
+bool isTreeWanted(const GameWorldBase& world, const unsigned playerId, const unsigned species)
+{
+    const Content& content = getActiveContent();
+    const TreeSpecies* tree = content.GetTreeSpecies(species);
+    if(!isDistributionActive(world) || !tree)
+        return true;
+    const GamePlayer& owner = world.GetPlayer(playerId);
+    const WareDistribution& distribution = owner.GetWareDistribution();
+    const auto isWanted = [&](const GoodType good) {
+        return good != GoodType::Nothing && !content.GetTreeOfSapling(good)
+               && (!distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0);
+    };
+    const Products* products = content.GetProducts(BuildingType::Woodcutter);
+    // Das Holz der Art, ohne eigenes Holz das Produkt des Holzfällers
+    if(isWanted(tree->wood != GoodType::Nothing ? tree->wood : products ? products->product : GoodType::Wood))
+        return true;
+    if(!products || products->recipes.empty())
+        return false;
+    // Produkte nur dieser Art (trees). Das erste Produkt ist das Holz
+    const std::vector<RecipeProduct>& entries = products->recipes.front().products;
+    return std::any_of(entries.begin() + 1, entries.end(), [&](const RecipeProduct& entry) {
+        return isProductUnlocked(owner, entry.technology) && entry.AppliesTo(species)
+               && helpers::contains_if(entry.GetWares(), isWanted);
+    });
+}
+
+bool isSaplingWanted(const GameWorldBase& world, const unsigned playerId, const GoodType sapling)
+{
+    const auto species = getActiveContent().GetTreeOfSapling(sapling);
+    return !species || isTreeWanted(world, playerId, *species);
 }
 
 } // namespace civ
