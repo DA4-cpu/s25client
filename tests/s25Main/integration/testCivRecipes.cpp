@@ -718,7 +718,18 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
                                                          {"Tannery", "ParchmentIWP"},
                                                          {"Kitchen", "Cheese"},
                                                          {"CordageShop", "QuipuMWP"},
-                                                         {"Woodcutter", "BirchBark"}})
+                                                         {"Woodcutter", "BirchBark"},
+                                                         {"Woodcutter", "Sago"},
+                                                         {"Hunter", "WolfSkin"},
+                                                         {"Hunter", "Ivory"},
+                                                         {"FruitPicker", "KolaNut"},
+                                                         {"FruitPicker", "Acorn"},
+                                                         {"ResinTapper", "Latex"},
+                                                         {"GrainFarm", "Rye"},
+                                                         {"VegetableFarm", "TeaLeaves"},
+                                                         {"FiberFarm", "Bamboo"},
+                                                         {"PoultryFarm", "Feathers"},
+                                                         {"WoodWorkshop", "WoodenArrow"}})
     {
         BOOST_TEST_INFO(building << " " << ware);
         BOOST_TEST(makes(building, ware));
@@ -727,7 +738,9 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     const auto cowFarm = content.FindBuilding("CowFarm");
     BOOST_TEST_REQUIRE(cowFarm.has_value());
     BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 2u);
-    BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 2u);
+    // Getreide, Eimer und der Platz der 2 Zuchttiere (capture)
+    BOOST_TEST_REQUIRE(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 3u);
+    BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs[2].breeding);
     // Zusammengelegte Gebäude (T52): Die eingebauten, die sie ersetzen, gibt es nicht mehr
     for(const BuildingType bld : {BuildingType::Farm, BuildingType::GraniteMine, BuildingType::CoalMine,
                                   BuildingType::IronMine, BuildingType::GoldMine})

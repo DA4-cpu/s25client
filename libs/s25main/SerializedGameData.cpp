@@ -27,6 +27,7 @@
 #include "figures/nofArmorer.h"
 #include "figures/nofAttacker.h"
 #include "figures/nofBaker.h"
+#include "figures/nofBreeder.h"
 #include "figures/nofBrewer.h"
 #include "figures/nofBuilder.h"
 #include "figures/nofButcher.h"
@@ -151,9 +152,10 @@
 /// 44: Gruppen aus Eingängen und Produkten (recipes): je Gebäude die Gruppe des Arbeitsschritts, das Gesparte und
 ///     Vorausbezahlte je Gruppe; das Gesparte der Nebenprodukte entfällt
 /// 45: Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo gepflanzter Kartenobjekte
-static const unsigned currentGameDataVersion = 45;
-/// Oldest game data that can still be loaded (Kartenobjekte speichern ab 45 ihr Wachstumstempo)
-static const unsigned minGameDataVersion = 45;
+/// 46: Tierarten aus rttr:AddAnimal (Nummer der Art im Tier), Züchter (nofBreeder) und Zuchttiere als Eingang
+static const unsigned currentGameDataVersion = 46;
+/// Oldest game data that can still be loaded (ab 46 speichern Tiere ihre Art, und der Jäger die des erlegten Tiers)
+static const unsigned minGameDataVersion = 46;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)
@@ -235,6 +237,7 @@ std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type 
         RTTR_CREATE_GO(GO_Type::NofTanner, nofTanner);
         RTTR_CREATE_GO(GO_Type::NofLeatherWorker, nofLeatherWorker);
         RTTR_CREATE_GO(GO_Type::NofCustomWorker, nofCustomWorker);
+        RTTR_CREATE_GO(GO_Type::NofBreeder, nofBreeder);
         RTTR_CREATE_GO(GO_Type::Deposit, noDeposit);
         RTTR_CREATE_GO(GO_Type::NofCustomCollector, nofCustomCollector);
         RTTR_CREATE_GO(GO_Type::NofCustomPlanter, nofCustomPlanter);

@@ -49,7 +49,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
       recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
-      und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten).
+      und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten). Dazu capture (Tierzucht), wenn der
+      Arbeiter im Gebäude arbeitet.
       Welche davon ein Gebäude hat, hängt von seiner Arbeitsweise ab:
         Sammler (geht zu Objekten und bringt das Produkt): inputs (bei jedem Einsammeln verbraucht), kein
           waitAfterTime, genau ein Produkt in outputs oder eine Gruppe in recipes.
@@ -289,6 +290,11 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                        tree        nur beim Holzfäller in der Arbeitsweise des Originals: nur wenn er einen Baum dieser
                                    Art gefällt hat, z.B. { "BirchBark", tree = "Birch" }, auch eine Liste
                                    { "Pine", "Fir" } (Baumarten: mapobjects.lua, Bäume).
+                       animal      nur beim Jäger in der Arbeitsweise des Originals: nur wenn er ein Tier dieser Art
+                                   erlegt hat, z.B. { "WolfSkin", animal = "Wolf" }, auch eine Liste
+                                   { "Turkey", "Emu" } (Tierarten: mapobjects.lua, Tiere). Mit steps kommt der Ertrag des
+                                   Tiers dazu (yield): Ein Tier mit yield = 3 bringt 3 Stück. Mit amount ist die Menge
+                                   fest. Der Jäger jagt nur Tiere, von deren Produkten gerade eins gebraucht wird.
               Mehrere Gruppen (nur Arbeiter im Gebäude): Zu Beginn jedes Arbeitsschritts wählt die Gesamtverteilung die
               Gruppe mit dem höchsten Wert: die Werte der Produkte, die der Schritt bringt, minus die der Waren, die er
               verbraucht. Es kommen nur Gruppen infrage, deren Eingänge im Gebäude liegen und von deren Produkten
@@ -399,6 +405,19 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               je Arbeitsschritt eine Einheit des Erzes im Umkreis von 2 Knoten ab. Ist nichts mehr da, kommt die Meldung
               "Diese Mine ist erschöpft". Eingänge wie bei jeder Werkstatt, z.B. Nahrung:
               inputs = { { tags = "Food", storage = 6 } }.
+  capture     optional: macht die Werkstatt zur Tierzucht. Sie arbeitet erst, wenn sie ihre Zuchttiere hat:
+              capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" }
+              animals  Tierarten (mapobjects.lua, Tiere), die der Züchter fängt. Eine Liste: egal welche davon
+              count    optional (Standard 2, 1 bis 20): so viele Zuchttiere braucht das Gebäude
+              radius   Umkreis in Knoten (1 bis 20), in dem der Züchter Tiere fängt
+              ware     Ware, die ein Zuchttier ist. Sie darf kein Eingang des Gebäudes sein
+              Ablauf am Beispiel der PigFarm: Liegen 2 Pig in den Lagern des Spielers, bestellt die neue PigFarm sie. Sonst
+              geht der Züchter wie der Jäger hinaus, tötet das Wildschwein aber nicht, sondern bringt es mit, zweimal. Danach
+              arbeitet die Farm für immer wie jede Werkstatt: Die Zuchttiere bleiben, kein Arbeitsschritt verbraucht sie.
+              Eine Folge: Die erste Zucht braucht Wildtiere in der Nähe, jede weitere kann überall stehen, wo 2 Tiere aus
+              dem Lager hinkommen. Findet der Züchter lange kein Tier, kommt eine Meldung ("No Wild Boar in range").
+              Nur für Werkstätten, deren Arbeiter im Gebäude arbeitet (nicht zusammen mit library, collect, plant, mine).
+              Auch bei rttr:SetBuilding möglich (PigFarm).
   warehouse   optional: macht das Gebäude zum Lager statt zur Werkstatt:
               warehouse = { wares = { "Wood", "Stones", "Lehm" }, capacity = 100 }. Dazu optional mediaFactor (siehe
               library).
@@ -598,7 +617,8 @@ rttr:SetBuilding{
     -- Bäume mit einem wilden Bienenstock lässt er stehen (spare)
     collect = { radius = 6, spare = { "Beehive" } },
     -- Er bringt das Holz der gefällten Baumart (mapobjects.lua, Bäume), PineLog nur bei Arten ohne eigenes Holz. Dazu
-    -- den Setzling der gefällten Art (der Förster pflanzt ihn wieder) und Rinde bzw. Bast einzelner Arten
+    -- den Setzling der gefällten Art (der Förster pflanzt ihn wieder) und Rinde, Bast bzw. Sago einzelner Arten. Bäume mit
+    -- fellable = false (Obstbäume, RubberTree, GrassTree) fällt er nie
     recipes = {
         { outputs = {
             "PineLog",
@@ -612,8 +632,18 @@ rttr:SetBuilding{
             { "CherrySapling", tree = "Cherry" },
             { "FirSapling", tree = "Fir" },
             { "LindenSapling", tree = "Linden" },
+            { "MahoganySapling", tree = "MahoganyTree" },
+            { "AcaciaSapling", tree = "AcaciaTree" },
+            { "AraucariaSapling", tree = "AraucariaTree" },
+            { "SouthernBeechSapling", tree = "SouthernBeech" },
+            { "SagoPalmSapling", tree = "SagoPalm" },
+            { "KauriSapling", tree = "KauriTree" },
+            { "EucalyptusSapling", tree = "EucalyptusTree" },
+            { "CiderGumSapling", tree = "CiderGum" },
+            { "CypressPineSapling", tree = "CypressPine" },
             { "BirchBark", tree = "Birch" },
             { "LindenBast", tree = "Linden" },
+            { "Sago", tree = "SagoPalm" }, -- Stärke aus dem Stamm
         } },
     },
     outputRatio = 1,
@@ -733,7 +763,28 @@ rttr:SetBuilding{
     look = "Hunter",
     worker = { title = "Huntsman", look = "Hunter" },
     collect = { radius = 19 },
-    recipes = { { outputs = { "Meat", { "Bones", technology = "bone_carving" } } } }, -- je Tier 1 Fleisch und 1 Knochen
+    -- Je Tier 1 Fleisch und 1 Knochen, bei großen Tieren mehr (yield in mapobjects.lua, rttr:AddAnimal). Dazu die Haut, die
+    -- Federn oder das Elfenbein bestimmter Tierarten (animal). Er jagt nur Tiere, von denen gerade etwas gebraucht wird
+    recipes = {
+        { outputs = {
+            "Meat",
+            { "Bones", technology = "bone_carving" },
+            { "WolfSkin", animal = "Wolf" },
+            { "BearSkin", animal = "Bear" },
+            { "BeaverSkin", animal = "Beaver" },
+            { "LeopardSkin", animal = "Leopard" },
+            { "TigerSkin", animal = "Tiger" },
+            { "JaguarSkin", animal = "Jaguar" },
+            { "LionSkin", animal = "Lion" },
+            { "PossumSkin", animal = "Possum" },
+            { "CuscusSkin", animal = "Cuscus" },
+            { "CrocodileSkin", animal = "Crocodile" },
+            { "KangarooSkin", animal = "Kangaroo" },
+            { "ThylacineSkin", animal = "Thylacine" },
+            { "Feathers", animal = { "Turkey", "Ostrich", "Emu", "Cassowary", "Moa", "ElephantBird", "GuineaFowl", "Junglefowl" } },
+            { "Ivory", amount = 2, animal = { "Elephant", "Mammoth", "Mastodon" } }, -- 2 Stoßzähne
+        } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Bow", "Arrow" } },
     waitTime = 900,
@@ -799,14 +850,15 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "PigFarm", -- Der PigBreeder muss erstmal 2 Wildschwenine einfangen, um sie dann züchten zu können. 
+    name = "PigFarm", -- Der PigBreeder fängt erst 2 Wildschweine, dann züchtet er sie (capture)
     title = "Pig farm",
     size = "large",
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
     look = "PigFarm",
     worker = { title = "Pig breeder", look = "PigBreeder" },
     storage = 6,
-    recipes = { { inputs = { "Grain", "Water" }, outputs = { "Pig", { "WoodenBucket", amount = 0.9 } } } },
+    capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" },
+    recipes = { { inputs = { "Fodder", "Water" }, outputs = { "Pig", { "WoodenBucket", amount = 0.9 } } } }, -- Fodder: Getreide oder Eicheln (Acorn)
     outputRatio = 2,
     workTime = 390,
     waitTime = 660,
@@ -827,8 +879,8 @@ rttr:SetBuilding{
         -- Kuh: dazu 3 Häute je 10 Kühe
         { inputs = { "Cow" },
           outputs = { "Meat", { "Bones", technology = "bone_carving" }, { "CowSkin", amount = 0.3 } } },
-        -- Alle anderen Tiere. Schwein: 1 Stück je 2 Arbeitsschritte
-        { inputs = { { tags = "Animal", amounts = { Pig = 0.5 } } },
+        -- Alle anderen Tiere. Schwein: 1 Stück je 2 Arbeitsschritte, Geflügel und Meerschweinchen: 2 je Arbeitsschritt
+        { inputs = { { tags = "Animal", amounts = { Pig = 0.5, Poultry = 2, GuineaPig = 2 } } },
           outputs = { "Meat", { "Bones", technology = "bone_carving" } } },
     },
     outputRatio = 1,
@@ -1108,7 +1160,7 @@ rttr:AddWorkshop{
     look = "Hunter",      
     worker = { title = "BoneCarver", look = "Butcher" },
     recipes = {
-        { inputs = { "Bones" }, outputs = { "GeritzterKnochen" } },
+        { inputs = { { tags = "CarvingMaterial", amounts = { Ivory = 0.33 } } }, outputs = { "GeritzterKnochen" } }, -- Bones oder Ivory: 1 Ivory reicht für 3 Stück
         { inputs = { { tags = "Wood", amount = 0.5 }, "Beeswax" }, outputs = { { "WaxTablet", technology = "wax_tablets" } } },
     },
     outputChoice = "knowledge",
@@ -1222,7 +1274,7 @@ rttr:AddWorkshop{
         { resource = "Lime",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "Limestone", steps = 0.8 } } },
     },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light", "Stimulant" } }, -- Stimulant: Kolanuss, Kakao, Tee, Kokablätter (tools.lua)
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -1234,7 +1286,7 @@ rttr:AddWorkshop{
 -- Foodfarmen
 rttr:AddWorkshop{
     name = "VegetableFarm", -- Gemüsefelder: ersetzt CabbageFarm, WarrigalGreensFarm, TomatoFarm und PotatoFarm
-    title = "Vegetable Farm",
+    title = "Vegetable Farm", -- dazu Tee und Koka, die auch auf dem Feld wachsen
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Farm",
@@ -1245,6 +1297,17 @@ rttr:AddWorkshop{
         { object = "WarrigalGreensDeposit", inputs = { "WarrigalGreensSeed" }, outputs = { "WarrigalGreens", "WarrigalGreensSeed" } },
         { object = "TomatoDeposit",         inputs = { "TomatoSeed" },         outputs = { "Tomato", "TomatoSeed" } },
         { object = "PotatoDeposit",         inputs = { "PotatoSeed" },         outputs = { "Potato", "PotatoSeed" } },
+        { object = "ChickpeaDeposit",       inputs = { "ChickpeaSeed" },      outputs = { "Chickpea", "ChickpeaSeed" } },
+        { object = "YamDeposit",            inputs = { "YamSeed" },           outputs = { "Yam", "YamSeed" } },
+        { object = "SoybeanDeposit",        inputs = { "SoybeanSeed" },       outputs = { "Soybean", "SoybeanSeed" } },
+        { object = "SquashDeposit",         inputs = { "SquashSeed" },        outputs = { "Squash", "SquashSeed" } },
+        { object = "BeanDeposit",           inputs = { "BeanSeed" },          outputs = { "Bean", "BeanSeed" } },
+        { object = "CassavaDeposit",        inputs = { "CassavaSeed" },       outputs = { "Cassava", "CassavaSeed" } },
+        { object = "TaroDeposit",           inputs = { "TaroSeed" },          outputs = { "Taro", "TaroSeed" } },
+        { object = "BananaDeposit",         inputs = { "BananaSeed" },        outputs = { "Banana", "BananaSeed" } },
+        { object = "YamDaisyDeposit",       inputs = { "YamDaisySeed" },      outputs = { "YamDaisy", "YamDaisySeed" } },
+        { object = "TeaDeposit",            inputs = { "TeaLeavesSeed" },     outputs = { "TeaLeaves", "TeaLeavesSeed" } },
+        { object = "CocaDeposit",           inputs = { "CocaLeavesSeed" },    outputs = { "CocaLeaves", "CocaLeavesSeed" } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1267,6 +1330,13 @@ rttr:AddWorkshop{
           outputs = { { "Wheat", steps = 0.5 }, { "Thatch", steps = 0.5 }, { "WheatSeed", steps = 0.5 } } },
         { object = "CornDeposit", inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } }, -- je Pflanze kommt ein Saatgut zurück
         { object = "KangarooGrassDeposit", inputs = { "KangarooGrassSeed" }, outputs = { "KangarooGrass", "KangarooGrassSeed" } },
+        { object = "BarleyDeposit", inputs = { "BarleySeed" }, outputs = { "Barley", "BarleySeed" } },
+        { object = "RyeDeposit", inputs = { "RyeSeed" }, outputs = { "Rye", "RyeSeed" } },
+        { object = "SorghumDeposit", inputs = { "SorghumSeed" }, outputs = { "Sorghum", "SorghumSeed" } },
+        { object = "PearlMilletDeposit", inputs = { "PearlMilletSeed" }, outputs = { "PearlMillet", "PearlMilletSeed" } },
+        { object = "RiceDeposit", inputs = { "RiceSeed" }, outputs = { "Rice", "RiceSeed" } },
+        { object = "FoxtailMilletDeposit", inputs = { "FoxtailMilletSeed" }, outputs = { "FoxtailMillet", "FoxtailMilletSeed" } },
+        { object = "QuinoaDeposit", inputs = { "QuinoaSeed" }, outputs = { "Quinoa", "QuinoaSeed" } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
@@ -1284,6 +1354,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "SheepBreeder", look = "PigBreeder" },
+    capture = { animals = { "Sheep" }, count = 2, radius = 19, ware = "Sheep" },
     recipes = { { inputs = { "Grain" }, outputs = { { "Sheep", steps = 2 }, { "SheepWool", steps = 2 } } } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1299,6 +1370,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "CowBreeder", look = "PigBreeder" },
+    capture = { animals = { "Aurochs", "WaterBuffalo" }, count = 2, radius = 19, ware = "Cow" }, -- Auerochse oder Wasserbüffel
     -- Zwei Gruppen: Schlachtvieh, oder Milch und nebenbei jeden 3. Schritt eine Kuh. Die Gesamtverteilung wählt je
     -- Arbeitsschritt die Gruppe, die gerade mehr wert ist
     recipes = {
@@ -1319,8 +1391,11 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "Fishery",
     worker = { title = "Huntsman", look = "Hunter" },
-    collect = { object = "SealColony", radius = 5 }, 
-    recipes = { { outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 2 } } } },
+    collect = { radius = 5 },
+    recipes = {
+        { object = "SealColony", outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 2 } } },
+        { object = "SeaTurtleColony", outputs = { { "Meat", steps = 2 }, { "Bones", steps = 2, technology = "bone_carving" } } }, -- Meeresschildkröten
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Spear", "Boat" } },
     workTime = 120,
@@ -1370,6 +1445,8 @@ rttr:AddWorkshop{
         { object = "OldWorldCottonDeposit", inputs = { "OldWorldCottonSeed" }, outputs = { "Cotton", "OldWorldCottonSeed" } },
         { object = "NewWorldCottonDeposit", inputs = { "NewWorldCottonSeed" },
           outputs = { { "Cotton", steps = 0.5 }, { "NewWorldCottonSeed", steps = 0.5 } } },
+        { object = "AgaveDeposit", inputs = { "AgaveSeed" }, outputs = { "Agave", "AgaveSeed" } },
+        { object = "BambooDeposit", inputs = { "BambooSeed" }, outputs = { "Bamboo", "BambooSeed" } }, -- Baumaterial
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
@@ -1440,6 +1517,7 @@ rttr:AddWorkshop{
         -- 2 Fackeln aus 1 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
         { inputs = { "Wood", { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
         { inputs = { "Wood", "Leather" }, outputs = { "Bellows" } },
+        { inputs = { "Wood", "Feathers" }, outputs = { { "WoodenArrow", steps = 0.25 } } }, -- 4 Pfeile aus 1 Holz und 1 Bündel Federn
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
@@ -1556,9 +1634,16 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Woodcutter",
     worker = { title = "ResinTapper", look = "Woodcutter" },
-    -- Harz an Kiefern und Tannen (Gast, mapobjects.lua), die Bäume bleiben stehen
-    collect = { object = "ResinDeposit", radius = 9 },
-    outputs = { "Resin" },
+    -- Harze und Säfte der Bäume (Gäste, mapobjects.lua), die Bäume bleiben stehen. RubberTree und GrassTree fällt niemand,
+    -- deshalb bringt er ihre Setzlinge: bei jedem 8. Arbeitsschritt einen
+    collect = { radius = 9 },
+    recipes = {
+        { object = "ResinDeposit", outputs = { "Resin" } }, -- Kiefer und Tanne
+        { object = "GumArabicDeposit", outputs = { "GumArabic" } }, -- Akazie
+        { object = "LatexDeposit", outputs = { "Latex", { "RubberSapling", steps = 8 } } },
+        { object = "KauriGumDeposit", outputs = { "KauriGum" } },
+        { object = "GrassTreeResinDeposit", outputs = { "GrassTreeResin", { "GrassTreeSapling", steps = 8 } } },
+    },
     workTime = 140,
     waitTime = 540,
     knowledge = { IWP = 1 },
@@ -1683,4 +1768,104 @@ rttr:AddWorkshop{
     outputRatio = 1,
     workTime = 900,
     knowledge = { IWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "FruitPicker", -- ein Sammler für alle Bäume mit Frucht. Die Bäume bleiben stehen, die Früchte wachsen nach
+    title = "Fruit Picker",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Forester",
+    worker = { title = "Fruit Picker", look = "Forester" },
+    collect = { radius = 9 },
+    recipes = { -- je Gruppe eine Frucht (Gäste, mapobjects.lua). Er holt, was am meisten gebraucht wird
+        -- Bei jedem 8. Arbeitsschritt bringt er einen Setzling: Der Holzfäller fällt diese Bäume nie. Der Förster pflanzt sie
+        -- in der Nähe eines FruitPicker
+        { object = "HazelnutCrop", outputs = { "Hazelnut", { "HazelSapling", steps = 8 } } },
+        { object = "CrabAppleCrop", outputs = { "CrabApple", { "CrabAppleSapling", steps = 8 } } },
+        { object = "DateCrop", outputs = { "Date", { "DatePalmSapling", steps = 8 } } },
+        { object = "OliveCrop", outputs = { "Olive", { "OliveSapling", steps = 8 } } },
+        { object = "BaobabCrop", outputs = { "BaobabFruit", { "BaobabSapling", steps = 8 } } },
+        { object = "KolaCrop", outputs = { "KolaNut", { "KolaSapling", steps = 8 } } },
+        { object = "PeachCrop", outputs = { "Peach", { "PeachSapling", steps = 8 } } },
+        { object = "SilkCrop", outputs = { "SilkCocoon", { "MulberrySapling", steps = 8 } } },
+        { object = "MapleCrop", outputs = { "MapleSyrup", { "SugarMapleSapling", steps = 8 } } },
+        { object = "PecanCrop", outputs = { "Pecan", { "PecanSapling", steps = 8 } } },
+        { object = "BrazilNutCrop", outputs = { "BrazilNut", { "BrazilNutSapling", steps = 8 } } },
+        { object = "CacaoCrop", outputs = { "Cacao", { "CacaoSapling", steps = 8 } } },
+        { object = "BreadfruitCrop", outputs = { "Breadfruit", { "BreadfruitSapling", steps = 8 } } },
+        { object = "CoconutCrop", outputs = { "Coconut", { "CoconutPalmSapling", steps = 8 } } },
+        { object = "MacadamiaCrop", outputs = { "Macadamia", { "MacadamiaSapling", steps = 8 } } },
+        { object = "WattleseedCrop", outputs = { "Wattleseed", { "WattleSapling", steps = 8 } } },
+        { object = "AcornCrop", outputs = { "Acorn" } }, -- Eicheln: Setzlinge der Eiche bringt der Holzfäller
+    },
+    outputRatio = 1,
+    workTime = 140,
+    waitTime = 540,
+    knowledge = { LWP = 1 },
+}
+
+-- Weitere Zuchten. Jede fängt ihre ersten 2 Tiere selbst oder bekommt 2 aus dem Lager (capture)
+rttr:AddWorkshop{
+    name = "GoatFarm",
+    title = "Goat Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "PigFarm",
+    worker = { title = "Goat Breeder", look = "PigBreeder" },
+    capture = { animals = { "WildGoat" }, count = 2, radius = 19, ware = "Goat" },
+    recipes = { -- Schlachttiere, oder Milch und nebenbei jeden 3. Schritt eine Ziege (wie CowFarm)
+        { inputs = { "Fodder" }, outputs = { "Goat" } },
+        { inputs = { "Fodder", { tags = "Bucket", amount = 0.2 } }, outputs = { "GoatMilk", { "Goat", steps = 3 } } },
+    },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 3 },
+}
+
+rttr:AddWorkshop{
+    name = "PoultryFarm", -- Geflügel: Perlhuhn (Africa), Huhn (Asia), Truthahn (Northamerica)
+    title = "Poultry Farm",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
+    look = "PigFarm",
+    worker = { title = "Poultry Breeder", look = "PigBreeder" },
+    capture = { animals = { "GuineaFowl", "Junglefowl", "Turkey" }, count = 2, radius = 19, ware = "Poultry" },
+    recipes = { { inputs = { "Fodder" }, outputs = { { "Poultry", steps = 0.5 }, { "Feathers", steps = 2 } } } },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "LlamaFarm", -- aus dem Guanako (Southamerica)
+    title = "Llama Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    look = "PigFarm",
+    worker = { title = "Llama Breeder", look = "PigBreeder" },
+    capture = { animals = { "Guanaco" }, count = 2, radius = 19, ware = "Llama" },
+    recipes = { { inputs = { "Fodder" }, outputs = { { "Llama", steps = 2 }, { "LlamaWool", steps = 2 } } } },
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Knife" } },
+    workTime = 120,
+    waitTime = 720,
+    knowledge = { LWP = 3 },
+}
+
+rttr:AddWorkshop{
+    name = "GuineaPigFarm", -- Meerschweinchen (Southamerica): braucht wenig Platz
+    title = "Guinea Pig Farm",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "PigFarm",
+    worker = { title = "Guinea Pig Breeder", look = "PigBreeder" },
+    capture = { animals = { "GuineaPig" }, count = 2, radius = 19, ware = "GuineaPig" },
+    recipes = { { inputs = { "Fodder" }, outputs = { { "GuineaPig", steps = 0.5 } } } },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
 }

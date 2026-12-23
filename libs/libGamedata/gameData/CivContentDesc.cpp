@@ -304,7 +304,7 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
             if(fieldValue.type() != kaguya::LuaRef::TYPE_STRING || fieldValue.get<std::string>().empty())
                 throw GameDataError(context + ": technology must be the name of a technology (techtree.lua)");
             result.technology = fieldValue.get<std::string>();
-        } else if(field == "amount" || field == "tree")
+        } else if(field == "amount" || field == "tree" || field == "animal")
         {
             // Ohne Gruppen wählt das Gebäude je Arbeitsschritt eins seiner Produkte. Mehrere zugleich gibt es nur in
             // einer Gruppe: der Hinweis dazu, damit niemand den Eimer als Wahl neben dem Essen angibt
@@ -318,8 +318,10 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
             if(field == "amount")
                 result.fixedAmount =
                   readHundredths(fieldValue, MAX_FIXED_AMOUNT, "amount (wares per work step)", context);
-            else
+            else if(field == "tree")
                 result.trees = parseTagQuery(fieldValue, context + ", tree");
+            else
+                result.animals = parseTagQuery(fieldValue, context + ", animal");
         } else
             throw GameDataError(context + ": unknown field '" + field + "'");
     }
@@ -670,6 +672,28 @@ std::optional<kaguya::LuaTable> readBuiltinWorkField(CheckedLuaTable& luaData, c
     return value->get<kaguya::LuaTable>();
 }
 
+/// Liest capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" }
+CaptureDesc parseCapture(const kaguya::LuaTable& luaTable, const std::string& context)
+{
+    CheckedLuaTable data(luaTable);
+    CaptureDesc result;
+    const auto animals = data.getOptional<kaguya::LuaRef>("animals");
+    const auto ware = data.getOptional<kaguya::LuaRef>("ware");
+    if(!animals || !ware)
+        throw GameDataError(context + ": capture needs animals and ware, e.g. capture = { animals = { \"WildBoar\" }, "
+                            + "count = 2, radius = 19, ware = \"Pig\" }");
+    result.animals = parseTagQuery(*animals, context + ", animals");
+    result.ware = parseTagQuery(*ware, context + ", ware");
+    result.count = data.getOrDefault("count", result.count);
+    if(result.count == 0 || result.count > 20)
+        throw GameDataError(context + ": count must be in [1, 20] (breeding animals)");
+    data.getOrThrow(result.radius, "radius");
+    if(result.radius == 0 || result.radius > MAX_WORK_RADIUS)
+        throw GameDataError(context + ": radius must be in [1, " + std::to_string(MAX_WORK_RADIUS) + "] (nodes)");
+    data.checkUnused();
+    return result;
+}
+
 /// Woher die Gruppen eines Sammlers, einer Plantage oder einer Mine ihre Sache nehmen: entweder alle dieselbe (object
 /// oder resource in collect, plant oder mine) oder jede Gruppe ihre eigene (object oder resource in der Gruppe)
 void checkRecipeSources(const WorkshopDesc& desc, const std::string& context)
@@ -729,7 +753,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         for(const char* key :
             {"worker",    "inputs",   "consume",       "library", "collect",           "plant",        "mine",
              "warehouse", "output",   "outputs",       "recipes", "inheritProperties", "outputChoice", "storage",
-             "workTime",  "waitTime", "waitAfterTime", "tools",   "outputRatio",       "aiNearBorder"})
+             "workTime",  "waitTime", "waitAfterTime", "tools",   "outputRatio",       "aiNearBorder", "capture"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
             {
@@ -762,7 +786,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
             throw GameDataError(context + ": a warehouse is no mine");
         for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs",
                                "recipes", "inheritProperties", "outputChoice", "storage", "workTime", "waitTime",
-                               "waitAfterTime", "tools", "outputRatio"})
+                               "waitAfterTime", "tools", "outputRatio", "capture"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
                 throw GameDataError(context + ": a warehouse has no '" + key + "' (it only stores wares)");
@@ -842,6 +866,14 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         mines = true;
         if(isLibrary || IsCollector() || IsPlanter())
             throw GameDataError(context + ": a mine is no library, collector or plantation");
+    }
+    if(const auto captureTable = luaData.getOptional<kaguya::LuaTable>("capture"))
+    {
+        capture = parseCapture(*captureTable, context + ", capture");
+        if(isLibrary || IsCollector() || IsPlanter() || IsMine())
+            throw GameDataError(context
+                                + ": capture is only possible for a workshop whose worker works in the building "
+                                  "(no library, collector, plantation or mine)");
     }
     checkRecipeSources(*this, context);
     if((size == "mine") != IsMine())
@@ -969,6 +1001,8 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
         mineResource = mineData.getOrThrow<std::string>("resource");
         mineData.checkUnused();
     }
+    if(const auto captureTable = luaData.getOptional<kaguya::LuaTable>("capture"))
+        capture = parseCapture(*captureTable, context + ", capture");
     if(const auto militaryTable = luaData.getOptional<kaguya::LuaTable>("military"))
         military = parseMilitary(*militaryTable, context);
     if(const auto warehouseTable = luaData.getOptional<kaguya::LuaTable>("warehouse"))
@@ -1093,6 +1127,23 @@ TreeDesc::TreeDesc(const kaguya::LuaTable& luaTable)
     tint = readTint(luaData, context);
     wood = readTreeWare(luaData, "wood", context);
     sapling = readTreeWare(luaData, "sapling", context);
+    fellable = luaData.getOrDefault("fellable", true);
+    if(!fellable && !wood.empty())
+        throw GameDataError(context + ": a tree with fellable = false has no wood (nobody fells it)");
+    luaData.checkUnused();
+}
+
+AnimalDesc::AnimalDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    name = readIdentifier(luaData, "Animal");
+    const std::string context = "Animal '" + name + "' (rttr:AddAnimal)";
+    title = luaData.getOrDefault("title", name);
+    luaData.getOrThrow(look, "look");
+    tint = readTint(luaData, context);
+    if(const auto value = luaData.getOptional<kaguya::LuaRef>("yield"))
+        yield = readHundredths(*value, MAX_ANIMAL_YIELD, "yield (compared to a stag)", context);
+    huntable = luaData.getOrDefault("huntable", true);
     luaData.checkUnused();
 }
 

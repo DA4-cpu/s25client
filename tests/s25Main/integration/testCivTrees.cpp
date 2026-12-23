@@ -167,31 +167,53 @@ rttr:SetTree{ Pineapple = { wood = "PineappleLog" } })",
 
 BOOST_AUTO_TEST_CASE(ShippedTreeSpecies)
 {
-    // Die Daten des Spiels: Jede Baumart ist fällbar und hat eigenes Holz und einen Setzling, auch die Ananas (F-18).
-    // Der Holzfäller bringt den Setzling der gefällten Art
+    // Die Daten des Spiels: Jede Baumart hat einen Setzling. Die fällbaren Arten (auch die Ananas, F-18) haben Holz,
+    // und der Holzfäller bringt ihren Setzling. Den Setzling der anderen (Obstbäume, RubberTree, GrassTree) bringt ein
+    // Sammler
     WorldDescription desc;
     GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
     BOOST_TEST_REQUIRE(loader.Load());
     const civ::TechTree techTree(desc);
     const civ::Content& content = techTree.GetContent();
     const auto& trees = content.GetTreeSpecies();
-    BOOST_TEST_REQUIRE(trees.size() == civ::NUM_BUILTIN_TREE_SPECIES + 1u);
+    // Eingebaute, Linden, 9 Nutzhölzer, 16 Bäume mit Frucht, RubberTree und GrassTree
+    BOOST_TEST_REQUIRE(trees.size() == civ::NUM_BUILTIN_TREE_SPECIES + 1u + 9u + 16u + 2u);
     BOOST_TEST(trees[LINDEN].name == "Linden");
     const std::vector<std::string> woods = {"PineLog",      "BirchLog",   "OakLog",    "PalmLog", "PalmLog",
                                             "PineappleLog", "CypressLog", "CherryLog", "FirLog",  "LindenLog"};
     const auto& products = content.GetProducts(BuildingType::Woodcutter)->recipes.at(0).products;
+    unsigned numUnfellable = 0;
     for(unsigned i = 0; i < trees.size(); ++i)
     {
         BOOST_TEST_INFO(trees[i].name);
-        BOOST_TEST(content.IsFellable(i));
-        BOOST_TEST_REQUIRE((trees[i].wood != GoodType::Nothing));
-        BOOST_TEST((content.FindWares({woods[i]}) == std::vector<GoodType>{trees[i].wood}));
         BOOST_TEST_REQUIRE((trees[i].sapling != GoodType::Nothing));
-        BOOST_TEST((content.FindWares({trees[i].name + "Sapling"}) == std::vector<GoodType>{trees[i].sapling}));
-        BOOST_TEST(helpers::contains_if(products, [&](const civ::RecipeProduct& product) {
+        if(i < woods.size())
+        {
+            BOOST_TEST((content.FindWares({woods[i]}) == std::vector<GoodType>{trees[i].wood}));
+            BOOST_TEST((content.FindWares({trees[i].name + "Sapling"}) == std::vector<GoodType>{trees[i].sapling}));
+        }
+        const bool fromWoodcutter = helpers::contains_if(products, [&](const civ::RecipeProduct& product) {
             return product.ware == trees[i].sapling && product.trees == std::vector<unsigned>{i};
-        }));
+        });
+        BOOST_TEST(fromWoodcutter == content.IsFellable(i));
+        if(content.IsFellable(i))
+        {
+            BOOST_TEST_REQUIRE((trees[i].wood != GoodType::Nothing));
+            BOOST_TEST(helpers::contains(content.FindWares({"Wood"}), trees[i].wood));
+            continue;
+        }
+        ++numUnfellable;
+        BOOST_TEST((trees[i].wood == GoodType::Nothing));
+        bool fromCollector = false;
+        for(const std::string building : {"FruitPicker", "ResinTapper"})
+        {
+            const auto bld = content.FindBuilding(building);
+            BOOST_TEST_REQUIRE(bld.has_value());
+            fromCollector |= helpers::contains(content.GetProducts(*bld)->GetAllProducts(), trees[i].sapling);
+        }
+        BOOST_TEST(fromCollector);
     }
+    BOOST_TEST(numUnfellable == 18u);
 }
 
 BOOST_AUTO_TEST_CASE(InvalidTreeSpecies)

@@ -8,8 +8,9 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "SoundManager.h"
+#include "civ/Content.h"
 #include "drivers/VideoDriverWrapper.h"
-#include "figures/nofHunter.h"
+#include "figures/nofBuildingWorker.h"
 #include "figures/nofSkinner.h"
 #include "helpers/random.h"
 #include "network/GameClient.h"
@@ -27,31 +28,41 @@ auto& getAnimalRng()
     static auto soundRng = helpers::getRandomGenerator();
     return soundRng;
 }
+/// Eingebaute Art, deren Bilder die Tierart nutzt
+Species getLook(const uint8_t kind)
+{
+    const civ::AnimalKind* desc = civ::getActiveContent().GetAnimalKind(kind);
+    return desc ? desc->look : Species::Stag;
+}
 } // namespace
 
 noAnimal::noAnimal(const Species species, const MapPoint pos)
-    : noMovable(NodalObjectType::Animal, pos), species(species), state(State::Walking), pause_way(5 + RANDOM_RAND(15)),
-      hunter(nullptr), skinner(nullptr), sound_moment(0)
+    : noMovable(NodalObjectType::Animal, pos), kind_(static_cast<uint8_t>(species)), species(species),
+      state(State::Walking), pause_way(5 + RANDOM_RAND(15)), hunter(nullptr), skinner(nullptr), sound_moment(0)
 {}
+
+noAnimal::noAnimal(const uint8_t kind, const MapPoint pos) : noAnimal(getLook(kind), pos)
+{
+    kind_ = kind;
+}
 
 void noAnimal::Serialize(SerializedGameData& sgd) const
 {
     noMovable::Serialize(sgd);
 
-    sgd.PushEnum<uint8_t>(species);
+    sgd.PushUnsignedChar(kind_);
     sgd.PushEnum<uint8_t>(state);
     sgd.PushUnsignedShort(pause_way);
-    sgd.PushObject(hunter, true);
+    // Jäger oder Züchter: mit seinem Typ gespeichert
+    sgd.PushObject(hunter);
     sgd.PushObject(skinner, true);
 }
 
 noAnimal::noAnimal(SerializedGameData& sgd, const unsigned obj_id)
-    : noMovable(sgd, obj_id), species(sgd.Pop<Species>()), state(sgd.Pop<State>()), pause_way(sgd.PopUnsignedShort()),
-      hunter(sgd.PopObject<nofHunter>(GO_Type::NofHunter)), skinner(nullptr), sound_moment(0)
-{
-    if(sgd.GetGameDataVersion() >= 12)
-        skinner = sgd.PopObject<nofSkinner>(GO_Type::NofSkinner);
-}
+    : noMovable(sgd, obj_id), kind_(sgd.PopUnsignedChar()), species(getLook(kind_)), state(sgd.Pop<State>()),
+      pause_way(sgd.PopUnsignedShort()), hunter(sgd.PopObject<nofBuildingWorker>()),
+      skinner(sgd.PopObject<nofSkinner>(GO_Type::NofSkinner)), sound_moment(0)
+{}
 
 void noAnimal::StartLiving()
 {
@@ -59,9 +70,16 @@ void noAnimal::StartLiving()
     StandardWalking();
 }
 
+unsigned noAnimal::GetColor() const
+{
+    const civ::AnimalKind* desc = civ::getActiveContent().GetAnimalKind(kind_);
+    return 0xFF000000u | (desc ? desc->tint : 0xFFFFFFu);
+}
+
 void noAnimal::Draw(DrawPoint drawPt)
 {
-    // Tier zeichnen
+    // Tier zeichnen. Arten aus rttr:AddAnimal: die Bilder einer eingebauten Art, eingefärbt
+    const unsigned color = GetColor();
 
     switch(state)
     {
@@ -78,7 +96,7 @@ void noAnimal::Draw(DrawPoint drawPt)
                                 % ANIMALCONSTS[species].animation_steps;
 
             // Zeichnen
-            LOADER.getAnimalSprite(species, GetCurMoveDir(), ani_step).draw(drawPt);
+            LOADER.getAnimalSprite(species, GetCurMoveDir(), ani_step).draw(drawPt, color);
 
             // Bei Enten und Schafen: Soll ein Sound gespielt werden?
             if(species == Species::Duck || species == Species::Sheep)
@@ -101,14 +119,14 @@ void noAnimal::Draw(DrawPoint drawPt)
         case State::Paused:
         {
             // Stehend zeichnen
-            LOADER.getAnimalSprite(species, GetCurMoveDir(), 0).draw(drawPt);
+            LOADER.getAnimalSprite(species, GetCurMoveDir(), 0).draw(drawPt, color);
         }
         break;
         case State::Dead:
         {
             if(!LOADER.getDeadAnimalSprite(species).empty())
             {
-                LOADER.getDeadAnimalSprite(species).draw(drawPt);
+                LOADER.getDeadAnimalSprite(species).draw(drawPt, color);
             }
         }
         break;
@@ -120,11 +138,11 @@ void noAnimal::Draw(DrawPoint drawPt)
             // Gibts ein Leichenbild?
             if(!LOADER.getDeadAnimalSprite(species).empty())
             {
-                LOADER.getDeadAnimalSprite(species).draw(drawPt, SetAlpha(COLOR_WHITE, alpha));
+                LOADER.getDeadAnimalSprite(species).draw(drawPt, SetAlpha(color, alpha));
             } else
             {
                 // Stehend zeichnen
-                LOADER.getAnimalSprite(species, GetCurMoveDir(), 0).draw(drawPt, SetAlpha(COLOR_WHITE, alpha));
+                LOADER.getAnimalSprite(species, GetCurMoveDir(), 0).draw(drawPt, SetAlpha(color, alpha));
             }
         }
         break;
@@ -283,9 +301,9 @@ helpers::OptionalEnum<Direction> noAnimal::FindDir()
             // Enten schwimmen nur auf dem Wasser --> muss daher Wasser sein
             if(worldDesc.get(tLeft).kind == TerrainKind::Water && worldDesc.get(tRight).kind == TerrainKind::Water)
                 return dir;
-        } else if(species == Species::PolarBear)
+        } else if(kind_ == static_cast<uint8_t>(Species::PolarBear))
         {
-            // Polarbären laufen nur auf Schnee rum
+            // Polarbären laufen nur auf Schnee rum (andere Arten mit ihren Bildern nicht)
             if(worldDesc.get(tLeft).kind == TerrainKind::Snow && worldDesc.get(tRight).kind == TerrainKind::Snow)
                 return dir;
         } else
@@ -354,7 +372,13 @@ void noAnimal::StopSkinning()
 bool noAnimal::CanHunted() const
 {
     // Enten sowie Tiere, die bereits gejagt werden, oder schon tot daliegen, können nicht gejagt werden
-    return (species != Species::Duck && state != State::Dead && state != State::Disappearing && !hunter);
+    const civ::AnimalKind* desc = civ::getActiveContent().GetAnimalKind(kind_);
+    return CanBeCaught() && (!desc || desc->huntable);
+}
+
+bool noAnimal::CanBeCaught() const
+{
+    return species != Species::Duck && state != State::Dead && state != State::Disappearing && !hunter;
 }
 
 bool noAnimal::IsHunted() const
@@ -362,7 +386,7 @@ bool noAnimal::IsHunted() const
     return hunter != nullptr;
 }
 
-void noAnimal::BeginHunting(nofHunter* hunter)
+void noAnimal::BeginHunting(nofBuildingWorker* hunter)
 {
     this->hunter = hunter;
 }
@@ -425,6 +449,13 @@ void noAnimal::Die()
         current_ev = GetEvMgr().AddEvent(this, 30, 3);
         state = State::Disappearing;
     }
+}
+
+void noAnimal::Caught()
+{
+    RTTR_Assert(state == State::WaitingForHunter);
+    GetEvMgr().RemoveEvent(current_ev);
+    hunter = nullptr;
 }
 
 void noAnimal::Eviscerated()

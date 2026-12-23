@@ -76,8 +76,22 @@ std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual&
 /// Produkt, das der Holzfäller nur von ihm bekommt (LindenBast, BirchBark), gewollt oder bestellt ist. Sein Setzling
 /// zählt nicht: Er dient nur dazu, wieder Holz zu bekommen. Beispiel: 400 PineLog im Lager, jede Baustelle nimmt jedes
 /// Holz, aber LindenBast fehlt der SpinningMill: Nur Linden werden gefällt und gepflanzt
+/// Obstbäume und andere Arten mit fellable = false (rttr:AddTree): Der Holzfäller fällt sie nicht. Gewollt sind sie,
+/// wenn ein Sammler (collect mit einem Gast dieser Art, z. B. der FruitPicker) etwas von ihnen holt, das gewollt oder
+/// bestellt ist
 bool isTreeWanted(const GameWorldBase& world, unsigned playerId, unsigned species);
 /// Soll der Förster diesen Setzling pflanzen (isTreeWanted für seine Baumart)? Andere Waren: ja
 bool isSaplingWanted(const GameWorldBase& world, unsigned playerId, GoodType sapling);
+/// Dasselbe für diesen Förster. Setzlinge von Bäumen, die niemand fällt (Obstbäume), pflanzt er nur, wenn
+/// 1. ein eigener Sammler ihrer Früchte höchstens so weit entfernt steht, wie er sammelt, und
+/// 2. im Umkreis des Försters weniger als MAX_ORCHARD_TREES solcher Bäume stehen.
+/// Grund: Der Holzfäller fällt sie nie. Ohne Grenze wäre der Wald eines Försters nach einigen Stunden voll davon, und
+/// es käme kein Holz mehr
+bool isSaplingWantedBy(const GameWorldBase& world, const nobUsual& forester, GoodType sapling);
+/// So viele Obstbäume pflanzt ein Förster höchstens um sich herum
+constexpr unsigned MAX_ORCHARD_TREES = 10;
+
+/// Soll der Jäger ein Tier dieser Art erlegen? Ja, wenn eins der Produkte, die es bringt, gewollt oder bestellt ist
+bool isAnimalWanted(const GameWorldBase& world, unsigned playerId, unsigned kind);
 
 } // namespace civ

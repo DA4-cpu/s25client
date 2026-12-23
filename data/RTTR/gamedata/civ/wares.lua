@@ -68,7 +68,8 @@ rttr:SetWare{ Fish = { kind = { "Ingredient", "Food" } } }
 rttr:SetWare{ Meat = { kind = { "Ingredient" } } }
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 
-rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain" } } }
+-- Fodder: Futter der Tierzuchten (workshops.lua, z.B. PigFarm). Alle Getreide tragen den Tag, dazu die Eicheln (Acorn)
+rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain", "Fodder" } } }
 
 rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" } } }
 rttr:SetWare{ Skins = { name = "CowSkin", kind = { "Skins" } } }
@@ -101,7 +102,7 @@ rttr:AddWare{ name = "ClayMold", title = "Clay Mold", kind = "Mold", look = "Win
 -- je 1 WP. Anzeigenamen (title) dürfen jederzeit geändert werden, Bezeichner (name) nicht.
 -------------------------------------------------------------------------------
 -- Wissenschaft
-rttr:AddWare{ name = "Bones", title = "Knochen", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Bones", title = "Knochen", kind = "CarvingMaterial", look = "Stones", transport = "Stones" } -- CarvingMaterial: was der BoneCarver schnitzt (Bones und Ivory)
 
 rttr:AddWare{ name = "CarvedBoneLWP", title = "Carved Bone LWP", kind = "GeritzterKnochen", properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 1 } }
 rttr:AddWare{ name = "CarvedBoneIWP", title = "Carved Bone IWP", kind = "GeritzterKnochen", properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 1 } }
@@ -215,15 +216,15 @@ rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {"Food", "Ingredient"}, 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
 
 --Getreide
-rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient", "Grain"}, look = "Gold", transport = "Gold"} 
-rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {"Food", "Ingredient", "Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
 
 rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", transport = "Meat"} 
 
 -- Tierprodukte
 rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham"} 
 rttr:AddWare{ name = "SheepWool", title = "SheepWool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
-rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "Stones"} -- soll vom Jäger als nebenprodukt anfallen, falls er einen Elefanten oder ein Nashorn erledigt. 
+rttr:AddWare{ name = "Ivory", title = "Ivory", kind = "CarvingMaterial", look = "Stones", transport = "Stones"} -- vom Jäger, wenn er einen Elefanten, ein Mammut oder ein Mastodon erlegt (workshops.lua, Hunter, animal). Der BoneCarver schnitzt daraus so viel wie aus 3 Bones. Das Horn des Nashorns ist kein Elfenbein
 rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
 rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = {"Skins"}, look = "Skins", transport = "Skins"}  
 rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
@@ -311,3 +312,135 @@ rttr:AddWare{ name = "WaxTabletMWP", title = "Wax Tablet MWP", kind = { "WaxTabl
 rttr:AddWare{ name = "ParchmentLWP", title = "Parchment LWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "LWP" }, look = "Skins", transport = "Skins", knowledge = { LWP = 3 } }
 rttr:AddWare{ name = "ParchmentIWP", title = "Parchment IWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "IWP" }, look = "Skins", transport = "Skins", knowledge = { IWP = 3 } }
 rttr:AddWare{ name = "ParchmentMWP", title = "Parchment MWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "MWP" }, look = "Skins", transport = "Skins", knowledge = { MWP = 3 } }
+
+-------------------------------------------------------------------------------
+-- Pflanzen und Tiere der Zonen (claude/konzept-2026-12-23-pflanzen-tiere.md). Eine Art wächst oder lebt zu Beginn nur in
+-- Zonen, in denen es sie oder ihre wilde Stammform schon vor 12 000 Jahren gab. Wo genau, steht in world/mapgen.lua.
+-- Feldpflanzen: Zu jeder gehört ein Saatgut (...Seed), das die Plantage beim Pflanzen verbraucht und beim Ernten
+-- zurückbekommt (workshops.lua: GrainFarm, VegetableFarm, FiberFarm).
+-------------------------------------------------------------------------------
+-- Getreide (Zone der Wildform)
+rttr:AddWare{ name = "Barley", title = "Barley", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Gerste, Orient
+rttr:AddWare{ name = "BarleySeed", title = "Barley Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Rye", title = "Rye", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Roggen, Orient
+rttr:AddWare{ name = "RyeSeed", title = "Rye Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Sorghum", title = "Sorghum", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Mohrenhirse, Africa
+rttr:AddWare{ name = "SorghumSeed", title = "Sorghum Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "PearlMillet", title = "Pearl Millet", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Perlhirse, Africa
+rttr:AddWare{ name = "PearlMilletSeed", title = "Pearl Millet Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Rice", title = "Rice", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Reis, Asia
+rttr:AddWare{ name = "RiceSeed", title = "Rice Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "FoxtailMillet", title = "Foxtail Millet", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Kolbenhirse, Asia
+rttr:AddWare{ name = "FoxtailMilletSeed", title = "Foxtail Millet Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Quinoa", title = "Quinoa", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Southamerica
+rttr:AddWare{ name = "QuinoaSeed", title = "Quinoa Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+-- Gemüse und Knollen
+rttr:AddWare{ name = "Chickpea", title = "Chickpea", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Kichererbse, Orient
+rttr:AddWare{ name = "ChickpeaSeed", title = "Chickpea Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Yam", title = "Yam", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Yamswurzel, Africa
+rttr:AddWare{ name = "YamSeed", title = "Yam Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Soybean", title = "Soybean", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Sojabohne, Asia
+rttr:AddWare{ name = "SoybeanSeed", title = "Soybean Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Squash", title = "Squash", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Kürbis, Northamerica
+rttr:AddWare{ name = "SquashSeed", title = "Squash Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Bean", title = "Bean", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Gartenbohne, Northamerica
+rttr:AddWare{ name = "BeanSeed", title = "Bean Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Cassava", title = "Cassava", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Maniok, Southamerica
+rttr:AddWare{ name = "CassavaSeed", title = "Cassava Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Taro", title = "Taro", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien
+rttr:AddWare{ name = "TaroSeed", title = "Taro Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Banana", title = "Banana", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Ozeanien
+rttr:AddWare{ name = "BananaSeed", title = "Banana Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "YamDaisy", title = "Yam Daisy", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Murnong, essbare Wurzel, Australia
+rttr:AddWare{ name = "YamDaisySeed", title = "Yam Daisy Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+-- Fasern und Baumaterial vom Feld
+rttr:AddWare{ name = "Agave", title = "Agave", kind = "Fibers", properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Northamerica
+rttr:AddWare{ name = "AgaveSeed", title = "Agave Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Bamboo", title = "Bamboo", kind = { "BasicBuildingMaterial", "BasicRoofMaterial" }, properties = { "compostable" }, look = "Wood", transport = "Wood" } -- Bambus, Asia: Baumaterial vom Feld statt aus dem Wald
+rttr:AddWare{ name = "BambooSeed", title = "Bamboo Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+-- Genussmittel (Tag Stimulant): Die Mine verbraucht sie als Werkzeug und arbeitet damit schneller (tools.lua)
+rttr:AddWare{ name = "TeaLeaves", title = "Tea Leaves", kind = "Stimulant", properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Tee, Asia
+rttr:AddWare{ name = "TeaLeavesSeed", title = "Tea Leaves Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "CocaLeaves", title = "Coca Leaves", kind = "Stimulant", properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Koka, Southamerica
+rttr:AddWare{ name = "CocaLeavesSeed", title = "Coca Leaves Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "KolaNut", title = "Kola Nut", kind = "Stimulant", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Africa, vom KolaTree
+rttr:AddWare{ name = "Cacao", title = "Cacao", kind = "Stimulant", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Southamerica, vom CacaoTree
+-- Früchte der Bäume (Gäste in mapobjects.lua): Der FruitPicker sammelt sie, der Baum bleibt stehen
+rttr:AddWare{ name = "Hazelnut", title = "Hazelnut", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Europa, HazelTree
+rttr:AddWare{ name = "CrabApple", title = "Crab Apple", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Holzapfel, Europa, CrabAppleTree
+rttr:AddWare{ name = "Date", title = "Date", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Dattel, Orient, DatePalm
+rttr:AddWare{ name = "Olive", title = "Olive", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Orient, OliveTree
+rttr:AddWare{ name = "BaobabFruit", title = "Baobab Fruit", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Africa, BaobabTree
+rttr:AddWare{ name = "Peach", title = "Peach", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Pfirsich, Asia, PeachTree
+rttr:AddWare{ name = "SilkCocoon", title = "Silk Cocoon", kind = "Fibers", look = "Stones", transport = "Stones" } -- Kokon des wilden Seidenspinners, Asia, MulberryTree
+rttr:AddWare{ name = "MapleSyrup", title = "Maple Syrup", kind = { "Food", "Ingredient" }, look = "Beer", transport = "Beer" } -- Ahornsirup, Northamerica, SugarMaple
+rttr:AddWare{ name = "Pecan", title = "Pecan", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Northamerica, PecanTree
+rttr:AddWare{ name = "BrazilNut", title = "Brazil Nut", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Paranuss, Southamerica, BrazilNutTree
+rttr:AddWare{ name = "Breadfruit", title = "Breadfruit", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Bread", transport = "Bread" } -- Brotfrucht, Ozeanien, BreadfruitTree
+rttr:AddWare{ name = "Coconut", title = "Coconut", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien, CoconutPalm
+rttr:AddWare{ name = "Macadamia", title = "Macadamia", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Australia, MacadamiaTree
+rttr:AddWare{ name = "Wattleseed", title = "Wattleseed", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Akaziensamen, Australia, WattleTree: das einzige Getreide, das auf einem Baum wächst
+rttr:AddWare{ name = "Acorn", title = "Acorn", kind = "Fodder", properties = { "compostable" }, look = "Gold", transport = "Grain" } -- Eichel, von jeder Oak: Schweinefutter ohne Getreide
+rttr:AddWare{ name = "Sago", title = "Sago", kind = "Ingredient", properties = { "compostable" }, look = "Flour", transport = "Flour" } -- Stärke aus dem Stamm der SagoPalm, vom Holzfäller beim Fällen, Ozeanien
+-- Säfte und Harze der Bäume, vom ResinTapper
+rttr:AddWare{ name = "GumArabic", title = "Gum Arabic", kind = "adhesive", look = "Gold", transport = "Gold" } -- Africa, AcaciaTree
+rttr:AddWare{ name = "Latex", title = "Latex", kind = { "adhesive", "fastener" }, look = "Flour", transport = "Flour" } -- Kautschuk, Africa und Southamerica, RubberTree
+rttr:AddWare{ name = "KauriGum", title = "Kauri Gum", kind = { "adhesive", "fastener" }, properties = { "flammable" }, look = "Gold", transport = "Gold" } -- Ozeanien, KauriTree
+rttr:AddWare{ name = "GrassTreeResin", title = "Grass Tree Resin", kind = { "adhesive", "fastener" }, properties = { "flammable" }, look = "Gold", transport = "Gold" } -- Australia, GrassTree
+-- Holz der neuen Baumarten
+rttr:AddWare{ name = "MahoganyLog", title = "Mahogany Log", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "AcaciaLog", title = "Acacia Log", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "AraucariaLog", title = "Araucaria Log", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "SouthernBeechLog", title = "Southern Beech Log", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "KauriLog", title = "Kauri Log", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "EucalyptusLog", title = "Eucalyptus Log", kind = { "Wood", "Hardwood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" } -- EucalyptusTree und CiderGum, beide sind Eukalyptusarten
+-- Setzlinge: vom Holzfäller (Bäume mit Holz), vom FruitPicker und vom ResinTapper (Bäume, die niemand fällt)
+rttr:AddWare{ name = "MahoganySapling", title = "Mahogany Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "AcaciaSapling", title = "Acacia Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "AraucariaSapling", title = "Araucaria Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "SouthernBeechSapling", title = "Southern Beech Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "SagoPalmSapling", title = "Sago Palm Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "KauriSapling", title = "Kauri Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "EucalyptusSapling", title = "Eucalyptus Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CiderGumSapling", title = "Cider Gum Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CypressPineSapling", title = "Cypress Pine Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "HazelSapling", title = "Hazel Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CrabAppleSapling", title = "Crab Apple Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "DatePalmSapling", title = "Date Palm Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "OliveSapling", title = "Olive Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BaobabSapling", title = "Baobab Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "KolaSapling", title = "Kola Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PeachSapling", title = "Peach Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "MulberrySapling", title = "Mulberry Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "SugarMapleSapling", title = "Sugar Maple Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PecanSapling", title = "Pecan Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BrazilNutSapling", title = "Brazil Nut Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CacaoSapling", title = "Cacao Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "BreadfruitSapling", title = "Breadfruit Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "CoconutPalmSapling", title = "Coconut Palm Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "MacadamiaSapling", title = "Macadamia Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "WattleSapling", title = "Wattle Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "RubberSapling", title = "Rubber Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "GrassTreeSapling", title = "Grass Tree Sapling", kind = "Sapling", properties = { "compostable" }, look = "Grain", transport = "Grain" }
+-- Häute der Wildtiere (Tag Skins, für die Tannery), vom Jäger je nach Tierart
+rttr:AddWare{ name = "WolfSkin", title = "Wolf Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "BearSkin", title = "Bear Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "BeaverSkin", title = "Beaver Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "LeopardSkin", title = "Leopard Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "TigerSkin", title = "Tiger Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "JaguarSkin", title = "Jaguar Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "LionSkin", title = "Lion Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "PossumSkin", title = "Possum Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "CuscusSkin", title = "Cuscus Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "CrocodileSkin", title = "Crocodile Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "KangarooSkin", title = "Kangaroo Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "ThylacineSkin", title = "Thylacine Skin", kind = "Skins", look = "Skins", transport = "Skins" }
+-- Tiere der Höfe und was sie außer Fleisch bringen
+rttr:AddWare{ name = "Goat", title = "Goat", kind = "Animal", look = "Ham", transport = "Ham" } -- GoatFarm
+rttr:AddWare{ name = "GoatMilk", title = "Goat Milk", kind = "Milk", properties = { "drinkable" }, look = "Ham", transport = "Ham" } -- GoatFarm
+rttr:AddWare{ name = "Llama", title = "Llama", kind = "Animal", look = "Ham", transport = "Ham" } -- LlamaFarm
+rttr:AddWare{ name = "LlamaWool", title = "Llama Wool", kind = { "Fibers", "Wool" }, look = "Stones", transport = "Stones" } -- LlamaFarm
+rttr:AddWare{ name = "Poultry", title = "Poultry", kind = "Animal", look = "Ham", transport = "Ham" } -- Perlhuhn, Huhn oder Truthahn, PoultryFarm
+rttr:AddWare{ name = "GuineaPig", title = "Guinea Pig", kind = "Animal", look = "Ham", transport = "Ham" } -- Meerschweinchen, GuineaPigFarm
+rttr:AddWare{ name = "Feathers", title = "Feathers", look = "Flour", transport = "Flour" } -- vom Jäger (Laufvögel, Hühnervögel) und von der PoultryFarm, für Pfeile
+rttr:AddWare{ name = "WoodenArrow", title = "Wooden Arrow", kind = "Arrow", look = "Bow", transport = "Bow" } -- Holzpfeil mit Federn, vom WoodWorkshop

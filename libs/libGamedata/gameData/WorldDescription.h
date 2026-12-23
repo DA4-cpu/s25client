@@ -62,6 +62,8 @@ struct WorldDescription
     std::vector<OreDesc> ores;
     /// Neue Baumarten (rttr:AddTree, Zivilisationsmodus) in der Reihenfolge der Definition
     std::vector<TreeDesc> trees;
+    /// Neue Tierarten (rttr:AddAnimal, Zivilisationsmodus) in der Reihenfolge der Definition
+    std::vector<AnimalDesc> animals;
     /// Einstellungen eingebauter Baumarten (rttr:SetTree): Bezeichner der Art -> Werte
     std::map<std::string, BuiltinTreeDesc> builtinTrees;
     /// Workshops (simple production buildings) of the civilization mode in order of definition

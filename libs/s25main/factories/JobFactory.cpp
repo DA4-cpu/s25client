@@ -15,6 +15,7 @@
 //////////////////////////////////////////////////////////////////////////
 #include "figures/nofArmorer.h"
 #include "figures/nofBaker.h"
+#include "figures/nofBreeder.h"
 #include "figures/nofBrewer.h"
 #include "figures/nofBuilder.h"
 #include "figures/nofButcher.h"
@@ -72,6 +73,8 @@ std::unique_ptr<noFigure> JobFactory::CreateJob(const Job job_id, const MapPoint
                 return std::make_unique<nofCustomCollector>(job_id, pt, player, &building);
             if(work->IsPlanter())
                 return std::make_unique<nofCustomPlanter>(job_id, pt, player, &building);
+            if(work->capture)
+                return std::make_unique<nofBreeder>(job_id, pt, player, &building);
             return std::make_unique<nofCustomWorker>(job_id, pt, player, &building);
         }
     }

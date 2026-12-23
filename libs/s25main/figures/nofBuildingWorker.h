@@ -152,6 +152,12 @@ protected:
     virtual void WorkplaceReached();
     /// Baumart, die der Arbeiter für das jetzige Produkt gefällt hat (Holzfäller), für Produkte mit tree
     virtual std::optional<unsigned> GetFelledTree() const { return std::nullopt; }
+    /// Tierart, die der Arbeiter für das jetzige Produkt erlegt hat (Jäger), für Produkte mit animal und den Ertrag
+    /// des Tiers (yield in rttr:AddAnimal)
+    virtual std::optional<unsigned> GetHuntedAnimal() const { return std::nullopt; }
+    /// Er kommt mit einer Ware ins Gebäude. True: Er lässt sie dort (Züchter mit einem Zuchttier). Sonst wartet er
+    /// auf Platz an der Flagge, um sie hinauszutragen
+    virtual bool LeaveWareInBuilding() { return false; }
 
     /// Draws the figure while returning home / entering the building (often carrying wares)
     virtual void DrawWalkingWithWare(DrawPoint drawPt);
@@ -164,6 +170,8 @@ public:
     /// Tool reform: Hand over the tools taken along (called by the warehouse he arrives at)
     std::vector<GoodType> ReleaseTools();
     State GetState() const { return state; }
+    /// Das Tier, das er jagt oder fangen will, ist weg (von noAnimal aufgerufen)
+    virtual void AnimalLost() {}
 
     nofBuildingWorker(Job job, MapPoint pos, unsigned char player, nobUsual* workplace);
     nofBuildingWorker(SerializedGameData& sgd, unsigned obj_id);

@@ -8,14 +8,16 @@
 #include "noMovable.h"
 #include "gameTypes/AnimalTypes.h"
 
-class nofHunter;
+class nofBuildingWorker;
 class nofSkinner;
 class SerializedGameData;
 
 /// Klasse für die Tiere (ausgenommen Esel und Schweine natürlich)
 class noAnimal : public noMovable
 {
-    /// Tierart
+    /// Tierart (Nummer in civ::Content::GetAnimalKinds): die eingebauten wie Species, dahinter die aus rttr:AddAnimal
+    uint8_t kind_;
+    /// Eingebaute Art, deren Bilder, Tempo und Geräusch das Tier hat. Eingebaute Arten: sie selbst
     Species species;
 
     /// Was macht das Tier gerade?
@@ -32,8 +34,8 @@ class noAnimal : public noMovable
 
     /// Wie weit kann es noch rumlaufen, bis es mal wieder eine Pause machen muss
     unsigned short pause_way;
-    /// Jäger, der das Tier jagt (0, falls nicht gejagt)
-    nofHunter* hunter;
+    /// Jäger, der das Tier jagt, oder Züchter, der es fangen will (0, falls nicht gejagt)
+    nofBuildingWorker* hunter;
     /// Skinner, skinning the animal (0, if not skinned)
     nofSkinner* skinner;
     /// Nächster Zeitpunkt, ab wann der Sound gespielt werden soll (bei Enten und Schafen)
@@ -48,9 +50,13 @@ private:
     void StartWalking(Direction dir);
     /// Sucht eine neue Richtung und läuft in diese, ansonsten stirbt es
     void StandardWalking();
+    /// Einfärbung der Bilder (0xFFRRGGBB)
+    unsigned GetColor() const;
 
 public:
     noAnimal(Species species, MapPoint pos);
+    /// Tier einer Art aus civ::Content::GetAnimalKinds
+    noAnimal(uint8_t kind, MapPoint pos);
     noAnimal(SerializedGameData& sgd, unsigned obj_id);
 
     ~noAnimal() override = default;
@@ -65,6 +71,8 @@ public:
 
     GO_Type GetGOT() const final { return GO_Type::Animal; }
     Species GetSpecies() const { return species; }
+    /// Nummer der Tierart in civ::Content::GetAnimalKinds
+    unsigned GetKind() const { return kind_; }
 
     // An x,y zeichnen
     void Draw(DrawPoint drawPt) override;
@@ -82,10 +90,12 @@ public:
 
     /// Kann das Tier noch vom Jäger gejagt werden?
     bool CanHunted() const;
+    /// Kann ein Züchter das Tier noch fangen? Wie CanHunted, aber auch Arten, die der Jäger nicht jagt
+    bool CanBeCaught() const;
     bool IsHunted() const;
 
     /// Ein Jäger geht das Tier jagen
-    void BeginHunting(nofHunter* hunter);
+    void BeginHunting(nofBuildingWorker* hunter);
     /// Ein Jäger ist in der Nähe vom Tier und will es abschießen --> Tier muss stillhalten
     /// gibt die Koordinaten seines (späteren) Standorts zurück
     MapPoint HunterIsNear();
@@ -97,6 +107,8 @@ public:
     bool IsGettingReadyForShooting() const { return (state == State::WalkingUntilWaitingForHunter); }
     /// Tier soll sterben - erstmal nur Leiche liegen lassen
     void Die();
+    /// Der Züchter nimmt das wartende Tier mit. Danach muss er es von der Karte nehmen
+    void Caught();
     /// Tier wurde vom Jäger ausgenommen und muss sofort verschwinden
     void Eviscerated();
 };

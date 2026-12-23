@@ -45,11 +45,13 @@ enum class SourceKind : uint8_t
     /// Map object defined in lua: index = map object (collectors)
     MapObject,
     /// Places where a map object defined in lua grows naturally: index = map object (plantations)
-    Plantable
+    Plantable,
+    /// Wildtiere, die der Züchter eines Gebäudes fangen kann (capture): index = Gebäudetyp. Nur für die erste Zucht
+    Breeders
 };
 constexpr auto maxEnumValue(SourceKind)
 {
-    return SourceKind::Plantable;
+    return SourceKind::Breeders;
 }
 
 struct Source
@@ -132,6 +134,10 @@ struct Recipe
     /// der Spieldaten (ohne Werkzeuge)
     std::vector<unsigned> byproductAmounts;
     std::vector<int> byproductTechs;
+    /// Anteil der Arbeitsschritte in Prozent, bei denen das Nebenprodukt entsteht: 100, außer es gibt es nur bei
+    /// einzelnen Baumarten (tree) oder Tierarten (animal). Dann der Anteil dieser Arten an allen, grob geschätzt.
+    /// Beispiel: LindenBast bei 20 fällbaren Arten 5. byproductAmounts gilt für einen Schritt, bei dem es entsteht
+    std::vector<unsigned> byproductShares;
     /// Die Nebenprodukte mit fester Menge je Arbeitsschritt (amount in Lua)
     std::vector<GoodType> fixedByproducts;
     /// Davon die, die nur zurückkommen (F-131, Nutzer 2026-12-22): Sie stecken schon in einem Eingang der Gruppe, der

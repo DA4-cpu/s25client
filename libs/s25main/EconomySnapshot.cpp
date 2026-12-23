@@ -103,8 +103,9 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         for(unsigned i = 0; i < workDesc.inputs.size(); ++i)
         {
             const InputSlot& slot = workDesc.inputs[i];
-            // Ein Platz „nur Überschuss“ fragt nichts an: Er nimmt nur, was übrig ist
-            if(slot.surplusOnly)
+            // Ein Platz „nur Überschuss“ fragt nichts an: Er nimmt nur, was übrig ist. Zuchttiere (capture) braucht ein
+            // Gebäude nur einmal, und der Züchter fängt sie auch selbst
+            if(slot.surplusOnly || slot.breeding)
                 continue;
             // Mit mehreren Gruppen (recipes): nur Eingänge von Gruppen, die gerade etwas Gewolltes herstellen
             if(!building.IsInputNeeded(i))
@@ -156,7 +157,7 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             if(have != 0)
                 anyThere = true;
             // Ein Platz „nur Überschuss“ ist kein fehlender Eingang (es gibt gerade keinen Überschuss)
-            if(workDesc.inputs[i].surplusOnly)
+            if(workDesc.inputs[i].surplusOnly || workDesc.inputs[i].breeding)
                 continue;
             if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {

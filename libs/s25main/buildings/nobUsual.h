@@ -270,9 +270,22 @@ public:
     /// tree nur mit der gefällten Baumart) kommt einen Schritt weiter; zurück kommen die fertigen Waren, das
     /// Hauptprodukt zuerst. mainWare: die Ware des Hauptprodukts (Holzfäller: das Holz der gefällten Art). Danach ist
     /// keine Gruppe mehr gewählt
-    std::vector<GoodType> TakeRecipeProducts(GoodType mainWare, std::optional<unsigned> felledTree);
+    /// huntedAnimal: Tierart, die der Jäger erlegt hat. Produkte mit animal gibt es nur bei ihren Arten, und ihr
+    /// Ertrag (yield) vervielfacht alle Produkte ohne feste Menge
+    std::vector<GoodType> TakeRecipeProducts(GoodType mainWare, std::optional<unsigned> felledTree,
+                                             std::optional<unsigned> huntedAnimal = std::nullopt);
     /// So viele Stück dieses Produkts der Gruppe macht der laufende Arbeitsschritt
-    unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware) const;
+    unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware,
+                              std::optional<unsigned> huntedAnimal = std::nullopt) const;
+    /// Zucht (capture): so viele Zuchttiere fehlen noch im Gebäude. Andere Gebäude: 0
+    unsigned GetNumMissingBreeders() const;
+    /// Zucht: so viele fehlen noch und sind auch nicht als Ware unterwegs
+    unsigned GetNumBreedersToCatch() const;
+    /// Zucht: bestellt die fehlenden Zuchttiere sofort, soweit sie in einem Lager liegen. Sonst käme die Bestellung
+    /// erst, wenn ihr Eingang an der Reihe ist, und der Züchter finge ein Wildtier, obwohl Tiere im Lager liegen
+    void OrderBreeders();
+    /// Zucht: Der Züchter bringt ein gefangenes Tier. False: Es gibt keinen Platz mehr dafür
+    bool AddBreeder(GoodType good);
     std::optional<unsigned> GetChosenRecipe() const { return chosenRecipe_; }
     /// Gebäude, dessen Gruppen Verschiedenes nehmen oder pflanzen (LuaWork::HasSeveralSources): Kommt die Gruppe an
     /// diesem Platz überhaupt infrage? Plantage: Ihre Pflanze kann im Umkreis wachsen. Mine: Ihr Erz liegt im Umkreis.

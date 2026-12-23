@@ -75,8 +75,9 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
             addConsumer({entry.wares.begin(), entry.wares.end()});
         for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
         {
-            // Ein Eingang „nur Überschuss“ (Composter) macht keine Ware knapp
-            if(!slot.surplusOnly)
+            // Ein Eingang „nur Überschuss“ (Composter) macht keine Ware knapp. Zuchttiere (capture) braucht ein Gebäude
+            // nur einmal
+            if(!slot.surplusOnly && !slot.breeding)
                 addConsumer({slot.wares.begin(), slot.wares.end()});
         }
     }
@@ -94,6 +95,38 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
             consumersOf[good].push_back(i);
     }
     FindReplacingTools(world);
+    FindCollectorsOfTrees(world);
+}
+
+void DistributionData::FindCollectorsOfTrees(const GameWorldBase& world)
+{
+    const Content& content = world.GetTechTree().GetContent();
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    collectorsOfTree.assign(content.GetTreeSpecies().size(), {});
+    for(const MapResourceDesc& rule : world.GetDescription().mapGen.resources)
+    {
+        const auto guest = rule.hosts.empty() ? std::nullopt : content.FindMapObject(rule.object);
+        if(!guest)
+            continue;
+        for(const std::string& host : rule.hosts)
+        {
+            const auto species = content.FindTreeSpecies(host);
+            if(!species)
+                continue;
+            for(const auto bld : helpers::enumRange<BuildingType>())
+            {
+                const LuaWork* work = isUnused(bld) ? nullptr : content.GetLuaWork(bld);
+                if(!work)
+                    continue;
+                for(unsigned recipe = 0; recipe < work->collectObjects.size(); ++recipe)
+                {
+                    const auto entry = std::make_pair(bld, recipe);
+                    if(work->collectObjects[recipe] == *guest && !helpers::contains(collectorsOfTree[*species], entry))
+                        collectorsOfTree[*species].push_back(entry);
+                }
+            }
+        }
+    }
 }
 
 void DistributionData::FindReplacingTools(const GameWorldBase& world)
@@ -430,7 +463,11 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
                                     inputs.empty() || helpers::contains_if(inputs, [&](const InputSlot& slot) {
                                         return helpers::contains(slot.wares, tree.sapling);
                                     });
-            if(possible && isTreeWanted(world, building.GetPlayer(), species))
+            // Setzlinge von Obstbäumen: nur, wenn dieser Förster sie pflanzen soll (isSaplingWantedBy)
+            if(possible
+               && (bld == BuildingType::Woodcutter || tree.fellable ?
+                     isTreeWanted(world, building.GetPlayer(), species) :
+                     isSaplingWantedBy(world, building, tree.sapling)))
                 return false;
         }
         return !content.GetTreeSpecies().empty();
@@ -448,6 +485,16 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
             possible |= building.HasSourceForRecipe(recipe);
         }
         return possible;
+    }
+    // Jäger des Originals: Es zählt, ob es eine Tierart gibt, von der etwas gebraucht wird
+    if(bld == BuildingType::Hunter && !work)
+    {
+        for(unsigned kind = 0; kind < content.GetAnimalKinds().size(); ++kind)
+        {
+            if(content.GetAnimalKinds()[kind].huntable && isAnimalWanted(world, building.GetPlayer(), kind))
+                return false;
+        }
+        return true;
     }
     const BuildingProducts& products = getBuildingProducts(world, bld);
     if(products.products.empty())

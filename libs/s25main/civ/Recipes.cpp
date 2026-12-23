@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "civ/Recipes.h"
+#include "BuildingRegister.h"
 #include "GamePlayer.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
@@ -10,6 +11,7 @@
 #include "civ/WareDistribution.h"
 #include "helpers/containerUtils.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
 #include <algorithm>
 
@@ -128,7 +130,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
     for(unsigned i = 0; i < slots.size(); ++i)
     {
         const InputSlot& slot = slots[i];
-        if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer)
+        if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer || slot.breeding)
             continue;
         // Die billigste Ware des Eingangs, die der Spieler bekommen kann (nach ihrer Menge je Schritt)
         std::optional<Worth> cheapest, cheapestOfAll;
@@ -210,6 +212,28 @@ bool isTreeWanted(const GameWorldBase& world, const unsigned playerId, const uns
         return good != GoodType::Nothing && !content.GetTreeOfSapling(good)
                && (!distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0);
     };
+    if(!tree->fellable)
+    {
+        // Niemand fällt ihn: Es zählen die Produkte der Sammler, die Gäste dieser Art holen
+        for(const auto& [bld, recipe] : world.GetDistributionData().collectorsOfTree[species])
+        {
+            const Products* products = content.GetProducts(bld);
+            if(!products)
+                continue;
+            if(products->recipes.empty())
+            {
+                if(isWanted(products->product))
+                    return true;
+                continue;
+            }
+            if(helpers::contains_if(products->recipes[recipe].products, [&](const RecipeProduct& entry) {
+                   return isProductUnlocked(owner, entry.technology)
+                          && helpers::contains_if(entry.GetWares(), isWanted);
+               }))
+                return true;
+        }
+        return false;
+    }
     const Products* products = content.GetProducts(BuildingType::Woodcutter);
     // Das Holz der Art, ohne eigenes Holz das Produkt des Holzfällers
     if(isWanted(tree->wood != GoodType::Nothing ? tree->wood : products ? products->product : GoodType::Wood))
@@ -228,6 +252,56 @@ bool isSaplingWanted(const GameWorldBase& world, const unsigned playerId, const 
 {
     const auto species = getActiveContent().GetTreeOfSapling(sapling);
     return !species || isTreeWanted(world, playerId, *species);
+}
+
+bool isSaplingWantedBy(const GameWorldBase& world, const nobUsual& forester, const GoodType sapling)
+{
+    const Content& content = getActiveContent();
+    const auto species = content.GetTreeOfSapling(sapling);
+    if(!species || content.IsFellable(*species))
+        return isSaplingWanted(world, forester.GetPlayer(), sapling);
+    if(!isDistributionActive(world))
+        return true;
+    // Ein eigener Sammler in der Nähe
+    const BuildingRegister& buildings = world.GetPlayer(forester.GetPlayer()).GetBuildingRegister();
+    const bool hasCollector =
+      helpers::contains_if(world.GetDistributionData().collectorsOfTree[*species], [&](const auto& entry) {
+          const unsigned radius = content.GetWorkRadius(entry.first).value_or(0u);
+          return helpers::contains_if(buildings.GetBuildings(entry.first), [&](const nobUsual* building) {
+              return world.CalcDistance(building->GetPos(), forester.GetPos()) <= radius;
+          });
+      });
+    if(!hasCollector || !isTreeWanted(world, forester.GetPlayer(), *species))
+        return false;
+    unsigned numTrees = 0;
+    world.CheckPointsInRadius(
+      forester.GetPos(), content.GetWorkRadius(forester.GetBuildingType()).value_or(0u),
+      [&](const MapPoint pt, unsigned) {
+          const auto* tree = world.GetSpecObj<noTree>(pt);
+          if(tree && !content.IsFellable(tree->GetSpecies()))
+              ++numTrees;
+          return numTrees >= MAX_ORCHARD_TREES;
+      },
+      false);
+    return numTrees < MAX_ORCHARD_TREES;
+}
+
+bool isAnimalWanted(const GameWorldBase& world, const unsigned playerId, const unsigned kind)
+{
+    if(!isDistributionActive(world))
+        return true;
+    const Products* products = getActiveContent().GetProducts(BuildingType::Hunter);
+    const GamePlayer& owner = world.GetPlayer(playerId);
+    const WareDistribution& distribution = owner.GetWareDistribution();
+    const auto isWanted = [&](const GoodType good) {
+        return !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0;
+    };
+    if(!products || products->recipes.empty())
+        return !products || isWanted(products->product);
+    return helpers::contains_if(products->recipes.front().products, [&](const RecipeProduct& entry) {
+        return isProductUnlocked(owner, entry.technology) && entry.AppliesTo(std::nullopt, kind)
+               && helpers::contains_if(entry.GetWares(), isWanted);
+    });
 }
 
 } // namespace civ

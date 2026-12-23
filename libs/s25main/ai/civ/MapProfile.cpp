@@ -11,6 +11,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "world/GameWorldBase.h"
+#include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noTree.h"
@@ -50,6 +51,17 @@ unsigned ResourceProfile::GetAmount(const Source& source) const
         case SourceKind::Water: return resources[ResourceType::Water];
         case SourceKind::MapObject: return source.index < mapObjects.size() ? mapObjects[source.index] : 0u;
         case SourceKind::Plantable: return source.index < plantable.size() ? plantable[source.index] : 0u;
+        case SourceKind::Breeders:
+        {
+            const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(static_cast<BuildingType>(source.index));
+            unsigned result = 0;
+            if(work && work->capture)
+            {
+                for(const unsigned kind : work->capture->animals)
+                    result += kind < animalsOfKind.size() ? animalsOfKind[kind] : 0u;
+            }
+            return result;
+        }
     }
     return 0;
 }
@@ -60,6 +72,8 @@ void ResourceProfile::Subtract(const ResourceProfile& other)
     trees -= std::min(trees, other.trees);
     stones -= std::min(stones, other.stones);
     animals -= std::min(animals, other.animals);
+    for(unsigned i = 0; i < other.animalsOfKind.size() && i < animalsOfKind.size(); ++i)
+        animalsOfKind[i] -= std::min(animalsOfKind[i], other.animalsOfKind[i]);
     land -= std::min(land, other.land);
     for(const auto type : helpers::enumRange<ResourceType>())
         resources[type] -= std::min(resources[type], other.resources[type]);
@@ -74,6 +88,9 @@ void ResourceProfile::Add(const ResourceProfile& other)
     trees += other.trees;
     stones += other.stones;
     animals += other.animals;
+    animalsOfKind.resize(std::max(animalsOfKind.size(), other.animalsOfKind.size()), 0u);
+    for(unsigned i = 0; i < other.animalsOfKind.size(); ++i)
+        animalsOfKind[i] += other.animalsOfKind[i];
     land += other.land;
     for(const auto type : helpers::enumRange<ResourceType>())
         resources[type] += other.resources[type];
@@ -91,7 +108,7 @@ MapProfile::MapProfile(const GameWorldBase& world, const unsigned playerId)
       regions_(numRegionsX_ * numRegionsY_), ownedRegions_(regions_.size())
 {
     const civ::Content& content = world.GetTechTree().GetContent();
-    for(unsigned i = 0; i < content.GetMapObjects().size() && plantableObjects_.size() < 31u; ++i)
+    for(unsigned i = 0; i < content.GetMapObjects().size() && plantableObjects_.size() < MAX_PLANTABLE; ++i)
     {
         if(content.GetMapObjects()[i].CanBePlanted())
             plantableObjects_.push_back(i);
@@ -102,7 +119,7 @@ MapProfile::MapProfile(const GameWorldBase& world, const unsigned playerId)
     staticInfo_.resize(static_cast<size_t>(world.GetWidth()) * world.GetHeight(), 0u);
     RTTR_FOREACH_PT(MapPoint, world.GetSize())
     {
-        uint32_t info = 0u;
+        uint64_t info = 0u;
         if(world.IsOfTerrain(pt, [](const TerrainDesc& t) { return t.Is(ETerrain::Buildable); }))
             info |= 1u;
         // Wo das Objekt wächst, entscheiden allein die Regeln (wie beim Pflanzen im Spiel), nicht das Bauland:
@@ -110,7 +127,7 @@ MapProfile::MapProfile(const GameWorldBase& world, const unsigned playerId)
         for(unsigned i = 0; i < plantableObjects_.size(); ++i)
         {
             if(nofCustomPlanter::GrowsNaturallyAt(world, pt, growRules[i]))
-                info |= 1u << (i + 1u);
+                info |= uint64_t(1) << (i + 1u);
         }
         staticInfo_[world.GetIdx(pt)] = info;
     }
@@ -162,7 +179,8 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
             case SourceKind::None:
             case SourceKind::Animals:
             case SourceKind::Land:
-            case SourceKind::Plantable: return false;
+            case SourceKind::Plantable:
+            case SourceKind::Breeders: return false;
         }
         return false;
     };
@@ -172,6 +190,29 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
       [&](const MapPoint curPt, unsigned) {
           if(helpers::contains_if(sources, [&](const Source& source) { return hasSource(curPt, source); }))
               ++result;
+          return false;
+      },
+      true);
+    return result;
+}
+
+unsigned MapProfile::CountBreeders(const GameWorldBase& world, const MapPoint pt, const BuildingType bld)
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
+    if(!work || !work->capture)
+        return 0;
+    unsigned result = 0;
+    world.CheckPointsInRadius(
+      pt, work->capture->radius,
+      [&](const MapPoint curPt, unsigned) {
+          for(const noBase& figure : world.GetFigures(curPt))
+          {
+              if(figure.GetType() != NodalObjectType::Animal)
+                  continue;
+              const auto& animal = static_cast<const noAnimal&>(figure);
+              if(animal.CanBeCaught() && helpers::contains(work->capture->animals, animal.GetKind()))
+                  ++result;
+          }
           return false;
       },
       true);
@@ -237,8 +278,15 @@ void MapProfile::ScanRegion(const unsigned idx)
             }
             for(const auto& figure : node.figures)
             {
-                if(figure->GetType() == NodalObjectType::Animal)
-                    add([](ResourceProfile& p) { ++p.animals; });
+                if(figure->GetType() != NodalObjectType::Animal)
+                    continue;
+                const unsigned kind = static_cast<const noAnimal&>(*figure).GetKind();
+                add([kind](ResourceProfile& p) {
+                    ++p.animals;
+                    if(p.animalsOfKind.size() <= kind)
+                        p.animalsOfKind.resize(kind + 1u, 0u);
+                    ++p.animalsOfKind[kind];
+                });
             }
             const noBase* obj = world_.GetNO(pt);
             // Gäste auf dem Wirt (Baum oder Kartenobjekt): je Gast seine volle Menge
@@ -284,12 +332,12 @@ void MapProfile::ScanRegion(const unsigned idx)
                 case NodalObjectType::Nothing:
                 case NodalObjectType::Environment:
                 {
-                    const uint32_t info = staticInfo_[world_.GetIdx(pt)];
+                    const uint64_t info = staticInfo_[world_.GetIdx(pt)];
                     if(info & 1u)
                         add([](ResourceProfile& p) { ++p.land; });
                     for(unsigned i = 0; i < plantableObjects_.size(); ++i)
                     {
-                        if(info & (1u << (i + 1u)))
+                        if(info & (uint64_t(1) << (i + 1u)))
                         {
                             const unsigned objIdx = plantableObjects_[i];
                             add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });

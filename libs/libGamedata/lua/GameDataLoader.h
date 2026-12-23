@@ -50,6 +50,7 @@ private:
     void AddMapObject(const kaguya::LuaTable& data);
     void AddOre(const kaguya::LuaTable& data);
     void AddTree(const kaguya::LuaTable& data);
+    void AddAnimal(const kaguya::LuaTable& data);
     void SetTree(const kaguya::LuaTable& data);
     void SetKnowledgeDistribution(const kaguya::LuaTable& data);
     void AddToolMaterial(const kaguya::LuaTable& data);

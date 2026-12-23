@@ -11,7 +11,9 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
+#include "civ/Research.h"
 #include "network/GameClient.h"
 #include "noAnimal.h"
 #include "noDisappearingMapEnvObject.h"
@@ -19,8 +21,11 @@
 #include "ogl/glSmartBitmap.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
+#include "gameData/MapGenDesc.h"
 #include <algorithm>
 #include <array>
+#include <utility>
+#include <vector>
 
 unsigned short noTree::DRAW_COUNTER = 0;
 
@@ -53,7 +58,10 @@ noTree::noTree(const MapPoint pos, const unsigned char type, const unsigned char
     // Every nth tree produces animals, but no palm and pineapple trees (neue Arten wie die Art ihrer Bilder)
     const std::array<unsigned, 6> TREESPERANIMALSPAWN = {20, 13, 10, 6, 4, 2};
     const unsigned look = getTreeLook(type);
-    produce_animals = (look < 3 || look > 5)
+    // Im Original entstehen Tiere nicht bei Palmen und Ananas. Auf erzeugten Karten des Zivilisationsmodus bei jeder
+    // Baumart: Dort bestimmt die Zone, welche Tiere es sind (ProduceAnimal), und die heißen Zonen haben fast nur Palmen
+    const bool isZoneMap = civ::isEnabled(*world) && world->HasClimate() && world->GetClimate().HasClimate();
+    produce_animals = (look < 3 || look > 5 || isZoneMap)
                       && (RANDOM_RAND(TREESPERANIMALSPAWN[world->GetGGS().getSelection(AddonId::MORE_ANIMALS)]) == 0);
 
     // Falls das der Fall ist, dann wollen wir doch gleich mal eins produzieren
@@ -277,6 +285,43 @@ void noTree::DontFall()
 
 void noTree::ProduceAnimal()
 {
+    // Zivilisationsmodus auf erzeugten Karten: ein Landtier aus dem Paket der Zone an diesem Knoten (rttr:AddMapZone,
+    // animals), nach seinen Gewichten. So bleiben die Tiere einer Zone über die ganze Partie ihre eigenen
+    if(civ::isEnabled(*world))
+    {
+        const civ::ClimateMap& climate = world->GetClimate();
+        if(climate.HasClimate() && climate.GetZone(pos) >= 0)
+        {
+            const civ::Content& content = civ::getActiveContent();
+            std::vector<std::pair<std::vector<unsigned>, unsigned>> candidates;
+            unsigned total = 0;
+            if(const MapZonePackageDesc* package = civ::getZonePackage(*world, pos))
+            {
+                for(const auto& [name, weight] : package->animals)
+                {
+                    std::vector<unsigned> kinds = content.FindAnimalKinds(name);
+                    if(kinds.empty() || content.GetAnimalKind(kinds.front())->look == Species::Duck)
+                        continue;
+                    total += weight;
+                    candidates.emplace_back(std::move(kinds), weight);
+                }
+            }
+            if(total == 0)
+                return;
+            auto pick = static_cast<unsigned>(RANDOM_RAND(total));
+            for(const auto& [kinds, weight] : candidates)
+            {
+                if(pick < weight)
+                {
+                    const auto kind = static_cast<uint8_t>(RANDOM_ELEMENT(kinds));
+                    world->AddFigure(pos, std::make_unique<noAnimal>(kind, pos)).StartLiving();
+                    return;
+                }
+                pick -= weight;
+            }
+            return;
+        }
+    }
     // neues Tier erzeugen, zufälliger Typ
     constexpr std::array<Species, 6> possibleSpecies = {
       {Species::RabbitWhite, Species::RabbitGrey, Species::Fox, Species::Stag, Species::Deer, Species::Sheep}};

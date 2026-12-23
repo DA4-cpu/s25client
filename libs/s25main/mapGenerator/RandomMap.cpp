@@ -233,6 +233,13 @@ std::vector<CustomMapObjectInfo> LoadCivMapObjects()
         const auto& trees = techTree.GetContent().GetTreeSpecies();
         for(unsigned i = civ::NUM_BUILTIN_TREE_SPECIES; i < trees.size(); ++i)
             result.push_back(CustomMapObjectInfo{trees[i].name, 1, false, true});
+        // Tierarten aus rttr:AddAnimal
+        const auto& animals = techTree.GetContent().GetAnimalKinds();
+        for(unsigned i = civ::NUM_BUILTIN_ANIMAL_KINDS; i < animals.size(); ++i)
+        {
+            result.push_back(
+              CustomMapObjectInfo{animals[i].name, 1, false, false, false, true, animals[i].look == Species::Duck});
+        }
     } catch(const std::exception& e)
     {
         LOG.write("Map generator: could not load the map objects of the civilization mode: %1%\n") % e.what();

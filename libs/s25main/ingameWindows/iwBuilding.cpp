@@ -42,7 +42,8 @@ constexpr unsigned MAX_SHOWN_PLACES = 8;
 
 /// Zivilisationsmodus, Gruppen (recipes): die Produkte der Gruppe, die das Gebäude gerade macht oder als Nächstes
 /// machen will. Leer ohne Gruppen und bei einer einzigen Gruppe mit nur einem Produkt (es steht schon oben rechts).
-/// Ohne die Produkte, die nur bei bestimmten Baumarten entstehen (Setzlinge des Holzfällers)
+/// Ohne die Produkte, die nur bei bestimmten Baumarten oder Tierarten entstehen (Setzlinge des Holzfällers, Häute des
+/// Jägers)
 std::vector<const civ::RecipeProduct*> getShownProducts(const nobUsual& building)
 {
     std::vector<const civ::RecipeProduct*> result;
@@ -52,7 +53,7 @@ std::vector<const civ::RecipeProduct*> getShownProducts(const nobUsual& building
     for(const civ::RecipeProduct& product :
         products->recipes[std::min<std::size_t>(building.GetNextRecipe(), products->recipes.size() - 1u)].products)
     {
-        if(product.trees.empty())
+        if(product.trees.empty() && product.animals.empty())
             result.push_back(&product);
     }
     if(products->recipes.size() == 1u && result.size() <= 1u)
@@ -60,12 +61,31 @@ std::vector<const civ::RecipeProduct*> getShownProducts(const nobUsual& building
     return result;
 }
 
+/// Eingänge, die das Fenster zeigt: alle, außer denen von Gruppen, deren Pflanze hier nicht wachsen kann. Beispiel:
+/// Eine GrainFarm im kalten Gebiet zeigt den Platz für RyeSeed, aber nicht den für RiceSeed
+std::vector<unsigned> getShownInputs(const nobUsual& building)
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(building.GetBuildingType());
+    const bool canHide = work && work->IsPlanter() && work->HasSeveralSources();
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        bool isPossible = !canHide || building.GetNumWares(i) > 0;
+        for(unsigned recipe = 0; recipe < building.GetNumRecipes() && !isPossible; ++recipe)
+            isPossible = slots[i].IsUsedBy(recipe) && building.HasSourceForRecipe(recipe);
+        if(isPossible)
+            result.push_back(i);
+    }
+    return result;
+}
+
 /// The window is higher for buildings with more than 3 rows: one per input, one for the products of its recipe
 /// (civilization mode)
 Extent getExtent(const nobUsual& building, Extent extent)
 {
-    const auto numRows = static_cast<unsigned>(BLD_WORK_DESC[building.GetBuildingType()].inputs.size())
-                         + (getShownProducts(building).empty() ? 0u : 1u);
+    const auto numRows =
+      static_cast<unsigned>(getShownInputs(building).size()) + (getShownProducts(building).empty() ? 0u : 1u);
     if(numRows > NUM_INPUTS_IN_DEFAULT_SIZE)
         extent.y += static_cast<unsigned>(INPUT_ROW_HEIGHT) * (numRows - NUM_INPUTS_IN_DEFAULT_SIZE);
     return extent;
@@ -86,7 +106,7 @@ iwBuilding::iwBuilding(GameWorldView& gwv, GameCommandFactory& gcFactory, nobUsu
     : IngameWindow(CGI_BUILDING + MapBase::CreateGUIID(building->GetPos()), IngameWindow::posAtMouse,
                    getExtent(*building, extent), _(BUILDING_NAMES[building->GetBuildingType()]),
                    LOADER.GetImageN("resource", 41)),
-      gwv(gwv), gcFactory(gcFactory), building(building)
+      gwv(gwv), gcFactory(gcFactory), building(building), shownInputs_(getShownInputs(*building))
 {
     extent = getExtent(*building, extent);
     // Arbeitersymbol
@@ -206,7 +226,7 @@ void iwBuilding::Msg_PaintAfter()
     } else
     {
         DrawPoint curPos = GetDrawPos() + DrawPoint(GetSize().x / 2, 60);
-        for(unsigned i = 0; i < bldWorkDesk.inputs.size(); ++i)
+        for(const unsigned i : shownInputs_)
         {
             const InputSlot& slot = bldWorkDesk.inputs[i];
             const unsigned wares_count = slot.storage;
@@ -234,7 +254,7 @@ void iwBuilding::Msg_PaintAfter()
             text << building->GetNumWares(i) << "/" << wares_count;
             // With the change of the tools in use
             const unsigned amount = building->GetInputAmount(i);
-            if(amount != 100)
+            if(amount != 100 && !slot.breeding)
                 text << "  (" << formatAmount(amount) << " " << _("je Schritt") << ")";
             // Platz „nur Überschuss“ (surplusOnly in Lua)
             if(slot.surplusOnly)
@@ -242,6 +262,9 @@ void iwBuilding::Msg_PaintAfter()
             // Dünger der Plantage (rttr:SetFertilizer): freiwillig, das Gepflanzte wächst damit schneller
             if(slot.fertilizer)
                 text << "  (" << _("fertilizer") << ")";
+            // Zuchttiere (capture): bleiben im Gebäude. Fehlen welche, fängt der Züchter Wildtiere
+            if(slot.breeding)
+                text << "  (" << _("breeding animals") << ")";
             NormalFont->Draw(curPos + DrawPoint(0, 12), text.str(), FontStyle::CENTER | FontStyle::VCENTER);
             curPos.y += INPUT_ROW_HEIGHT;
         }

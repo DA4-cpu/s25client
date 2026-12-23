@@ -68,6 +68,28 @@ constexpr std::optional<DecodedMapObject> decodeMapObject(uint8_t type, uint8_t 
 constexpr uint8_t CUSTOM_TREE_MAP_TYPE = 0xF0;
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Tierarten aus rttr:AddAnimal: Wert der Tier-Ebene = 0x20 + Nummer unter den Arten aus rttr:AddAnimal (0 = die erste).
+// Die eingebauten Arten haben die Werte des Originals (1 bis 6), 0 und 0xFF heißen: kein Tier.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Wert der Tier-Ebene für die erste Art aus rttr:AddAnimal
+constexpr uint8_t FIRST_CUSTOM_ANIMAL_MAP_CODE = 0x20;
+/// Höchste Zahl der Arten aus rttr:AddAnimal (Werte 0x20 bis 0xE7)
+constexpr unsigned MAX_CUSTOM_ANIMALS = 200;
+
+constexpr uint8_t encodeAnimal(unsigned idx)
+{
+    return static_cast<uint8_t>(FIRST_CUSTOM_ANIMAL_MAP_CODE + idx);
+}
+/// Nummer unter den Arten aus rttr:AddAnimal oder nichts, wenn der Wert zu keiner gehört
+constexpr std::optional<unsigned> decodeAnimal(uint8_t value)
+{
+    if(value < FIRST_CUSTOM_ANIMAL_MAP_CODE || value >= FIRST_CUSTOM_ANIMAL_MAP_CODE + MAX_CUSTOM_ANIMALS)
+        return std::nullopt;
+    return value - FIRST_CUSTOM_ANIMAL_MAP_CODE;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Ores (rttr:AddOre): resource byte = code of the ore + amount (1..7), like coal (0x40 + amount) etc.
 // ---------------------------------------------------------------------------------------------------------------------
 

@@ -401,7 +401,9 @@ void nobUsual::Draw(DrawPoint drawPt)
         }
 
         // Ggf. Sounds abspielen (oink oink), da soll sich der Schweinezüchter drum kümmen
-        dynamic_cast<nofPigbreeder*>(worker)->MakePigSounds(); //-V522
+        // (nicht der Züchter einer Zucht mit capture, nofBreeder)
+        if(auto* breeder = dynamic_cast<nofPigbreeder*>(worker))
+            breeder->MakePigSounds();
     }
     // Bei nubischen Bergwerken das Feuer vor dem Bergwerk zeichnen
     else if(BuildingProperties::IsMine(bldType_) && worker && nation == Nation::Africans)
@@ -631,8 +633,8 @@ int nobUsual::CalcInputBonus(const unsigned input, const std::vector<GoodType>& 
     if(tools.empty() || !civ::isEnabled(*world))
         return 0;
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
-    // inputRatio der Werkzeuge gilt für die Eingänge der Arbeit, nicht für den Dünger
-    if(slot.fertilizer)
+    // inputRatio der Werkzeuge gilt für die Eingänge der Arbeit, nicht für den Dünger und die Zuchttiere
+    if(slot.fertilizer || slot.breeding)
         return 0;
     const civ::Content& content = civ::getActiveContent();
     int bonus = 0;
@@ -661,7 +663,7 @@ unsigned nobUsual::GetNextWareOfInput(const unsigned input) const
     // er sie, sonst käme kein neuer mehr hinein
     const auto rate = [&](const unsigned w) {
         const bool preferred = bldType_ == BuildingType::Forester
-                               && civ::isSaplingWanted(*world, player, BLD_WORK_DESC[bldType_].inputs[input].wares[w]);
+                               && civ::isSaplingWantedBy(*world, *this, BLD_WORK_DESC[bldType_].inputs[input].wares[w]);
         return counts[w] + (counts[w] > 0 && preferred ? 256u : 0u);
     };
     for(unsigned w = 1; w < counts.size(); ++w)
@@ -676,8 +678,12 @@ unsigned nobUsual::GetNextWareOfInput(const unsigned input) const
 bool nobUsual::CalcStepNeedsNothing(const unsigned input, const std::vector<GoodType>& tools,
                                     const unsigned recipe) const
 {
-    if(!BLD_WORK_DESC[bldType_].inputs[input].IsUsedBy(recipe))
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    if(!slot.IsUsedBy(recipe))
         return true;
+    // Zuchttiere bleiben im Gebäude: Sind alle da, braucht kein Schritt welche
+    if(slot.breeding)
+        return GetNumWares(input) >= slot.storage;
     const InputStock& stock = inputs_[input];
     bool allZero = true;
     for(unsigned w = 0; w < stock.counts.size(); ++w)
@@ -699,6 +705,8 @@ bool nobUsual::CalcCoversStep(const unsigned input, const std::vector<GoodType>&
 {
     if(CalcStepNeedsNothing(input, tools, recipe))
         return true;
+    if(BLD_WORK_DESC[bldType_].inputs[input].breeding)
+        return false;
     // Alle Waren im Eingang zusammen mit dem, was schon vorausbezahlt ist (keine Ware hier hat Menge 0, sonst bräuchte
     // der Schritt nichts)
     const InputStock& stock = inputs_[input];
@@ -716,6 +724,8 @@ unsigned nobUsual::GetInputAmount(const unsigned input) const
 {
     const std::vector<GoodType> tools = GetToolsInUse();
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    if(slot.breeding)
+        return 0;
     // Mit mehreren Gruppen: die nächste, nutzt sie den Eingang nicht, die erste, die ihn nutzt
     unsigned recipe = GetNextRecipe();
     for(unsigned r = 0; !slot.IsUsedBy(recipe) && r < GetNumRecipes(); ++r)
@@ -741,6 +751,62 @@ unsigned nobUsual::GetInputAmount(const unsigned input) const
 bool nobUsual::InputSufficesForStep(const unsigned input) const
 {
     return CalcInputSuffices(input, GetToolsInUse(), GetNextRecipe());
+}
+
+unsigned nobUsual::GetNumMissingBreeders() const
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(slots[i].breeding)
+            return slots[i].storage - std::min<unsigned>(slots[i].storage, GetNumWares(i));
+    }
+    return 0;
+}
+
+unsigned nobUsual::GetNumBreedersToCatch() const
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(slots[i].breeding)
+            return slots[i].storage - std::min<unsigned>(slots[i].storage, GetNumStoredAndOrdered(i));
+    }
+    return 0;
+}
+
+void nobUsual::OrderBreeders()
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(!slots[i].breeding)
+            continue;
+        for(unsigned num = GetNumStoredAndOrdered(i); num < slots[i].storage; ++num)
+        {
+            OrderInput(i);
+            if(GetNumStoredAndOrdered(i) == num)
+                break; // keins im Lager
+        }
+    }
+}
+
+bool nobUsual::AddBreeder(const GoodType good)
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(!slots[i].breeding || !helpers::contains(slots[i].wares, good)
+           || GetNumStoredAndOrdered(i) >= slots[i].storage)
+            continue;
+        ++inputs_[i].counts.front();
+        // Er hat doch welche gefunden (nofBreeder meldet nach langer Suche, dass es keine gibt)
+        outOfRessourcesMsgSent = false;
+        // Gefangen, nicht hergestellt: zählt im Bestand, aber nicht in der Produktion
+        world->GetPlayer(player).IncreaseInventoryWare(good, 1, WareSource::Added);
+        return true;
+    }
+    return false;
 }
 
 const civ::Products* nobUsual::GetRecipes() const
@@ -902,7 +968,7 @@ std::vector<GoodType> nobUsual::ConsumeWares(bool* fertilized)
     for(unsigned i = 0; i < inputs_.size(); ++i)
     {
         // Ein Eingang, den die Gruppe nicht nutzt, bleibt, wie er ist
-        if(!workDesc.inputs[i].IsUsedBy(recipe))
+        if(!workDesc.inputs[i].IsUsedBy(recipe) || workDesc.inputs[i].breeding)
             continue;
         if(workDesc.inputs[i].fertilizer)
         {
@@ -978,7 +1044,7 @@ bool nobUsual::AcceptsWare(const unsigned input, const GoodType good) const
     if(!IsInputNeeded(input))
         return false;
     if(!slot.surplusOnly)
-        return bldType_ != BuildingType::Forester || civ::isSaplingWanted(*world, player, good);
+        return bldType_ != BuildingType::Forester || civ::isSaplingWantedBy(*world, *this, good);
     // Nie ein eigenes Produkt (der Kompost nimmt keinen Kompost) und nur, was die Gesamtverteilung nicht will
     if(!civ::isDistributionActive(*world))
         return false;
@@ -1158,16 +1224,27 @@ unsigned nobUsual::TakeNumProducts(const GoodType product)
     return total / steps;
 }
 
-unsigned nobUsual::GetNumMadeInStep(const unsigned recipe, const civ::RecipeProduct& product, const GoodType ware) const
+namespace {
+/// Ertrag eines erlegten Tiers in Hundertsteln (yield in rttr:AddAnimal), 100 ohne Tier
+unsigned getYield(const std::optional<unsigned> huntedAnimal)
+{
+    const civ::AnimalKind* kind = huntedAnimal ? civ::getActiveContent().GetAnimalKind(*huntedAnimal) : nullptr;
+    return kind ? kind->yield : 100u;
+}
+} // namespace
+
+unsigned nobUsual::GetNumMadeInStep(const unsigned recipe, const civ::RecipeProduct& product, const GoodType ware,
+                                    const std::optional<unsigned> huntedAnimal) const
 {
     // Eine feste Menge kommt mit jedem Schritt dazu, ohne outputRatio und Werkzeuge
     const unsigned saved = GetSaving(recipe, ware);
     if(product.fixedAmount > 0)
         return (saved + product.fixedAmount) / 100u;
-    return (saved + GetStepOutputRatio(ware)) / product.steps;
+    return (saved + GetStepOutputRatio(ware) * getYield(huntedAnimal) / 100u) / product.steps;
 }
 
-std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, const std::optional<unsigned> felledTree)
+std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, const std::optional<unsigned> felledTree,
+                                                   const std::optional<unsigned> huntedAnimal)
 {
     std::vector<GoodType> result;
     const civ::Products* products = GetRecipes();
@@ -1179,13 +1256,15 @@ std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, cons
         for(unsigned k = 0; k < entries.size(); ++k)
         {
             const civ::RecipeProduct& entry = entries[k];
-            if(!civ::isProductUnlocked(owner, entry.technology) || !entry.AppliesTo(felledTree))
+            if(!civ::isProductUnlocked(owner, entry.technology) || !entry.AppliesTo(felledTree, huntedAnimal))
                 continue;
             GoodType ware = k == 0 ? mainWare : entry.ware;
             if(!entry.media.empty())
                 ware = chosenProduct_ ? *chosenProduct_ : entry.ware;
             const bool isFixed = entry.fixedAmount > 0;
-            const unsigned total = GetSaving(recipe, ware) + (isFixed ? entry.fixedAmount : GetStepOutputRatio(ware));
+            const unsigned total =
+              GetSaving(recipe, ware)
+              + (isFixed ? entry.fixedAmount : GetStepOutputRatio(ware) * getYield(huntedAnimal) / 100u);
             const unsigned perPiece = isFixed ? 100u : entry.steps;
             SetSaving(recipe, ware, total % perPiece);
             // Schilde: Die Gruppe nennt das Schild der Römer, hergestellt wird das Schild des eigenen Volkes
@@ -1474,6 +1553,16 @@ void nobUsual::OnOutOfResources()
             names += (names.empty() ? "" : ", ") + obj->title;
         }
         error = helpers::format(_("No more %1% in range"), names);
+    } else if(luaWork && luaWork->capture && GetNumMissingBreeders() > 0)
+    {
+        // Zucht ohne Zuchttiere: die Wildtiere, die der Züchter hier fangen könnte
+        std::string names;
+        for(const unsigned kind : luaWork->capture->animals)
+        {
+            const civ::AnimalKind* animal = civ::getActiveContent().GetAnimalKind(kind);
+            names += (names.empty() ? "" : ", ") + (animal ? animal->title : std::string());
+        }
+        error = helpers::format(_("No %1% in range"), names);
     } else if(BuildingProperties::IsMine(GetBuildingType()))
         error = _("This mine is exhausted");
     else if(luaWork)

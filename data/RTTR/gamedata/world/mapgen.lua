@@ -36,12 +36,22 @@
 --
 -- Vorhandene Baumarten (für trees): Pine (Kiefer), Birch (Birke), Oak (Eiche), Palm1 (Palme 1), Palm2 (Palme 2),
 --   Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne) und die neuen Baumarten aus
---   civ/mapobjects.lua (rttr:AddTree, z.B. Linden). Die neuen gibt es nur im Zivilisationsmodus; ohne seine Daten
---   wachsen an ihrer Stelle die anderen Arten des Pakets (unbekannte Namen stehen mit einer Meldung im Log).
+--   civ/mapobjects.lua (rttr:AddTree, z.B. Linden). Die neuen gibt es nur im Zivilisationsmodus. Ohne ihn steht an ihrer
+--   Stelle im Spiel eine der ersten neun Arten. Unbekannte Namen (Tippfehler) überspringt der Generator mit einer
+--   Meldung im Log.
 -- Vorhandene Tierarten (für animals): Rabbit (Hase), Fox (Fuchs), Stag (Hirsch), Deer (Reh), Duck (Ente, nur auf dem
---   Wasser), Sheep (Schaf)
--- Neue Pflanzen und Tiere (Mahagoni, Schimpanse ...) brauchen erst Grafiken und Code. Bis dahin stehen vorhandene
--- Arten an ihrer Stelle.
+--   Wasser), Sheep (Schaf) und die neuen Tierarten aus civ/mapobjects.lua (rttr:AddAnimal, z.B. Elephant). Für die neuen
+--   gilt ohne Zivilisationsmodus dasselbe wie bei den Bäumen.
+--
+-- Regeln des Nutzers für Pflanzen und Tiere (2026-12-23)
+-- ------------------------------------------------------
+-- 1. Eine Art kommt nur in eine Zone, in der sie oder ihre wilde Stammform schon vor 12 000 Jahren lebte. Was Menschen
+--    später dorthin gebracht haben, zählt nicht. Ausgestorbene Arten (Mammoth, Moa ...) sind erlaubt.
+-- 2. Eine Zone muss nicht alles haben. Europa und Ozeanien haben zum Beispiel kein Getreide, Ozeanien und Australia kein
+--    Tier, das man züchten kann. Solche Unterschiede sind gewollt.
+-- 3. Ozeanien umfasst Neuguinea, Northamerica reicht bis Mittelamerika.
+-- Die Zonen gelten nur für den Anfang: Eine Plantage pflanzt jede Pflanze überall, wo das Klima passt, sobald der Spieler ihr
+-- Saatgut hat.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Allgemeine Einstellungen (Klima, Flüsse, Gebirge)
@@ -97,100 +107,184 @@ rttr:SetMapClimate{
 --   packages = {              -- Pflanzen und Tiere je Klima. Das erste Paket, dessen Bereiche passen, gilt.
 --     { name = "Regenwald", temperature = {65, 100}, humidity = {60, 100}, height = {0, 40},
 --       trees = { Palm1 = 2, Palm2 = 1 },      -- Baumarten mit Gewicht (2 = doppelt so häufig wie 1)
---       animals = { Deer = 1, Fox = 1 } },     -- Tierarten mit Gewicht
+--       animals = { Deer = 1, Fox = 1 } },     -- Tierarten mit Gewicht, auch für die Tiere, die Bäume später erzeugen
 --     ...
 --   }
 -- }
 -- Passt an einem Ort kein Paket, wachsen dort keine Bäume und es leben dort keine Tiere. Deshalb sollte das letzte Paket
 -- jeder Zone ohne Bereiche auskommen (gilt dann überall sonst).
 
--- Pakete nach Klima für Zonen, die noch keine eigenen haben
-local function standardPakete()
-	return {
-		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
-		  trees = { Palm1 = 2, Palm2 = 2, Pineapple = 1 }, animals = { Deer = 1, Fox = 1, Duck = 1 } },
-		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
-		  trees = { Palm2 = 1, Cypress = 2 }, animals = { Rabbit = 1, Fox = 1 } },
-		{ name = "kalt", temperature = {0, 34},
-		  trees = { Fir = 3, Pine = 2, Birch = 1 }, animals = { Stag = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
-		{ name = "gemaessigt",
-		  trees = { Oak = 3, Birch = 2, Cherry = 1, Pine = 1, Linden = 1 },
-		  animals = { Deer = 2, Stag = 1, Rabbit = 2, Fox = 1, Sheep = 1, Duck = 1 } }
-	}
-end
+-- Jede Zone hat vier Pakete: heiß und feucht, heiß und trocken, kalt, gemäßigt (überall sonst). In jedem steht mindestens eine
+-- Baumart, die der Holzfäller fällt (alle ohne fellable = false in civ/mapobjects.lua). Sonst könnte ein Spieler dort nicht
+-- bauen. Bäume, die niemand fällt (mit Frucht oder Kautschuk), haben zusammen höchstens etwa jedes 10. Gewicht: Sie bringen kein
+-- Holz und bleiben für immer stehen. Wären es viele, könnte man einen Wald nie roden, um dort zu bauen.
 
+-- Mais, Kürbis, Bohne, Agave, Ahornsirup und die größten Jagdtiere, aber kein Zuchttier außer dem Truthahn
 rttr:AddMapZone{
 	name = "Northamerica",
 	title = "Northamerica",
 	color = 0x4060E0,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 2, Palm2 = 2 },
+		  animals = { Turkey = 2, Deer = 1, GroundSloth = 1, Mastodon = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Cypress = 2, Palm2 = 1 },
+		  animals = { WildHorse = 2, Camelops = 2, Bison = 1, Turkey = 1, Rabbit = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { Fir = 9, Pine = 6, Birch = 3, SugarMaple = 1 },
+		  animals = { Mammoth = 1, Bison = 1, Bear = 1, Beaver = 1, Deer = 1, WildHorse = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { Oak = 9, Linden = 6, Cherry = 3, PecanTree = 1, SugarMaple = 1 },
+		  animals = { Bison = 2, Turkey = 2, Deer = 2, Bear = 1, Beaver = 1, Mastodon = 1, WildHorse = 1, Rabbit = 1, Duck = 1 } }
+	}
 }
 
+-- Kartoffel, Tomate, Quinoa, Maniok, Ananas, Koka, Kakao, Kautschuk und das Guanako als Stammform des Lamas
 rttr:AddMapZone{
 	name = "Southamerica",
 	title = "Southamerica",
 	color = 0x40C060,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 12, Palm2 = 9, Pineapple = 4, BrazilNutTree = 1, CacaoTree = 1, RubberTree = 1 },
+		  animals = { Capybara = 2, Jaguar = 1, Deer = 1, Megatherium = 1, Toxodon = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Palm2 = 1 },
+		  animals = { Guanaco = 1, Deer = 1, GuineaPig = 1, Glyptodon = 1, Toxodon = 1, Jaguar = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { SouthernBeech = 2, AraucariaTree = 1 },
+		  animals = { Guanaco = 3, GuineaPig = 2, Deer = 1, Megatherium = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { AraucariaTree = 2, SouthernBeech = 1 },
+		  animals = { Guanaco = 2, GuineaPig = 2, Deer = 1, Megatherium = 1, Glyptodon = 1, Duck = 1 } }
+	}
 }
 
+-- viele Holzarten, Harz, Pech, Honig, Lein, Haselnuss, Eicheln; Wildschwein und Auerochse zum Züchten; kein Getreide
 rttr:AddMapZone{
 	name = "Europa",
 	title = "Europa",
 	color = 0xE0E040,
-	-- Beispiel aus dem Konzept (gemäßigt): Schwein, Rind, Wolf; Schilfrohr, Haselnuss, Apfelbaum.
-	-- Bis es diese Arten gibt, stehen vorhandene Arten da.
 	packages = {
-		{ name = "gemaessigt", temperature = {35, 64},
-		  trees = { Oak = 3, Birch = 2, Cherry = 2, Linden = 2 }, animals = { Sheep = 2, Stag = 1, Fox = 1, Duck = 1 } },
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Oak = 2, Cypress = 1, Cherry = 1 },
+		  animals = { WildBoar = 2, Aurochs = 1, Stag = 1, Beaver = 1, Rabbit = 1, Fox = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Cypress = 3, Cherry = 1 },
+		  animals = { WildBoar = 1, Aurochs = 1, Rabbit = 2, Fox = 1, Duck = 1 } },
 		{ name = "kalt", temperature = {0, 34},
-		  trees = { Fir = 3, Pine = 2, Birch = 1 }, animals = { Stag = 2, Rabbit = 1, Fox = 1 } },
-		{ name = "warm",
-		  trees = { Cypress = 2, Cherry = 1, Oak = 1 }, animals = { Rabbit = 2, Fox = 1, Sheep = 1 } }
+		  trees = { Fir = 3, Pine = 2, Birch = 1 },
+		  animals = { Reindeer = 2, Wolf = 1, Bear = 1, Beaver = 1, GiantDeer = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { Oak = 9, Birch = 6, Linden = 6, HazelTree = 1, CrabAppleTree = 1 },
+		  animals = { WildBoar = 2, Aurochs = 2, Stag = 2, GiantDeer = 1, Wolf = 1, Bear = 1, Beaver = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
 	}
 }
 
+-- Papyrus, Baumwolle, Hirsen, Yams, Mahagoni, Kola, Kautschuk und Elfenbein; kein großes Zuchttier
 rttr:AddMapZone{
 	name = "Africa",
 	title = "Africa",
 	color = 0xE08030,
-	-- Beispiel aus dem Konzept (heiß, feucht, nicht sehr hoch): Schimpanse, Leopard, Waldelefant; Mahagoni, Kola-Baum,
-	-- Gummibaum. Bis es diese Arten gibt, stehen vorhandene Arten da.
 	packages = {
-		{ name = "regenwald", temperature = {65, 100}, humidity = {55, 100}, height = {0, 40},
-		  trees = { Palm1 = 2, Palm2 = 2, Pineapple = 1 }, animals = { Deer = 2, Fox = 1, Duck = 1 } },
-		{ name = "savanne", temperature = {50, 100}, humidity = {0, 54},
-		  trees = { Palm2 = 1, Cypress = 1 }, animals = { Stag = 1, Deer = 1, Rabbit = 1 } },
-		{ name = "rest",
-		  trees = { Palm1 = 1, Cypress = 1, Oak = 1 }, animals = { Deer = 1, Rabbit = 1 } }
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 9, Palm2 = 6, MahoganyTree = 6, RubberTree = 1, KolaTree = 1 },
+		  animals = { Elephant = 1, Leopard = 1, Chimpanzee = 1, Antelope = 1, GuineaFowl = 1, GiantLemur = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { AcaciaTree = 12, Palm2 = 4, BaobabTree = 1 },
+		  animals = { Antelope = 2, GuineaFowl = 2, Elephant = 1, Rhino = 1, Ostrich = 1, GiantBuffalo = 1, ElephantBird = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { Cypress = 1 },
+		  animals = { Antelope = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { AcaciaTree = 2, Cypress = 1 },
+		  animals = { Antelope = 2, GuineaFowl = 1, GiantBuffalo = 1, Leopard = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
 	}
 }
 
+-- Reis, Hirse, Soja, Bambus, Tee, Hanf, Baumwolle, Seide; Wasserbüffel und Huhn zum Züchten
 rttr:AddMapZone{
 	name = "Asia",
 	title = "Asia",
 	color = 0xC04040,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 2, Palm2 = 2 },
+		  animals = { WaterBuffalo = 2, Junglefowl = 2, Tiger = 1, Deer = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Cypress = 2, Palm2 = 1 },
+		  animals = { Deer = 2, Junglefowl = 1, Tiger = 1, Rabbit = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { Fir = 3, Pine = 2, Birch = 1 },
+		  animals = { Deer = 2, Tiger = 1, Rabbit = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { Oak = 9, Pine = 6, Linden = 6, PeachTree = 1, MulberryTree = 1 },
+		  animals = { Deer = 2, WaterBuffalo = 1, Junglefowl = 1, Tiger = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
+	}
 }
 
+-- das beste Getreide (Weizen, Gerste, Roggen), Kichererbse, Dattel, Olive; Ziege und Schaf zum Züchten
 rttr:AddMapZone{
 	name = "Orient",
 	title = "Orient",
 	color = 0xC04040,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 10, DatePalm = 1 },
+		  animals = { Gazelle = 2, WildGoat = 1, Lion = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Cypress = 10, DatePalm = 1 },
+		  animals = { Gazelle = 2, WildGoat = 1, Lion = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { Fir = 1, Pine = 1 },
+		  animals = { WildGoat = 2, Sheep = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { Oak = 9, Pine = 6, Cherry = 3, OliveTree = 1 },
+		  animals = { WildGoat = 2, Sheep = 2, Gazelle = 1, Lion = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
+	}
 }
 
+-- Taro, Banane, Brotfrucht, Kokosnuss, Sago, Meeresschildkröten; kein Getreide und kein Zuchttier
 rttr:AddMapZone{
 	name = "Ozeanien",
 	title = "Ozeanien",
 	color = 0x40C0C0,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { Palm1 = 9, SagoPalm = 9, CoconutPalm = 1, BreadfruitTree = 1 },
+		  animals = { Cassowary = 2, Cuscus = 2, TreeKangaroo = 2, HornedTurtle = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { Palm2 = 10, CoconutPalm = 1 },
+		  animals = { HornedTurtle = 2, Cassowary = 1, Cuscus = 1, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { SouthernBeech = 1 },
+		  animals = { Moa = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { KauriTree = 3, SouthernBeech = 1 },
+		  animals = { Moa = 3, Cuscus = 1, TreeKangaroo = 1, Duck = 1 } }
+	}
 }
 
+-- Kängurugras, Akaziensamen, Macadamia, Murnong, Eukalyptus; kein Zuchttier
 rttr:AddMapZone{
 	name = "Australia",
 	title = "Australia",
 	color = 0xA040C0,
-	packages = standardPakete()
+	packages = {
+		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		  trees = { EucalyptusTree = 12, Palm1 = 4, MacadamiaTree = 1 },
+		  animals = { Crocodile = 2, Possum = 2, Kangaroo = 1, Duck = 1 } },
+		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		  trees = { EucalyptusTree = 16, WattleTree = 1, GrassTree = 1 },
+		  animals = { Kangaroo = 3, Emu = 2, Duck = 1 } },
+		{ name = "kalt", temperature = {0, 34},
+		  trees = { CiderGum = 2, SouthernBeech = 1 },
+		  animals = { Possum = 2, Kangaroo = 1, Thylacine = 1, Duck = 1 } },
+		{ name = "gemaessigt",
+		  trees = { EucalyptusTree = 9, CypressPine = 6, WattleTree = 1 },
+		  animals = { Kangaroo = 2, Possum = 2, Emu = 1, Thylacine = 1, Duck = 1 } }
+	}
 }
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -564,6 +658,54 @@ rttr:AddMapResource{
 	}
 }
 
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Feldpflanzen der Zonen. Reis und Taro stehen am Süßwasser. Die Klimagrenzen gelten auch für die Plantagen, die Zone nicht
+-- ---------------------------------------------------------------------------------------------------------------------
+rttr:AddMapResource{ name = "BarleyDeposit", object = "BarleyDeposit", amount = 3, terrain = { "land" }, zones = { "Orient" }, -- Gerste
+	temperature = {30, 90}, humidity = {10, 60}, height = {0, 80}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "RyeDeposit", object = "RyeDeposit", amount = 3, terrain = { "land" }, zones = { "Orient" }, -- Roggen
+	temperature = {10, 60}, humidity = {30, 85}, height = {0, 70}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "ChickpeaDeposit", object = "ChickpeaDeposit", amount = 2, terrain = { "land" }, zones = { "Orient" }, -- Kichererbse
+	temperature = {35, 90}, humidity = {10, 55}, height = {0, 60}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "SorghumDeposit", object = "SorghumDeposit", amount = 3, terrain = { "land" }, zones = { "Africa" }, -- Mohrenhirse
+	temperature = {50, 100}, humidity = {15, 65}, height = {0, 60}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "PearlMilletDeposit", object = "PearlMilletDeposit", amount = 3, terrain = { "land" }, zones = { "Africa" }, -- Perlhirse
+	temperature = {50, 100}, humidity = {5, 40}, height = {0, 60}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "YamDeposit", object = "YamDeposit", amount = 2, terrain = { "land" }, zones = { "Africa" }, -- Yams
+	temperature = {55, 100}, humidity = {45, 100}, height = {0, 50}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "RiceDeposit", object = "RiceDeposit", amount = 30, terrain = { "near_fresh" }, zones = { "Asia" }, -- Reis
+	temperature = {45, 100}, humidity = {50, 100}, height = {0, 30}, cluster = 4, density = 80 }
+rttr:AddMapResource{ name = "FoxtailMilletDeposit", object = "FoxtailMilletDeposit", amount = 3, terrain = { "land" }, zones = { "Asia" }, -- Kolbenhirse
+	temperature = {25, 75}, humidity = {10, 50}, height = {0, 70}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "SoybeanDeposit", object = "SoybeanDeposit", amount = 2, terrain = { "land" }, zones = { "Asia" }, -- Sojabohne
+	temperature = {30, 85}, humidity = {35, 85}, height = {0, 60}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "BambooDeposit", object = "BambooDeposit", amount = 3, terrain = { "land" }, zones = { "Asia" }, -- Bambus
+	temperature = {45, 100}, humidity = {50, 100}, height = {0, 70}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "TeaDeposit", object = "TeaDeposit", amount = 2, terrain = { "land" }, zones = { "Asia" }, -- Tee
+	temperature = {45, 90}, humidity = {55, 100}, height = {10, 80}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "SquashDeposit", object = "SquashDeposit", amount = 2, terrain = { "land" }, zones = { "Northamerica" }, -- Kürbis
+	temperature = {30, 90}, humidity = {30, 85}, height = {0, 60}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "BeanDeposit", object = "BeanDeposit", amount = 2, terrain = { "land" }, zones = { "Northamerica" }, -- Bohne
+	temperature = {30, 85}, humidity = {30, 80}, height = {0, 70}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "AgaveDeposit", object = "AgaveDeposit", amount = 3, terrain = { "land" }, zones = { "Northamerica" }, -- Agave
+	temperature = {50, 100}, humidity = {5, 45}, height = {0, 80}, cluster = 4, density = 80 }
+rttr:AddMapResource{ name = "QuinoaDeposit", object = "QuinoaDeposit", amount = 3, terrain = { "land" }, zones = { "Southamerica" }, -- Quinoa
+	temperature = {5, 60}, humidity = {15, 70}, height = {0, 100}, cluster = 5, density = 80 }
+rttr:AddMapResource{ name = "CassavaDeposit", object = "CassavaDeposit", amount = 3, terrain = { "land" }, zones = { "Southamerica" }, -- Maniok
+	temperature = {60, 100}, humidity = {35, 100}, height = {0, 50}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "CocaDeposit", object = "CocaDeposit", amount = 2, terrain = { "land" }, zones = { "Southamerica" }, -- Koka
+	temperature = {50, 90}, humidity = {50, 100}, height = {10, 80}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "TaroDeposit", object = "TaroDeposit", amount = 30, terrain = { "near_fresh" }, zones = { "Ozeanien" }, -- Taro
+	temperature = {50, 100}, humidity = {55, 100}, height = {0, 40}, cluster = 4, density = 80 }
+rttr:AddMapResource{ name = "BananaDeposit", object = "BananaDeposit", amount = 4, terrain = { "land" }, zones = { "Ozeanien" }, -- Banane
+	temperature = {65, 100}, humidity = {55, 100}, height = {0, 50}, cluster = 4, density = 80 }
+rttr:AddMapResource{ name = "YamDaisyDeposit", object = "YamDaisyDeposit", amount = 3, terrain = { "land" }, zones = { "Australia" }, -- Murnong
+	temperature = {20, 70}, humidity = {25, 75}, height = {0, 60}, cluster = 3, density = 80 }
+
+-- Meeresschildkröten an warmen Küsten (SealHunter)
+rttr:AddMapResource{ name = "SeaTurtleColony", object = "SeaTurtleColony", amount = 8, terrain = { "shore_salt" }, zones = { "Ozeanien" },
+	temperature = {55, 100}, height = {0, 60}, cluster = 6, density = 80 }
+
 rttr:AddMapResource{
 	name = "CopperDeposit",
 	object = "CopperDeposit",
@@ -746,3 +888,27 @@ rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "F
 -- Wilde Bienenstöcke in Laubbäumen, nur in warmem und nicht zu trockenem oder nassem Klima
 rttr:AddMapResource{ name = "Wildbienen", object = "Beehive", host = { "Oak", "Linden", "Cherry" }, amount = 5,
 	temperature = {40, 100}, humidity = {30, 80} }
+-- Früchte: Jeder Baum der Art trägt sie, der FruitPicker sammelt sie (workshops.lua)
+rttr:AddMapResource{ name = "Haselnuesse", object = "HazelnutCrop", host = { "HazelTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Holzaepfel", object = "CrabAppleCrop", host = { "CrabAppleTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Datteln", object = "DateCrop", host = { "DatePalm" }, amount = 100 }
+rttr:AddMapResource{ name = "Oliven", object = "OliveCrop", host = { "OliveTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Baobabfruechte", object = "BaobabCrop", host = { "BaobabTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Kolanuesse", object = "KolaCrop", host = { "KolaTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Pfirsiche", object = "PeachCrop", host = { "PeachTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Seidenkokons", object = "SilkCrop", host = { "MulberryTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Ahornsaft", object = "MapleCrop", host = { "SugarMaple" }, amount = 100 }
+rttr:AddMapResource{ name = "Pekannuesse", object = "PecanCrop", host = { "PecanTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Paranuesse", object = "BrazilNutCrop", host = { "BrazilNutTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Kakao", object = "CacaoCrop", host = { "CacaoTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Brotfruechte", object = "BreadfruitCrop", host = { "BreadfruitTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Kokosnuesse", object = "CoconutCrop", host = { "CoconutPalm" }, amount = 100 }
+rttr:AddMapResource{ name = "Macadamianuesse", object = "MacadamiaCrop", host = { "MacadamiaTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Akaziensamen", object = "WattleseedCrop", host = { "WattleTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Eicheln", object = "AcornCrop", host = { "Oak" }, amount = 100 }
+-- Säfte und Harze für Klebstoff: Der ResinTapper zapft sie an. Gummi arabicum und Kauriharz sitzen wie das Harz der Kiefer
+-- nur an jedem 5. Baum, denn aus diesen Bäumen besteht dort der ganze Wald
+rttr:AddMapResource{ name = "GummiArabicum", object = "GumArabicDeposit", host = { "AcaciaTree" }, amount = 20 }
+rttr:AddMapResource{ name = "Kauriharz", object = "KauriGumDeposit", host = { "KauriTree" }, amount = 20 }
+rttr:AddMapResource{ name = "Kautschuk", object = "LatexDeposit", host = { "RubberTree" }, amount = 100 }
+rttr:AddMapResource{ name = "Grasbaumharz", object = "GrassTreeResinDeposit", host = { "GrassTree" }, amount = 100 }

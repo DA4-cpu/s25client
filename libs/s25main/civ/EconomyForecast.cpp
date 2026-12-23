@@ -167,8 +167,9 @@ Diagnosis diagnose(const GamePlayer& player, const nobUsual& building, const civ
             if(have != 0)
                 anyThere = true;
             // Ein Platz „nur Überschuss“ ist kein fehlender Eingang: Das Gebäude wartet auf Überschuss. Mit mehreren
-            // Gruppen zählen die Eingänge der, die es als Nächstes machen will (InputSufficesForStep)
-            if(workDesc.inputs[i].surplusOnly)
+            // Gruppen zählen die Eingänge der, die es als Nächstes machen will (InputSufficesForStep). Zuchttiere sind
+            // auch keiner: Der Züchter fängt sie
+            if(workDesc.inputs[i].surplusOnly || workDesc.inputs[i].breeding)
                 continue;
             if(workDesc.useOneWareEach ? !building.InputSufficesForStep(i) : have == 0)
             {
@@ -396,7 +397,11 @@ Amount EconomyForecast::ProducedPerBuilding(const BuildingType bld, const GoodTy
         for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
         {
             if(recipe.byproducts[j] == good)
-                return nominalProducts_[i] * static_cast<Amount>(recipe.byproductAmounts[j]) / 100; // Hundertstel
+            {
+                // Hundertstel, und nur bei dem Teil der Bäume oder Tiere, die es bringen
+                return nominalProducts_[i] * static_cast<Amount>(recipe.byproductAmounts[j] * recipe.byproductShares[j])
+                       / 10000;
+            }
         }
         return 0;
     }

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "IngameWindow.h"
+#include <vector>
 
 class nobUsual;
 class GameWorldView;
@@ -16,6 +17,8 @@ protected:
     GameWorldView& gwv;
     GameCommandFactory& gcFactory;
     nobUsual* const building; /// Das zugehörige Gebäudeobjekt
+    /// Eingänge, die das Fenster zeigt (Nummern in BldWorkDescription::inputs)
+    const std::vector<unsigned> shownInputs_;
 
 public:
     iwBuilding(GameWorldView& gwv, GameCommandFactory& gcFactory, nobUsual* building, Extent extent = Extent(226, 194));

@@ -14,6 +14,7 @@ class nobUsual;
 /// Works inside the building: consumes the input wares and produces the ware of the workshop definition.
 /// Auch der Arbeiter eines eingebauten Gebäudes, das mit collect, plant oder mine = false im Gebäude arbeitet oder mit
 /// mine = { resource = ... } zur Mine wird (rttr:SetBuilding), dann mit dessen Beruf
+/// Zuchten (capture) haben den Züchter (nofBreeder)
 class nofCustomWorker : public nofWorkman
 {
     void DrawWorking(DrawPoint drawPt) override;
@@ -38,5 +39,5 @@ public:
 
     void Serialize(SerializedGameData& sgd) const override;
 
-    GO_Type GetGOT() const final { return GO_Type::NofCustomWorker; }
+    GO_Type GetGOT() const override { return GO_Type::NofCustomWorker; }
 };

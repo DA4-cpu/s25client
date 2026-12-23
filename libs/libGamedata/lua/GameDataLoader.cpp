@@ -65,6 +65,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetBuilding", &GameDataLoader::SetBuilding)
         .addFunction("AddMapObject", &GameDataLoader::AddMapObject)
         .addFunction("AddTree", &GameDataLoader::AddTree)
+        .addFunction("AddAnimal", &GameDataLoader::AddAnimal)
         .addFunction("SetTree", &GameDataLoader::SetTree)
         .addFunction("AddOre", &GameDataLoader::AddOre)
         .addFunction("SetKnowledgeDistribution", &GameDataLoader::SetKnowledgeDistribution)
@@ -217,6 +218,11 @@ void GameDataLoader::AddOre(const kaguya::LuaTable& data)
 void GameDataLoader::AddTree(const kaguya::LuaTable& data)
 {
     worldDesc_.trees.emplace_back(data);
+}
+
+void GameDataLoader::AddAnimal(const kaguya::LuaTable& data)
+{
+    worldDesc_.animals.emplace_back(data);
 }
 
 void GameDataLoader::SetTree(const kaguya::LuaTable& data)

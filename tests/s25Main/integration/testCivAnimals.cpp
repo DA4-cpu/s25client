@@ -1,0 +1,629 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "BuildingRegister.h"
+#include "GamePlayer.h"
+#include "GlobalGameSettings.h"
+#include "RttrConfig.h"
+#include "RttrForeachPt.h"
+#include "SerializedGameData.h"
+#include "addons/const_addons.h"
+#include "ai/civ/EconomyGraph.h"
+#include "ai/civ/MapProfile.h"
+#include "buildings/nobBaseWarehouse.h"
+#include "buildings/nobHQ.h"
+#include "buildings/nobUsual.h"
+#include "civ/Climate.h"
+#include "civ/Content.h"
+#include "civ/MapCodes.h"
+#include "civ/Recipes.h"
+#include "civ/Research.h"
+#include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
+#include "factories/BuildingFactory.h"
+#include "figures/nofBreeder.h"
+#include "figures/nofBuildingWorker.h"
+#include "files.h"
+#include "helpers/containerUtils.h"
+#include "lua/GameDataLoader.h"
+#include "mapGenerator/RandomMap.h"
+#include "worldFixtures/MockLocalGameState.h"
+#include "worldFixtures/WorldWithGCExecution.h"
+#include "world/MapLoader.h"
+#include "nodeObjs/noAnimal.h"
+#include "nodeObjs/noTree.h"
+#include "gameData/BuildingProperties.h"
+#include "gameData/MapGenDesc.h"
+#include "gameData/WorldDescription.h"
+#include "libsiedler2/Archiv.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "rttr/test/LogAccessor.hpp"
+#include "rttr/test/TmpFolder.hpp"
+#include <boost/nowide/fstream.hpp>
+#include <boost/test/unit_test.hpp>
+#include <map>
+#include <memory>
+#include <set>
+
+// Zivilisationsmodus: Tierarten aus Lua (rttr:AddAnimal), ihre Produkte beim Jäger, Tierzucht (capture) und Obstbäume,
+// die niemand fällt
+BOOST_AUTO_TEST_SUITE(CivAnimalsSuite)
+
+namespace {
+bool loadLua(const std::string& content, WorldDescription& desc)
+{
+    rttr::test::TmpFolder tmp;
+    {
+        boost::nowide::ofstream file(tmp / "default.lua");
+        file << content;
+    }
+    GameDataLoader loader(desc, tmp);
+    rttr::test::LogAccessor logAcc;
+    return loader.Load();
+}
+
+/// Wolf (Haut), Elefant (3-facher Ertrag, dazu 2 Elfenbein), Schimpanse (nicht jagdbar), Wildschwein (Zucht). Eine
+/// Werkstatt als Schweinezucht, ein Obstbaum mit Sammler
+const std::string animalsLua = R"(
+rttr:AddWare{ name = "WolfSkin", look = "Skins", transport = "Skins" }
+rttr:AddWare{ name = "Ivory", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Peach", look = "Grain", transport = "Grain" }
+rttr:AddWare{ name = "PeachSapling", look = "Grain", transport = "Grain" }
+rttr:AddAnimal{ name = "Wolf", title = "Grey Wolf", look = "Fox", tint = 0xA0A0A0 }
+rttr:AddAnimal{ name = "Elephant", look = "Stag", yield = 3 }
+rttr:AddAnimal{ name = "Chimpanzee", look = "Rabbit", huntable = false }
+rttr:AddAnimal{ name = "WildBoar", look = "Fox" }
+rttr:AddTree{ name = "PeachTree", look = "Cherry", sapling = "PeachSapling", fellable = false }
+rttr:AddMapObject{ name = "PeachCrop", sizes = 4, look = "Granite1", guest = true, refill = 600 }
+rttr:AddMapResource{ name = "Peaches", object = "PeachCrop", host = { "PeachTree" }, amount = 100 }
+rttr:SetBuilding{ name = "Hunter", waitTime = 20, recipes = { { outputs = { "Meat", { "WolfSkin", animal = "Wolf" },
+    { "Ivory", amount = 2, animal = { "Elephant" } } } } } }
+rttr:SetBuilding{ name = "Forester", inputs = { "PeachSapling" }, waitTime = 20 }
+rttr:AddWorkshop{ name = "BoarFarm", size = "large", cost = { Boards = 1 }, look = "PigFarm",
+    worker = { title = "Breeder", look = "PigBreeder" }, workTime = 50, waitTime = 20,
+    capture = { animals = { "WildBoar" }, count = 2, radius = 10, ware = "Ham" },
+    recipes = { { inputs = { "Grain" }, outputs = { { "Ham", steps = 2 } } } } }
+rttr:AddWorkshop{ name = "Picker", size = "small", cost = { Boards = 1 }, look = "Forester",
+    worker = { title = "Picker", look = "Forester" }, workTime = 50, waitTime = 20, collect = { radius = 6 },
+    recipes = { { object = "PeachCrop", outputs = { "Peach", { "PeachSapling", steps = 8 } } } } }
+)";
+constexpr GoodType WOLF_SKIN = GoodType::Custom0;
+const GoodType IVORY = getCustomGood(1);
+const GoodType PEACH = getCustomGood(2);
+const GoodType PEACH_SAPLING = getCustomGood(3);
+constexpr unsigned WOLF = civ::NUM_BUILTIN_ANIMAL_KINDS;
+constexpr unsigned ELEPHANT = WOLF + 1u;
+constexpr unsigned CHIMPANZEE = WOLF + 2u;
+constexpr unsigned WILD_BOAR = WOLF + 3u;
+constexpr unsigned PEACH_TREE = civ::NUM_BUILTIN_TREE_SPECIES;
+constexpr BuildingType BOAR_FARM = BuildingType::Custom0;
+const BuildingType PICKER = getCustomBuilding(1);
+
+struct AnimalWorldFixture : public WorldWithGCExecution<1, 40, 40>
+{
+    AnimalWorldFixture()
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(animalsLua, desc));
+        ggs.setSelection(AddonId::CIVILIZATION, 1);
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        civ::startGame(world);
+        hq().AddToInventory(PeopleCounts::make(Job::Helper, 20), true);
+        hq().AddToInventory(GoodCounts::make(GoodType::Bow, 1), true);
+        hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
+    }
+    nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
+    unsigned countInHQ(GoodType good) { return hq().GetNumRealWares(good); }
+    MapPoint placeBuilding(BuildingType bld, Position offset = Position(5, 2))
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, bld, pos, 0, Nation::Romans);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+        this->BuildRoadForBlds(pos, hqPos);
+        return pos;
+    }
+    void addAnimal(unsigned kind, Position offset)
+    {
+        const MapPoint pt = world.MakeMapPoint(hqPos + offset);
+        world.AddFigure(pt, std::make_unique<noAnimal>(static_cast<uint8_t>(kind), pt)).StartLiving();
+    }
+    unsigned countAnimals(unsigned kind)
+    {
+        unsigned result = 0;
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            for(const noBase& figure : world.GetFigures(pt))
+            {
+                if(figure.GetType() == NodalObjectType::Animal
+                   && static_cast<const noAnimal&>(figure).GetKind() == kind)
+                    ++result;
+            }
+        }
+        return result;
+    }
+    unsigned countTrees(unsigned species)
+    {
+        unsigned result = 0;
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            const auto* tree = world.GetSpecObj<noTree>(pt);
+            if(tree && tree->GetSpecies() == species)
+                ++result;
+        }
+        return result;
+    }
+    void placeTree(Position offset, unsigned species)
+    {
+        const MapPoint pt = world.MakeMapPoint(hqPos + offset);
+        world.DestroyNO(pt, false);
+        world.SetNO(pt, new noTree(pt, static_cast<unsigned char>(species), 3));
+    }
+    void setPaused(GoodType good, bool paused)
+    {
+        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+        setting.autoPause = false;
+        setting.paused = paused;
+        this->SetWareDistribution(false, {{good, setting}});
+        civ::updateDistribution(world, 0);
+    }
+    void saveAndLoad()
+    {
+        SerializedGameData sgd;
+        sgd.MakeSnapshot(*game);
+        MockLocalGameState lgs;
+        em.Clear();
+        world.Unload();
+        sgd.ReadSnapshot(*game, lgs);
+        civ::startGame(world);
+        // Noch einmal gespeichert: dieselben Daten
+        SerializedGameData sgd2;
+        sgd2.MakeSnapshot(*game);
+        BOOST_TEST(sgd.GetLength() == sgd2.GetLength());
+    }
+};
+struct NoWorldCreator
+{
+    explicit NoWorldCreator(const MapExtent&) {}
+    bool operator()(GameWorldBase&) { return true; }
+};
+using UninitializedWorldFixture = WorldFixture<NoWorldCreator, 2>;
+} // namespace
+
+BOOST_AUTO_TEST_CASE(AnimalKindsFromLua)
+{
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(animalsLua, desc));
+    const civ::TechTree techTree(desc);
+    const civ::Content& content = techTree.GetContent();
+    const auto& kinds = content.GetAnimalKinds();
+    BOOST_TEST_REQUIRE(kinds.size() == civ::NUM_BUILTIN_ANIMAL_KINDS + 4u);
+    // Die eingebauten mit den Nummern von Species
+    BOOST_TEST(kinds[static_cast<unsigned>(Species::Stag)].name == "Stag");
+    BOOST_TEST(!kinds[static_cast<unsigned>(Species::Duck)].huntable);
+    BOOST_TEST(content.FindAnimalKinds("Rabbit").size() == 2u);
+    BOOST_TEST(content.FindAnimalKinds("Dragon").empty());
+    BOOST_TEST(kinds[WOLF].name == "Wolf");
+    BOOST_TEST(kinds[WOLF].title == "Grey Wolf");
+    BOOST_TEST((kinds[WOLF].look == Species::Fox));
+    BOOST_TEST(kinds[WOLF].tint == 0xA0A0A0u);
+    BOOST_TEST(kinds[WOLF].yield == 100u);
+    BOOST_TEST(kinds[WOLF].huntable);
+    BOOST_TEST(kinds[ELEPHANT].title == "Elephant");
+    BOOST_TEST(kinds[ELEPHANT].yield == 300u);
+    BOOST_TEST(!kinds[CHIMPANZEE].huntable);
+    BOOST_TEST(helpers::contains(content.GetSignature(), std::string("A:Wolf")));
+
+    const auto& products = content.GetProducts(BuildingType::Hunter)->recipes.at(0).products;
+    BOOST_TEST_REQUIRE(products.size() == 3u);
+    BOOST_TEST(products[0].animals.empty());
+    BOOST_TEST(products[1].animals == std::vector<unsigned>{WOLF}, boost::test_tools::per_element());
+    BOOST_TEST(products[1].AppliesTo(std::nullopt, WOLF));
+    BOOST_TEST(!products[1].AppliesTo(std::nullopt, ELEPHANT));
+    BOOST_TEST(!products[1].AppliesTo(std::nullopt));
+
+    // Zucht: ein eigener Eingang für 2 Zuchttiere, den kein Arbeitsschritt verbraucht
+    const civ::LuaWork* work = content.GetLuaWork(BOAR_FARM);
+    BOOST_TEST_REQUIRE(work);
+    BOOST_TEST_REQUIRE(work->capture.has_value());
+    BOOST_TEST(work->capture->animals == std::vector<unsigned>{WILD_BOAR}, boost::test_tools::per_element());
+    BOOST_TEST(work->capture->count == 2u);
+    BOOST_TEST(work->capture->radius == 10u);
+    const auto& inputs = content.GetBuilding(BOAR_FARM)->workDesc.inputs;
+    BOOST_TEST_REQUIRE(inputs.size() == 2u);
+    BOOST_TEST(!inputs[0].breeding);
+    BOOST_TEST(inputs[1].breeding);
+    BOOST_TEST(inputs[1].storage == 2u);
+    BOOST_TEST(helpers::contains(inputs[1].wares, GoodType::Ham));
+
+    // Obstbaum: niemand fällt ihn
+    BOOST_TEST(!content.IsFellable(PEACH_TREE));
+    BOOST_TEST((content.GetTreeOfSapling(PEACH_SAPLING) == PEACH_TREE));
+}
+
+BOOST_AUTO_TEST_CASE(InvalidAnimals)
+{
+    const std::string farm =
+      R"(rttr:AddWorkshop{ name = "Farm2", size = "large", cost = { Boards = 1 }, look = "PigFarm",
+        worker = { title = "Breeder", look = "PigBreeder" }, workTime = 50, )";
+    for(
+      const std::string& lua : std::vector<std::string>{
+        R"(rttr:AddAnimal{ name = "Wolf", look = "Dog" })", R"(rttr:AddAnimal{ name = "Wolf" })",
+        R"(rttr:AddAnimal{ name = "Stag", look = "Stag" })", R"(rttr:AddAnimal{ name = "Rabbit", look = "Stag" })",
+        R"(rttr:AddAnimal{ name = "Wolf", look = "Fox" } rttr:AddAnimal{ name = "Wolf", look = "Fox" })",
+        R"(rttr:AddAnimal{ name = "Wolf", look = "Fox", yield = 0 })",
+        R"(rttr:AddAnimal{ name = "Wolf", look = "Fox", yield = 9 })",
+        R"(rttr:AddAnimal{ name = "Wolf", look = "Fox", teeth = 9 })",
+        // animal nur beim Jäger, nur mit bekannten Arten
+        R"(rttr:SetBuilding{ name = "Hunter", recipes = { { outputs = { "Meat", { "Ham", animal = "Wolf" } } } } })",
+        R"(rttr:SetBuilding{ name = "Woodcutter", recipes = { { outputs = { "Wood", { "Ham", animal = "Stag" } } } } })",
+        R"(rttr:SetBuilding{ name = "Hunter", recipes = { { outputs = { "Meat", { "Ham", tree = "Pine" } } } } })",
+        // capture: nur im Gebäude, bekannte Tiere, eine Ware, die kein Eingang ist
+        farm + R"(outputs = { "Ham" }, capture = { animals = { "Wolf" }, radius = 5, ware = "Ham" } })",
+        farm + R"(outputs = { "Ham" }, capture = { animals = { "Duck" }, radius = 5, ware = "Ham" } })",
+        farm + R"(outputs = { "Ham" }, capture = { animals = { "Stag" }, radius = 21, ware = "Ham" } })",
+        farm + R"(outputs = { "Ham" }, capture = { animals = { "Stag" }, radius = 5, count = 0, ware = "Ham" } })",
+        farm + R"(outputs = { "Ham" }, capture = { animals = { "Stag" }, radius = 5 } })",
+        farm
+          + R"(inputs = { "Ham" }, outputs = { "Meat" }, capture = { animals = { "Stag" }, radius = 5, ware = "Ham" } })",
+        R"(rttr:SetBuilding{ name = "Quarry", capture = { animals = { "Stag" }, radius = 5, ware = "Ham" } })",
+        R"(rttr:SetBuilding{ name = "Storehouse", capture = { animals = { "Stag" }, radius = 5, ware = "Ham" } })",
+        // Ein Baum, den niemand fällt, hat kein Holz
+        R"(rttr:AddTree{ name = "Peach", look = "Cherry", wood = "Wood", fellable = false })"})
+    {
+        BOOST_TEST_INFO(lua);
+        WorldDescription desc;
+        bool failed = !loadLua(lua, desc);
+        if(!failed)
+        {
+            try
+            {
+                const civ::Content content(desc);
+            } catch(const std::exception&)
+            {
+                failed = true;
+            }
+        }
+        BOOST_TEST(failed);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(MapCodesOfAnimals)
+{
+    BOOST_TEST(!civ::decodeAnimal(0));
+    for(uint8_t code = 1; code <= 6; ++code)
+        BOOST_TEST(!civ::decodeAnimal(code));
+    BOOST_TEST(!civ::decodeAnimal(0xFF));
+    for(unsigned i = 0; i < civ::MAX_CUSTOM_ANIMALS; ++i)
+        BOOST_TEST((civ::decodeAnimal(civ::encodeAnimal(i)) == i));
+}
+
+BOOST_FIXTURE_TEST_CASE(HunterBringsTheProductsOfTheSpecies, AnimalWorldFixture)
+{
+    const MapPoint bldPos = placeBuilding(BuildingType::Hunter);
+    const unsigned meat = countInHQ(GoodType::Meat);
+    addAnimal(CHIMPANZEE, Position(6, 5));
+    addAnimal(WOLF, Position(4, 6));
+    // Ein Wolf: 1 Fleisch, 1 Haut. Gespeichert und geladen, während er ihn trägt
+    const auto& hunter = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(20000, hunter.GetWorker()
+                            && hunter.GetWorker()->GetState() == nofBuildingWorker::State::HunterEviscerating);
+    saveAndLoad();
+    RTTR_EXEC_TILL(20000, countInHQ(GoodType::Meat) == meat + 1u && countInHQ(WOLF_SKIN) == 1u);
+    BOOST_TEST(countAnimals(WOLF) == 0u);
+    // Ein Elefant: 3 Fleisch (yield), aber 2 Elfenbein (feste Menge), keine Wolfshaut
+    addAnimal(ELEPHANT, Position(4, 6));
+    RTTR_EXEC_TILL(20000, countInHQ(GoodType::Meat) == meat + 4u && countInHQ(IVORY) == 2u);
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST(countInHQ(GoodType::Meat) == meat + 4u);
+    BOOST_TEST(countInHQ(IVORY) == 2u);
+    BOOST_TEST(countInHQ(WOLF_SKIN) == 1u);
+    // Den Schimpansen jagt er nie
+    BOOST_TEST(countAnimals(CHIMPANZEE) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(HunterTakesOnlyWantedSpecies, AnimalWorldFixture)
+{
+    // Kein Fleisch und kein Elfenbein gebraucht, nur die Wolfshaut: Er lässt Hirsch und Elefant leben
+    setPaused(GoodType::Meat, true);
+    setPaused(IVORY, true);
+    setPaused(WOLF_SKIN, false);
+    BOOST_TEST(civ::isAnimalWanted(world, 0, WOLF));
+    BOOST_TEST(!civ::isAnimalWanted(world, 0, ELEPHANT));
+    BOOST_TEST(!civ::isAnimalWanted(world, 0, static_cast<unsigned>(Species::Stag)));
+    const nobUsual& hunter = *world.GetSpecObj<nobUsual>(placeBuilding(BuildingType::Hunter));
+    BOOST_TEST(!hunter.IsProductionStopped());
+    addAnimal(ELEPHANT, Position(6, 5));
+    addAnimal(static_cast<unsigned>(Species::Stag), Position(3, 6));
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST(countAnimals(ELEPHANT) == 1u);
+    BOOST_TEST(countAnimals(static_cast<unsigned>(Species::Stag)) == 1u);
+    addAnimal(WOLF, Position(4, 6));
+    RTTR_EXEC_TILL(20000, countInHQ(WOLF_SKIN) == 1u);
+    BOOST_TEST(countAnimals(ELEPHANT) == 1u);
+    // Auch die Haut ist angehalten: Das Gebäude steht
+    setPaused(WOLF_SKIN, true);
+    BOOST_TEST(hunter.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(BreederCatchesHisAnimals, AnimalWorldFixture)
+{
+    hq().AddToInventory(GoodCounts::make(GoodType::Grain, 20), true);
+    BOOST_TEST_REQUIRE(countInHQ(GoodType::Ham) == 0u);
+    MapPoint bldPos = placeBuilding(BOAR_FARM);
+    const auto farm = [&]() -> nobUsual& { return *world.GetSpecObj<nobUsual>(bldPos); };
+    BOOST_TEST(farm().GetNumMissingBreeders() == 2u);
+    BOOST_TEST(farm().GetNumBreedersToCatch() == 2u);
+    // Ohne Wildschwein arbeitet er nicht, auch wenn das Getreide da ist
+    addAnimal(WOLF, Position(6, 5));
+    RTTR_SKIP_GFS(4000);
+    BOOST_TEST_REQUIRE(farm().GetWorker());
+    BOOST_TEST((farm().GetWorker()->GetGOT() == GO_Type::NofBreeder));
+    BOOST_TEST(farm().GetNumWares(0) == 6u);
+    BOOST_TEST(countInHQ(GoodType::Ham) == 0u);
+
+    addAnimal(WILD_BOAR, Position(6, 6));
+    addAnimal(WILD_BOAR, Position(3, 6));
+    addAnimal(WILD_BOAR, Position(8, 5));
+    // Gespeichert und geladen auf dem Weg zum Tier und mit dem Tier auf dem Weg nach Hause
+    using State = nofBuildingWorker::State;
+    RTTR_EXEC_TILL(20000, farm().GetWorker()->GetState() == State::HunterChasing);
+    saveAndLoad();
+    RTTR_EXEC_TILL(20000, farm().GetWorker()->GetState() == State::HunterEviscerating);
+    saveAndLoad();
+    RTTR_EXEC_TILL(20000, farm().GetWorker()->GetState() == State::WalkingHome);
+    saveAndLoad();
+    RTTR_EXEC_TILL(5000, farm().GetNumMissingBreeders() == 1u);
+    BOOST_TEST(countAnimals(WILD_BOAR) == 2u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory().goods[GoodType::Ham] == 1u);
+    RTTR_EXEC_TILL(20000, farm().GetNumMissingBreeders() == 0u);
+    BOOST_TEST(countAnimals(WILD_BOAR) == 1u);
+    BOOST_TEST(countAnimals(WOLF) == 1u);
+    // Jetzt züchtet er. Die Zuchttiere bleiben, das dritte Wildschwein auch
+    RTTR_EXEC_TILL(20000, countInHQ(GoodType::Ham) >= 3u);
+    BOOST_TEST(farm().GetNumWares(1) == 2u);
+    BOOST_TEST(farm().GetNumMissingBreeders() == 0u);
+    BOOST_TEST(countAnimals(WILD_BOAR) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(BreederTakesAnimalsFromTheWarehouse, AnimalWorldFixture)
+{
+    // Liegen 2 Tiere im Lager, bestellt die Zucht sie und fängt nichts
+    hq().AddToInventory(GoodCounts::make(GoodType::Grain, 20), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Ham, 10), true);
+    const unsigned ham = countInHQ(GoodType::Ham);
+    addAnimal(WILD_BOAR, Position(6, 6));
+    const MapPoint bldPos = placeBuilding(BOAR_FARM);
+    const auto& farm = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(5000, farm.GetNumBreedersToCatch() == 0u);
+    BOOST_TEST(countInHQ(GoodType::Ham) == ham - 2u);
+    // Er geht nie hinaus (das Tier zu zählen reicht nicht: Tiere, die nicht weiterkommen, sterben von selbst)
+    using State = nofBuildingWorker::State;
+    bool leftTheHouse = false;
+    for(unsigned gf = 0; gf < 10000 && countInHQ(GoodType::Ham) < ham; ++gf)
+    {
+        RTTR_SKIP_GFS(1);
+        leftTheHouse |= farm.GetWorker()->GetState() == State::HunterChasing;
+    }
+    BOOST_TEST(farm.GetNumMissingBreeders() == 0u);
+    BOOST_TEST(countInHQ(GoodType::Ham) == ham);
+    BOOST_TEST(!leftTheHouse);
+}
+
+BOOST_FIXTURE_TEST_CASE(ForesterPlantsAnOrchardOnlyForItsPicker, AnimalWorldFixture)
+{
+    hq().AddToInventory(GoodCounts::make(PEACH_SAPLING, 30), true);
+    const nobUsual& forester = *world.GetSpecObj<nobUsual>(placeBuilding(BuildingType::Forester, Position(5, 2)));
+    // Ohne Sammler in der Nähe pflanzt er keine Pfirsichbäume: Niemand fiele sie
+    BOOST_TEST(!civ::isSaplingWantedBy(world, forester, PEACH_SAPLING));
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST(countTrees(PEACH_TREE) == 0u);
+    placeBuilding(PICKER, Position(-5, 2));
+    BOOST_TEST(!civ::isSaplingWantedBy(world, forester, PEACH_SAPLING)); // zu weit weg
+    placeBuilding(PICKER, Position(2, 4));
+    BOOST_TEST(civ::isSaplingWantedBy(world, forester, PEACH_SAPLING));
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!forester.IsProductionStopped());
+    // Er pflanzt, aber höchstens MAX_ORCHARD_TREES
+    RTTR_EXEC_TILL(60000, countTrees(PEACH_TREE) >= 5u);
+    RTTR_SKIP_GFS(60000);
+    BOOST_TEST(countTrees(PEACH_TREE) <= civ::MAX_ORCHARD_TREES);
+    BOOST_TEST(countTrees(PEACH_TREE) >= 5u);
+    // Der Sammler erntet, die Bäume stehen noch
+    BOOST_TEST(countInHQ(PEACH) > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AIKnowsAnimalsAndBreeding, AnimalWorldFixture)
+{
+    const civai::EconomyGraph graph(world);
+    const auto& recipes = graph.GetRecipes();
+    // Jäger: Haut und Elfenbein kommen nur von einem Teil der Tiere (13 Arten, eine davon nicht jagdbar, dazu die Ente)
+    const auto hunter = std::find_if(recipes.begin(), recipes.end(),
+                                     [](const civai::Recipe& r) { return r.building == BuildingType::Hunter; });
+    BOOST_TEST_REQUIRE((hunter != recipes.end()));
+    BOOST_TEST((hunter->outputs == std::vector<GoodType>{GoodType::Meat}));
+    BOOST_TEST((hunter->byproducts == std::vector<GoodType>{WOLF_SKIN, IVORY}));
+    BOOST_TEST_REQUIRE(hunter->byproductShares.size() == 2u);
+    BOOST_TEST(hunter->byproductShares[0] < 20u);
+    BOOST_TEST(hunter->byproductShares[0] > 0u);
+    // Zucht: Die Zuchttiere sind kein Eingang des Rezepts
+    const auto farm =
+      std::find_if(recipes.begin(), recipes.end(), [](const civai::Recipe& r) { return r.building == BOAR_FARM; });
+    BOOST_TEST_REQUIRE((farm != recipes.end()));
+    BOOST_TEST((farm->inputWares == std::vector<GoodType>{GoodType::Grain}));
+    // Wildtiere, die eine Zucht fangen könnte
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(5, 2));
+    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM) == 0u);
+    addAnimal(WILD_BOAR, Position(6, 5));
+    addAnimal(WOLF, Position(6, 5));
+    addAnimal(WILD_BOAR, Position(-15, 5)); // zu weit weg
+    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(GeneratedMapHasTheAnimalsOfItsZones, UninitializedWorldFixture)
+{
+    using namespace rttr::mapGenerator;
+    // Mit allen Daten des Spiels: Karte erzeugen, laden, spielen. Alle Tiere, auch die später entstandenen, und alle
+    // Bäume gehören zur Zone ihres Baums oder zu einer Nachbarzone (Tiere laufen)
+    WorldDescription civDesc;
+    {
+        GameDataLoader loader(civDesc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+        BOOST_TEST_REQUIRE(loader.Load());
+    }
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    world.SetTechTree(std::make_unique<civ::TechTree>(civDesc));
+    WorldDescription worldDesc;
+    loadGameData(worldDesc);
+    MapSettings settings;
+    settings.size = MapExtent(128, 128);
+    settings.numPlayers = 2;
+    RandomUtility rnd(7);
+    const Map map = GenerateRandomMap(rnd, worldDesc, settings);
+    const libsiedler2::Archiv archive = map.CreateArchiv();
+    MapLoader loader(world);
+    BOOST_TEST_REQUIRE(
+      loader.Load(*static_cast<const libsiedler2::ArchivItem_Map*>(archive[0]), Exploration::Disabled));
+    const civ::Content& content = world.GetTechTree().GetContent();
+    BOOST_TEST_REQUIRE(world.GetClimate().HasClimate());
+    std::set<std::string> allowed;
+    unsigned numAnimals = 0, numCustom = 0, numTrees = 0;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const MapZonePackageDesc* package = civ::getZonePackage(world, pt);
+        BOOST_TEST_REQUIRE(package);
+        if(const auto* tree = world.GetSpecObj<noTree>(pt))
+        {
+            ++numTrees;
+            const std::string name = content.GetTreeSpecies(tree->GetSpecies())->name;
+            BOOST_TEST_REQUIRE(
+              helpers::contains_if(package->trees, [&](const auto& entry) { return entry.first == name; }));
+        }
+        for(const noBase& figure : world.GetFigures(pt))
+        {
+            if(figure.GetType() != NodalObjectType::Animal)
+                continue;
+            ++numAnimals;
+            const unsigned kind = static_cast<const noAnimal&>(figure).GetKind();
+            numCustom += kind >= civ::NUM_BUILTIN_ANIMAL_KINDS ? 1u : 0u;
+            BOOST_TEST_REQUIRE(helpers::contains_if(package->animals, [&](const auto& entry) {
+                return helpers::contains(content.FindAnimalKinds(entry.first), kind);
+            }));
+        }
+    }
+    BOOST_TEST(numTrees > 100u);
+    BOOST_TEST(numAnimals > 50u);
+    BOOST_TEST(numCustom > 20u);
+}
+
+BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
+{
+    // Die Daten des Spiels: Jeder Name in den Zonenpaketen ist bekannt, jede neue Art kommt vor, in jedem Klima jeder
+    // Zone gibt es Holz, jede Frucht hat einen Baum und einen Sammler, jede Feldpflanze ihr Saatgut
+    WorldDescription worldDesc;
+    loadGameData(worldDesc);
+    WorldDescription civDesc;
+    GameDataLoader loader(civDesc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+    BOOST_TEST_REQUIRE(loader.Load());
+    const civ::TechTree techTree(civDesc);
+    const civ::Content& content = techTree.GetContent();
+    std::set<unsigned> usedTrees, usedAnimals;
+    std::map<std::string, std::set<std::string>> zonesOf;
+    for(const MapZoneDesc& zone : worldDesc.mapGen.zones)
+    {
+        for(const MapZonePackageDesc& package : zone.packages)
+        {
+            BOOST_TEST_CONTEXT(zone.name << " " << package.name)
+            {
+                bool hasGame = false;
+                unsigned fellable = 0, unfellable = 0;
+                for(const auto& entry : package.trees)
+                {
+                    BOOST_TEST_INFO(entry.first);
+                    const auto species = content.FindTreeSpecies(entry.first);
+                    BOOST_TEST_REQUIRE(species.has_value());
+                    usedTrees.insert(*species);
+                    zonesOf[entry.first].insert(zone.name);
+                    (content.IsFellable(*species) ? fellable : unfellable) += entry.second;
+                }
+                for(const auto& entry : package.animals)
+                {
+                    BOOST_TEST_INFO(entry.first);
+                    const std::vector<unsigned> kinds = content.FindAnimalKinds(entry.first);
+                    BOOST_TEST_REQUIRE(!kinds.empty());
+                    usedAnimals.insert(kinds.begin(), kinds.end());
+                    zonesOf[entry.first].insert(zone.name);
+                    hasGame |= content.GetAnimalKind(kinds.front())->huntable;
+                }
+                // Holz überall, und höchstens etwa jeder 8. Baum bleibt für immer stehen (sonst wäre dort nie Bauland)
+                BOOST_TEST(fellable > 0u);
+                BOOST_TEST(unfellable * 7u <= fellable);
+                BOOST_TEST(hasGame);
+            }
+        }
+        // Das letzte Paket gilt überall sonst
+        const MapGenClimate& last = zone.packages.back().climate;
+        BOOST_TEST(last.matches(0, 0, 0));
+        BOOST_TEST(last.matches(100, 100, 100));
+    }
+    for(unsigned i = 0; i < content.GetTreeSpecies().size(); ++i)
+    {
+        BOOST_TEST_INFO(content.GetTreeSpecies()[i].name);
+        BOOST_TEST(usedTrees.count(i) == 1u);
+    }
+    for(unsigned i = civ::NUM_BUILTIN_ANIMAL_KINDS; i < content.GetAnimalKinds().size(); ++i)
+    {
+        BOOST_TEST_INFO(content.GetAnimalKinds()[i].name);
+        BOOST_TEST(usedAnimals.count(i) == 1u);
+    }
+    // Regel des Nutzers (12 000 Jahre): Stichproben der Arten, die vorher in falschen Zonen standen
+    const auto isOnlyIn = [&](const std::string& species, const std::set<std::string>& zones) {
+        BOOST_TEST_INFO(species);
+        for(const std::string& zone : zonesOf[species])
+        {
+            BOOST_TEST_INFO(zone);
+            BOOST_TEST(zones.count(zone) == 1u);
+        }
+    };
+    const std::set<std::string> north = {"Europa", "Orient", "Asia", "Northamerica"};
+    for(const char* tree : {"Oak", "Pine", "Fir", "Birch", "Linden", "Cherry"})
+        isOnlyIn(tree, north);
+    isOnlyIn("Pineapple", {"Southamerica"});
+    isOnlyIn("Sheep", {"Orient", "Asia", "Northamerica"});
+    isOnlyIn("Deer", {"Europa", "Orient", "Asia", "Northamerica", "Southamerica"});
+    isOnlyIn("Stag", north);
+    isOnlyIn("Rabbit", {"Europa", "Orient", "Asia", "Northamerica", "Africa"});
+    isOnlyIn("Fox", {"Europa", "Orient", "Asia", "Northamerica", "Africa"});
+
+    // Kartenobjekte: Jede Regel nennt ein bekanntes Objekt, jeder Gast sitzt auf einem Wirt und hat einen Sammler, jede
+    // Pflanze mit growTime außer der SealColony gehört zu einer Plantage
+    std::set<unsigned> collected, planted, withHost, withRule;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const civ::LuaWork* work = content.IsUsed(bld) ? content.GetLuaWork(bld) : nullptr;
+        if(!work)
+            continue;
+        collected.insert(work->collectObjects.begin(), work->collectObjects.end());
+        planted.insert(work->plantObjects.begin(), work->plantObjects.end());
+    }
+    for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
+    {
+        for(const std::string& host : rule.hosts)
+        {
+            BOOST_TEST_INFO(rule.name << " " << host);
+            BOOST_TEST((content.FindTreeSpecies(host).has_value() || content.FindMapObject(host).has_value()));
+        }
+        if(const auto idx = content.FindMapObject(rule.object))
+            (rule.hosts.empty() ? withRule : withHost).insert(*idx);
+    }
+    for(unsigned i = 0; i < content.GetMapObjects().size(); ++i)
+    {
+        const civ::CustomMapObject& obj = content.GetMapObjects()[i];
+        BOOST_TEST_INFO(obj.name);
+        BOOST_TEST((obj.guest ? withHost : withRule).count(i) == 1u);
+        BOOST_TEST((collected.count(i) == 1u || planted.count(i) == 1u));
+        if(obj.CanBePlanted() && obj.name != "SealColony")
+            BOOST_TEST(planted.count(i) == 1u);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()

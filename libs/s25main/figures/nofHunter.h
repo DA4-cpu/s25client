@@ -21,6 +21,8 @@ private:
     MapPoint shootingPos;
     /// Richtung, in die geschossen wird
     Direction shooting_dir;
+    /// Zivilisationsmodus: Art des Tiers, das er eben ausgenommen hat (nur während er seine Produkte bekommt)
+    std::optional<unsigned> huntedKind_;
 
     /// Funktionen, die nur von der Basisklasse (noFigure) aufgerufen werden, wenn man gelaufen ist
     void WalkedDerived() override;
@@ -28,6 +30,7 @@ private:
     void DrawWorking(DrawPoint drawPt) override;
     /// Id in jobs.bob or carrier.bob when carrying a ware
     unsigned short GetCarryID() const override { return 89; }
+    std::optional<unsigned> GetHuntedAnimal() const override { return huntedKind_; }
 
     /// Trifft Vorbereitungen fürs nach Hause - Laufen
     void StartWalkingHome();
@@ -65,7 +68,7 @@ public:
     void TryStartHunting();
 
     /// das Tier ist nicht mehr verfügbar (von selbst gestorben o.Ä.)
-    void AnimalLost();
+    void AnimalLost() override;
     /// wird aufgerufen, wenn die Arbeit abgebrochen wird (von nofBuildingWorker aufgerufen)
     void WorkAborted() override;
 };

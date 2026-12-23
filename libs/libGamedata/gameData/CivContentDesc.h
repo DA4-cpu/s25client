@@ -155,6 +155,8 @@ struct TreeDesc
     TagQuery wood;
     /// Setzling: der Förster pflanzt diese Art, wenn er ihn verbraucht (Tag-Abfrage, genau eine Ware). Leer: keiner
     TagQuery sapling;
+    /// Der Holzfäller fällt Bäume dieser Art. fellable = false: Obstbäume und andere, von denen ein Sammler etwas holt
+    bool fellable = true;
 
     TreeDesc() = default;
     explicit TreeDesc(const kaguya::LuaTable& luaData);
@@ -171,6 +173,28 @@ struct BuiltinTreeDesc
 };
 /// Liest { title = "...", wood = "PineLog", sapling = "PineSapling" } von rttr:SetTree für die eingebaute Art
 BuiltinTreeDesc parseBuiltinTree(const kaguya::LuaTable& luaData, const std::string& species);
+
+/// Neue Tierart (rttr:AddAnimal): läuft herum wie die eingebauten Tiere, mit den Bildern einer eingebauten Art
+struct AnimalDesc
+{
+    /// Bezeichner, in mapgen.lua (Zonenpakete), beim Jäger (animal in recipes), bei Zuchten (capture) und in Karten
+    std::string name;
+    /// Anzeigename
+    std::string title;
+    /// Eingebaute Art, deren Bilder die Art nutzt (z.B. "Stag")
+    std::string look;
+    /// Einfärbung der Bilder (0xRRGGBB), 0xFFFFFF = unverändert
+    unsigned tint = 0xFFFFFF;
+    /// So viel bringt ein erlegtes Tier in Hundertsteln (yield = 3: 300, dreimal so viel wie ein Hirsch)
+    unsigned yield = 100;
+    /// Der Jäger jagt die Art
+    bool huntable = true;
+
+    AnimalDesc() = default;
+    explicit AnimalDesc(const kaguya::LuaTable& luaData);
+};
+/// Höchster Ertrag eines Tiers (yield) in Hundertsteln
+constexpr unsigned MAX_ANIMAL_YIELD = 800;
 
 /// Ore in the mountains which mines can dig and the geologist finds (rttr:AddOre), like coal, iron, gold and granite
 struct OreDesc
@@ -222,6 +246,8 @@ struct OutputDesc
     std::string technology;
     /// Nur in recipes, nur beim Holzfäller: nur wenn er einen Baum einer dieser Arten gefällt hat. Leer: immer
     std::vector<std::string> trees;
+    /// Nur in recipes, nur beim Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat. Leer: immer
+    std::vector<std::string> animals;
 };
 
 /// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22): Ein Arbeitsschritt der Gruppe verbraucht alle
@@ -255,6 +281,20 @@ struct FertilizerDesc
 };
 /// Höchstes Wachstumstempo mit Dünger in Prozent
 constexpr unsigned MAX_GROWTH_SPEED = 1000;
+
+/// Zucht (capture = { ... }, Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen“): Das Gebäude arbeitet
+/// erst, wenn es `count` Zuchttiere hat. Es bestellt sie als Ware aus dem Lager, sonst fängt der Züchter Wildtiere
+struct CaptureDesc
+{
+    /// Tierarten, die er fängt (eingebaute oder aus rttr:AddAnimal)
+    std::vector<std::string> animals;
+    /// Tag-Abfrage der Ware, die ein Zuchttier ist (genau eine Ware)
+    TagQuery ware;
+    /// Zahl der Zuchttiere
+    unsigned count = 2;
+    /// Umkreis in Knoten, in dem er fängt
+    unsigned radius = 0;
+};
 
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })
 struct MilitaryDesc
@@ -353,6 +393,8 @@ struct WorkshopDesc
     std::optional<KnowledgeValues> knowledge;
     /// True: The AI may build it near a land border (otherwise that space is kept free for military buildings)
     bool aiNearBorder = false;
+    /// Zucht (capture = { ... }): braucht zuerst Zuchttiere. Nur, wenn der Arbeiter im Gebäude arbeitet
+    std::optional<CaptureDesc> capture;
     /// Tools used in the workshop. Not set: no tools, full speed (100 %)
     std::optional<BuildingToolsDesc> tools;
     /// Wares per work step in hundredths (100 = 1 ware, 50 = 1 ware every 2nd step). Tools can add to it
@@ -405,6 +447,8 @@ struct BuiltinBuildingDesc
     /// Ore the mine digs (mine = { resource = "Coal" }): a built-in ore (Granite, Coal, Iron, Gold) or one of
     /// rttr:AddOre
     std::optional<std::string> mineResource;
+    /// Zucht wie bei rttr:AddWorkshop (capture = { ... })
+    std::optional<CaptureDesc> capture;
     std::optional<MilitaryDesc> military;
     /// Warehouse: wares it holds at most (warehouse = { capacity = 400 })
     std::optional<unsigned> warehouseCapacity;
@@ -449,7 +493,7 @@ constexpr unsigned MAX_OUTPUT_RATIO = 800;
 constexpr unsigned MAX_COST_ENTRIES = 4;
 constexpr unsigned MAX_TOTAL_COST = 31;
 /// Maximum number of entries in outputs of a workshop
-constexpr unsigned MAX_WORKSHOP_OUTPUTS = 16;
+constexpr unsigned MAX_WORKSHOP_OUTPUTS = 40;
 /// Maximum number of inputs of a workshop (rows in the building window)
 constexpr unsigned MAX_WORKSHOP_INPUTS = 20;
 /// Höchste Zahl der Gruppen eines Gebäudes (recipes)

@@ -87,8 +87,9 @@ enum class GO_Type : uint16_t
     Deposit,
     NofCustomCollector,
     NofCustomPlanter,
+    NofBreeder,
 };
 constexpr auto maxEnumValue(GO_Type)
 {
-    return GO_Type::NofCustomPlanter;
+    return GO_Type::NofBreeder;
 }

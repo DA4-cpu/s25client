@@ -68,8 +68,8 @@ MapGenWeights readWeights(CheckedLuaTable& luaData, const std::string& field, co
     const auto values = luaData.getOrDefault(field, std::map<std::string, unsigned>());
     for(const auto& entry : values)
     {
-        // Leere Liste: jeder Name. Die Baumarten aus rttr:AddTree (Daten des Zivilisationsmodus) kennt erst der
-        // Kartengenerator, unbekannte Namen überspringt er mit einer Meldung im Log
+        // Leere Liste: jeder Name. Die Baumarten aus rttr:AddTree und die Tierarten aus rttr:AddAnimal (Daten des
+        // Zivilisationsmodus) kennt erst der Kartengenerator, unbekannte Namen überspringt er mit einer Meldung im Log
         if(!valid.empty() && !helpers::contains(valid, entry.first))
         {
             std::string validNames;
@@ -193,7 +193,7 @@ MapZoneDesc::MapZoneDesc(const kaguya::LuaTable& luaTable)
               context + ", package " + (package.name.empty() ? std::to_string(packages.size() + 1) : package.name);
             package.climate = readClimate(packageData, packageContext);
             package.trees = readWeights(packageData, "trees", {}, packageContext);
-            package.animals = readWeights(packageData, "animals", getMapGenAnimalNames(), packageContext);
+            package.animals = readWeights(packageData, "animals", {}, packageContext);
             packageData.checkUnused();
             packages.push_back(package);
         });

@@ -210,9 +210,11 @@ int Products::GetProductTechnology(const GoodType good) const
     return -1;
 }
 
-bool RecipeProduct::AppliesTo(const std::optional<unsigned> felledTree) const
+bool RecipeProduct::AppliesTo(const std::optional<unsigned> felledTree,
+                              const std::optional<unsigned> huntedAnimal) const
 {
-    return trees.empty() || (felledTree && helpers::contains(trees, *felledTree));
+    return (trees.empty() || (felledTree && helpers::contains(trees, *felledTree)))
+           && (animals.empty() || (huntedAnimal && helpers::contains(animals, *huntedAnimal)));
 }
 
 std::vector<GoodType> Products::GetAllProducts() const
@@ -378,6 +380,7 @@ Content::Content(const WorldDescription& desc) : Content()
 
     // Baumarten (vor den Kartenobjekten: sie können wie Bäume aussehen)
     applyTrees(desc);
+    applyAnimals(desc);
 
     // Map objects
     if(desc.mapObjects.size() > MAX_CUSTOM_MAP_OBJECTS)
@@ -625,7 +628,7 @@ Content::Content(const WorldDescription& desc) : Content()
         if(!wsDesc.recipes.empty())
         {
             resolveRecipes(bld, bld.workDesc.inputs, wsDesc.recipes, wsDesc.storage, wsDesc.outputChoice,
-                           (bld.IsCollector() || bld.IsPlanter()) && !hasOwnSources, false, desc, context);
+                           (bld.IsCollector() || bld.IsPlanter()) && !hasOwnSources, Prey::None, desc, context);
         } else if(!hasOutput)
         {
             // Plantation that only plants (like the forester)
@@ -637,6 +640,9 @@ Content::Content(const WorldDescription& desc) : Content()
                             wsDesc.outputChoice, bld.workDesc.inputs,
                             bld.IsCollector() || bld.IsPlanter() || bld.IsMine(), desc, context);
         }
+
+        if(wsDesc.capture)
+            applyCapture(bld, bld.workDesc, bld.recipes.size(), *wsDesc.capture, context);
 
         bld.workDesc.job = getCustomJob(i);
         if(!hasOutput)
@@ -1041,7 +1047,7 @@ namespace {
 
 void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, const std::vector<RecipeDesc>& recipes,
                              const unsigned defaultStorage, const std::string& outputChoice, const bool singleRecipe,
-                             const bool fellsTrees, const WorldDescription& desc, const std::string& context) const
+                             const Prey prey, const WorldDescription& desc, const std::string& context) const
 {
     result = Products{};
     inputs.clear();
@@ -1144,7 +1150,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
             product.steps = output.steps;
             product.fixedAmount = output.fixedAmount;
             product.technology = resolveTechnology(desc, output.technology, outputContext);
-            if(!output.trees.empty() && !fellsTrees)
+            if(!output.trees.empty() && prey != Prey::Trees)
             {
                 throw GameDataError(outputContext
                                     + ": tree is only possible for the woodcutter felling trees (no collect object)");
@@ -1156,6 +1162,12 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                     throw GameDataError(outputContext + ": unknown tree species '" + treeName + "'");
                 product.trees.push_back(*tree);
             }
+            if(!output.animals.empty() && prey != Prey::Animals)
+            {
+                throw GameDataError(outputContext
+                                    + ": animal is only possible for the hunter hunting animals (no collect object)");
+            }
+            product.animals = resolveAnimals(output.animals, outputContext);
             if(matches.size() > 1u)
             {
                 // Mehrere Waren: nur Wissensmedien, dann wählt der Regler "Wissen" eins je Arbeitsschritt
@@ -1477,11 +1489,25 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         } else
         {
             work = getBuiltinWork(bldDesc, origCollector, origPlantation, isMine, context);
+            if(bldDesc.capture)
+            {
+                // Eine Zucht: Ihr Arbeiter arbeitet im Gebäude, nachdem er seine Zuchttiere gefangen hat (nofBreeder)
+                const bool worksInside =
+                  work == BuiltinWork::Workshop
+                  || (work == BuiltinWork::Original && !origCollector && !origPlantation && !isMine);
+                if(!worksInside)
+                {
+                    throw GameDataError(context
+                                        + ": capture is only possible for a building whose worker works in the "
+                                          "building (not for collectors, plantations and mines)");
+                }
+                work = BuiltinWork::Workshop;
+            }
             // Der Arbeiter geht hinaus (Sammler, Plantage) oder arbeitet im Gebäude
             const bool collects = work == BuiltinWork::Collector || (work == BuiltinWork::Original && origCollector);
             const bool plants = work == BuiltinWork::Plantation || (work == BuiltinWork::Original && origPlantation);
-            allowed = {"title",       "description", "size",         "cost",    "look",  "knowledge", "tools",
-                       "outputRatio", "waitTime",    "aiNearBorder", "collect", "plant", "mine",      "enabled"};
+            allowed = {"title",    "description",  "size",    "cost",  "look", "knowledge", "tools",  "outputRatio",
+                       "waitTime", "aiNearBorder", "collect", "plant", "mine", "enabled",   "capture"};
             if(*bld != BuildingType::Well) // its worker is the helper
                 allowed.push_back("worker");
             // The hunter has no work time of his own in the original way of working (his work is the hunt: walking,
@@ -1596,11 +1622,14 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         {
             // Gruppen aus Eingängen und Produkten (recipes) ersetzen Eingänge und Produkte des Originalspiels
             const unsigned defaultStorage = bldDesc.storage.value_or(building.workDesc.numSpacesPerWare);
-            const bool fellsTrees = *bld == BuildingType::Woodcutter && work == BuiltinWork::Original;
+            const Prey prey = work != BuiltinWork::Original    ? Prey::None :
+                              *bld == BuildingType::Woodcutter ? Prey::Trees :
+                              *bld == BuildingType::Hunter     ? Prey::Animals :
+                                                                 Prey::None;
             const bool singleRecipe = work == BuiltinWork::Collector || work == BuiltinWork::Plantation
                                       || (work == BuiltinWork::Original && (origCollector || origPlantation));
             resolveRecipes(building.products, building.workDesc.inputs, *bldDesc.recipes, defaultStorage,
-                           bldDesc.outputChoice.value_or(std::string()), singleRecipe, fellsTrees, desc, context);
+                           bldDesc.outputChoice.value_or(std::string()), singleRecipe, prey, desc, context);
             building.workDesc.producedWare = building.products.GetProduct(std::nullopt);
             building.workDesc.numSpacesPerWare = static_cast<uint8_t>(defaultStorage);
             building.workDesc.useOneWareEach = true;
@@ -1710,6 +1739,8 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                 luaWork.mineResources.assign(std::max<std::size_t>(1u, building.products.recipes.size()),
                                              building.mineResource);
             }
+            if(bldDesc.capture)
+                applyCapture(luaWork, building.workDesc, building.products.recipes.size(), *bldDesc.capture, context);
         }
         if(bldDesc.military)
         {
@@ -2168,6 +2199,18 @@ void Content::initBuiltinTrees()
         species.fellable = species.name != "Pineapple";
         trees_.push_back(species);
     }
+    // Die eingebauten Tierarten in der Reihenfolge von Species
+    animals_.clear();
+    static const std::array<const char*, NUM_BUILTIN_ANIMAL_KINDS> animalNames = {
+      "PolarBear", "RabbitWhite", "RabbitGrey", "Fox", "Stag", "Deer", "Duck", "Sheep"};
+    for(unsigned i = 0; i < NUM_BUILTIN_ANIMAL_KINDS; ++i)
+    {
+        AnimalKind kind;
+        kind.name = kind.title = animalNames[i];
+        kind.look = static_cast<Species>(i);
+        kind.huntable = kind.look != Species::Duck;
+        animals_.push_back(kind);
+    }
 }
 
 GoodType Content::resolveTreeWare(const TagQuery& query, const std::string& context) const
@@ -2224,6 +2267,7 @@ void Content::applyTrees(const WorldDescription& desc)
         species.tint = treeDesc.tint;
         species.wood = resolveTreeWare(treeDesc.wood, context + ", wood");
         species.sapling = resolveTreeWare(treeDesc.sapling, context + ", sapling");
+        species.fellable = treeDesc.fellable;
         trees_.push_back(species);
     }
     // Ein Setzling gehört zu genau einer Art (der Förster muss wissen, was er pflanzt)
@@ -2239,6 +2283,97 @@ void Content::applyTrees(const WorldDescription& desc)
             }
         }
     }
+}
+
+void Content::applyAnimals(const WorldDescription& desc)
+{
+    if(desc.animals.size() > MAX_CUSTOM_ANIMALS)
+        throw GameDataError("At most " + std::to_string(MAX_CUSTOM_ANIMALS)
+                            + " animals can be defined (rttr:AddAnimal)");
+    for(const AnimalDesc& animalDesc : desc.animals)
+    {
+        const std::string context = "Animal '" + animalDesc.name + "' (rttr:AddAnimal)";
+        if(!FindAnimalKinds(animalDesc.name).empty())
+            throw GameDataError(context + " is defined twice (or is the name of a built-in animal)");
+        const std::vector<unsigned> look = FindAnimalKinds(animalDesc.look);
+        if(look.empty() || look.front() >= NUM_BUILTIN_ANIMAL_KINDS)
+        {
+            throw GameDataError(context + ": look must be a built-in animal (PolarBear, RabbitWhite, RabbitGrey, Fox, "
+                                + "Stag, Deer, Duck, Sheep), not '" + animalDesc.look + "'");
+        }
+        AnimalKind kind;
+        kind.name = animalDesc.name;
+        kind.title = animalDesc.title;
+        kind.look = static_cast<Species>(look.front());
+        kind.tint = animalDesc.tint;
+        kind.yield = animalDesc.yield;
+        // Tiere auf dem Wasser erreicht der Jäger nicht
+        kind.huntable = animalDesc.huntable && kind.look != Species::Duck;
+        animals_.push_back(kind);
+    }
+}
+
+std::vector<unsigned> Content::FindAnimalKinds(const std::string& identifier) const
+{
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < animals_.size(); ++i)
+    {
+        // Rabbit heißt in den Zonenpaketen der Hase, das Spiel hat ihn in zwei Farben
+        if(animals_[i].name == identifier
+           || (identifier == "Rabbit" && i < NUM_BUILTIN_ANIMAL_KINDS
+               && (animals_[i].look == Species::RabbitWhite || animals_[i].look == Species::RabbitGrey)))
+            result.push_back(i);
+    }
+    return result;
+}
+
+std::vector<unsigned> Content::resolveAnimals(const std::vector<std::string>& names, const std::string& context) const
+{
+    std::vector<unsigned> result;
+    for(const std::string& name : names)
+    {
+        const std::vector<unsigned> kinds = FindAnimalKinds(name);
+        if(kinds.empty())
+            throw GameDataError(context + ": unknown animal '" + name + "' (rttr:AddAnimal in mapobjects.lua)");
+        result.insert(result.end(), kinds.begin(), kinds.end());
+    }
+    return result;
+}
+
+void Content::applyCapture(LuaWork& work, BldWorkDescription& workDesc, const std::size_t numRecipes,
+                           const CaptureDesc& desc, const std::string& context) const
+{
+    Capture capture;
+    capture.animals = resolveAnimals(desc.animals, context + ", capture");
+    for(const unsigned kind : capture.animals)
+    {
+        if(animals_[kind].look == Species::Duck)
+            throw GameDataError(context + ", capture: '" + animals_[kind].name + "' lives on the water");
+    }
+    const std::vector<GoodType> wares = FindWares(desc.ware);
+    if(wares.size() != 1u)
+    {
+        throw GameDataError(context + ", capture: ware must match exactly 1 ware, but matches "
+                            + std::to_string(wares.size()));
+    }
+    capture.ware = wares.front();
+    capture.count = desc.count;
+    capture.radius = desc.radius;
+    // Der Eingang der Zuchttiere: so viele Plätze wie Tiere. Kein Arbeitsschritt verbraucht sie
+    if(helpers::contains_if(workDesc.inputs,
+                            [&](const InputSlot& slot) { return helpers::contains(slot.wares, capture.ware); }))
+    {
+        throw GameDataError(context + ", capture: the ware '" + getIdentifierOf(capture.ware)
+                            + "' is already an input of the building");
+    }
+    InputSlot slot;
+    slot.wares = {capture.ware};
+    slot.storage = static_cast<uint8_t>(capture.count);
+    slot.breeding = true;
+    if(numRecipes > 0)
+        slot.recipeAmounts.assign(numRecipes, std::vector<uint16_t>(1u, slot.amount));
+    workDesc.inputs.push_back(std::move(slot));
+    work.capture = std::move(capture);
 }
 
 std::optional<unsigned> Content::FindTreeSpecies(const std::string& identifier) const
@@ -2276,14 +2411,21 @@ std::vector<std::string> Content::GetSignature() const
         result.push_back("R:" + ore.name);
     for(unsigned i = NUM_BUILTIN_TREE_SPECIES; i < trees_.size(); ++i)
         result.push_back("T:" + trees_[i].name);
+    for(unsigned i = NUM_BUILTIN_ANIMAL_KINDS; i < animals_.size(); ++i)
+        result.push_back("A:" + animals_[i].name);
     return result;
 }
 
 bool Content::IsCompatibleTo(const std::vector<std::string>& savedSignature) const
 {
-    std::vector<std::string> savedWares, savedBuildings, savedObjects, savedOres, savedTrees;
+    std::vector<std::string> savedWares, savedBuildings, savedObjects, savedOres, savedTrees, savedAnimals;
     for(const std::string& entry : savedSignature)
     {
+        if(entry.compare(0, 2, "A:") == 0)
+        {
+            savedAnimals.push_back(entry.substr(2));
+            continue;
+        }
         if(entry.compare(0, 2, "T:") == 0)
         {
             savedTrees.push_back(entry.substr(2));
@@ -2302,8 +2444,14 @@ bool Content::IsCompatibleTo(const std::vector<std::string>& savedSignature) con
     }
     if(savedWares.size() > wares_.size() || savedBuildings.size() > buildings_.size()
        || savedObjects.size() > mapObjects_.size() || savedOres.size() > ores_.size()
-       || NUM_BUILTIN_TREE_SPECIES + savedTrees.size() > trees_.size())
+       || NUM_BUILTIN_TREE_SPECIES + savedTrees.size() > trees_.size()
+       || NUM_BUILTIN_ANIMAL_KINDS + savedAnimals.size() > animals_.size())
         return false;
+    for(unsigned i = 0; i < savedAnimals.size(); ++i)
+    {
+        if(savedAnimals[i] != animals_[NUM_BUILTIN_ANIMAL_KINDS + i].name)
+            return false;
+    }
     for(unsigned i = 0; i < savedTrees.size(); ++i)
     {
         if(savedTrees[i] != trees_[NUM_BUILTIN_TREE_SPECIES + i].name)

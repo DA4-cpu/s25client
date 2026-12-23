@@ -795,7 +795,8 @@ private:
     /// Holzfäller nichts davon brachten
     double PlanOutputPerBuilding(const Recipe& recipe, GoodType good, const std::vector<GoodType>& wares) const;
     /// Der Bedarf nimmt vom Holzfäller nur, was von einzelnen Baumarten kommt (LindenBast, BirchBark, ein bestimmtes
-    /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab
+    /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab. Ebenso beim Jäger
+    /// Waren von einzelnen Tierarten (Häute, Federn, Ivory)
     static bool DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares);
     /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte Baustellen
     unsigned CountPlanHave(const PlanType& type);
@@ -972,8 +973,12 @@ private:
     /// Selbstversorgung): Er fängt mit den Pflanzen seiner Art an, die schon auf der Karte stehen. Er braucht dann
     /// davon welche im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
     bool NeedsPlantsToStart(const Recipe& recipe) const;
+    /// Eine Zucht (capture), für die nicht genug Zuchttiere in den Lagern liegen: Ihr Züchter muss sie fangen. Sie
+    /// braucht dann genug Wildtiere im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
+    bool NeedsBreedersToStart(const Recipe& recipe) const;
     /// Die Quelle, die das Gebiet für ein weiteres Gebäude des Rezepts haben muss: die des Rezepts, für einen
-    /// Selbstversorger nach NeedsPlantsToStart die stehenden Pflanzen seiner Art (Kartenobjekt)
+    /// Selbstversorger nach NeedsPlantsToStart die stehenden Pflanzen seiner Art (Kartenobjekt), für eine Zucht nach
+    /// NeedsBreedersToStart die Wildtiere, die sie fängt
     Source GetNeededSource(const Recipe& recipe) const;
     /// The input of the recipe suffices for one more building: its ware (InputSuffices), or with several wares their
     /// group. True if it has the given ware (the building is for it) oder eine Ware, die es selbst herstellt

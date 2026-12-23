@@ -60,7 +60,8 @@ namespace {
             case civai::SourceKind::Animals:
             case civai::SourceKind::Land:
             case civai::SourceKind::MapObject:
-            case civai::SourceKind::Plantable: return true;
+            case civai::SourceKind::Plantable:
+            case civai::SourceKind::Breeders: return true;
         }
         return false;
     }
@@ -348,7 +349,7 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
             const GoodType good = recipe.byproducts[j];
             if(base[good] <= 0 || !isProductUnlocked(player, recipe.byproductTechs[j]))
                 continue;
-            credit += base[good] * static_cast<Worth>(recipe.byproductAmounts[j]) / 100;
+            credit += base[good] * static_cast<Worth>(recipe.byproductAmounts[j] * recipe.byproductShares[j]) / 10000;
         }
         const Worth materials = perStep * info.steps[k] / 10000;
         return info.workTime[k] + std::max<Worth>(0, materials - credit);

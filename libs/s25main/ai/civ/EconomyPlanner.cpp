@@ -260,7 +260,8 @@ namespace {
             case SourceKind::Water:
             case SourceKind::Animals:
             case SourceKind::Land:
-            case SourceKind::Plantable: return 0;
+            case SourceKind::Plantable:
+            case SourceKind::Breeders: return 0;
         }
         return 0;
     }
@@ -971,8 +972,16 @@ bool EconomyPlanner::NeedsPlantsToStart(const Recipe& recipe) const
     return false;
 }
 
+bool EconomyPlanner::NeedsBreedersToStart(const Recipe& recipe) const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(recipe.building);
+    return work && work->capture && snapshot_.inWarehouses[work->capture->ware] < work->capture->count;
+}
+
 Source EconomyPlanner::GetNeededSource(const Recipe& recipe) const
 {
+    if(NeedsBreedersToStart(recipe))
+        return {SourceKind::Breeders, static_cast<unsigned>(recipe.building)};
     // Index der Anbaufläche = Index des Kartenobjekts
     if(NeedsPlantsToStart(recipe))
         return {SourceKind::MapObject, recipe.source.index};
@@ -2157,6 +2166,18 @@ double EconomyPlanner::GetPiecesPerStep(const Recipe& recipe, const GoodType goo
 
 bool EconomyPlanner::DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares)
 {
+    if(recipe.source.kind == SourceKind::Animals)
+    {
+        // Jäger: Jede seiner Waren in diesem Bedarf bringt nur ein Teil der Tiere (byproductShares)
+        const auto isAlwaysMade = [&](const GoodType good) {
+            if(helpers::contains(recipe.outputs, good))
+                return true;
+            const auto it = std::find(recipe.byproducts.begin(), recipe.byproducts.end(), good);
+            return it != recipe.byproducts.end()
+                   && recipe.byproductShares[static_cast<std::size_t>(it - recipe.byproducts.begin())] >= 100u;
+        };
+        return std::none_of(wares.begin(), wares.end(), isAlwaysMade);
+    }
     return recipe.source.kind == SourceKind::Trees
            && !std::all_of(recipe.outputs.begin(), recipe.outputs.end(),
                            [&](const GoodType good) { return helpers::contains(wares, good); });
@@ -2708,7 +2729,7 @@ const helpers::EnumArray<double, GoodType>& EconomyPlanner::GetFullProduction()
         {
             const GoodType good = recipe.byproducts[i];
             if(ProducesWare(recipe, good) && !helpers::contains(recipe.returned, good))
-                result[good] += products * recipe.byproductAmounts[i] / 100.;
+                result[good] += products * recipe.byproductAmounts[i] * recipe.byproductShares[i] / 10000.;
         }
     }
     return result;
@@ -3351,7 +3372,10 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
         {
             const GoodType byproduct = recipe.byproducts[i];
             if(byproduct != without && ProducesWare(recipe, byproduct))
-                sum += recipe.byproductAmounts[i] / 100. * toMinutes(worths.GetWorth(byproduct));
+            {
+                sum += recipe.byproductAmounts[i] * recipe.byproductShares[i] / 10000.
+                       * toMinutes(worths.GetWorth(byproduct));
+            }
         }
         return sum;
     };
@@ -6475,6 +6499,10 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
         if(!building || MapProfile::CountSourceNodes(world, pt, building->plantRadius, plants) == 0)
             return false;
     }
+    // Eine Zucht ohne Zuchttiere im Lager: genug Wildtiere in Reichweite des Züchters
+    if(recipe && NeedsBreedersToStart(*recipe)
+       && MapProfile::CountBreeders(world, pt, bld) < content.GetLuaWork(bld)->capture->count)
+        return false;
     // Jäger teilen sich die Tiere (Nutzer, 2026-12-17): So viele, wie einer allein braucht, auch nach dem Teilen
     if(bld == BuildingType::Hunter && !content.GetLuaWork(bld) && GetAnimalsForHunter(pt) < ANIMALS_PER_HUNTER)
         return false;

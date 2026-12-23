@@ -63,6 +63,7 @@ rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, 
 rttr:AddTool{ ware = "WoodenWheelbarrows",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.4 } 
+rttr:AddTool{ ware = "WoodenArrow", material = "Wood", durability = 15, speed = 15 } -- Pfeil mit Federn
 rttr:AddTool{ ware = "Torch",       material = "Wood", durability = 10, speed = 10 } -- Licht der Minen
 rttr:AddTool{ ware = "Bellows",     material = "Wood", durability = 100, speed = 20 } -- Blasebalg
 
@@ -74,6 +75,11 @@ rttr:AddTool{ ware = "ClayCrucible", material = "Clay", durability = 30, speed =
 rttr:AddToolMaterial{ name = "Plant", title = "Plant" }
 
 rttr:AddTool{ ware = "FishingNet", material = "Plant", durability = 60, speed = 0, outputRatio = 0.30 } -- Netz des Fischers
+-- Genussmittel der Minen (Tag Stimulant): 10 Arbeitsschritte lang schneller, dann verbraucht. Ohne sie arbeitet die Mine wie sonst
+rttr:AddTool{ ware = "KolaNut", material = "Plant", durability = 10, speed = 20 }
+rttr:AddTool{ ware = "Cacao", material = "Plant", durability = 10, speed = 20 }
+rttr:AddTool{ ware = "TeaLeaves", material = "Plant", durability = 10, speed = 20 }
+rttr:AddTool{ ware = "CocaLeaves", material = "Plant", durability = 10, speed = 20 }
 
 rttr:AddToolMaterial{ name = "Copper", title = "Copper" }
 

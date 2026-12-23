@@ -59,7 +59,8 @@ namespace {
         for(const InputSlot& slot : workDesc.inputs)
         {
             // Dünger ist freiwillig: Keine Plantage wartet darauf, für die KI ist er kein Eingang
-            if(!slot.IsUsedBy(recipe.group) || slot.fertilizer)
+            // Zuchttiere braucht ein Gebäude nur einmal, am Anfang (EconomyPlanner::NeedsBreedersToStart)
+            if(!slot.IsUsedBy(recipe.group) || slot.fertilizer || slot.breeding)
                 continue;
             if(slot.surplusOnly)
             {
@@ -104,8 +105,24 @@ namespace {
 
     /// Produkte einer Gruppe: das erste ist das Hauptprodukt (outputs), die anderen sind Nebenprodukte (byproducts) mit
     /// ihrer Menge je Stück des Hauptprodukts
-    void setGroupProducts(Recipe& recipe, const civ::ProductionRecipe& group, const unsigned outputRatio)
+    void setGroupProducts(const civ::Content& content, Recipe& recipe, const civ::ProductionRecipe& group,
+                          const unsigned outputRatio)
     {
+        const auto numTrees = std::count_if(content.GetTreeSpecies().begin(), content.GetTreeSpecies().end(),
+                                            [](const civ::TreeSpecies& species) { return species.fellable; });
+        const auto numAnimals = std::count_if(content.GetAnimalKinds().begin(), content.GetAnimalKinds().end(),
+                                              [](const civ::AnimalKind& kind) { return kind.huntable; });
+        const auto getShare = [&](const civ::RecipeProduct& product) {
+            std::size_t share = 100;
+            if(!product.trees.empty())
+                share = share * product.trees.size() / static_cast<std::size_t>(std::max<std::ptrdiff_t>(1, numTrees));
+            if(!product.animals.empty())
+            {
+                share =
+                  share * product.animals.size() / static_cast<std::size_t>(std::max<std::ptrdiff_t>(1, numAnimals));
+            }
+            return std::clamp<unsigned>(static_cast<unsigned>(share), 1u, 100u);
+        };
         const unsigned ratio = std::max(1u, outputRatio);
         const civ::RecipeProduct& main = group.products.front();
         // Eine feste Menge des Hauptprodukts als Arbeitsschritte: Mit outputRatio 1 und amount 0.5 kostet es 2 Schritte
@@ -127,6 +144,7 @@ namespace {
                 recipe.byproducts.push_back(good);
                 recipe.byproductAmounts.push_back(std::max(1u, perMain / static_cast<unsigned>(wares.size())));
                 recipe.byproductTechs.push_back(product.technology);
+                recipe.byproductShares.push_back(getShare(product));
                 if(product.fixedAmount > 0)
                     recipe.fixedByproducts.push_back(good);
             }
@@ -215,6 +233,7 @@ namespace {
         result.byproducts.clear();
         result.byproductAmounts.clear();
         result.byproductTechs.clear();
+        result.byproductShares.clear();
         double allMains = 0;
         for(unsigned i = 0; i < perStep.size(); ++i)
         {
@@ -234,6 +253,8 @@ namespace {
             result.byproductAmounts.push_back(
               std::max(1u, static_cast<unsigned>(std::lround(perStep[i].second * 100. / allMains))));
             result.byproductTechs.push_back(techs[i]);
+            // Nur Holzfäller und Jäger haben Anteile, und sie haben eine einzige Gruppe
+            result.byproductShares.push_back(100u);
         }
         result.group = 0;
         return result;
@@ -291,7 +312,8 @@ namespace {
             case SourceKind::Water:
             case SourceKind::Animals:
             case SourceKind::Land:
-            case SourceKind::Plantable: return 0;
+            case SourceKind::Plantable:
+            case SourceKind::Breeders: return 0;
         }
         return 0;
     }
@@ -440,7 +462,7 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
             if(const civ::LuaWork* luaWork = content.GetLuaWork(base.building))
                 recipe.source = getLuaWorkSource(*luaWork, r);
             setRecipeInputs(recipe, workDesc);
-            setGroupProducts(recipe, products->recipes[r], content.GetOutputRatio(base.building));
+            setGroupProducts(content, recipe, products->recipes[r], content.GetOutputRatio(base.building));
             addTreeWood(content, recipe);
             groups.push_back(std::move(recipe));
         }
@@ -616,6 +638,8 @@ std::string EconomyGraph::GetSourceName(const Source& source) const
             return source.index < mapObjectNames_.size() ? mapObjectNames_[source.index] : "Objekt";
         case SourceKind::Plantable:
             return "Anbaufläche " + (source.index < mapObjectNames_.size() ? mapObjectNames_[source.index] : "");
+        case SourceKind::Breeders:
+            return "Wildtiere für " + civ::getIdentifier(static_cast<BuildingType>(source.index));
     }
     return "-";
 }

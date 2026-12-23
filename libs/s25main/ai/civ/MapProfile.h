@@ -31,6 +31,8 @@ struct ResourceProfile
     unsigned stones = 0;
     /// Wild animals
     unsigned animals = 0;
+    /// Davon je Tierart (Nummer in civ::Content::GetAnimalKinds), für Zuchten (capture)
+    std::vector<unsigned> animalsOfKind;
     /// Free buildable nodes (fields)
     unsigned land = 0;
     /// Amount of each resource in the ground (ores, water, fish)
@@ -56,6 +58,8 @@ class MapProfile
 {
 public:
     static constexpr unsigned REGION_SIZE = 8;
+    /// So viele Kartenobjekte, die man pflanzen kann, unterscheidet die KI (Bits in staticInfo_)
+    static constexpr unsigned MAX_PLANTABLE = 63;
 
     MapProfile(const GameWorldBase& world, unsigned playerId);
 
@@ -68,6 +72,8 @@ public:
     /// Knoten mit irgendeiner dieser Quellen (Gebäude, dessen Gruppen Verschiedenes nehmen)
     static unsigned CountSourceNodes(const GameWorldBase& world, MapPoint pt, unsigned radius,
                                      const std::vector<Source>& sources);
+    /// Wildtiere, die der Züchter des Gebäudes im Umkreis fangen kann (capture = { ... })
+    static unsigned CountBreeders(const GameWorldBase& world, MapPoint pt, BuildingType bld);
 
     unsigned GetNumRegions() const { return static_cast<unsigned>(regions_.size()); }
     const ResourceProfile& GetRegion(unsigned idx) const { return regions_[idx]; }
@@ -98,8 +104,8 @@ private:
     unsigned nextRegion_ = 0;
     /// What does not change during the game, per node (computed once, so a scan only looks at objects and resources):
     /// bit 0: buildable terrain, bit 1 + i: the i-th plantable map object grows naturally here (unabhängig von Bit 0)
-    std::vector<uint32_t> staticInfo_;
-    /// Map objects which can be planted (index into the map objects), at most 31
+    std::vector<uint64_t> staticInfo_;
+    /// Map objects which can be planted (index into the map objects), at most MAX_PLANTABLE
     std::vector<unsigned> plantableObjects_;
 };
 

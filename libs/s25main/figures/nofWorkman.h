@@ -18,14 +18,14 @@ class nobUsual;
 class nofWorkman : public nofBuildingWorker
 {
 private:
-    // Funktionen, die nur von der Basisklasse  aufgerufen werden, wenn...
-    void WalkedDerived() override {} // man gelaufen ist
     /// Gibt den Warentyp zurück, welche der Arbeiter erzeugen will
     virtual helpers::OptionalEnum<GoodType> ProduceWare() = 0;
     /// Abgeleitete Klasse informieren, wenn man fertig ist mit Arbeiten
     virtual void WorkFinished() {}
 
 protected:
+    // Funktionen, die nur von der Basisklasse  aufgerufen werden, wenn...
+    void WalkedDerived() override {} // man gelaufen ist
     /// Entsprechende Methoden für die Abwicklung der einzelnen Zustände
     /// Nach erstem Warten, sprich der Arbeiter muss versuchen, neu anfangen zu arbeiten
     void HandleStateWaiting1();

@@ -36,9 +36,9 @@ double GetResourceAmount(const MapResourceDesc& resource, const MapSettings& set
 /// Package (plants and animals) of the zone of the node for its climate or nullptr if none matches
 const MapZonePackageDesc* GetZonePackage(const Map& map, const MapGenDesc& desc, const MapPoint& pt);
 
-/// Map object (rttr:AddMapObject), ore (rttr:AddOre) or tree species (rttr:AddTree) of the civilization mode the
-/// generator can place, stored as described in civ/MapCodes.h. The index of an object/ore/tree species is its position
-/// among the entries of the same kind.
+/// Map object (rttr:AddMapObject), ore (rttr:AddOre), tree species (rttr:AddTree) or animal species (rttr:AddAnimal) of
+/// the civilization mode the generator can place, stored as described in civ/MapCodes.h. The index of an
+/// object/ore/tree/animal species is its position among the entries of the same kind.
 struct CustomMapObjectInfo
 {
     std::string name;
@@ -51,6 +51,10 @@ struct CustomMapObjectInfo
     /// True: Gast (rttr:AddMapObject mit guest = true). Der Generator setzt ihn nicht, das Spiel verteilt ihn beim
     /// Start auf Wirte (Regeln mit host)
     bool isGuest = false;
+    /// True: Tierart aus rttr:AddAnimal (in den Paketen der Zonen unter animals)
+    bool isAnimal = false;
+    /// Tierart, die auf dem Wasser lebt (Bilder der Ente)
+    bool isWaterAnimal = false;
 };
 
 /**

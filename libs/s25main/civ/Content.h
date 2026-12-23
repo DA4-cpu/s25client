@@ -10,6 +10,7 @@
 #include "helpers/EnumArray.h"
 #include "helpers/EnumRange.h"
 #include "helpers/OptionalEnum.h"
+#include "gameTypes/AnimalTypes.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/BuildingTypes.h"
@@ -28,6 +29,7 @@ struct WorldDescription;
 struct CostDesc;
 struct InputDesc;
 struct RecipeDesc;
+struct CaptureDesc;
 
 namespace civ {
 
@@ -104,6 +106,23 @@ constexpr unsigned NUM_BUILTIN_TREE_SPECIES = 9;
 /// Höchste Zahl aller Baumarten (die Nummer wird in 1 Byte gespeichert)
 constexpr unsigned MAX_TREE_SPECIES = 255;
 
+/// Tierart: die 8 eingebauten mit den Nummern von Species (0 PolarBear, 1 RabbitWhite, 2 RabbitGrey, 3 Fox, 4 Stag,
+/// 5 Deer, 6 Duck, 7 Sheep) und die aus rttr:AddAnimal ab 8. Die Nummer steht im Tier (noAnimal) und in Spielständen
+struct AnimalKind
+{
+    std::string name, title;
+    /// Eingebaute Art, deren Bilder, Tempo und Geräusch die Art nutzt. Bilder der Ente: Sie lebt auf dem Wasser
+    Species look = Species::Stag;
+    /// Einfärbung der Bilder (0xRRGGBB), 0xFFFFFF = unverändert
+    unsigned tint = 0xFFFFFF;
+    /// Ertrag eines erlegten Tiers in Hundertsteln (100 = wie ein Hirsch). Produkte mit fester Menge zählen nicht dazu
+    unsigned yield = 100;
+    /// Der Jäger jagt die Art (die Ente nicht, wie im Original)
+    bool huntable = true;
+};
+/// Zahl der eingebauten Tierarten
+constexpr unsigned NUM_BUILTIN_ANIMAL_KINDS = helpers::NumEnumValues_v<Species>;
+
 /// Ore in the mountains (rttr:AddOre), uses the slots ResourceType::Custom0...
 struct CustomOre
 {
@@ -166,9 +185,12 @@ struct RecipeProduct
     int technology = -1;
     /// Holzfäller: nur wenn er einen Baum einer dieser Arten gefällt hat (Nummern der Baumarten). Leer: immer
     std::vector<unsigned> trees;
+    /// Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat (Nummern der Tierarten). Leer: immer
+    std::vector<unsigned> animals;
 
-    /// Das Produkt gibt es bei dieser gefällten Baumart (nichts: kein Baum, dann nur Produkte ohne trees)
-    bool AppliesTo(std::optional<unsigned> felledTree) const;
+    /// Das Produkt gibt es bei dieser gefällten Baumart und diesem erlegten Tier (nichts: kein Baum oder kein Tier,
+    /// dann nur Produkte ohne trees und animals)
+    bool AppliesTo(std::optional<unsigned> felledTree, std::optional<unsigned> huntedAnimal = std::nullopt) const;
     /// Die Waren des Produkts: die Medien oder die eine Ware
     std::vector<GoodType> GetWares() const { return media.empty() ? std::vector<GoodType>{ware} : media; }
 };
@@ -219,6 +241,19 @@ struct Products
     std::vector<KnowledgeType> productChoiceTypes;
 };
 
+/// Zucht (capture): Das Gebäude arbeitet erst, wenn es `count` Zuchttiere hat. Sie liegen in einem eigenen Eingang
+/// (InputSlot::breeding) und bleiben dort. Er bestellt die Ware, sonst fängt der Züchter Wildtiere im Umkreis
+struct Capture
+{
+    /// Tierarten, die er fängt (Nummern in Content::GetAnimalKinds)
+    std::vector<unsigned> animals;
+    /// Ware, die ein Zuchttier ist
+    GoodType ware = GoodType::Nothing;
+    unsigned count = 2;
+    /// Umkreis in Knoten
+    unsigned radius = 0;
+};
+
 /// Arbeitsweise aus Lua: Sammler (collect), Plantage (plant), Mine (mine) oder Werkstatt (Arbeiter im Gebäude, alle
 /// drei leer). Gilt für jede Werkstatt aus rttr:AddWorkshop und für ein eingebautes Gebäude, dem rttr:SetBuilding eine
 /// andere Arbeitsweise als im Original gibt (Content::GetLuaWork). Der Arbeiter ist dann einer der Arbeiter der
@@ -239,6 +274,8 @@ struct LuaWork
     std::vector<ResourceType> mineResources;
     /// Sammler: Gäste (Indizes der Kartenobjekte), deren Wirte er nicht nimmt (collect = { spare = ... })
     std::vector<unsigned> spare;
+    /// Zucht: braucht zuerst Zuchttiere (capture = { ... }). Nur, wenn der Arbeiter im Gebäude arbeitet
+    std::optional<Capture> capture;
 
     bool IsCollector() const { return !collectObjects.empty(); }
     bool IsPlanter() const { return !plantObjects.empty(); }
@@ -404,6 +441,12 @@ public:
     std::optional<unsigned> FindTreeSpecies(const std::string& identifier) const;
     /// Baumart, die der Förster aus dem Setzling pflanzt
     std::optional<unsigned> GetTreeOfSapling(GoodType sapling) const;
+    /// Alle Tierarten: die 8 eingebauten, dann die aus rttr:AddAnimal
+    const std::vector<AnimalKind>& GetAnimalKinds() const { return animals_; }
+    /// Tierart mit der Nummer oder nullptr
+    const AnimalKind* GetAnimalKind(unsigned idx) const { return idx < animals_.size() ? &animals_[idx] : nullptr; }
+    /// Nummern der Tierarten mit dem Bezeichner (Rabbit: beide Hasen). Leer: unbekannt
+    std::vector<unsigned> FindAnimalKinds(const std::string& identifier) const;
     /// Der Holzfäller fällt Bäume dieser Art
     bool IsFellable(unsigned species) const { return species < trees_.size() && trees_[species].fellable; }
     /// Ores in the mountains, in order of definition (ResourceType::Custom0 + index)
@@ -561,11 +604,22 @@ private:
     BuildingCosts resolveCost(const std::vector<CostDesc>& desc, const std::string& context) const;
     /// Gruppen aus Lua (recipes): legt die Produkte in result und die Eingänge aller Gruppen in inputs an. Gruppen mit
     /// denselben Waren teilen sich einen Eingang; überschneiden sich die Waren nur zum Teil, gehört eine Ware der
-    /// ersten Gruppe, die sie nennt. singleRecipe: Sammler und Plantagen (genau eine Gruppe). fellsTrees: Holzfäller
-    /// in der Arbeitsweise des Originals (tree ist erlaubt)
+    /// ersten Gruppe, die sie nennt. singleRecipe: Sammler und Plantagen (genau eine Gruppe). prey: was der Arbeiter
+    /// in der Arbeitsweise des Originals erlegt (Holzfäller: tree ist erlaubt, Jäger: animal)
+    enum class Prey
+    {
+        None,
+        Trees,
+        Animals
+    };
     void resolveRecipes(Products& result, std::vector<InputSlot>& inputs, const std::vector<RecipeDesc>& recipes,
-                        unsigned defaultStorage, const std::string& outputChoice, bool singleRecipe, bool fellsTrees,
+                        unsigned defaultStorage, const std::string& outputChoice, bool singleRecipe, Prey prey,
                         const WorldDescription& desc, const std::string& context) const;
+    /// Nummern der Tierarten einer Liste von Bezeichnern. Unbekannte sind ein Fehler
+    std::vector<unsigned> resolveAnimals(const std::vector<std::string>& names, const std::string& context) const;
+    /// Zucht aus Lua (capture): trägt sie ein und legt den Eingang für die Zuchttiere an
+    void applyCapture(LuaWork& work, BldWorkDescription& workDesc, std::size_t numRecipes, const CaptureDesc& desc,
+                      const std::string& context) const;
     /// Eingänge aus Lua (inputs): je Eintrag ein Platz für alle Waren der Tag-Abfrage. defaultStorage: Plätze eines
     /// Eingangs ohne eigenes storage
     std::vector<InputSlot> resolveInputs(const std::vector<InputDesc>& inputs, unsigned defaultStorage,
@@ -586,10 +640,12 @@ private:
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
     void initBuiltinBuildings();
-    /// Die 9 eingebauten Baumarten wie im Original
+    /// Die 9 eingebauten Baumarten und die 8 eingebauten Tierarten wie im Original
     void initBuiltinTrees();
     /// Baumarten aus rttr:SetTree und rttr:AddTree
     void applyTrees(const WorldDescription& desc);
+    /// Tierarten aus rttr:AddAnimal
+    void applyAnimals(const WorldDescription& desc);
     /// Genau eine Ware für wood oder sapling einer Baumart (leere Abfrage: Nothing)
     GoodType resolveTreeWare(const TagQuery& query, const std::string& context) const;
     /// Values of rttr:SetBuilding (and the original radius of collectors and plantations in the civilization mode)
@@ -598,6 +654,7 @@ private:
     std::vector<CustomWare> wares_;
     std::vector<CustomMapObject> mapObjects_;
     std::vector<TreeSpecies> trees_;
+    std::vector<AnimalKind> animals_;
     std::vector<CustomOre> ores_;
     std::vector<CustomBuilding> buildings_;
     std::vector<CustomWorker> workers_;

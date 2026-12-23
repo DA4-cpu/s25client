@@ -121,7 +121,7 @@ void nofBuildingWorker::ProducedWare()
             StartRecipe(*products, *recipe);
         else if(!recipe)
             ChooseRecipe(*products, false);
-        carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree());
+        carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree(), GetHuntedAnimal());
         if(isChosenOutside)
             workplace->SetChosenRecipe(recipe);
         ware = std::nullopt;
@@ -185,7 +185,11 @@ void nofBuildingWorker::Walked()
         {
             // Hab ich noch ne Ware in der Hand?
 
-            if(ware)
+            if(ware && LeaveWareInBuilding())
+            {
+                ware = std::nullopt;
+                TryToWork();
+            } else if(ware)
             {
                 // dann war draußen kein Platz --> ist jetzt evtl Platz?
                 state = State::WaitForWareSpace;
@@ -512,7 +516,8 @@ void nofBuildingWorker::StartRecipe(const civ::Products& products, const unsigne
     workplace->SetChosenProduct(std::nullopt);
     for(const civ::RecipeProduct& product : products.recipes[recipe].products)
     {
-        if(!civ::isProductUnlocked(world->GetPlayer(player), product.technology) || !product.AppliesTo(GetFelledTree()))
+        if(!civ::isProductUnlocked(world->GetPlayer(player), product.technology)
+           || !product.AppliesTo(GetFelledTree(), GetHuntedAnimal()))
             continue;
         GoodType made = product.ware;
         // Holzfäller: Das Hauptprodukt ist das Holz der gefällten Art. Eine Bestellung von OakLog erfüllt eine Eiche
@@ -530,7 +535,8 @@ void nofBuildingWorker::StartRecipe(const civ::Products& products, const unsigne
         // Bestellungen: so viele, wie der Schritt davon macht. Eine Ware, die nur zurückkommt (der WoodenBucket des
         // Wassers), erfüllt keine Bestellung
         if(!civ::getBuildingProducts(*world, workplace->GetBuildingType()).IsReturned(recipe, made))
-            civ::processOrders(*world, player, made, workplace->GetNumMadeInStep(recipe, product, made));
+            civ::processOrders(*world, player, made,
+                               workplace->GetNumMadeInStep(recipe, product, made, GetHuntedAnimal()));
     }
 }
 

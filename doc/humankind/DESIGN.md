@@ -94,6 +94,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Wissenspunktefaktor je Gebäude** (T6, F-52, Nutzer: „Am besten sollte man irgendwo angeben können wie hoch der Wissenspunktefaktor in welchem Gebäude ist“): `mediaFactor` an Lagern, Bibliotheken und einzelnen Medien. Ein Medium geht in den Gebäudetyp mit dem höchsten Faktor. Das Knotenschnurbündel (Quipu) liegt nur in Lagern und zählt dort voll. |
 | 2026-12-23 | **Wissensmedien haben einen Wert** (F-156, F-157, Nutzer: „Ja“): In der Gesamtverteilung sind sie so knapp wie die Wissenspunkte, die der laufenden Forschung fehlen. Die KI rechnet bei der Wahl eines Gebäudes die Punkte seiner Medien der nächsten 30 Minuten mit. |
 | 2026-12-23 | **Bessere Werkzeuge ersetzen schlechtere** (F-158, Nutzer: „Ja“): Ein Werkzeug ist Überschuss, wenn von allen mindestens gleich guten derselben Art zusammen genug da sind. Vorher entstanden bis zu 16 Stück je Material. |
+| 2026-12-23 | **Pflanzen und Tiere der Zonen** (Nutzer: „Füge die neuen Pflanzen und Tiere aus den letzten Chats im Code hinzu“): 20 Feldpflanzen, 27 Baumarten, 47 Tierarten, eigene Waldpakete und Tierpakete je Zone. Regeln des Nutzers: Eine Art steht nur in Zonen, in denen sie oder ihre wilde Stammform schon vor 12 000 Jahren lebte; Zonen dürfen Lücken haben; ausgestorbene Tiere sind erlaubt. Abschnitt „Pflanzen und Tiere der Zonen“. |
+| 2026-12-23 | **Zuchten fangen ihre ersten Tiere** (Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen, um sie dann züchten zu können“): `capture` an PigFarm, CowFarm, SheepFarm und den neuen Höfen. Abschnitt „Pflanzen und Tiere der Zonen“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -913,9 +915,8 @@ Böden je Landschaft (6 Bit); „world“ hat jetzt 62.
 
 ### Grenzen
 
-- Neue Pflanzen und Tiere (Mahagoni, Schimpanse …) brauchen erst eigene Kartenobjekte und ein Speicherformat
-  (das S2-Format kennt nur 9 Baumarten und 6 Tierarten). Bis dahin stehen vorhandene Arten in den Paketen. Lehm und
-  Papyrus nutzen schon die Kartenobjekte des Zivilisationsmodus, Kupfer die Erze (siehe oben).
+- Ohne den Zivilisationsmodus kennt das Spiel nur 9 Baumarten und 6 Tierarten. Lädt man dort eine erzeugte Karte, steht an der
+  Stelle einer neuen Baumart oder Tierart eine eingebaute (`MapLoader`).
 - Temperatur, Feuchtigkeit, Süßwasser/Flüsse und seit 11.12. auch die Zonen werden in der Karte gespeichert (siehe
   „Klima im Spiel“ und „Faktoren multiplizieren und Tooltip am Mauszeiger“). Plantagen ignorieren die Zonen.
 - Eisbären lassen sich im Kartenformat nicht speichern.
@@ -4076,3 +4077,110 @@ Sichtweiten) als auch mit den alten Werten (HQ 9, Militär 8–11). Ohne Soundka
 - Erledigt: `Test_UI/IwMapGenerator` kompilierte nach dem Entfernen der Landschaftsauswahl nicht mehr,
   `GamePlayer::IsBuildingEnabled` stürzte ohne GameInterface ab, `ResearchSuite/DefaultTechTreeIsValid` prüft nur die
   Struktur, keine Balancing-Werte.
+
+## Pflanzen und Tiere der Zonen (Stand 2026-12-23)
+
+Umsetzung des Konzepts `claude/konzept-2026-12-23-pflanzen-tiere.md` im Projekt (dort stehen die Quellen).
+
+### Regeln des Nutzers
+
+1. Eine Art kommt nur in eine Zone, in der sie oder ihre wilde Stammform schon vor 12 000 Jahren lebte. Was Menschen später dorthin
+   gebracht haben, zählt nicht. Ausgestorbene Tiere sind ohne Grenze erlaubt.
+2. Eine Zone muss nicht alles haben. Europa und Ozeanien haben kein Getreide, Ozeanien und Australia kein Zuchttier.
+3. Neuguinea gehört zu Ozeanien, Mittelamerika zu Northamerica.
+4. Beer bleibt Pflicht für Soldaten, bis das Militär umgebaut wird. Eigene Getränke je Zone (KavaRoot, CiderSap, Saft der Agave) gibt
+   es deshalb noch nicht.
+5. Gleichartige Gebäude werden zusammengelegt: ein FruitPicker für alle Früchte, ein ResinTapper für alle Säfte und Harze.
+
+Die Zone gilt nur für die erste Verteilung. Sobald ein Spieler Saatgut hat, wächst die Pflanze überall, wo das Klima passt.
+
+### Pflanzen
+
+| Bauweise | Beispiel | So kommt man an die Ware |
+|---|---|---|
+| Feldpflanze | RyeDeposit → Rye, RyeSeed | GrainFarm, VegetableFarm oder FiberFarm erntet die wilde Pflanze und bekommt dabei Saatgut. Danach pflanzt sie selbst. |
+| Baum mit Frucht | PeachTree trägt PeachCrop → Peach | FruitPicker. Der Baum bleibt stehen, die Frucht wächst in 10 Minuten nach. Bei jedem 8. Arbeitsschritt kommt ein Setzling mit. |
+| Baum mit Saft oder Harz | RubberTree trägt LatexDeposit → Latex | ResinTapper |
+| Nutzholz | MahoganyTree → MahoganyLog | Woodcutter, dazu der Setzling für den Forester. Die SagoPalm bringt beim Fällen auch Sago. |
+
+- **`fellable = false`** (`rttr:AddTree`): Diese Bäume fällt niemand (16 Bäume mit Frucht, RubberTree, GrassTree). Der Woodcutter und die KI
+  zählen sie nicht als Holz.
+- **Obstwiesen-Regel** (`civ::isSaplingWantedBy`): Der Forester pflanzt solche Setzlinge nur, wenn (a) ein eigener Sammler dieser Frucht
+  höchstens so weit entfernt steht, wie er sammelt, (b) die Frucht gebraucht wird und (c) um den Forester weniger als 10
+  solcher Bäume stehen (`MAX_ORCHARD_TREES`). Grund: Weil niemand sie fällt, stünde sein Wald sonst nach einigen Stunden voll davon.
+- **Eicheln:** Jede Oak trägt Acorn. Neuer Tag `Fodder` (Futter): alle Getreide und Acorn. Die PigFarm nimmt `Fodder`, so kann man in Europa
+  Schweine ohne Getreide halten.
+- **Genussmittel:** KolaNut, Cacao, TeaLeaves und CocaLeaves (Tag `Stimulant`) sind Werkzeuge zum Verbrauchen in der Mine: 10 Arbeitsschritte
+  lang 20 Prozentpunkte schneller. Ohne sie arbeitet die Mine wie vorher.
+- **Holz und Bauland überall:** In jedem Klima jeder Zone steht mindestens eine fällbare Baumart. Bäume, die niemand fällt, machen höchstens
+  etwa ein Zehntel eines Waldes aus (Test `ShippedSpeciesFitTogether`). Sie bleiben für immer stehen: Bei einem Drittel (erster
+  Entwurf) ließe sich ein Wald nie roden, um dort zu bauen.
+
+### Tiere
+
+```lua
+-- mapobjects.lua
+rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint = 0x909090, yield = 4 }
+-- workshops.lua, Hunter
+{ "Ivory", amount = 2, animal = { "Elephant", "Mammoth", "Mastodon" } }
+```
+- **Nummern:** 0 bis 7 sind die eingebauten Arten (`Species`), ab 8 kommen die aus `rttr:AddAnimal` (`civ::AnimalKind`, `noAnimal::GetKind`). In
+  der Karte stehen sie als 0x20 + Nummer (`civ/MapCodes.h`), höchstens 200.
+- **`yield`:** So oft bringt ein Tier die Produkte des Jägers (Elephant: 4 Meat, 4 Bones). Produkte mit `amount` bleiben gleich (2 Ivory).
+- **`animal`** an einem Produkt des Hunter: nur bei diesen Arten (12 Häute mit Tag `Skins`, Feathers, Ivory).
+- **Jagd nach Bedarf** (`civ::isAnimalWanted`): Der Hunter erlegt nur Tiere, von deren Produkten gerade eins gebraucht oder bestellt ist.
+- **Tiere bleiben in ihrer Zone** (`noTree::ProduceAnimal`): Bäume erzeugen auf erzeugten Karten nur Arten aus dem Paket der Zone, in der sie
+  stehen, und dort auch Palmen (im Original nie). Sonst kämen in den heißen Zonen keine Tiere nach.
+- Kein Tier greift jemanden an. Chimpanzee ist nicht jagdbar. Das Nashorn bringt kein Ivory.
+- Meeresschildkröten sind ein Vorkommen an warmen Küsten (SeaTurtleColony), der SealHunter jagt sie.
+- **Ivory** und Bones haben den Tag `CarvingMaterial`. Der BoneCarver braucht je Stück 1 Bones oder 0,33 Ivory.
+- **Feathers** und Holz ergeben im WoodWorkshop 4 WoodenArrow für den Hunter.
+
+### Zucht (`capture`)
+
+`capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" }` an einer Werkstatt oder einem eingebauten Gebäude:
+
+1. Das Gebäude bekommt einen eigenen Platz für `count` Zuchttiere (`InputSlot::breeding`). Ohne sie arbeitet es nicht.
+2. Liegen Tiere (Ware `ware`) in einem Lager, bestellt es sie sofort (`nobUsual::OrderBreeders`).
+3. Für jedes fehlende geht der Züchter (`nofBreeder`) wie ein Jäger hinaus, wartet, bis das Wildtier stillhält, und bringt es lebend mit.
+4. Danach arbeitet er im Gebäude. Kein Arbeitsschritt verbraucht die Zuchttiere.
+5. Findet er 20-mal hintereinander kein Tier (15 Minuten), kommt die Meldung „No Wild Boar in range“.
+
+| Hof | fängt | bringt |
+|---|---|---|
+| PigFarm | WildBoar (Europa) | Pig |
+| CowFarm | Aurochs (Europa), WaterBuffalo (Asia) | Cow, CowMilk |
+| SheepFarm | Sheep (Orient) | Sheep, SheepWool |
+| GoatFarm | WildGoat (Orient) | Goat, GoatMilk |
+| PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
+| LlamaFarm | Guanaco (Southamerica) | Llama, LlamaWool |
+| GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
+
+### KI
+
+- **Produkte einzelner Tierarten** (`Recipe::byproductShares`): Häute, Feathers und Ivory zählt sie nur zu dem Anteil, den die Art an allen
+  jagdbaren Arten hat; steht ein Hunter schon, zählt, was er wirklich bringt (`DependsOnTheTree`).
+- **Zuchten** (`NeedsBreedersToStart`): Liegen nicht genug Zuchttiere im Lager, plant sie den Hof nur, wenn genug passende Wildtiere im
+  Gebiet leben, und nur an einem Platz, der sie erreicht.
+- Anbaubare Pflanzen: bis zu 63 statt 31 (`MapProfile::MAX_PLANTABLE`).
+
+### Fenster und Tooltip
+
+- Das Gebäudefenster einer Plantage zeigt nur die Eingänge der Pflanzen, die an ihrem Platz wachsen können.
+- Der Platz der Zuchttiere trägt den Zusatz „breeding animals“. Der Tooltip am Mauszeiger nennt die Tierart.
+
+### Tests
+
+`testCivAnimals.cpp` (Tierarten, Jagd, Fangen mit Speichern und Laden, Obstwiese, erzeugte Karte, Prüfung aller Spieldaten),
+`testEconomyPlanner.cpp` (`NoBreedingWithoutAnimals`, `BreedingNearWildAnimals`, `BreedingWithAnimalsFromTheStock`).
+
+Testpartien (512 × 512, 4 KI, 3 Spielstunden, je 4 Spieler): 5 mit dem neuen Stand (Startzahlen 1, 2, 3, 2, 4; die letzten beiden mit dem
+kleineren Anteil an Obstbäumen), 2 mit dem alten (1, 2), alle ohne Absturz. Endstände:
+
+| Stand | Partien | Land je Spieler | Gebäude je Spieler | Technologien je Spieler |
+|---|---|---|---|---|
+| alt | 2 | 10049 | 164 | 34.4 |
+| neu | 5 | 10417 | 186 | 34.2 |
+
+Die KI baut FruitPicker, jagt nach Häuten und Federn und macht WoodenArrow. Zuchten baut sie selten (3 in 5 Partien), weil Früchte, Fisch
+und Jagd billiger sind. Eine Partie rechnet etwa 40 % länger als vorher (7 statt 5 Minuten), weil die KI mehr Waren und Rezepte vergleicht.

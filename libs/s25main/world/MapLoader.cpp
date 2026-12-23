@@ -41,6 +41,7 @@
 #include "s25util/Log.h"
 #include <boost/filesystem/operations.hpp>
 #include <algorithm>
+#include <array>
 #include <map>
 #include <queue>
 
@@ -391,8 +392,13 @@ void MapLoader::PlaceObjects(const libsiedler2::ArchivItem_Map& map)
             // Bäume der Arten aus rttr:AddTree (Zivilisationsmodus), siehe civ/MapCodes.h
             case civ::CUSTOM_TREE_MAP_TYPE:
             {
-                // Ohne den Zivilisationsmodus gibt es sie nicht
-                if(civ::isEnabled(world_))
+                // Ohne den Zivilisationsmodus gibt es sie nicht. Dann steht dort ein Baum des Originals, sonst wären
+                // ganze Zonen erzeugter Karten kahl (z. B. Australia: nur eigene Arten)
+                if(!civ::isEnabled(world_))
+                {
+                    constexpr std::array<unsigned char, 6> builtinTrees = {0, 1, 2, 6, 7, 8}; // ohne Palmen und Ananas
+                    obj = new noTree(pt, builtinTrees[lc % builtinTrees.size()], 3);
+                } else
                 {
                     const unsigned species = civ::NUM_BUILTIN_TREE_SPECIES + lc;
                     if(world_.GetTechTree().GetContent().GetTreeSpecies(species))
@@ -525,8 +531,24 @@ void MapLoader::PlaceAnimals(const libsiedler2::ArchivItem_Map& map)
     // Tiere auslesen
     RTTR_FOREACH_PT(MapPoint, world_.GetSize())
     {
-        Species species;
         using libsiedler2::MapLayer;
+        // Tierarten aus rttr:AddAnimal (civ/MapCodes.h). Ohne den Zivilisationsmodus gibt es sie nicht. Dann lebt dort
+        // eine Art des Originals
+        if(const auto customIdx = civ::decodeAnimal(map.getMapDataAt(MapLayer::Animals, pt.x, pt.y)))
+        {
+            const unsigned kind = civ::NUM_BUILTIN_ANIMAL_KINDS + *customIdx;
+            if(!civ::isEnabled(world_))
+            {
+                constexpr std::array<Species, 6> builtinSpecies = {{Species::RabbitWhite, Species::RabbitGrey,
+                                                                    Species::Fox, Species::Stag, Species::Deer,
+                                                                    Species::Sheep}};
+                world_.AddFigure(pt, std::make_unique<noAnimal>(builtinSpecies[*customIdx % builtinSpecies.size()], pt))
+                  .StartLiving();
+            } else if(world_.GetTechTree().GetContent().GetAnimalKind(kind))
+                world_.AddFigure(pt, std::make_unique<noAnimal>(static_cast<uint8_t>(kind), pt)).StartLiving();
+            continue;
+        }
+        Species species;
         switch(map.getMapDataAt(MapLayer::Animals, pt.x, pt.y))
         {
             // TODO: Which id is the polar bear?

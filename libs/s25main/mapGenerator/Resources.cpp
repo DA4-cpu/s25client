@@ -227,7 +227,7 @@ public:
 
         // Baumarten der Pakete, die der Generator nicht kennt (z.B. eine Art aus rttr:AddTree, wenn die Daten des
         // Zivilisationsmodus fehlen, oder ein Tippfehler): Sie wachsen nicht, die anderen Arten des Pakets schon
-        std::vector<std::string> unknownTrees;
+        std::vector<std::string> unknownTrees, unknownAnimals;
         for(const MapZoneDesc& zone : desc.zones)
         {
             for(const MapZonePackageDesc& package : zone.packages)
@@ -239,6 +239,16 @@ public:
                         unknownTrees.push_back(tree.first);
                         LOG.write("Map generator: Map zone '%1%': unknown tree species '%2%' (skipped)\n") % zone.name
                           % tree.first;
+                    }
+                }
+                // Dasselbe für die Tierarten (rttr:AddAnimal)
+                for(const auto& animal : package.animals)
+                {
+                    if(!FindAnimalCode(animal.first) && !helpers::contains(unknownAnimals, animal.first))
+                    {
+                        unknownAnimals.push_back(animal.first);
+                        LOG.write("Map generator: Map zone '%1%': unknown animal species '%2%' (skipped)\n") % zone.name
+                          % animal.first;
                     }
                 }
             }
@@ -307,7 +317,7 @@ private:
         unsigned objIdx = 0, oreIdx = 0;
         for(const CustomMapObjectInfo& info : customObjects_)
         {
-            if(info.isTree)
+            if(info.isTree || info.isAnimal)
                 continue;
             if(info.name == rule.object)
                 return info.isOre ? oreIdx : objIdx;
@@ -340,6 +350,31 @@ private:
             ++treeIdx;
         }
         return std::nullopt;
+    }
+
+    /// Wert der Tier-Ebene: die eingebauten Arten wie im Original, die aus rttr:AddAnimal nach civ/MapCodes.h. Nichts:
+    /// unbekannt
+    std::optional<libsiedler2::Animal> FindAnimalCode(const std::string& species) const
+    {
+        if(helpers::contains(getMapGenAnimalNames(), species))
+            return GetAnimalCode(species);
+        unsigned animalIdx = 0;
+        for(const CustomMapObjectInfo& info : customObjects_)
+        {
+            if(!info.isAnimal)
+                continue;
+            if(info.name == species)
+                return static_cast<libsiedler2::Animal>(civ::encodeAnimal(animalIdx));
+            ++animalIdx;
+        }
+        return std::nullopt;
+    }
+
+    bool LivesOnWater(const std::string& species) const
+    {
+        return IsWaterAnimal(species) || helpers::contains_if(customObjects_, [&](const CustomMapObjectInfo& info) {
+                   return info.isWaterAnimal && info.name == species;
+               });
     }
 
     const CustomMapObjectInfo* FindCustomInfo(const MapResourceDesc& rule) const
@@ -448,11 +483,13 @@ private:
                 const bool onWater = allWater_[pt] != 0;
                 if(!onWater && !objectFree_[pt])
                     return false;
-                const std::string* species = PickWeighted(
-                  rnd_, packages_[pt]->animals, [onWater](const auto& name) { return IsWaterAnimal(name) == onWater; });
+                const std::string* species =
+                  PickWeighted(rnd_, packages_[pt]->animals, [this, onWater](const std::string& name) {
+                      return LivesOnWater(name) == onWater && FindAnimalCode(name).has_value();
+                  });
                 if(!species)
                     return false;
-                map_.animals[pt] = GetAnimalCode(*species);
+                map_.animals[pt] = *FindAnimalCode(*species);
                 return true;
             }
             case ObjectKind::Fish:
@@ -473,7 +510,7 @@ private:
                 unsigned objIdx = 0;
                 for(const CustomMapObjectInfo& curInfo : customObjects_)
                 {
-                    if(curInfo.isOre || curInfo.isTree)
+                    if(curInfo.isOre || curInfo.isTree || curInfo.isAnimal)
                         continue;
                     if(objIdx++ == customIdx_)
                     {

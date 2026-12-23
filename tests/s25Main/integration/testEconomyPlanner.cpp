@@ -433,6 +433,71 @@ BOOST_FIXTURE_TEST_CASE(NoWayMeansNoOrder, PlannerFixture)
     BOOST_TEST(!findSite(PIT).isValid());
 }
 
+namespace {
+/// Den Lehm macht statt der Grube eine Zucht: Sie fängt erst 2 Hirsche oder bekommt 2 Ham aus dem Lager
+struct BreedingPlannerFixture : public PlannerFixture
+{
+    WorldDescription desc = makeDesc();
+    BuildingType hut;
+    BreedingPlannerFixture()
+    {
+        WorkshopDesc& farm = desc.workshops[0];
+        farm.collectObject.clear();
+        farm.collectRadius = 0;
+        farm.capture = CaptureDesc{{"Stag"}, {"Ham"}, 2, 8};
+        hut = addHut(desc);
+        startGame(desc);
+    }
+    void addStags(const Position& offset, unsigned num)
+    {
+        const MapPoint pt = world.MakeMapPoint(hqPos + offset);
+        for(unsigned i = 0; i < num; ++i)
+            world.AddFigure(pt, std::make_unique<noAnimal>(Species::Stag, pt));
+    }
+    void planOneStep()
+    {
+        BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+        startAI();
+        step();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(NoBreedingWithoutAnimals, BreedingPlannerFixture)
+{
+    // Kein Hirsch im Gebiet, kein Ham im Lager: Die Zucht käme nie in Gang, die KI plant sie nicht
+    planOneStep();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planLine(PIT));
+    BOOST_TEST(findOrder(PIT) == -1);
+}
+
+BOOST_FIXTURE_TEST_CASE(BreedingNearWildAnimals, BreedingPlannerFixture)
+{
+    // 2 Hirsche im Gebiet: Die Zucht kommt in ihre Reichweite
+    addStags(Position(4, 4), 2);
+    planOneStep();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planLine(PIT));
+    for(unsigned i = 0; i < 3 && !findSite(PIT).isValid(); i++)
+        step();
+    const MapPoint pos = findSite(PIT);
+    BOOST_TEST_REQUIRE(pos.isValid());
+    BOOST_TEST(world.CalcDistance(pos, world.MakeMapPoint(hqPos + Position(4, 4))) <= 8u);
+}
+
+BOOST_FIXTURE_TEST_CASE(BreedingWithAnimalsFromTheStock, BreedingPlannerFixture)
+{
+    // 2 Ham im Lager, kein Hirsch: Die Zucht kann überall stehen
+    hq().AddToInventory(GoodCounts::make(GoodType::Ham, 2), true);
+    planOneStep();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planLine(PIT));
+    for(unsigned i = 0; i < 3 && !findSite(PIT).isValid(); i++)
+        step();
+    BOOST_TEST(findSite(PIT).isValid());
+}
+
 BOOST_FIXTURE_TEST_CASE(SoldierGoalWhenTheStockGetsLow, PlannerFixture)
 {
     // F-114 (Nutzer, 2026-12-17): Das Soldatenziel gilt nicht von Beginn an, sondern erst, wenn die Soldaten im Lager

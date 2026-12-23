@@ -111,9 +111,9 @@ namespace {
         return result;
     }
 
-    std::string getAnimalName(const Species species)
+    std::string getAnimalName(const noAnimal& animal)
     {
-        switch(species)
+        switch(static_cast<Species>(animal.GetKind()))
         {
             case Species::PolarBear: return _("Polar bear");
             case Species::RabbitWhite: return _("White rabbit");
@@ -124,7 +124,9 @@ namespace {
             case Species::Duck: return _("Duck");
             case Species::Sheep: return _("Sheep");
         }
-        return _("Animal"); // LCOV_EXCL_LINE
+        // Tierarten aus rttr:AddAnimal
+        const AnimalKind* kind = getActiveContent().GetAnimalKind(animal.GetKind());
+        return kind ? kind->title : _("Animal");
     }
 
     std::vector<std::string> describeAnimals(const GameWorldBase& world, const MapPoint pt)
@@ -133,7 +135,7 @@ namespace {
         for(const noBase& figure : world.GetFigures(pt))
         {
             if(figure.GetGOT() == GO_Type::Animal)
-                result.push_back(getAnimalName(static_cast<const noAnimal&>(figure).GetSpecies()));
+                result.push_back(getAnimalName(static_cast<const noAnimal&>(figure)));
         }
         return result;
     }

@@ -75,6 +75,60 @@ rttr:AddMapObject{ name = "Beehive", title = "Beehive", sizes = 3, look = "Grani
 rttr:AddMapObject{ name = "SealColony", title = "SealColony", sizes = 10, look = "Granite1", tint = 0x8658ad, growTime = 300, plantSize = 10 }
 
 
+-------------------------------------------------------------------------------
+-- Feldpflanzen der Zonen: Die Plantage erntet auch die wilden (workshops.lua: GrainFarm, VegetableFarm, FiberFarm).
+-- sizes = plantSize = Waren je Pflanze, growTime = Sekunden bis zur Ernte. Wo sie wachsen: world/mapgen.lua
+-------------------------------------------------------------------------------
+rttr:AddMapObject{ name = "BarleyDeposit", title = "Barley", sizes = 3, look = "Granite1", tint = 0xE0C860, growTime = 250, plantSize = 3 }
+rttr:AddMapObject{ name = "RyeDeposit", title = "Rye", sizes = 3, look = "Granite1", tint = 0xC8B070, growTime = 300, plantSize = 3 }
+rttr:AddMapObject{ name = "SorghumDeposit", title = "Sorghum", sizes = 4, look = "Granite1", tint = 0xB05030, growTime = 300, plantSize = 4 }
+rttr:AddMapObject{ name = "PearlMilletDeposit", title = "Pearl Millet", sizes = 2, look = "Granite1", tint = 0xD8C090, growTime = 200, plantSize = 2 }
+rttr:AddMapObject{ name = "RiceDeposit", title = "Rice", sizes = 4, look = "Granite1", tint = 0x90E060, growTime = 400, plantSize = 4 }
+rttr:AddMapObject{ name = "FoxtailMilletDeposit", title = "Foxtail Millet", sizes = 2, look = "Granite1", tint = 0xE8D050, growTime = 150, plantSize = 2 }
+rttr:AddMapObject{ name = "QuinoaDeposit", title = "Quinoa", sizes = 3, look = "Granite1", tint = 0xD06080, growTime = 250, plantSize = 3 }
+rttr:AddMapObject{ name = "ChickpeaDeposit", title = "Chickpea", sizes = 2, look = "Granite1", tint = 0xE0D0A0, growTime = 150, plantSize = 2 }
+rttr:AddMapObject{ name = "YamDeposit", title = "Yam", sizes = 3, look = "Granite1", tint = 0xA07040, growTime = 300, plantSize = 3 }
+rttr:AddMapObject{ name = "SoybeanDeposit", title = "Soybean", sizes = 3, look = "Granite1", tint = 0xA0C050, growTime = 200, plantSize = 3 }
+rttr:AddMapObject{ name = "SquashDeposit", title = "Squash", sizes = 3, look = "Granite1", tint = 0xF09020, growTime = 250, plantSize = 3 }
+rttr:AddMapObject{ name = "BeanDeposit", title = "Bean", sizes = 2, look = "Granite1", tint = 0x50A040, growTime = 150, plantSize = 2 }
+rttr:AddMapObject{ name = "CassavaDeposit", title = "Cassava", sizes = 3, look = "Granite1", tint = 0x907050, growTime = 300, plantSize = 3 }
+rttr:AddMapObject{ name = "TaroDeposit", title = "Taro", sizes = 3, look = "Granite1", tint = 0x60A080, growTime = 250, plantSize = 3 }
+rttr:AddMapObject{ name = "BananaDeposit", title = "Banana", sizes = 4, look = "Granite1", tint = 0xF0E030, growTime = 400, plantSize = 4 }
+rttr:AddMapObject{ name = "YamDaisyDeposit", title = "Yam Daisy", sizes = 2, look = "Granite1", tint = 0xFFE070, growTime = 200, plantSize = 2 }
+rttr:AddMapObject{ name = "AgaveDeposit", title = "Agave", sizes = 3, look = "Granite1", tint = 0x70A090, growTime = 350, plantSize = 3 }
+rttr:AddMapObject{ name = "BambooDeposit", title = "Bamboo", sizes = 4, look = "Granite1", tint = 0x80C040, growTime = 250, plantSize = 4 }
+rttr:AddMapObject{ name = "TeaDeposit", title = "Tea Shrub", sizes = 2, look = "Granite1", tint = 0x408040, growTime = 300, plantSize = 2 }
+rttr:AddMapObject{ name = "CocaDeposit", title = "Coca Shrub", sizes = 2, look = "Granite1", tint = 0x609060, growTime = 300, plantSize = 2 }
+
+-------------------------------------------------------------------------------
+-- Früchte, Säfte und Harze (Gäste): Sie sitzen auf den Bäumen, die world/mapgen.lua mit host nennt, und wachsen nach.
+-- Früchte sammelt der FruitPicker, Säfte und Harze der ResinTapper
+-------------------------------------------------------------------------------
+rttr:AddMapObject{ name = "HazelnutCrop", title = "Hazelnuts", sizes = 4, look = "Granite1", tint = 0xA06030, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "CrabAppleCrop", title = "Crab Apples", sizes = 4, look = "Granite1", tint = 0xD03030, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "DateCrop", title = "Dates", sizes = 4, look = "Granite1", tint = 0x803010, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "OliveCrop", title = "Olives", sizes = 4, look = "Granite1", tint = 0x507030, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "BaobabCrop", title = "Baobab Fruits", sizes = 4, look = "Granite1", tint = 0xC0B080, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "KolaCrop", title = "Kola Nuts", sizes = 4, look = "Granite1", tint = 0x902040, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "PeachCrop", title = "Peaches", sizes = 4, look = "Granite1", tint = 0xFFA070, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "SilkCrop", title = "Silk Cocoons", sizes = 4, look = "Granite1", tint = 0xFFFFF0, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "MapleCrop", title = "Maple Sap", sizes = 4, look = "Granite1", tint = 0xE08030, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "PecanCrop", title = "Pecans", sizes = 4, look = "Granite1", tint = 0xB07040, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "BrazilNutCrop", title = "Brazil Nuts", sizes = 4, look = "Granite1", tint = 0x704020, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "CacaoCrop", title = "Cacao Pods", sizes = 4, look = "Granite1", tint = 0xB05020, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "BreadfruitCrop", title = "Breadfruits", sizes = 4, look = "Granite1", tint = 0xA0D040, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "CoconutCrop", title = "Coconuts", sizes = 4, look = "Granite1", tint = 0x604020, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "MacadamiaCrop", title = "Macadamia Nuts", sizes = 4, look = "Granite1", tint = 0xC09060, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "WattleseedCrop", title = "Wattleseeds", sizes = 4, look = "Granite1", tint = 0xF0D020, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "AcornCrop", title = "Acorns", sizes = 4, look = "Granite1", tint = 0x906020, guest = true, refill = 600 }
+rttr:AddMapObject{ name = "GumArabicDeposit", title = "Gum Arabic", sizes = 1, look = "Granite1", tint = 0xF0B040, guest = true, refill = 180 }
+rttr:AddMapObject{ name = "LatexDeposit", title = "Latex", sizes = 1, look = "Granite1", tint = 0xF8F8F0, guest = true, refill = 180 }
+rttr:AddMapObject{ name = "KauriGumDeposit", title = "Kauri Gum", sizes = 1, look = "Granite1", tint = 0xF0A020, guest = true, refill = 180 }
+rttr:AddMapObject{ name = "GrassTreeResinDeposit", title = "Grass Tree Resin", sizes = 1, look = "Granite1", tint = 0xB02010, guest = true, refill = 180 }
+
+-- Meeresschildkröten an warmen Küsten: Der SealHunter jagt sie wie die Robben
+rttr:AddMapObject{ name = "SeaTurtleColony", title = "Sea Turtles", sizes = 8, look = "Granite1", tint = 0x308070 }
+
 --[[
 Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),
 Palm1 (Palme 1), Palm2 (Palme 2), Pineapple (Ananas), Cypress (Zypresse), Cherry (Kirschbaum), Fir (Tanne).
@@ -98,15 +152,24 @@ rttr:AddTree{...} definiert eine neue Baumart:
            world/mapgen.lua (trees der Zonenpakete) und in Karten verwendet. Darf nicht der Name eines Kartenobjekts
            sein.
   title    optional: Anzeigename (Standard: name)
-  look     eingebaute Baumart, deren Bilder die neue Art nutzt (z.B. "Oak"), bis es eigene Bilder gibt. Auch die Tiere im
-           Wald richten sich danach (keine bei Palmen und Ananas).
+  look     eingebaute Baumart, deren Bilder die neue Art nutzt (z.B. "Oak"), bis es eigene Bilder gibt. Auf Karten ohne
+           Zonen (nicht erzeugt) richtet sich auch danach, ob bei ihr Tiere entstehen (nicht bei Palmen und Ananas).
   tint     optional: Die Bilder werden mit dieser Farbe eingefärbt, z.B. 0xC0E0A0. Standard: unverändert
   wood     optional: wie bei rttr:SetTree. Ohne wood bringt der Holzfäller das Produkt aus workshops.lua.
   sapling  optional: wie bei rttr:SetTree. Ohne sapling pflanzt der Förster die Art nie.
+  fellable optional (Standard true): false = Der Holzfäller fällt die Art nie, sie bringt also kein Holz (dann ohne wood).
+           Für Bäume, von denen man etwas sammelt und die dafür stehen bleiben sollen: Obstbäume, RubberTree, GrassTree.
+           Ihre Früchte sind Gäste (guest = true oben, host in world/mapgen.lua), ihre Setzlinge bringt der Sammler.
+           Der Förster pflanzt solche Bäume nur, wenn ein eigener Sammler ihrer Früchte in der Nähe steht (höchstens so weit
+           weg, wie er sammelt) und die Frucht gebraucht wird, und höchstens 10 davon um sich herum. Sonst stünde sein
+           Wald nach einigen Stunden voller Bäume, die niemand fällt, und es käme kein Holz mehr.
+           Beispiel: rttr:AddTree{ name = "PeachTree", title = "Peach Tree", look = "Cherry", tint = 0xFFC8C0,
+                                   sapling = "PeachSapling", fellable = false }
 
 WICHTIG für Karten: Neue Baumarten immer hinten anfügen, bestehende nicht löschen, umbenennen oder umsortieren (Karten
 speichern die Nummer der Art). Es sind höchstens 246 neue Baumarten möglich.
-Ohne Zivilisationsmodus gibt es die neuen Baumarten im Spiel nicht (sie werden beim Laden der Karte weggelassen).
+Ohne Zivilisationsmodus gibt es die neuen Baumarten im Spiel nicht: Beim Laden der Karte steht an ihrer Stelle eine der
+eingebauten.
 ]]
 
 rttr:SetTree{
@@ -122,6 +185,118 @@ rttr:SetTree{
 }
 
 rttr:AddTree{ name = "Linden", title = "Linden", look = "Oak", tint = 0xC8F0A0, wood = "LindenLog", sapling = "LindenSapling" }
+
+-- Nutzholz der Zonen: Der Holzfäller fällt sie und bringt den Setzling mit (workshops.lua, Woodcutter)
+rttr:AddTree{ name = "MahoganyTree", title = "Mahogany", look = "Oak", tint = 0xC08070, wood = "MahoganyLog", sapling = "MahoganySapling" }
+rttr:AddTree{ name = "AcaciaTree", title = "Acacia", look = "Oak", tint = 0xD8D070, wood = "AcaciaLog", sapling = "AcaciaSapling" }
+rttr:AddTree{ name = "AraucariaTree", title = "Araucaria", look = "Pine", tint = 0x70A070, wood = "AraucariaLog", sapling = "AraucariaSapling" }
+rttr:AddTree{ name = "SouthernBeech", title = "Southern Beech", look = "Birch", tint = 0xC0D090, wood = "SouthernBeechLog", sapling = "SouthernBeechSapling" }
+rttr:AddTree{ name = "SagoPalm", title = "Sago Palm", look = "Palm1", tint = 0xC0F080, wood = "PalmLog", sapling = "SagoPalmSapling" }
+rttr:AddTree{ name = "KauriTree", title = "Kauri", look = "Fir", tint = 0xB0C080, wood = "KauriLog", sapling = "KauriSapling" }
+rttr:AddTree{ name = "EucalyptusTree", title = "Eucalyptus", look = "Birch", tint = 0xA0D0C0, wood = "EucalyptusLog", sapling = "EucalyptusSapling" }
+rttr:AddTree{ name = "CiderGum", title = "Cider Gum", look = "Birch", tint = 0xD0C0A0, wood = "EucalyptusLog", sapling = "CiderGumSapling" }
+rttr:AddTree{ name = "CypressPine", title = "Cypress Pine", look = "Cypress", tint = 0xC0E0A0, wood = "CypressLog", sapling = "CypressPineSapling" }
+-- Bäume mit Frucht (fellable = false): Der FruitPicker erntet sie, der Baum bleibt stehen
+rttr:AddTree{ name = "HazelTree", title = "Hazel", look = "Birch", tint = 0xD8E890, sapling = "HazelSapling", fellable = false }
+rttr:AddTree{ name = "CrabAppleTree", title = "Crab Apple Tree", look = "Cherry", tint = 0xD0FFB0, sapling = "CrabAppleSapling", fellable = false }
+rttr:AddTree{ name = "DatePalm", title = "Date Palm", look = "Palm1", tint = 0xF0D090, sapling = "DatePalmSapling", fellable = false }
+rttr:AddTree{ name = "OliveTree", title = "Olive Tree", look = "Cherry", tint = 0xB0C0A0, sapling = "OliveSapling", fellable = false }
+rttr:AddTree{ name = "BaobabTree", title = "Baobab", look = "Oak", tint = 0xE0C0A0, sapling = "BaobabSapling", fellable = false }
+rttr:AddTree{ name = "KolaTree", title = "Kola Tree", look = "Cherry", tint = 0xA0D080, sapling = "KolaSapling", fellable = false }
+rttr:AddTree{ name = "PeachTree", title = "Peach Tree", look = "Cherry", tint = 0xFFC8C0, sapling = "PeachSapling", fellable = false }
+rttr:AddTree{ name = "MulberryTree", title = "Mulberry Tree", look = "Cherry", tint = 0xC0E0C0, sapling = "MulberrySapling", fellable = false }
+rttr:AddTree{ name = "SugarMaple", title = "Sugar Maple", look = "Oak", tint = 0xFFB070, sapling = "SugarMapleSapling", fellable = false }
+rttr:AddTree{ name = "PecanTree", title = "Pecan Tree", look = "Oak", tint = 0xD0E0A0, sapling = "PecanSapling", fellable = false }
+rttr:AddTree{ name = "BrazilNutTree", title = "Brazil Nut Tree", look = "Oak", tint = 0x90C080, sapling = "BrazilNutSapling", fellable = false }
+rttr:AddTree{ name = "CacaoTree", title = "Cacao Tree", look = "Cherry", tint = 0xD0A080, sapling = "CacaoSapling", fellable = false }
+rttr:AddTree{ name = "BreadfruitTree", title = "Breadfruit Tree", look = "Oak", tint = 0xA0FF80, sapling = "BreadfruitSapling", fellable = false }
+rttr:AddTree{ name = "CoconutPalm", title = "Coconut Palm", look = "Palm2", tint = 0xE0FFC0, sapling = "CoconutPalmSapling", fellable = false }
+rttr:AddTree{ name = "MacadamiaTree", title = "Macadamia Tree", look = "Oak", tint = 0xB0D0A0, sapling = "MacadamiaSapling", fellable = false }
+rttr:AddTree{ name = "WattleTree", title = "Wattle", look = "Cypress", tint = 0xFFF080, sapling = "WattleSapling", fellable = false }
+-- Bäume mit Kautschuk und Harz (fellable = false): Der ResinTapper zapft sie an
+rttr:AddTree{ name = "RubberTree", title = "Rubber Tree", look = "Oak", tint = 0xC0FFD0, sapling = "RubberSapling", fellable = false }
+rttr:AddTree{ name = "GrassTree", title = "Grass Tree", look = "Pineapple", tint = 0xC0B080, sapling = "GrassTreeSapling", fellable = false }
+
+--[[
+Tiere. Es gibt 8 eingebaute Tierarten: PolarBear (Eisbär), RabbitWhite und RabbitGrey (Hase, in den Zonenpaketen beide
+zusammen "Rabbit"), Fox (Fuchs), Stag (Hirsch), Deer (Reh), Duck (Ente, nur auf dem Wasser), Sheep (Schaf).
+rttr:AddAnimal{...} definiert eine neue Tierart:
+  name     Bezeichner. Nur A-Z, a-z, 0-9 und _. Wird in world/mapgen.lua (animals der Zonenpakete) und in workshops.lua
+           (animal bei den Produkten des Jägers, capture der Tierzuchten) und in Karten verwendet.
+  title    optional: Anzeigename (Standard: name)
+  look     eingebaute Tierart, deren Bilder und Tempo die neue Art hat, z.B. "Stag"
+  tint     optional: Die Bilder werden mit dieser Farbe eingefärbt, z.B. 0x909090. Standard: unverändert
+  yield    optional (Standard 1, über 0 bis 8, auch Kommazahlen): So oft bringt ein erlegtes Tier die Produkte des Jägers.
+           yield = 3: 3 Meat und 3 Bones statt je 1. Produkte mit fester Menge (amount in workshops.lua, z.B. Ivory)
+           bleiben gleich.
+  huntable optional (Standard true): false = Der Jäger jagt diese Art nicht.
+  Kein Tier greift jemanden an.
+
+Wo eine Art lebt, legen die Pakete der Zonen in world/mapgen.lua fest (animals). Der Kartengenerator setzt die ersten Tiere.
+Später erzeugen die Bäume neue, und zwar aus dem Paket der Zone, in der der Baum steht. Auf Karten ohne Zonen (nicht
+erzeugt) entstehen wie im Original nur die eingebauten Arten.
+Was ein Tier außer Meat und Bones bringt, steht beim Jäger (Hunter) in workshops.lua.
+
+WICHTIG für Karten: Neue Tierarten immer hinten anfügen, bestehende nicht löschen, umbenennen oder umsortieren (Karten
+speichern die Nummer der Art). Es sind höchstens 200 neue Tierarten möglich.
+Ohne Zivilisationsmodus gibt es die neuen Tierarten im Spiel nicht: Beim Laden der Karte lebt an ihrer Stelle eine der
+eingebauten.
+]]
+-- Europa
+rttr:AddAnimal{ name = "WildBoar", title = "Wild Boar", look = "Fox", tint = 0x605040 }
+rttr:AddAnimal{ name = "Aurochs", title = "Aurochs", look = "Stag", tint = 0x705030, yield = 3 }
+rttr:AddAnimal{ name = "Wolf", title = "Wolf", look = "Fox", tint = 0xA0A0A0 }
+rttr:AddAnimal{ name = "Bear", title = "Bear", look = "PolarBear", tint = 0x805030 }
+rttr:AddAnimal{ name = "Beaver", title = "Beaver", look = "RabbitGrey", tint = 0xA07040 }
+rttr:AddAnimal{ name = "Reindeer", title = "Reindeer", look = "Deer", tint = 0xD0C8C0 }
+rttr:AddAnimal{ name = "GiantDeer", title = "Giant Deer", look = "Stag", tint = 0xC09060, yield = 2 } -- ausgestorben
+-- Orient
+rttr:AddAnimal{ name = "Gazelle", title = "Gazelle", look = "Deer", tint = 0xF0C080 }
+rttr:AddAnimal{ name = "WildGoat", title = "Wild Goat", look = "Sheep", tint = 0xB09070 }
+rttr:AddAnimal{ name = "Lion", title = "Lion", look = "Fox", tint = 0xF0D070 }
+-- Africa
+rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint = 0x909090, yield = 4 }
+rttr:AddAnimal{ name = "Rhino", title = "Rhino", look = "PolarBear", tint = 0xB0A890, yield = 3 }
+rttr:AddAnimal{ name = "Leopard", title = "Leopard", look = "Fox", tint = 0xF0C050 }
+rttr:AddAnimal{ name = "Antelope", title = "Antelope", look = "Deer", tint = 0xD09060 }
+rttr:AddAnimal{ name = "Ostrich", title = "Ostrich", look = "Deer", tint = 0x606060 }
+rttr:AddAnimal{ name = "GuineaFowl", title = "Guinea Fowl", look = "RabbitGrey", tint = 0x8090A0 }
+rttr:AddAnimal{ name = "Chimpanzee", title = "Chimpanzee", look = "RabbitGrey", tint = 0x504040, huntable = false }
+rttr:AddAnimal{ name = "GiantBuffalo", title = "Giant Buffalo", look = "Stag", tint = 0x605050, yield = 3 } -- ausgestorben
+rttr:AddAnimal{ name = "ElephantBird", title = "Elephant Bird", look = "Deer", tint = 0xA09070, yield = 2 } -- ausgestorben, Madagaskar
+rttr:AddAnimal{ name = "GiantLemur", title = "Giant Lemur", look = "RabbitGrey", tint = 0xC0B0A0 } -- ausgestorben, Madagaskar
+-- Asia
+rttr:AddAnimal{ name = "Tiger", title = "Tiger", look = "Fox", tint = 0xFFA030 }
+rttr:AddAnimal{ name = "WaterBuffalo", title = "Water Buffalo", look = "Stag", tint = 0x708090, yield = 3 }
+rttr:AddAnimal{ name = "Junglefowl", title = "Junglefowl", look = "RabbitGrey", tint = 0xE06030 }
+-- Northamerica
+rttr:AddAnimal{ name = "Bison", title = "Bison", look = "Stag", tint = 0x804020, yield = 3 }
+rttr:AddAnimal{ name = "Turkey", title = "Turkey", look = "RabbitGrey", tint = 0x806050 }
+rttr:AddAnimal{ name = "Mammoth", title = "Mammoth", look = "PolarBear", tint = 0x905030, yield = 4 } -- ausgestorben
+rttr:AddAnimal{ name = "Mastodon", title = "Mastodon", look = "PolarBear", tint = 0xA07050, yield = 4 } -- ausgestorben
+rttr:AddAnimal{ name = "GroundSloth", title = "Ground Sloth", look = "PolarBear", tint = 0xC0A070, yield = 2 } -- ausgestorben, kleine Art der Karibik
+rttr:AddAnimal{ name = "Camelops", title = "Camelops", look = "Stag", tint = 0xE0C090, yield = 3 } -- ausgestorben, amerikanisches Kamel
+rttr:AddAnimal{ name = "WildHorse", title = "Wild Horse", look = "Stag", tint = 0xD0A070 } -- in Amerika ausgestorben
+-- Southamerica
+rttr:AddAnimal{ name = "Guanaco", title = "Guanaco", look = "Sheep", tint = 0xE0A060 }
+rttr:AddAnimal{ name = "Jaguar", title = "Jaguar", look = "Fox", tint = 0xE0B030 }
+rttr:AddAnimal{ name = "Capybara", title = "Capybara", look = "RabbitGrey", tint = 0xB08050 }
+rttr:AddAnimal{ name = "GuineaPig", title = "Guinea Pig", look = "RabbitGrey", tint = 0xE0B090 }
+rttr:AddAnimal{ name = "Megatherium", title = "Megatherium", look = "PolarBear", tint = 0xB09060, yield = 4 } -- ausgestorben, Riesenfaultier
+rttr:AddAnimal{ name = "Glyptodon", title = "Glyptodon", look = "Sheep", tint = 0xA0A080, yield = 3 } -- ausgestorben, Riesengürteltier
+rttr:AddAnimal{ name = "Toxodon", title = "Toxodon", look = "PolarBear", tint = 0xA09080, yield = 3 } -- ausgestorben
+-- Ozeanien
+rttr:AddAnimal{ name = "Cassowary", title = "Cassowary", look = "Deer", tint = 0x4060A0 }
+rttr:AddAnimal{ name = "Cuscus", title = "Cuscus", look = "RabbitWhite", tint = 0xF0E0C0 }
+rttr:AddAnimal{ name = "TreeKangaroo", title = "Tree Kangaroo", look = "RabbitGrey", tint = 0xC06030 }
+rttr:AddAnimal{ name = "Moa", title = "Moa", look = "Deer", tint = 0x906040, yield = 2 } -- ausgestorben
+rttr:AddAnimal{ name = "HornedTurtle", title = "Horned Turtle", look = "Sheep", tint = 0x80A060, yield = 2 } -- ausgestorben, Landschildkröte
+-- Australia
+rttr:AddAnimal{ name = "Kangaroo", title = "Kangaroo", look = "Deer", tint = 0xE08050 }
+rttr:AddAnimal{ name = "Emu", title = "Emu", look = "Deer", tint = 0x807060 }
+rttr:AddAnimal{ name = "Possum", title = "Possum", look = "RabbitGrey", tint = 0xA09090 }
+rttr:AddAnimal{ name = "Crocodile", title = "Crocodile", look = "Fox", tint = 0x508040 }
+rttr:AddAnimal{ name = "Thylacine", title = "Thylacine", look = "Fox", tint = 0xD0B080 } -- ausgestorben, Beutelwolf
 
 --[[
 Bodenschätze (Erze) im Gebirge wie Kohle, Eisen, Gold und Granit, z.B. Kupfer.

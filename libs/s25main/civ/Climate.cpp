@@ -8,6 +8,7 @@
 #include "civ/MapCodes.h"
 #include "mapGenerator/TextureHelper.h"
 #include "mapGenerator/Zones.h"
+#include "world/GameWorldBase.h"
 #include "world/World.h"
 #include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
@@ -172,6 +173,21 @@ void ClimateMap::SetGrowthCache(const unsigned objIdx, const MapPoint pt, const 
     if(growthCache_[objIdx].GetSize() != terrain_.GetSize())
         growthCache_[objIdx].Resize(terrain_.GetSize(), 0);
     growthCache_[objIdx][pt] = grows ? 2 : 1;
+}
+
+const MapZonePackageDesc* getZonePackage(const GameWorldBase& world, const MapPoint pt)
+{
+    const ClimateMap& climate = world.GetClimate();
+    const std::vector<MapZoneDesc>& zones = world.GetDescription().mapGen.zones;
+    const int zone = climate.HasClimate() ? climate.GetZone(pt) : -1;
+    if(zone < 0 || static_cast<unsigned>(zone) >= zones.size())
+        return nullptr;
+    for(const MapZonePackageDesc& package : zones[zone].packages)
+    {
+        if(package.climate.matches(climate.GetTemperature(pt), climate.GetHumidity(pt), climate.GetHeight(pt)))
+            return &package;
+    }
+    return nullptr;
 }
 
 void ClimateMap::Serialize(SerializedGameData& sgd) const

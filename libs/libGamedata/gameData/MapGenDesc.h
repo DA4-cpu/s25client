@@ -95,7 +95,7 @@ const std::vector<std::string>& getMapGenObjectNames();
 const std::vector<std::string>& getMapGenSliderNames();
 /// Names of the tree species usable in zone packages
 const std::vector<std::string>& getMapGenTreeNames();
-/// Names of the animal species usable in zone packages
+/// Names of the built-in animal species usable in zone packages (dazu die Arten aus rttr:AddAnimal)
 const std::vector<std::string>& getMapGenAnimalNames();
 
 /// Klimawerte, die ein Eintrag von weights nennt (Bits für MapResourceWeight::values)

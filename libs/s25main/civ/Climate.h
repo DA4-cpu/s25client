@@ -12,6 +12,8 @@
 class World;
 class SerializedGameData;
 struct MapResourceDesc;
+struct MapZonePackageDesc;
+class GameWorldBase;
 namespace libsiedler2 {
 class ArchivItem_Map;
 }
@@ -71,5 +73,10 @@ private:
     NodeMapBase<uint16_t> terrain_;
     mutable std::vector<NodeMapBase<uint8_t>> growthCache_;
 };
+
+/// Pflanzen und Tiere, die der Kartengenerator an diesem Knoten verteilt hat: das erste Paket der Zone, dessen Klima
+/// passt (rttr:AddMapZone in world/mapgen.lua). nullptr: Die Karte hat keine Zonen (keine erzeugte Karte) oder kein
+/// Paket passt
+const MapZonePackageDesc* getZonePackage(const GameWorldBase& world, MapPoint pt);
 
 } // namespace civ

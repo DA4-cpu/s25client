@@ -4,6 +4,7 @@
 
 #include "nofHunter.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 
 #include "EventManager.h"
 #include "GamePlayer.h"
@@ -139,6 +140,8 @@ void nofHunter::TryStartHunting()
 
     // Liste mit den gefundenen Tieren
     std::vector<noAnimal*> available_animals;
+    // Zivilisationsmodus: Es gibt Tiere, aber keins, von dem gerade etwas gebraucht wird
+    bool hasUnwantedAnimals = false;
 
     // Durchgehen und nach Tieren suchen
     Position curPos;
@@ -157,6 +160,12 @@ void nofHunter::TryStartHunting()
                 auto& animal = static_cast<noAnimal&>(figure);
                 if(!animal.CanHunted())
                     continue;
+                // Zivilisationsmodus: nur Tiere, von denen die Gesamtverteilung etwas will (wie der Holzfäller)
+                if(!civ::isAnimalWanted(*world, player, animal.GetKind()))
+                {
+                    hasUnwantedAnimals = true;
+                    continue;
+                }
 
                 // Und komme ich hin?
                 if(pos == animal.GetPos() || world->FindHumanPath(pos, animal.GetPos(), MAX_HUNTING_DISTANCE))
@@ -192,8 +201,12 @@ void nofHunter::TryStartHunting()
         // Weiter warten, vielleicht gibts ja später wieder mal was
         current_ev =
           GetEvMgr().AddEvent(this, civ::getActiveContent().GetWorkTimes(workplace->GetBuildingType()).wait, 1);
-        world->GetNotifications().publish(
-          BuildingNote(BuildingNote::NoRessources, player, workplace->GetPos(), workplace->GetBuildingType()));
+        // Tiere, deren Produkte gerade Überschuss sind: Er wartet, es fehlt ihm nichts
+        if(!hasUnwantedAnimals)
+        {
+            world->GetNotifications().publish(
+              BuildingNote(BuildingNote::NoRessources, player, workplace->GetPos(), workplace->GetBuildingType()));
+        }
         workplace->StartNotWorking();
     }
 
@@ -381,6 +394,8 @@ void nofHunter::HandleStateEviscerating()
         was_sounding = false;
     }
 
+    // Die Art bestimmt die Produkte und den Ertrag (Zivilisationsmodus, rttr:AddAnimal)
+    huntedKind_ = animal->GetKind();
     // see comment at noAnimal::HandleEvent for explanation of ownership of animal
     animal->Eviscerated();
     if(!animal->IsGettingSkinned())
@@ -399,6 +414,7 @@ void nofHunter::HandleStateEviscerating()
         workplace->ConsumeWares();
     // Zivilisationsmodus: Ertrag des Arbeitsschritts (outputRatio)
     ProducedWare();
+    huntedKind_ = std::nullopt;
     // und zurück zur Hütte
     StartWalkingHome();
 }
