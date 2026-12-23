@@ -23,8 +23,14 @@ class nofCustomWorker : public nofWorkman
     bool StartWorking() override;
     /// A librarian never "works": the library only stores media. A miner needs the ore in range, too
     bool AreWaresAvailable() const override;
-    /// Ore of the mine of the worker or Nothing if the workshop is no mine
+    /// Ore of the mine of the worker or Nothing if the workshop is no mine. Mine mit mehreren Erzen: das der Gruppe des
+    /// Arbeitsschritts
     ResourceType GetMineResource() const;
+    /// Mine, deren Gruppen verschiedene Erze abbauen (T52). Vor jedem Schritt wählt sie die gewollte Gruppe mit dem
+    /// höchsten Wert, deren Erz im Umkreis liegt
+    bool MinesSeveralOres() const;
+    /// Baut eine Einheit des Erzes im Umkreis ab. Falsch, wenn es keins mehr gibt
+    bool Dig(ResourceType ore);
 
 public:
     nofCustomWorker(Job job, MapPoint pos, unsigned char player, nobUsual* workplace);

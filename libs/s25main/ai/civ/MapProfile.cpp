@@ -130,7 +130,13 @@ void MapProfile::Update(const unsigned numRegions)
 unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint pt, const unsigned radius,
                                       const Source& source)
 {
-    const auto hasSource = [&](const MapPoint curPt) {
+    return CountSourceNodes(world, pt, radius, std::vector<Source>{source});
+}
+
+unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint pt, const unsigned radius,
+                                      const std::vector<Source>& sources)
+{
+    const auto hasSource = [&](const MapPoint curPt, const Source& source) {
         const noBase* obj = world.GetNO(curPt);
         const Resource resources = world.GetNode(curPt).resources;
         switch(source.kind)
@@ -164,7 +170,7 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
     world.CheckPointsInRadius(
       pt, radius,
       [&](const MapPoint curPt, unsigned) {
-          if(hasSource(curPt))
+          if(helpers::contains_if(sources, [&](const Source& source) { return hasSource(curPt, source); }))
               ++result;
           return false;
       },

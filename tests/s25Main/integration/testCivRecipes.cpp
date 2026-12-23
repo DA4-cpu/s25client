@@ -612,12 +612,16 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
         std::vector<std::pair<std::string, std::string>>{{"Hunter", "Bones"},
                                                          {"Slaughterhouse", "Bones"},
                                                          {"Slaughterhouse", "CowSkin"},
-                                                         {"Farm", "Thatch"},
-                                                         {"Farm", "WheatSeed"},
-                                                         {"CornFarm", "CornSeed"},
-                                                         {"WarrigalGreensFarm", "WarrigalGreensSeed"},
+                                                         {"GrainFarm", "Thatch"},
+                                                         {"GrainFarm", "WheatSeed"},
+                                                         {"GrainFarm", "CornSeed"},
+                                                         {"VegetableFarm", "WarrigalGreensSeed"},
                                                          {"SheepFarm", "SheepWool"},
                                                          {"CowFarm", "CowMilk"},
+                                                         {"FiberFarm", "HempSeed"},
+                                                         {"OreCollector", "Obsidian"},
+                                                         {"DiggingPit", "Loam"},
+                                                         {"Mine", "Gold"},
                                                          {"SealHunter", "Meat"},
                                                          {"Kitchen", "WoodenBucket"},
                                                          {"Bakery", "WoodenBucket"},
@@ -640,6 +644,17 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     BOOST_TEST_REQUIRE(cowFarm.has_value());
     BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 2u);
     BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 2u);
+    // Zusammengelegte Gebäude (T52): Die eingebauten, die sie ersetzen, gibt es nicht mehr
+    for(const BuildingType bld : {BuildingType::Farm, BuildingType::GraniteMine, BuildingType::CoalMine,
+                                  BuildingType::IronMine, BuildingType::GoldMine})
+        BOOST_TEST(!content.IsUsed(bld));
+    for(const std::string building : {"OreCollector", "DiggingPit", "Mine", "GrainFarm", "VegetableFarm", "FiberFarm"})
+    {
+        BOOST_TEST_INFO(building);
+        const auto bld = content.FindBuilding(building);
+        BOOST_TEST_REQUIRE(bld.has_value());
+        BOOST_TEST(content.GetLuaWork(*bld)->HasSeveralSources());
+    }
     // Die Fackel nimmt jeden brennbaren Stoff, auch Harz, das die Werkzeuge der WoodWorkshop als Klebstoff nehmen
     const auto woodWorkshop = content.FindBuilding("WoodWorkshop");
     BOOST_TEST_REQUIRE(woodWorkshop.has_value());

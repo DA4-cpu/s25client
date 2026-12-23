@@ -178,6 +178,9 @@ struct ResearchTarget
 struct PlanLine
 {
     BuildingType building = BuildingType::Headquarters;
+    /// Gebäude, dessen Gruppen Verschiedenes von der Karte nehmen (PlanType): die Gruppe. Sonst -1
+    int group = -1;
+    PlanType Type() const { return PlanType(building, group); }
     /// Arbeitsschritte je Minute, die der Plan von diesem Typ braucht (alle Waren, für die er im Plan steht)
     double steps = 0;
     /// Zusätzliche Gebäude ohne Warenbedarf (Wissenspunkte)
@@ -272,6 +275,9 @@ struct Order
 {
     unsigned id = 0;
     BuildingType building = BuildingType::Headquarters;
+    /// Für welche Gruppe es gebaut wird (PlanType): Der Bauplatz braucht deren Quelle. -1: das ganze Gebäude
+    int group = -1;
+    PlanType Type() const { return PlanType(building, group); }
     OrderCause cause = OrderCause::Goal;
     /// Ware the building is ordered to make. Nothing: warehouses, renewers, military buildings for land
     GoodType forWare = GoodType::Nothing;
@@ -409,7 +415,16 @@ public:
     static constexpr unsigned MIN_MEASURED_MINUTES = 1;
 
     /// Buildings, building sites and ordered sites of the type
-    unsigned GetNumBuildings(BuildingType bld) const;
+    unsigned GetNumBuildings(const PlanType& type) const;
+    /// Womit für dieses Rezept geplant wird: das Gebäude oder, bei mehreren Quellen, seine Gruppe
+    PlanType TypeOf(const Recipe& recipe) const;
+    /// Für welche Gruppe ein Gebäude mit mehreren Quellen an diesem Platz zählt: die, für die es gebaut wurde, solange
+    /// ihre Quelle in Reichweite ist, sonst die mit dem größten Vorkommen. -1: Gebäude ohne mehrere Quellen
+    int GetGroupAt(BuildingType bld, MapPoint pt) const;
+    /// Quelle des Rezepts in Reichweite des Platzes (Plantage: Die Pflanze kann dort wachsen)
+    bool HasSourceAt(const Recipe& recipe, MapPoint pt) const;
+    /// Baustellen und bestellte Baustellen
+    unsigned CountComing(const PlanType& type) const;
     /// The warehouses are full: their load reached the percentage of ai.lua (rttr:SetAIStorageFull) of their capacity.
     /// Then one more warehouse is ordered
     bool IsStorageFull() const;
@@ -456,7 +471,7 @@ public:
     const civ::WareValues& GetWorths() const;
     /// Fixkosten eines weiteren Gebäudes in Arbeitsminuten: Baukosten, Bauplatz, Arbeiter und die Fläche, die es allein
     /// nutzt (Wald eines dauerhaften Holzfällers mit seinem Anteil am Förster, Felder einer Plantage)
-    double GetFixedCost(BuildingType bld) const;
+    double GetFixedCost(const PlanType& type) const;
     /// So viel mehr stellt ein Gebäude mit diesem Werkzeug je Minute her, als Anteil (0,56 = 56 % mehr): Tempo und
     /// Ausbeute multiplizieren sich. Arbeiter, die zu ihrer Quelle gehen, werden nur bei der Arbeit schneller, nicht
     /// auf dem Weg: Ihr Tempo zählt halb
@@ -541,7 +556,7 @@ private:
     struct FailedWay
     {
         GoodType ware;
-        BuildingType building;
+        PlanType type;
         Situation situation;
     };
     /// Was ein Sammler einer Quelle auf der Karte im Gebiet noch bekommen kann (L2, gleiche Regel wie
@@ -603,7 +618,7 @@ private:
     /// The building grows fields around it (farm, plantation of lua)
     bool NeedsFields(BuildingType bld) const;
     /// Nodes for fields of the building type around the point: fields there and nodes free for new ones
-    unsigned CountFieldNodes(BuildingType bld, MapPoint pt, bool placed) const;
+    unsigned CountFieldNodes(const PlanType& type, MapPoint pt, bool placed) const;
     /// A plantation of the player has or could put a field on the point (or on the flag of a building there)
     bool IsFieldPlace(MapPoint pt) const;
     void UpdateWorkingBuildings();
@@ -686,12 +701,12 @@ private:
     SupplyCost GetSupplyCost(const std::vector<GoodType>& wares, unsigned depth);
     /// Freie Leistung des Gebäudetyps in Gebäuden: vorhandene und im Plan schon stehende minus was der Plan ihnen schon
     /// gibt. Ein Viertel Gebäude mehr zählt noch als gedeckt
-    double GetSpareBuildings(BuildingType bld);
+    double GetSpareBuildings(const PlanType& type);
     /// Waren je Minute, die vorhandene Gebäude noch frei haben
     double GetSpareOutput(const std::vector<GoodType>& wares);
     /// CountPlanHave, je Schritt einmal je Typ gezählt
-    unsigned GetPlanHave(BuildingType bld);
-    const PlanLine* FindPlanLine(BuildingType bld) const;
+    unsigned GetPlanHave(const PlanType& type);
+    const PlanLine* FindPlanLine(const PlanType& type) const;
     /// Gebäude, die eine Zeile des Plans braucht: Ein angefangenes zählt erst ab einem Viertel (1,2 sind 1, 1,3 sind 2)
     static unsigned GetPlanTarget(double buildings);
     /// Die Menge in die Zielwirtschaft eintragen und die Eingänge als Bedarf weitergeben
@@ -742,7 +757,9 @@ private:
     /// zusätzlicher Ware zuerst
     void UpdateToolMaterials();
     /// Zeile der Zielwirtschaft für den Gebäudetyp (angelegt, wenn es sie nicht gibt)
-    PlanLine& GetPlanLine(BuildingType bld, PlanGoal goal, unsigned depth);
+    PlanLine& GetPlanLine(const PlanType& type, PlanGoal goal, unsigned depth);
+    /// Name für Bericht und Entscheidungen, bei mehreren Quellen mit der Quelle: "OreCollector (Copper Deposit)"
+    std::string typeName(const PlanType& type) const;
     /// Arbeitsschritte je Minute, die ein Gebäude des Rezepts im Mittel schafft (Arbeitszeit aus den Spieldaten mal
     /// Wirkungsgrad: Sammler und Plantagen laufen weit, Werkstätten warten auf Träger)
     static double PlanStepsPerBuilding(const Recipe& recipe);
@@ -762,7 +779,7 @@ private:
     /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab
     static bool DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares);
     /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte Baustellen
-    unsigned CountPlanHave(BuildingType bld);
+    unsigned CountPlanHave(const PlanType& type);
     /// Baumaterial-Ziel: je Kostengruppe Waren je Minute (Baustellen, Aufträge, Ausdehnung; abzüglich Lager)
     std::vector<std::pair<std::vector<GoodType>, double>> GetMaterialGoal(std::string& note);
     /// Kosten der Forschung zu einem Gebäude oder Produkt in Wissenspunkten (alle noch nicht erforschten Technologien
@@ -773,7 +790,7 @@ private:
     /// Neue Zulieferer für ein Gebäude nur für Wissen
     struct KnowledgeSupplier
     {
-        BuildingType building;
+        PlanType type;
         unsigned count;
         GoodType ware;
     };
@@ -781,6 +798,7 @@ private:
     struct KnowledgeOption
     {
         BuildingType building = BuildingType::Headquarters;
+        int group = -1;
         /// Nur für Wissen: Die Wirtschaft braucht sein Produkt nicht
         bool onlyKnowledge = false;
         /// Zulieferer, die für seinen vollen Betrieb fehlen (nur für Wissen)
@@ -804,8 +822,8 @@ private:
     /// danach Gebäude nur für Wissen. Immer nur mit gültigem Bauplatz.
     /// Gebäude nur für Wissen nach F-129 (Nutzer, 2026-12-22): 1. Von jedem Eingang ist genug für vollen Betrieb frei.
     /// 2. Reicht ein Eingang nicht, kommen die fehlenden Zulieferer mit und zählen mit ihren Kosten und Punkten. 3.
-    /// Keins verbraucht Baumaterial, das auf Baustellen fehlt. Beispiel: 1 LoamPit bringt 1,2 Loam je Minute, 1
-    /// AdobeProducer verbraucht 1,7: Zum ersten AdobeProducer kommen 2 LoamPits, zusammen 19 Baumaterial für 4
+    /// Keins verbraucht Baumaterial, das auf Baustellen fehlt. Beispiel: 1 DiggingPit bringt 1,2 Loam je Minute, 1
+    /// AdobeProducer verbraucht 1,7: Zum ersten AdobeProducer kommen 2 DiggingPits, zusammen 19 Baumaterial für 4
     /// Industrie-Wissenspunkte
     std::optional<KnowledgeOption> ChooseKnowledgeBuilding(civ::KnowledgeType type);
     /// Prüft die Eingänge von `count` Gebäuden des Rezepts nach F-129 und trägt fehlende Zulieferer in option ein.
@@ -826,7 +844,7 @@ private:
     /// Das Rezept verbraucht Baumaterial, das auf Baustellen fehlt, und macht daraus nicht mehr davon
     bool TakesLackingMaterial(const Recipe& recipe);
     /// Gebäude des Typs, die auf Eingänge warten (WaitsForInput)
-    unsigned CountWaitingForInput(BuildingType bld) const;
+    unsigned CountWaitingForInput(const PlanType& type) const;
     /// Gebäudetypen, die das Gebäude und seine Zulieferer sind (bis zu den Rohstoffen)
     void CollectChainBuildings(BuildingType bld, std::vector<BuildingType>& result, unsigned depth) const;
     /// Eine Entscheidung sofort ins Log (Platzieren, Entfernen), mit Spielzeit
@@ -880,8 +898,8 @@ private:
     bool HasUnitsForHarvester(const Recipe& recipe, MapPoint pt) const;
     /// F-122 (Nutzer, 2026-12-22): So viele Einheiten seiner Quelle muss ein neuer Sammler bekommen, damit sie
     /// mindestens so viel wert sind wie seine Fixkosten (GetFixedCost: Baumaterial, Bauplatz, Arbeiter). Beispiel
-    /// LoamPit: 24 Arbeitsminuten, 1 Loam bringt 1,2: 20 Loam. 0 (1 Einheit reicht) für den ersten Erzeuger einer Ware,
-    /// die sonst niemand herstellt, und für Quellen, die nachwachsen (Bäume mit Förster, Gäste wie Harz)
+    /// DiggingPit: 24 Arbeitsminuten, 1 Loam bringt 1,2: 20 Loam. 0 (1 Einheit reicht) für den ersten Erzeuger einer
+    /// Ware, die sonst niemand herstellt, und für Quellen, die nachwachsen (Bäume mit Förster, Gäste wie Harz)
     double GetUnitsToPayOff(const Recipe& recipe) const;
     /// Ein Gebäude stellt die Ware her (IsProducible), oder ein Erzeuger ist im Bau: Baustelle, bestellte Baustelle
     bool IsMadeOrComing(GoodType good) const;
@@ -974,9 +992,11 @@ private:
     /// cancelled, for the reason
     std::string CancelSitesFor(const std::vector<std::pair<GoodType, unsigned>>& lacking);
     /// Das Rezept des ganzen Gebäudes (bei mehreren Gruppen ihr Mittel, EconomyGraph::GetBuildingRecipes)
-    const Recipe* FindRecipe(BuildingType bld) const;
+    const Recipe* FindRecipe(const PlanType& type) const;
+    /// Indizes der Rezepte (GetRecipes) des Gebäudes oder der einen Gruppe
+    std::vector<unsigned> GetRecipesOf(const PlanType& type) const;
     /// Eines der Rezepte des Gebäudes (bei mehreren Gruppen eins je Gruppe) erfüllt die Bedingung
-    bool AnyRecipeOf(BuildingType bld, const std::function<bool(const Recipe&)>& predicate) const;
+    bool AnyRecipeOf(const PlanType& type, const std::function<bool(const Recipe&)>& predicate) const;
     /// Recipes making the source the renewer renews (harvesters)
     bool IsRenewable(const Source& source) const;
     /// The renewer of the source which the player may build, nullptr if there is none
@@ -1170,7 +1190,7 @@ private:
     /// L2: je Quelle (Art, Index) und Sammler, was ein weiterer davon bekäme (je Planungsschritt neu)
     mutable std::map<std::tuple<SourceKind, unsigned, BuildingType>, FreeSourceInfo> freeSourceCache_;
     /// GetUnitsToPayOff je Sammler in diesem Schritt
-    mutable std::map<BuildingType, double> payOffCache_;
+    mutable std::map<PlanType, double> payOffCache_;
     /// Gebäude (und Produkte) der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel ×
     /// GOAL_URGENCY_STEP + fehlende Wissenspunkte; niedriger ist dringender)
     std::map<ResearchTarget, double> researchNeeds_;
@@ -1208,10 +1228,20 @@ private:
     civ::KnowledgePoints lastMissingKnowledge_{};
     /// Je Planungsschritt: vorhandene Gebäude, Fixkosten, Kosten der Zulieferketten, Werkzeuge als Möglichkeit und die
     /// Gebäudetypen, deren Werkzeuge schon verplant sind
-    std::map<BuildingType, unsigned> haveCache_;
+    std::map<PlanType, unsigned> haveCache_;
+    /// Mehrere Quellen: für welche Gruppe jedes Gebäude gebaut wurde und für welche es gerade zählt (GetGroupAt)
+    struct GroupAt
+    {
+        unsigned gf = 0;
+        BuildingType building = BuildingType::Headquarters;
+        int group = -1;
+    };
+    std::map<MapPoint, PlanType, MapPointLess> placedGroups_;
+    mutable std::map<MapPoint, GroupAt, MapPointLess> groupAt_;
     std::unique_ptr<helpers::EnumArray<double, GoodType>> fullProduction_;
     std::unique_ptr<helpers::EnumArray<bool, GoodType>> lackingOnSites_;
-    mutable std::map<BuildingType, double> fixedCostCache_, outputMinutesCache_;
+    mutable std::map<PlanType, double> fixedCostCache_;
+    mutable std::map<BuildingType, double> outputMinutesCache_;
     mutable std::map<civ::KnowledgeType, double> knowledgePriceCache_;
     /// Zahl der Kreise beim Rechnen der Zulieferketten (Ergebnisse mit einem Kreis werden nicht gemerkt)
     unsigned supplyLoops_ = 0;

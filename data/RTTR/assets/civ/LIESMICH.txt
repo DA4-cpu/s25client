@@ -5,7 +5,7 @@ Für jede Ware, Werkstatt, jedes Kartenobjekt und jedes Erz aus gamedata/civ/*.l
 dem Bezeichner (name = "...") als Namen, z.B. für Lehm und Kupfer:
 
   Loam/          Ware "Lehm"                      (civ/wares.lua)
-  LoamPit/       Werkstatt "Lehmgrube" und ihr Arbeiter "Lehmstecher"  (civ/workshops.lua)
+  DiggingPit/       Werkstatt "Digging Pit" und ihr Arbeiter "Digger"  (civ/workshops.lua)
   LoamDeposit/   Kartenobjekt "Lehmvorkommen"     (civ/mapobjects.lua)
   Copper/        Erz "Kupfer" (Schilder des Geologen)  (civ/mapobjects.lua, rttr:AddOre)
 
@@ -44,7 +44,7 @@ Ob die eigenen Bilder ins Git-Repo sollen, entscheidest du: Was hier liegt, wird
 
 KI-Gebäude aus dem S2-KI-Kit: s2_sprite_pipeline.py schreibt mit --name Bild und Schatten gleich richtig benannt in
 den Ausgabeordner, z.B.
-  python s2_sprite_pipeline.py lehmgrube.png --pal ...\PAL5.BBM --out ...\data\RTTR\assets\civ\LoamPit --name Gebaeude
+  python s2_sprite_pipeline.py lehmgrube.png --pal ...\PAL5.BBM --out ...\data\RTTR\assets\civ\DiggingPit --name Gebaeude
   -> Gebaeude.nx<X>.ny<Y>.png und Gebaeude_Schatten.nx<X>.ny<Y>.png  (für die Baustelle: --name Baustelle)
 
 
@@ -83,7 +83,7 @@ Ware  (Ordner = Bezeichner der Ware, z.B. Loam)
                         dasselbe für den dicken Träger (freiwillig, sonst werden die Traeger_-Bilder benutzt)
 
 
-Werkstatt  (Ordner = Bezeichner der Werkstatt, z.B. LoamPit)
+Werkstatt  (Ordner = Bezeichner der Werkstatt, z.B. DiggingPit)
 ------------------------------------------------------------
   Gebaeude.png              das fertige Gebäude
   Gebaeude_Schatten.png
@@ -130,6 +130,6 @@ Erz  (Ordner = Bezeichner des Erzes, z.B. Copper)
 Checkliste Lehm (alles, was es im Spiel zu sehen gibt)
 ------------------------------------------------------
   Loam\         Symbol, Fahne, Esel, Traeger_<6 Richtungen> (+ freiwillig TraegerDick_<6 Richtungen>)
-  LoamPit\      Gebaeude, Gebaeude_Schatten, Baustelle, Baustelle_Schatten, Tuer, Icon,
+  DiggingPit\      Gebaeude, Gebaeude_Schatten, Baustelle, Baustelle_Schatten, Tuer, Icon,
                 Arbeiter_Symbol, Arbeiter_<6 Richtungen>_<0-7>, Arbeiter_Arbeit_<0...>
   LoamDeposit\  Groesse0 ... Groesse5, jeweils mit _Schatten

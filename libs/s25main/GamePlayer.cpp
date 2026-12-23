@@ -2596,6 +2596,9 @@ void GamePlayer::Trade(nobBaseWarehouse* goalWh, const boost_variant2<GoodType, 
 
 bool GamePlayer::IsBuildingEnabled(BuildingType type) const
 {
+    // Mit enabled = false in rttr:SetBuilding gibt es das Gebäude nicht, auch nicht mit Cheats
+    if(!civ::getActiveContent().IsUsed(type))
+        return false;
     if(building_enabled[type])
         return true;
     // No game interface e.g. in headless games/tests

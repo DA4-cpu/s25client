@@ -12,6 +12,8 @@
 #include "civ/Content.h"
 #include "civ/CustomGraphics.h"
 #include "civ/Guests.h"
+#include "civ/Recipes.h"
+#include "helpers/containerUtils.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
@@ -40,7 +42,52 @@ GoodType nofCustomCollector::GetProduct() const
 {
     const civ::Products* products =
       workplace ? civ::getActiveContent().GetProducts(workplace->GetBuildingType()) : nullptr;
-    return products ? products->product : GoodType::Nothing;
+    if(!products)
+        return GoodType::Nothing;
+    const std::optional<unsigned> recipe = workplace->GetChosenRecipe();
+    return recipe && *recipe < products->recipes.size() ? products->recipes[*recipe].products.front().ware :
+                                                          products->product;
+}
+
+unsigned nofCustomCollector::GetObject() const
+{
+    return GetWork().GetCollectObject(workplace->GetChosenRecipe().value_or(0u));
+}
+
+bool nofCustomCollector::ChoosesRecipeOutside() const
+{
+    return workplace && GetWork().HasSeveralSources();
+}
+
+MapPoint nofCustomCollector::FindWorkPoint(bool& wait)
+{
+    const civ::LuaWork& work = GetWork();
+    if(!work.HasSeveralSources())
+        return SearchPoint(wait);
+    for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding))
+    {
+        workplace->SetChosenRecipe(recipe);
+        const MapPoint result = SearchPoint(wait);
+        if(result.isValid())
+            return result;
+    }
+    workplace->SetChosenRecipe(std::nullopt);
+    // Nur Vorkommen, die gerade nicht gebraucht werden oder zu denen ein Eingang fehlt: Er wartet, das Gebäude ist
+    // nicht ohne Rohstoffe
+    if(!wait)
+    {
+        wait = world->CheckPointsInRadius(
+          pos, work.collectRadius,
+          [&](const MapPoint pt, unsigned) {
+              const auto* deposit = world->GetSpecObj<noDeposit>(pt);
+              if(deposit && helpers::contains(work.collectObjects, deposit->GetObjectIdx()))
+                  return true;
+              const civ::GuestList* guests = civ::getHostGuests(*world, pt);
+              return guests && guests->HasAny(work.collectObjects);
+          },
+          false);
+    }
+    return MapPoint::Invalid();
 }
 
 void nofCustomCollector::DrawWorking(DrawPoint drawPt)
@@ -81,7 +128,7 @@ void nofCustomCollector::WorkFinished()
 
 bool nofCustomCollector::CollectsGuest() const
 {
-    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(GetWork().collectObject);
+    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(GetObject());
     return obj && obj->guest;
 }
 
@@ -90,10 +137,10 @@ bool nofCustomCollector::CollectPiece()
     if(CollectsGuest())
     {
         civ::GuestList* guests = civ::getHostGuests(*world, pos);
-        return guests && guests->Take(GetWork().collectObject, GetEvMgr().GetCurrentGF());
+        return guests && guests->Take(GetObject(), GetEvMgr().GetCurrentGF());
     }
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || static_cast<int>(deposit->GetObjectIdx()) != GetWork().collectObject)
+    if(!deposit || deposit->GetObjectIdx() != GetObject())
         return false;
     if(deposit->IsSmall())
     {
@@ -114,13 +161,13 @@ nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt,
     {
         // Ein Wirt, dessen Gast gerade mindestens eine Einheit hat
         const civ::GuestList* guests = civ::getHostGuests(*world, pt);
-        if(guests && guests->GetAmount(work.collectObject, GetEvMgr().GetCurrentGF()) > 0)
+        if(guests && guests->GetAmount(GetObject(), GetEvMgr().GetCurrentGF()) > 0)
             return PointQuality::Class1;
         return PointQuality::NotPossible;
     }
     const auto* deposit = world->GetSpecObj<noDeposit>(pt);
     // Nicht, solange es wächst (gepflanzt), und nicht mit einem verschonten Gast (collect = { spare = ... })
-    if(deposit && static_cast<int>(deposit->GetObjectIdx()) == work.collectObject && !deposit->IsGrowing()
+    if(deposit && deposit->GetObjectIdx() == GetObject() && !deposit->IsGrowing()
        && !deposit->GetGuests().HasAny(work.spare))
         return PointQuality::Class1;
     return PointQuality::NotPossible;
@@ -131,5 +178,5 @@ bool nofCustomCollector::WaitsFor(const MapPoint pt) const
     if(!CollectsGuest())
         return false;
     const civ::GuestList* guests = civ::getHostGuests(*world, pt);
-    return guests && guests->Has(GetWork().collectObject);
+    return guests && guests->Has(GetObject());
 }

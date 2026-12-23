@@ -113,10 +113,17 @@ void nofBuildingWorker::ProducedWare()
     if(products && !products->recipes.empty())
     {
         // Gruppen: Jedes Produkt der Gruppe kommt einen Schritt weiter. Wer draußen arbeitet (Sammler, Plantage), hat
-        // noch keine Gruppe gewählt: Es gibt dort nur eine
-        if(!workplace->GetChosenRecipe())
+        // noch keine Gruppe gewählt, wenn es dort nur eine gibt. Sonst gilt die vom Losgehen; sie bleibt eingetragen,
+        // damit das Fenster des Gebäudes sie zeigt
+        const std::optional<unsigned> recipe = workplace->GetChosenRecipe();
+        const bool isChosenOutside = recipe && ChoosesRecipeOutside();
+        if(isChosenOutside)
+            StartRecipe(*products, *recipe);
+        else if(!recipe)
             ChooseRecipe(*products, false);
         carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree());
+        if(isChosenOutside)
+            workplace->SetChosenRecipe(recipe);
         ware = std::nullopt;
         if(!carryList_.empty())
             ware = carryList_.front();
@@ -511,6 +518,11 @@ void nofBuildingWorker::ChooseRecipe(const civ::Products& products, const bool n
             }
         }
     }
+    StartRecipe(products, recipe);
+}
+
+void nofBuildingWorker::StartRecipe(const civ::Products& products, const unsigned recipe)
+{
     workplace->SetChosenRecipe(recipe);
     workplace->SetChosenProduct(std::nullopt);
     for(const civ::RecipeProduct& product : products.recipes[recipe].products)

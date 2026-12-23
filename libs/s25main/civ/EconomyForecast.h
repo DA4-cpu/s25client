@@ -79,8 +79,9 @@ struct SourceInfo
 /// Does the building type need fields (farm, plantation of lua)?
 bool needsFields(BuildingType bld);
 /// Field nodes in the reach of a farm or plantation at `pt`: a field or free for a new one. Not `placed` yet: the nodes
-/// next to the building and its flag stay free
-unsigned countFieldNodes(const GameWorld& world, BuildingType bld, MapPoint pt, bool placed);
+/// next to the building and its flag stay free. recipe: Plantage mit mehreren Pflanzen, nur die Felder dieser Gruppe
+/// (-1: alle)
+unsigned countFieldNodes(const GameWorld& world, BuildingType bld, MapPoint pt, bool placed, int recipe = -1);
 /// Count the sources of the recipe around `pt`
 SourceInfo countSources(const GameWorld& world, MapPoint pt, const civai::Recipe& recipe, bool placed);
 /// The first problem of the building. `getSources` is only called if the sources are needed

@@ -10,6 +10,7 @@
 #include "addons/const_addons.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Recipes.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "helpers/containerUtils.h"
@@ -48,13 +49,42 @@ ResourceType nofCustomWorker::GetMineResource() const
 {
     // Werkstatt aus Lua mit mine oder eingebautes Gebäude, das mit mine = { resource = ... } zur Mine wird
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(workplace->GetBuildingType());
-    return work ? work->mineResource : ResourceType::Nothing;
+    return work && work->IsMine() ? work->GetMineResource(workplace->GetChosenRecipe().value_or(0u)) :
+                                    ResourceType::Nothing;
+}
+
+bool nofCustomWorker::MinesSeveralOres() const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(workplace->GetBuildingType());
+    return work && work->IsMine() && work->HasSeveralSources();
+}
+
+bool nofCustomWorker::Dig(const ResourceType ore)
+{
+    // Dig one unit of the ore like nofMiner (unless mines are inexhaustible)
+    const MapPoint resPt = FindPointWithResource(ore);
+    if(!resPt.isValid())
+        return false;
+    if(!world->GetGGS().isEnabled(AddonId::INEXHAUSTIBLE_MINES))
+        world->ReduceResource(resPt);
+    return true;
 }
 
 bool nofCustomWorker::AreWaresAvailable() const
 {
     if(workplace->IsLibrary())
         return false;
+    if(MinesSeveralOres())
+    {
+        // Eine gewollte Gruppe, deren Erz im Umkreis liegt (isRecipeWanted) und deren Waren da sind
+        for(unsigned recipe = 0; recipe < workplace->GetNumRecipes(); ++recipe)
+        {
+            if(workplace->HasSourceForRecipe(recipe))
+                return nofWorkman::AreWaresAvailable();
+        }
+        workplace->OnOutOfResources();
+        return false;
+    }
     // Mine: Also the ore must be there (like nofMiner)
     const ResourceType ore = GetMineResource();
     if(ore != ResourceType::Nothing && !FindPointWithResource(ore).isValid())
@@ -64,16 +94,17 @@ bool nofCustomWorker::AreWaresAvailable() const
 
 bool nofCustomWorker::StartWorking()
 {
-    const ResourceType ore = GetMineResource();
-    if(ore != ResourceType::Nothing)
+    if(MinesSeveralOres())
     {
-        // Mine: Dig one unit of the ore like nofMiner (unless mines are inexhaustible)
-        const MapPoint resPt = FindPointWithResource(ore);
-        if(!resPt.isValid())
+        // Erst die Gruppe wählen (nofWorkman::StartWorking), dann ihr Erz abbauen. Seit dem Beginn des Wartens kann
+        // eine andere Mine das letzte Stück genommen haben: Dann ist keine Gruppe mehr möglich
+        if(!civ::chooseRecipe(*world, *workplace, civ::RecipeInputs::InBuildingForStep))
             return false;
-        if(!world->GetGGS().isEnabled(AddonId::INEXHAUSTIBLE_MINES))
-            world->ReduceResource(resPt);
+        return nofWorkman::StartWorking() && Dig(GetMineResource());
     }
+    const ResourceType ore = GetMineResource();
+    if(ore != ResourceType::Nothing && !Dig(ore))
+        return false;
     // Das Produkt wählt nofWorkman::StartWorking (ChooseStepProduct)
     return nofWorkman::StartWorking();
 }

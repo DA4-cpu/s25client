@@ -16,6 +16,7 @@
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
+#include "figures/nofCustomPlanter.h"
 #include "figures/nofPigbreeder.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
@@ -29,6 +30,7 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/CivContentDesc.h"
+#include "gameData/GameConsts.h"
 #include "gameData/ShieldConsts.h"
 #include <algorithm>
 #include <numeric>
@@ -753,6 +755,32 @@ unsigned nobUsual::GetNumRecipes() const
     return products ? static_cast<unsigned>(products->recipes.size()) : 1u;
 }
 
+bool nobUsual::HasSourceForRecipe(const unsigned recipe) const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->HasSeveralSources())
+        return true;
+    if(work->IsMine())
+    {
+        const ResourceType ore = work->GetMineResource(recipe);
+        return world->CheckPointsInRadius(
+          pos, MINER_RADIUS, [&](const MapPoint pt, unsigned) { return world->GetNode(pt).resources.has(ore); }, true);
+    }
+    if(!work->IsPlanter())
+        return true;
+    if(canGrowHere_.size() <= recipe)
+        canGrowHere_.resize(recipe + 1u);
+    std::optional<bool>& canGrow = canGrowHere_[recipe];
+    if(!canGrow)
+    {
+        const unsigned plant = work->GetPlantObject(recipe);
+        canGrow = world->CheckPointsInRadius(
+          pos, work->plantRadius,
+          [&](const MapPoint pt, unsigned) { return nofCustomPlanter::GrowsNaturallyAt(*world, pt, plant); }, false);
+    }
+    return *canGrow;
+}
+
 bool nobUsual::HasWaresForRecipe(const unsigned recipe, const bool inStep) const
 {
     const std::vector<GoodType> tools = inStep ? stepTools_ : GetToolsInUse();
@@ -1430,9 +1458,17 @@ void nobUsual::OnOutOfResources()
     if(luaWork && luaWork->IsCollector())
     {
         // Collector of a map object of lua (civilization mode)
-        const civ::CustomMapObject* obj =
-          civ::getActiveContent().GetMapObject(static_cast<unsigned>(luaWork->collectObject));
-        error = helpers::format(_("No more %1% in range"), obj ? obj->title : std::string());
+        std::vector<unsigned> objects;
+        std::string names;
+        for(const unsigned objIdx : luaWork->collectObjects)
+        {
+            const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
+            if(!obj || helpers::contains(objects, objIdx))
+                continue;
+            objects.push_back(objIdx);
+            names += (names.empty() ? "" : ", ") + obj->title;
+        }
+        error = helpers::format(_("No more %1% in range"), names);
     } else if(BuildingProperties::IsMine(GetBuildingType()))
         error = _("This mine is exhausted");
     else if(luaWork)

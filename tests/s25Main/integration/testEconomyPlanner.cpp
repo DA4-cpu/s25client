@@ -719,6 +719,91 @@ BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromLackingMaterial, PlannerFixture)
     BOOST_TEST(!planLine(BRICK_MAKER));
 }
 
+BOOST_FIXTURE_TEST_CASE(RunningResearchGetsKnowledgeWithoutOtherGoals, PlannerFixture)
+{
+    // Kein Ziel braucht eine Forschung (keine Baustelle will Ziegel). Die laufende Forschung „kilns“ kostet 2 IWP: Der
+    // BrickMaker kommt nur für Wissen. Vorher bekam sie keine Wissenspunkte, und die KI blieb stehen
+    startGame(makeKnowledgeDesc());
+    hq().AddToInventory(GoodCounts::make(LOAM, 300), true);
+    const auto kilns = world.GetTechTree().find("kilns");
+    BOOST_TEST_REQUIRE(kilns.has_value());
+    world.GetPlayer(curPlayer).GetResearch().SetCurrent(*kilns);
+    startAI();
+    world.GetPlayer(curPlayer).GetResearch().SetCurrent(*kilns);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* maker = planLine(BRICK_MAKER);
+    BOOST_TEST_REQUIRE(maker);
+    BOOST_TEST((maker->goal == civai::PlanGoal::Knowledge));
+}
+
+BOOST_FIXTURE_TEST_CASE(PlansEverySourceOfABuildingAlone, PlannerFixture)
+{
+    // Zusammengelegte Gebäude (T52): Die Grube holt Lehm oder Zinn. Die Hütte kostet Zinn. Lehm liegt näher, aber die
+    // KI baut die Grube am Zinn. Diese hilft danach nicht gegen einen Mangel an Lehm
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("Tin")); // Ware 2
+    MapObjectDesc tin = desc.mapObjects.front();
+    tin.name = "TinDeposit";
+    tin.title = "TinDepositTitle";
+    desc.mapObjects.push_back(tin);
+    WorkshopDesc& pit = desc.workshops.front();
+    pit.collectObject.clear();
+    pit.collectRadius = 3;
+    pit.outputs.clear();
+    for(const auto& [object, ware] :
+        std::vector<std::pair<std::string, std::string>>{{"LoamDeposit", "Loam"}, {"TinDeposit", "Tin"}})
+    {
+        RecipeDesc recipe;
+        recipe.object = object;
+        OutputDesc output;
+        output.tags = {ware};
+        recipe.outputs = {output};
+        pit.recipes.push_back(recipe);
+    }
+    WorkshopDesc hut = makeWorkshop("Hut");
+    hut.cost = {{{"Tin"}, 6}};
+    desc.workshops.push_back(hut);
+    WorkshopDesc house = makeWorkshop("House");
+    house.cost = {{{"Loam"}, 6}};
+    desc.workshops.push_back(house);
+    startGame(desc);
+    placeDeposits(Position(3, 0));
+    const Position tinOffset(-6, -3);
+    for(const Position delta : {Position(0, 0), Position(1, 0), Position(0, 1)})
+        placeObject(tinOffset + delta, [](MapPoint pt) { return new noDeposit(pt, 1, 1); });
+    BOOST_TEST_REQUIRE(placeSite(getCustomBuilding(2)).isValid());
+    startAI();
+    const auto findLine = [&](const int group) -> const civai::PlanLine* {
+        for(const civai::PlanLine& line : planner()->GetPlan())
+        {
+            if(line.building == PIT && line.group == group)
+                return &line;
+        }
+        return nullptr;
+    };
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(findLine(1));
+    BOOST_TEST(findLine(1)->target == 1u);
+    BOOST_TEST(!findLine(0));
+    for(unsigned i = 0; i < 4 && countSites(PIT) == 0; i++)
+        step();
+    BOOST_TEST_REQUIRE(countSites(PIT) == 1u);
+    const MapPoint site = findSite(PIT);
+    BOOST_TEST(world.CalcDistance(site, world.MakeMapPoint(hqPos + tinOffset)) <= 4u);
+    BOOST_TEST(planner()->GetGroupAt(PIT, site) == 1);
+    // Ein Haus braucht jetzt Lehm: Die Grube am Zinn zählt nur für Zinn
+    BOOST_TEST_REQUIRE(placeSite(getCustomBuilding(3)).isValid());
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(findLine(0));
+    BOOST_TEST(findLine(0)->have == 0u);
+    BOOST_TEST(findLine(0)->target == 1u);
+    BOOST_TEST_REQUIRE(findLine(1));
+    BOOST_TEST(findLine(1)->have == 1u);
+}
+
 namespace {
 /// Schwerter und Keulen sind Waffen. Keulen (Ware 2) macht der ClubMaker (Werkstatt 2) aus Lehm
 const BuildingType CLUB_MAKER = getCustomBuilding(2);

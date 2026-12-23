@@ -89,6 +89,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Holzfäller und Förster richten sich nach der Gesamtverteilung** (Nutzer: „Der Holzfäller sollte durch die Gesamtverteilung erkennen, welche Holzart er fällen darf und welche nicht“). Dazu gelten austauschbare Waren zusammen als Überschuss. Abschnitt „Gesamtverteilung“, Punkte 4 und 7. |
 | 2026-12-23 | **Wissensmedien als Überschuss** (F-152): Reichen die freien Wissenspunkte einer Art für alle noch erforschbaren Technologien, werden keine Medien dieser Art mehr hergestellt. Kein Schalter für einzelne Rohstoffe (F-155), das regelt die Gesamtverteilung. |
 | 2026-12-23 | **Neun Warenketten eingetragen** (F-153, Nutzer: „Generell sind es sinnvolle Warenketten“): Torch, Bellows, ClayCrucible, Tar und BoneGlue, FishingNet und Pfeile, Limestone als Baustein, Cheese, Kupfer- und Bronzewaffen, Wissensmedien (ClayTablet, Quipu, WaxTablet, Parchment). Die Fackel braucht einen brennbaren Stoff (Tag `flammable`: Resin, Pitch, Tar, Bitumen, BirchBark, Beeswax), nicht Seil oder Leim. Pfeile gibt es aus Obsidian, Kupfer, Bronze und Eisen. |
+| 2026-12-23 | **Gleichartige Gebäude zusammengelegt** (T52, F-154, Nutzer: „Ja passt. Du musst nur zusehen, dass die KI damit auch umgehen kann“): OreCollector, DiggingPit, Mine, GrainFarm, VegetableFarm und FiberFarm ersetzen 27 Gebäude. Der Arbeiter wählt vor jedem Gang, was am meisten gebraucht wird. Die KI plant je Gebäude und Vorkommen. |
+| 2026-12-23 | **KI gibt der laufenden Forschung immer Wissenspunkte und Waren.** Vorher nur, wenn ein Ziel die Technologie brauchte; etwa jede fünfte KI blieb deshalb stundenlang bei 7 bis 13 Technologien stehen. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -333,8 +335,9 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    Vineyard und PapyrusPress. Die KI rechnet solche Waren nicht als hergestellt, zieht sie aber vom Bedarf ab: Braucht die
    Kitchen 1 Water je Schritt, muss die WoodWorkshop nur 0,1 Eimer je Schritt neu herstellen (`returning_`). Test:
    `ReturnedWaresDoNotKeepItRunning`.
-7. **Wo es geht:** jede Werkstatt und jedes eingebaute Produktionsgebäude. Sammler, Plantagen, Farm, Woodcutter, Hunter
-   und Skinner haben genau eine Gruppe. Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
+7. **Wo es geht:** jede Werkstatt und jedes eingebaute Produktionsgebäude. Farm, Woodcutter, Hunter und Skinner haben
+   genau eine Gruppe, ebenso Sammler und Plantagen, die nur ein Vorkommen oder eine Pflanze nutzen. Mehrere Gruppen sind dort
+   möglich, wenn jede ihr eigenes `object` hat (Abschnitt „Mehrere Vorkommen, Pflanzen oder Erze in einem Gebäude“). Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
    Produkte. `tree = "Birch"` (nur Woodcutter): Das Produkt entsteht nur, wenn er einen Baum dieser Art gefällt hat.
    Mit `outputChoice = "knowledge"` darf ein Eintrag je Gruppe mehrere Wissensmedien treffen; der Regler „Wissen“ wählt
    eins davon, die anderen Produkte der Gruppe entstehen dazu (PapyrusPress).
@@ -575,6 +578,88 @@ verbraucht. Freie Plätze für Dünger zählen in der Gesamtverteilung als offen
 `noDeposit::CreatePlanted(pos, objIdx, growthSpeed)`. Das Tempo steht am gepflanzten Objekt im Spielstand (Version 45,
 ältere laden nicht). Tests: `CivFertilizerSuite`.
 
+### Mehrere Vorkommen, Pflanzen oder Erze in einem Gebäude (T52, F-154, Stand 2026-12-23)
+
+Wunsch des Nutzers: Eine Plantage soll mehrere Pflanzen anbauen, ebenso sollen Abbauer und Minen mehrere Vorkommen
+nutzen, statt für jede Ware ein eigenes, sonst gleiches Gebäude zu haben (2026-12-23, Vorschlag F-154 „Ja passt. Du musst
+nur zusehen, dass die KI damit auch umgehen kann“).
+
+```lua
+rttr:AddWorkshop{ name = "OreCollector", ...,
+    collect = { radius = 9 },                                     -- ohne object: jede Gruppe nennt ihr eigenes
+    recipes = {
+        { object = "CopperDeposit", outputs = { { "CopperOre", steps = 1.3 } } },
+        { object = "TinDeposit",    outputs = { "TinOre" }, technology = "TinCollector" },
+    },
+}
+rttr:AddWorkshop{ name = "Mine", size = "mine", mine = { }, recipes = { { resource = "Coal", ... }, ... }, ... }
+rttr:SetBuilding{ name = "Farm", enabled = false }
+```
+
+**Datenformat**
+
+- `object` in einer Gruppe: das Kartenobjekt dieser Gruppe. Möglich bei Sammlern (`collect`) und Plantagen (`plant`).
+- `resource` in einer Gruppe: das Erz dieser Gruppe (`Granite`, `Coal`, `Iron`, `Gold` oder eins aus `rttr:AddOre`).
+  Möglich bei Minen (`mine`).
+- Entweder steht `object` oder `resource` in `collect`, `plant` oder `mine` und gilt für alle Gruppen, oder **jede**
+  Gruppe hat ihr eigenes. Beides zugleich oder nur ein Teil der Gruppen ist ein Ladefehler. Zwei Gruppen einer Plantage
+  dürfen nicht dieselbe Pflanze haben: Beim Ernten sagt die Pflanze, zu welcher Gruppe sie gehört.
+- `technology` in einer Gruppe: gilt für alle Produkte der Gruppe, die keine eigene nennen. Vorher nimmt oder pflanzt der
+  Arbeiter das Objekt nicht.
+- `enabled = false` in `rttr:SetBuilding`: Das eingebaute Gebäude gibt es nicht, weder im Baumenü noch für die KI. Eine
+  Technologie, die es freischaltet, ist ein Ladefehler.
+- In `rttr:SetBuilding` sind `object` und `resource` je Gruppe nicht möglich.
+
+**Regeln im Spiel**
+
+1. **Sammler** (OreCollector, DiggingPit): Vor jedem Gang ordnet der Arbeiter die Gruppen nach ihrem Wert (Regel 4 im
+   Abschnitt „Gruppen aus Eingängen und Produkten“: Bestelltes zuerst, dann der höchste Wert, Überschuss gar nicht) und
+   nimmt die erste, deren Vorkommen im Umkreis liegt. Beispiel: Kupfererz ist Überschuss, Zinnerz fehlt. Er geht zum
+   Zinn, auch wenn das Kupfer näher liegt. Liegt im Umkreis nur noch das Kupfer, wartet er. „No more Copper Deposit, Tin
+   Deposit, ... in range“ kommt erst, wenn im Umkreis kein Vorkommen irgendeiner Gruppe mehr liegt.
+2. **Mine**: Vor jedem Arbeitsschritt wählt sie ebenso unter den Erzen, die im Umkreis (`MINER_RADIUS`) liegen, und
+   fördert davon eine Einheit. „Diese Mine ist erschöpft“ kommt erst, wenn kein Erz irgendeiner Gruppe mehr da ist.
+3. **Plantage** (GrainFarm, VegetableFarm, FiberFarm), in dieser Reihenfolge:
+   - Reife Felder ernten, deren Ware gebraucht wird, die wertvollste zuerst.
+   - Pflanzen: Nur Pflanzen, die am Platz wachsen können, gebraucht werden und deren Saatgut im Gebäude liegt. Der Wert
+     einer Pflanze zählt dabei geteilt durch (ihre Felder im Umkreis + 1). Beispiel: Wheat ist 6 wert, Corn 3. Auf 2
+     Felder Wheat kommt 1 Feld Corn. Ohne diese Teilung stünde bis zur ersten Ernte nur Wheat da.
+   - Reife Felder ernten, deren Ware gerade nicht gebraucht wird. So wird der Platz wieder frei.
+   Saatgut für Pflanzen, die im Umkreis nicht wachsen können, bestellt das Gebäude nicht (`HasSourceForRecipe`).
+4. **Anhalten:** Das Gebäude hält an, wenn alle Gruppen, die an diesem Platz möglich sind, nur Überschuss bringen.
+5. Der Förster lässt um jede Plantage deren Felder frei (vorher nur um die Farm).
+
+**Zusammengelegt in den Spieldaten** (6 Gebäude statt 27)
+
+| Neu | Ersetzt | Werkzeuge |
+|-----|---------|-----------|
+| OreCollector | CopperCollector, TinCollector, IronCollector, LimeCollector, ObsidianCollector | PickAxe, Wheelbarrows |
+| DiggingPit | LoamPit, PeatCollector | Shovel, Wheelbarrows |
+| Mine | GraniteMine, CoalMine, IronMine, GoldMine, CopperMine, TinMine, LimeMine | PickAxe, Light |
+| GrainFarm | Farm, CornFarm, KangarooGrassFarm | Scythe |
+| VegetableFarm | CabbageFarm, WarrigalGreensFarm, TomatoFarm, PotatoFarm | Knife |
+| FiberFarm | PapyrusFarm, LinFarm, HempFarm, ReedFarm, OldWorldCottonFarm, NewWorldCottonFarm | Scythe, Plough |
+
+Die Technologien bleiben (Bezeichner unverändert): `agriculture` gibt in der GrainFarm den Weizen frei, `TinCollector`
+(Titel „Tin“) im OreCollector das Zinn, `PeatCollector` („Peat“) im DiggingPit den Torf, `PapyrusFarm` („Papyrus“) in der
+FiberFarm den Papyrus, UndergroundMining die Mine. Unterschiede im Tempo der alten Gebäude stehen jetzt als `steps` am
+Produkt (Kupfererz 1.3, Obsidian 2, Torf 1.5). Die Werte sind von Claude gesetzt, der Nutzer balanciert.
+
+**KI** (`ai/civ/EconomyGraph`, `EconomyPlanner`): Sie plant nicht das Gebäude, sondern Gebäude **und** Gruppe
+(`PlanType { building, group }`, im Bericht „OreCollector (CopperDeposit)“).
+
+- Braucht sie Zinnerz, sucht sie einen Platz mit Zinn im Umkreis. Welche Gruppe ein fertiges Gebäude bedient, liest sie
+  aus dem Vorkommen, für das sie es gebaut hat (`GetGroupAt`). Ist dieses Vorkommen weg, zählt es für eine Gruppe, deren
+  Vorkommen noch da ist.
+- Beispiel: Ein OreCollector am Kupfer zählt nicht als Erzeuger von Zinnerz. Fehlt Zinnerz, baut sie einen zweiten am Zinn.
+- Steht ein Gebäude an mehreren Vorkommen, bedient es im Spiel trotzdem alle (Regel 1). Die KI rechnet das nicht ein und
+  baut dann eher ein Gebäude zu viel als zu wenig.
+
+**Code:** `RecipeDesc::object/resource`, `checkRecipeSources` (`CivContentDesc.cpp`); `LuaWork::collectObjects`,
+`plantObjects`, `mineResources` (je Gruppe ein Eintrag), `HasSeveralSources`; `civ::getRecipeOrder`,
+`nobUsual::HasSourceForRecipe`; `nofFarmhand::FindWorkPoint`, `nofCustomCollector`, `nofCustomPlanter`,
+`nofCustomWorker`. Tests: `CivSeveralSourcesSuite`, `EconomyPlannerSuite/PlansEverySourceOfABuildingAlone`.
+
 ### Klima im Spiel (`civ/Climate.*`)
 
 - Damit der Pflanzfilter Temperatur und Feuchtigkeit kennt, schreibt der Generator das Klima in drei Ebenen der
@@ -598,7 +683,7 @@ verbraucht. Freie Plätze für Dünger zählen in der Gesamtverteilung als offen
   (`PlaceMineResources`, Anteile nach Mengen); `amount` als Zahl.
 - Geologe: findet sie, Schild = eigenes Bild (`<Erz>/Schild0..2`) oder Schild des `look`-Erzes eingefärbt, Meldung
   „<Titel> gefunden“, Lua-Ereignis wie bisher. Bodenschatz-Anzeige (Cheat) mit der Ware des `look`-Erzes.
-- **Minen:** Werkstatt mit `size = "mine"` und `mine = { resource = "Copper" }` (`BuildingQuality::Mine`, Reiter
+- **Minen** (mehrere Erze je Mine: Abschnitt „Mehrere Vorkommen, Pflanzen oder Erze in einem Gebäude“): Werkstatt mit `size = "mine"` und `mine = { resource = "Copper" }` (`BuildingQuality::Mine`, Reiter
   Minen im Baumenü, `BuildingProperties::IsMine`). Der Arbeiter (`nofCustomWorker`) baut wie `nofMiner` pro Produkt
   eine Einheit im Umkreis `MINER_RADIUS` ab (Addon „Unerschöpfliche Minen“ gilt), sonst „Diese Mine ist erschöpft“,
   die KI reißt sie dann ab. KI-Platz: meiste Erzmenge im Umkreis (`FindCustomMinePosition`).
@@ -2363,7 +2448,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
-| Wissen (Wahl der Gebäude ersetzt 2026-12-22) | nur für die Technologie, die die Zielwirtschaft braucht: ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
+| Wissen (Wahl der Gebäude ersetzt 2026-12-22) | für die Technologie, die die Zielwirtschaft braucht, sonst für die laufende Forschung (seit 2026-12-23, vorher bekam sie keine und manche KI blieb stehen): ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 
 #### Von der Ware zum Gebäude (PlanDemand)
 

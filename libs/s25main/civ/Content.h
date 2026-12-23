@@ -224,22 +224,51 @@ struct Products
 /// Werkstätten (nofCustomCollector, nofCustomPlanter, nofCustomWorker), auch mit einem eingebauten Beruf
 struct LuaWork
 {
-    /// Collector: Index of the map object (Content::GetMapObject) the worker collects like the stonemason. -1: none
-    int collectObject = -1;
+    /// Sammler: je Gruppe (Products::recipes; ohne Gruppen ein Eintrag) der Index des Kartenobjekts
+    /// (Content::GetMapObject), das er wie der Steinmetz abbaut. Leer: kein Sammler. Haben die Gruppen verschiedene
+    /// Objekte, nimmt ein Gebäude mehrere Vorkommen (T52, Nutzer 2026-12-23), z. B. Kupfer und Zinn
+    std::vector<unsigned> collectObjects;
     /// Collector: Maximum distance of the map objects
     unsigned collectRadius = 0;
-    /// Plantation: Index of the map object the worker plants (and harvests if there is a product). -1: none
-    int plantObject = -1;
+    /// Plantage: je Gruppe der Index des Kartenobjekts, das sie pflanzt (und mit einem Produkt erntet). Leer: keine
+    std::vector<unsigned> plantObjects;
     /// Plantation: Maximum distance of the planted objects
     unsigned plantRadius = 0;
-    /// Mine: Ore the worker digs. Nothing: no mine
-    ResourceType mineResource = ResourceType::Nothing;
+    /// Mine: je Gruppe das Erz. Leer: keine Mine
+    std::vector<ResourceType> mineResources;
     /// Sammler: Gäste (Indizes der Kartenobjekte), deren Wirte er nicht nimmt (collect = { spare = ... })
     std::vector<unsigned> spare;
 
-    bool IsCollector() const { return collectObject >= 0; }
-    bool IsPlanter() const { return plantObject >= 0; }
-    bool IsMine() const { return mineResource != ResourceType::Nothing; }
+    bool IsCollector() const { return !collectObjects.empty(); }
+    bool IsPlanter() const { return !plantObjects.empty(); }
+    bool IsMine() const { return !mineResources.empty(); }
+    /// Objekt oder Erz der Gruppe. Eine Nummer, die es nicht gibt: das der ersten
+    unsigned GetCollectObject(unsigned recipe) const { return GetOf(collectObjects, recipe); }
+    unsigned GetPlantObject(unsigned recipe) const { return GetOf(plantObjects, recipe); }
+    ResourceType GetMineResource(unsigned recipe) const { return GetOf(mineResources, recipe); }
+    /// Die Gruppen nehmen oder pflanzen Verschiedenes (OreCollector, GrainFarm, Mine). Vor jedem Arbeitsschritt wählt
+    /// der Arbeiter die Gruppe
+    bool HasSeveralSources() const
+    {
+        return HasSeveral(collectObjects) || HasSeveral(plantObjects) || HasSeveral(mineResources);
+    }
+
+private:
+    template<typename T>
+    static bool HasSeveral(const std::vector<T>& values)
+    {
+        for(const T& value : values)
+        {
+            if(value != values.front())
+                return true;
+        }
+        return false;
+    }
+    template<typename T>
+    static T GetOf(const std::vector<T>& values, const unsigned recipe)
+    {
+        return values[recipe < values.size() ? recipe : 0u];
+    }
 };
 
 struct CustomBuilding : Products, LuaWork
@@ -382,6 +411,8 @@ public:
     const CustomOre* GetOre(ResourceType type) const;
     /// Resource type of the ore with the given identifier
     std::optional<ResourceType> FindOre(const std::string& identifier) const;
+    /// Erz, das eine Mine abbauen kann: Granite, Coal, Iron, Gold oder eins aus rttr:AddOre
+    std::optional<ResourceType> FindMineResource(const std::string& name) const;
 
     /// True if the ware exists in this game (built-in or defined custom ware)
     bool IsUsed(GoodType good) const;
@@ -478,6 +509,8 @@ public:
     const std::vector<unsigned>& GetSpare(BuildingType bld) const;
     /// Die Plantage erntet ihre Objekte selbst (Arbeitsweise aus Lua mit plant und einem Produkt)
     bool HarvestsPlants(BuildingType bld) const;
+    /// Alle Gebäude mit einer Arbeitsweise aus Lua, die pflanzen und ernten (HarvestsPlants)
+    const std::vector<BuildingType>& GetPlantations() const { return plantations_; }
     /// The AI may build the building near a land border (military buildings: always)
     bool IsAINearBorder(BuildingType bld) const;
     /// Name of a built-in job set with worker = { title = ... } in rttr:SetBuilding. Empty: the original one
@@ -579,6 +612,7 @@ private:
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
     unsigned fertilizedGrowthSpeed_ = 100;
+    std::vector<BuildingType> plantations_;
     std::vector<std::vector<GoodType>> recruitment_;
     std::vector<BuildingType> militaryBuildings_;
     unsigned militarySearchSquares_ = 3;
@@ -596,6 +630,8 @@ private:
         /// Military building with values of rttr:SetBuilding. Empty: the original tables
         std::optional<MilitaryValues> military;
         bool aiNearBorder = false;
+        /// enabled = false: Es gibt das Gebäude nicht (IsUsed)
+        bool enabled = true;
         /// Produkte (Original oder rttr:SetBuilding). Nur gültig, wenn hasProducts
         Products products;
         /// Produktionsgebäude, dessen Produkte der Inhalt festlegt (nicht Lager, Militär und die Gebäude, die vorerst

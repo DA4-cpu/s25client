@@ -282,7 +282,7 @@ rttr:AddWorkshop{ name = "Plantation", title = "Papyrusplantage", size = "small"
         BOOST_TEST(!content.GetOre(ResourceType::Iron));
         const civ::CustomBuilding& mine = *content.GetBuilding(MINE);
         BOOST_TEST(mine.IsMine());
-        BOOST_TEST((mine.mineResource == COPPER));
+        BOOST_TEST((mine.GetMineResource(0) == COPPER));
         BOOST_TEST((mine.size == BuildingQuality::Mine));
         // One input for the food: fish, meat and bread, 6 places
         BOOST_TEST_REQUIRE(mine.workDesc.inputs.size() == 1u);
@@ -292,7 +292,7 @@ rttr:AddWorkshop{ name = "Plantation", title = "Papyrusplantage", size = "small"
         const civ::CustomBuilding& plantation = *content.GetBuilding(PLANTATION);
         BOOST_TEST(plantation.IsPlanter());
         BOOST_TEST(plantation.HarvestsPlants());
-        BOOST_TEST(plantation.plantObject == 0);
+        BOOST_TEST(plantation.GetPlantObject(0) == 0u);
         BOOST_TEST(plantation.plantRadius == 4u);
         BOOST_TEST(content.GetMapObject(0)->CanBePlanted());
         BOOST_TEST(content.GetMapObject(0)->plantSize == 4u);
@@ -557,7 +557,7 @@ BOOST_FIXTURE_TEST_CASE(PlantationOnlyWhereItGrowsNaturally, PlantWorldFixture)
             ++numShore;
     }
     BOOST_TEST(numShore > 6u);
-    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, hqPos, plantation));
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, hqPos, plantation.GetPlantObject(0)));
 
     // The plantation plants only at the shore
     hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);
@@ -649,24 +649,24 @@ BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)
     // direkt daneben stehen: Figuren laufen durch sie hindurch (Nutzer, 2026-12-15, F-109)
     const civ::CustomBuilding& plantation = *world.GetTechTree().GetContent().GetBuilding(PLANTATION);
     const MapPoint pt = world.MakeMapPoint(hqPos + Position(-4, 4));
-    BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, pt, plantation));
+    BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, pt, plantation.GetPlantObject(0)));
     BOOST_TEST_REQUIRE(this->SetFlag(world.GetNeighbour(pt, Direction::East)));
-    BOOST_TEST(nofCustomPlanter::CanPlantAt(world, pt, plantation));
+    BOOST_TEST(nofCustomPlanter::CanPlantAt(world, pt, plantation.GetPlantObject(0)));
     // Not on the road of a flag
     BOOST_TEST_REQUIRE(
       this->BuildRoad(world.GetNeighbour(pt, Direction::East), false, std::vector<Direction>(2, Direction::West)));
-    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, pt, plantation));
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, pt, plantation.GetPlantObject(0)));
     // Next to it: allowed, also next to another planted object (F-109), but not on it
     const MapPoint nextPt = world.GetNeighbour(pt, Direction::NorthEast);
-    BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
+    BOOST_TEST_REQUIRE(nofCustomPlanter::CanPlantAt(world, nextPt, plantation.GetPlantObject(0)));
     const MapPoint objectPt = world.GetNeighbour(nextPt, Direction::NorthEast);
     world.SetNO(objectPt, noDeposit::CreatePlanted(objectPt, 0));
-    BOOST_TEST(nofCustomPlanter::CanPlantAt(world, nextPt, plantation));
-    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, objectPt, plantation));
+    BOOST_TEST(nofCustomPlanter::CanPlantAt(world, nextPt, plantation.GetPlantObject(0)));
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, objectPt, plantation.GetPlantObject(0)));
     // Not next to buildings
     const MapPoint nextToHQ = world.GetNeighbour(hqPos, Direction::East);
     BOOST_TEST_REQUIRE((world.GetNO(nextToHQ)->GetType() == NodalObjectType::Nothing));
-    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, nextToHQ, plantation));
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, nextToHQ, plantation.GetPlantObject(0)));
 }
 
 BOOST_FIXTURE_TEST_CASE(ClimateFromGeneratedMap, PlantWorldFixture)

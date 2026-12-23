@@ -482,6 +482,15 @@ std::vector<RecipeDesc> parseRecipes(const kaguya::LuaTable& table, const std::s
         if(!outputsTable)
             throw GameDataError(recipeContext + ": outputs is missing");
         recipe.outputs = parseOutputs(*outputsTable, true, recipeContext + ", outputs");
+        recipe.object = data.getOrDefault("object", std::string());
+        recipe.resource = data.getOrDefault("resource", std::string());
+        // Technologie der ganzen Gruppe: gilt für jedes Produkt ohne eigene
+        const auto technology = data.getOrDefault("technology", std::string());
+        for(OutputDesc& output : recipe.outputs)
+        {
+            if(output.technology.empty())
+                output.technology = technology;
+        }
         data.checkUnused();
         result.push_back(std::move(recipe));
     }
@@ -635,6 +644,41 @@ std::optional<kaguya::LuaTable> readBuiltinWorkField(CheckedLuaTable& luaData, c
         throw GameDataError(context + ": " + key + " must be a table or false");
     return value->get<kaguya::LuaTable>();
 }
+
+/// Woher die Gruppen eines Sammlers, einer Plantage oder einer Mine ihre Sache nehmen: entweder alle dieselbe (object
+/// oder resource in collect, plant oder mine) oder jede Gruppe ihre eigene (object oder resource in der Gruppe)
+void checkRecipeSources(const WorkshopDesc& desc, const std::string& context)
+{
+    const bool isOutside = desc.IsCollector() || desc.IsPlanter();
+    const std::string key = desc.IsCollector() ? "collect" : desc.IsPlanter() ? "plant" : "mine";
+    const std::string field = isOutside ? "object" : "resource";
+    const std::string example = isOutside ? "object = \"LoamDeposit\"" : "resource = \"Copper\"";
+    const std::string& common = desc.IsCollector() ? desc.collectObject :
+                                desc.IsPlanter()   ? desc.plantObject :
+                                                     desc.mineResource;
+    unsigned numOwn = 0;
+    for(const RecipeDesc& recipe : desc.recipes)
+    {
+        if((!recipe.object.empty() && !isOutside) || (!recipe.resource.empty() && !desc.IsMine()))
+        {
+            throw GameDataError(context
+                                + ": object in a recipe is only possible with collect or plant, resource only with "
+                                  "mine");
+        }
+        if(!recipe.object.empty() || !recipe.resource.empty())
+            ++numOwn;
+    }
+    if(!isOutside && !desc.IsMine())
+        return;
+    if(common.empty() && (desc.recipes.empty() || numOwn != desc.recipes.size()))
+    {
+        throw GameDataError(context + ": " + key + " needs " + field + " (e.g. " + key + " = { " + example
+                            + " }), or every recipe has its own " + field + " (recipes = { { " + example
+                            + ", outputs = { ... } } })");
+    }
+    if(!common.empty() && numOwn > 0)
+        throw GameDataError(context + ": either " + key + " has " + field + " or every recipe, not both");
+}
 } // namespace
 
 WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
@@ -738,7 +782,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     if(auto collectTable = luaData.getOptional<kaguya::LuaTable>("collect"))
     {
         CheckedLuaTable collectData(*collectTable);
-        collectData.getOrThrow(collectObject, "object");
+        collectObject = collectData.getOrDefault("object", std::string());
         collectData.getOrThrow(collectRadius, "radius");
         if(const auto spareValue = collectData.getOptional<kaguya::LuaRef>("spare"))
             collectSpare = parseTagQuery(*spareValue, context + ", collect, spare");
@@ -751,12 +795,12 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     if(auto plantTable = luaData.getOptional<kaguya::LuaTable>("plant"))
     {
         CheckedLuaTable plantData(*plantTable);
-        plantData.getOrThrow(plantObject, "object");
+        plantObject = plantData.getOrDefault("object", std::string());
         plantData.getOrThrow(plantRadius, "radius");
         plantData.checkUnused();
         if(plantRadius == 0 || plantRadius > 20)
             throw GameDataError(context + ": plant radius must be in [1, 20] (nodes)");
-        if(isLibrary || !collectObject.empty())
+        if(isLibrary || IsCollector())
             throw GameDataError(context
                                 + ": a plantation is no library and does not collect (it harvests its own "
                                   "objects if it has outputs)");
@@ -764,12 +808,14 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     if(auto mineTable = luaData.getOptional<kaguya::LuaTable>("mine"))
     {
         CheckedLuaTable mineData(*mineTable);
-        mineData.getOrThrow(mineResource, "resource");
+        mineResource = mineData.getOrDefault("resource", std::string());
         mineData.checkUnused();
-        if(isLibrary || !collectObject.empty() || !plantObject.empty())
+        mines = true;
+        if(isLibrary || IsCollector() || IsPlanter())
             throw GameDataError(context + ": a mine is no library, collector or plantation");
     }
-    if((size == "mine") != !mineResource.empty())
+    checkRecipeSources(*this, context);
+    if((size == "mine") != IsMine())
         throw GameDataError(context + ": size = \"mine\" and mine = { resource = ... } belong together");
     if(const auto knowledgeTable = luaData.getOptional<kaguya::LuaTable>("knowledge"))
         knowledge = parseKnowledge(*knowledgeTable, true, context + ", knowledge");
@@ -792,7 +838,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
             throw GameDataError(context + ": a library produces nothing (no outputs)");
     } else if(outputsTable)
         splitOutputs(parseOutputs(*outputsTable, false, context + ", outputs"), outputs, outputSteps, outputTechs);
-    else if(recipes.empty() && plantObject.empty())
+    else if(recipes.empty() && !IsPlanter())
         throw GameDataError(context + ": outputs is missing (only a plantation may have none: then it only plants)");
     inheritProperties = luaData.getOrDefault("inheritProperties", false);
     outputChoice = luaData.getOrDefault("outputChoice", std::string());
@@ -823,7 +869,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         waitTime = readFrames(luaData, "waitTime", 0, context).value_or(0u);
         waitAfterTime = readFrames(luaData, "waitAfterTime", 0, context).value_or(DEFAULT_WAIT_AFTER_TIME);
         // Collectors and plantations go out again after waitTime, they do not wait after a work step
-        if((!collectObject.empty() || !plantObject.empty()) && luaData.getOptional<kaguya::LuaRef>("waitAfterTime"))
+        if((IsCollector() || IsPlanter()) && luaData.getOptional<kaguya::LuaRef>("waitAfterTime"))
             throw GameDataError(context + ": a collector or plantation has no waitAfterTime (only waitTime)");
     }
     aiNearBorder = luaData.getOrDefault("aiNearBorder", false);
@@ -850,6 +896,7 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
     }
     title = luaData.getOptional<std::string>("title");
     description = luaData.getOptional<std::string>("description");
+    enabled = luaData.getOrDefault("enabled", true);
     size = luaData.getOptional<std::string>("size");
     if(size && *size != "small" && *size != "medium" && *size != "large" && *size != "mine")
         throw GameDataError(context + ": size must be \"small\", \"medium\", \"large\" or \"mine\"");
@@ -908,6 +955,15 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
     {
         checkNoFieldsBesideRecipes(luaData, context);
         recipes = parseRecipes(*recipesTable, context);
+        for(const RecipeDesc& recipe : *recipes)
+        {
+            if(!recipe.object.empty() || !recipe.resource.empty())
+            {
+                throw GameDataError(context
+                                    + ": object and resource in a recipe are only possible in rttr:AddWorkshop. A "
+                                      "built-in building has one object or ore (collect, plant or mine)");
+            }
+        }
     }
     // Eine leere Liste ist erlaubt: das Gebäude arbeitet dann ohne Eingänge
     if(const auto inputTable = luaData.getOptional<kaguya::LuaTable>("inputs"))

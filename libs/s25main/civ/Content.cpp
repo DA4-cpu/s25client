@@ -554,36 +554,65 @@ Content::Content(const WorldDescription& desc) : Content()
             continue;
         }
 
-        if(!wsDesc.collectObject.empty())
+        // Kartenobjekt oder Erz: eins für alle Gruppen oder je Gruppe ihr eigenes (WorkshopDesc prüft, dass es genau
+        // eine der beiden Angaben gibt)
+        const auto getSources = [&](const std::string& common, std::string RecipeDesc::*const own) {
+            std::vector<std::string> names;
+            for(const RecipeDesc& recipe : wsDesc.recipes)
+                names.push_back(common.empty() ? recipe.*own : common);
+            if(names.empty())
+                names.push_back(common);
+            return names;
+        };
+        const bool hasOwnSources =
+          !wsDesc.recipes.empty()
+          && (!wsDesc.recipes.front().object.empty() || !wsDesc.recipes.front().resource.empty());
+        if(wsDesc.IsCollector())
         {
-            const auto objIdx = FindMapObject(wsDesc.collectObject);
-            if(!objIdx)
-                throw GameDataError(context + ": unknown map object '" + wsDesc.collectObject
-                                    + "' to collect (define it with rttr:AddMapObject)");
-            bld.collectObject = static_cast<int>(*objIdx);
+            bool takesHosts = false;
+            for(const std::string& name : getSources(wsDesc.collectObject, &RecipeDesc::object))
+            {
+                const auto objIdx = FindMapObject(name);
+                if(!objIdx)
+                    throw GameDataError(context + ": unknown map object '" + name
+                                        + "' to collect (define it with rttr:AddMapObject)");
+                bld.collectObjects.push_back(*objIdx);
+                takesHosts |= !mapObjects_[*objIdx].guest;
+            }
             bld.collectRadius = wsDesc.collectRadius;
             // Wer Gäste sammelt, nimmt keine Wirte weg
-            bld.spare = resolveSpare(wsDesc.collectSpare, !mapObjects_[*objIdx].guest, context);
+            bld.spare = resolveSpare(wsDesc.collectSpare, takesHosts, context);
         }
-        if(!wsDesc.plantObject.empty())
+        if(wsDesc.IsPlanter())
         {
-            const auto objIdx = FindMapObject(wsDesc.plantObject);
-            if(!objIdx)
-                throw GameDataError(context + ": unknown map object '" + wsDesc.plantObject
-                                    + "' to plant (define it with rttr:AddMapObject)");
-            if(!mapObjects_[*objIdx].CanBePlanted())
-                throw GameDataError(context + ": the map object '" + wsDesc.plantObject
-                                    + "' can not be planted (it needs growTime in rttr:AddMapObject)");
-            bld.plantObject = static_cast<int>(*objIdx);
+            for(const std::string& name : getSources(wsDesc.plantObject, &RecipeDesc::object))
+            {
+                const auto objIdx = FindMapObject(name);
+                if(!objIdx)
+                    throw GameDataError(context + ": unknown map object '" + name
+                                        + "' to plant (define it with rttr:AddMapObject)");
+                if(!mapObjects_[*objIdx].CanBePlanted())
+                    throw GameDataError(context + ": the map object '" + name
+                                        + "' can not be planted (it needs growTime in rttr:AddMapObject)");
+                // Beim Ernten sagt das Feld, zu welcher Gruppe es gehört
+                if(hasOwnSources && helpers::contains(bld.plantObjects, *objIdx))
+                    throw GameDataError(context + ": two recipes plant the map object '" + name + "'");
+                bld.plantObjects.push_back(*objIdx);
+            }
             bld.plantRadius = wsDesc.plantRadius;
         }
-        if(!wsDesc.mineResource.empty())
+        if(wsDesc.IsMine())
         {
-            const auto ore = FindOre(wsDesc.mineResource);
-            if(!ore)
-                throw GameDataError(context + ": unknown ore '" + wsDesc.mineResource
-                                    + "' to mine (define it with rttr:AddOre)");
-            bld.mineResource = *ore;
+            for(const std::string& name : getSources(wsDesc.mineResource, &RecipeDesc::resource))
+            {
+                const auto ore = FindMineResource(name);
+                if(!ore)
+                {
+                    throw GameDataError(context + ": unknown ore '" + name
+                                        + "' to mine (Granite, Coal, Iron, Gold or one of rttr:AddOre)");
+                }
+                bld.mineResources.push_back(*ore);
+            }
         }
 
         // Ein Sammler hat genau ein Produkt, auch mit Eingängen (z.B. Eimer für den Asphaltsee)
@@ -596,7 +625,7 @@ Content::Content(const WorldDescription& desc) : Content()
         if(!wsDesc.recipes.empty())
         {
             resolveRecipes(bld, bld.workDesc.inputs, wsDesc.recipes, wsDesc.storage, wsDesc.outputChoice,
-                           bld.IsCollector() || bld.IsPlanter(), false, desc, context);
+                           (bld.IsCollector() || bld.IsPlanter()) && !hasOwnSources, false, desc, context);
         } else if(!hasOutput)
         {
             // Plantation that only plants (like the forester)
@@ -628,6 +657,11 @@ Content::Content(const WorldDescription& desc) : Content()
     applyFertilizer(desc);
     applyRecruitment(desc);
     initMilitary();
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(IsUsed(bld) && HarvestsPlants(bld))
+            plantations_.push_back(bld);
+    }
 
     // Construction costs of built-in buildings: boards and stones unless set in lua. The tags "Boards" and "Stones"
     // also match new wares with them as tag
@@ -1016,8 +1050,8 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
     if(singleRecipe && recipes.size() != 1u)
     {
         throw GameDataError(context
-                            + ": collectors and plantations have exactly one recipe (a plantation uses its inputs "
-                              "when planting and makes its outputs when harvesting)");
+                            + ": collectors and plantations have exactly one recipe, or every recipe has its own "
+                              "object (recipes = { { object = \"LoamDeposit\", outputs = { ... } } })");
     }
     bool hasMedia = false;
     // Eingänge mit eigenem Platz (separate): Sie teilen ihn nur mit derselben Abfrage und nehmen keiner Gruppe Waren
@@ -1299,8 +1333,17 @@ void Content::applyFertilizer(const WorldDescription& desc)
     };
     for(CustomBuilding& building : buildings_)
     {
-        if(building.IsPlanter())
-            addTo(building.workDesc);
+        if(!building.IsPlanter())
+            continue;
+        const std::size_t numInputs = building.workDesc.inputs.size();
+        addTo(building.workDesc);
+        // Mit mehreren Gruppen düngt er jede Pflanze
+        if(building.workDesc.inputs.size() > numInputs && building.recipes.size() > 1u)
+        {
+            InputSlot& added = building.workDesc.inputs.back();
+            added.recipeAmounts.assign(building.recipes.size(),
+                                       std::vector<uint16_t>(added.wares.size(), added.amount));
+        }
     }
     for(BuiltinBuilding& building : builtin_)
     {
@@ -1437,7 +1480,7 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             const bool collects = work == BuiltinWork::Collector || (work == BuiltinWork::Original && origCollector);
             const bool plants = work == BuiltinWork::Plantation || (work == BuiltinWork::Original && origPlantation);
             allowed = {"title",       "description", "size",         "cost",    "look",  "knowledge", "tools",
-                       "outputRatio", "waitTime",    "aiNearBorder", "collect", "plant", "mine"};
+                       "outputRatio", "waitTime",    "aiNearBorder", "collect", "plant", "mine",      "enabled"};
             if(*bld != BuildingType::Well) // its worker is the helper
                 allowed.push_back("worker");
             // The hunter has no work time of his own in the original way of working (his work is the hunt: walking,
@@ -1480,6 +1523,7 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         // mine = { resource = ... } bekommen
         const bool minesNow = isMine ? work == BuiltinWork::Original : work == BuiltinWork::Mine;
 
+        building.enabled = bldDesc.enabled;
         if(bldDesc.title)
             building.title = *bldDesc.title;
         if(bldDesc.description)
@@ -1622,22 +1666,13 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             building.workRadius = std::nullopt;
         if(bldDesc.mineResource)
         {
-            const std::string& name = *bldDesc.mineResource;
-            if(name == "Granite")
-                building.mineResource = ResourceType::Granite;
-            else if(name == "Coal")
-                building.mineResource = ResourceType::Coal;
-            else if(name == "Iron")
-                building.mineResource = ResourceType::Iron;
-            else if(name == "Gold")
-                building.mineResource = ResourceType::Gold;
-            else if(const auto ore = FindOre(name))
-                building.mineResource = *ore;
-            else
+            const auto ore = FindMineResource(*bldDesc.mineResource);
+            if(!ore)
             {
-                throw GameDataError(context + ": mine resource '" + name
+                throw GameDataError(context + ": mine resource '" + *bldDesc.mineResource
                                     + "' is no ore (Granite, Coal, Iron, Gold or one of rttr:AddOre)");
             }
+            building.mineResource = *ore;
         }
         // Eine eingebaute Mine, die anders arbeitet, baut kein Erz mehr ab
         if(isMine && !minesNow)
@@ -1653,7 +1688,7 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                 if(!objIdx)
                     throw GameDataError(context + ": unknown map object '" + *bldDesc.collectObject
                                         + "' to collect (define it with rttr:AddMapObject in mapobjects.lua)");
-                luaWork.collectObject = static_cast<int>(*objIdx);
+                luaWork.collectObjects = {*objIdx};
                 luaWork.collectRadius = *bldDesc.collectRadius;
                 luaWork.spare = resolveSpare(bldDesc.collectSpare, !mapObjects_[*objIdx].guest, context);
                 building.spare = luaWork.spare;
@@ -1666,10 +1701,14 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                 if(!mapObjects_[*objIdx].CanBePlanted())
                     throw GameDataError(context + ": the map object '" + *bldDesc.plantObject
                                         + "' can not be planted (it needs growTime in rttr:AddMapObject)");
-                luaWork.plantObject = static_cast<int>(*objIdx);
+                luaWork.plantObjects = {*objIdx};
                 luaWork.plantRadius = *bldDesc.plantRadius;
             } else if(work == BuiltinWork::Mine)
-                luaWork.mineResource = building.mineResource;
+            {
+                // Mehrere Gruppen: alle für dasselbe Erz
+                luaWork.mineResources.assign(std::max<std::size_t>(1u, building.products.recipes.size()),
+                                             building.mineResource);
+            }
         }
         if(bldDesc.military)
         {
@@ -1754,6 +1793,21 @@ const std::string& Content::GetBuiltinName(const GoodType good) const
 ResourceType Content::GetMineResource(const BuildingType bld) const
 {
     return isCustomBuilding(bld) ? ResourceType::Nothing : builtin_[static_cast<unsigned>(bld)].mineResource;
+}
+
+std::optional<ResourceType> Content::FindMineResource(const std::string& name) const
+{
+    if(name == "Granite")
+        return ResourceType::Granite;
+    if(name == "Coal")
+        return ResourceType::Coal;
+    if(name == "Iron")
+        return ResourceType::Iron;
+    if(name == "Gold")
+        return ResourceType::Gold;
+    if(const auto ore = FindOre(name))
+        return *ore;
+    return std::nullopt;
 }
 
 std::vector<unsigned> Content::resolveSpare(const std::vector<std::string>& names, const bool takesHosts,
@@ -1889,7 +1943,9 @@ bool Content::IsUsed(GoodType good) const
 
 bool Content::IsUsed(BuildingType bld) const
 {
-    return isCustomBuilding(bld) ? GetBuilding(bld) != nullptr : bld != BuildingType::Nothing9;
+    if(isCustomBuilding(bld))
+        return GetBuilding(bld) != nullptr;
+    return bld != BuildingType::Nothing9 && builtin_[static_cast<unsigned>(bld)].enabled;
 }
 
 bool Content::IsUsed(Job job) const

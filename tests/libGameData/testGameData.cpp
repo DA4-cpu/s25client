@@ -466,10 +466,13 @@ rttr:SetWare{ Boards = { kind = "B" } })");
                       + worker + " }");
     expectLoadFailure(
       R"(rttr:AddWorkshop{ name = "W", size = "small", look = "Sawmill", outputs = { "Boards" }, workTime = 1 })");
+    std::string tooManyInputs;
+    for(unsigned i = 0; i <= MAX_WORKSHOP_INPUTS; ++i)
+        tooManyInputs += "\"A\", ";
     expectLoadFailure(
       R"(rttr:AddWorkshop{ name = "W", size = "small", look = "Sawmill", outputs = { "Boards" }, workTime = 1,
-                      inputs = { "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K" }, )"
-      + worker + " }");
+                      inputs = { )"
+      + tooManyInputs + "}, " + worker + " }");
     expectLoadFailure(
       R"(rttr:AddWorkshop{ name = "W", size = "small", look = "Sawmill", outputs = { "Boards" }, workTime = 1,
                       consume = "any", )"

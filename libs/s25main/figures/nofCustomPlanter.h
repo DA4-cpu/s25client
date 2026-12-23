@@ -24,6 +24,8 @@ class nofCustomPlanter : public nofFarmhand
 {
     /// Current trip: Harvest (true) or plant (false)
     bool harvest_;
+    /// Mehrere Pflanzen: Die laufende Suche nimmt nur reife Felder (true) oder nur Plätze zum Pflanzen (false)
+    std::optional<bool> searchHarvest_;
 
     /// Arbeitsweise des Arbeitsplatzes (Content::GetLuaWork)
     const civ::LuaWork& GetWork() const;
@@ -41,6 +43,13 @@ class nofCustomPlanter : public nofFarmhand
     /// is none
     bool HarvestPiece();
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
+    /// Mehrere Pflanzen (GrainFarm, T52): 1. reife Felder gewollter Gruppen, 2. Pflanzen für die gewollte Gruppe mit
+    /// dem höchsten Wert je Feld (civ::getRecipeOrder), deren Eingänge da sind und die hier irgendwo wachsen kann, 3.
+    /// reife Felder der anderen: Sie machen Platz
+    MapPoint FindWorkPoint(bool& wait) override;
+    bool ChoosesRecipeOutside() const override;
+    /// Kartenobjekt, das er auf diesem Gang pflanzt oder erntet
+    unsigned GetObject() const;
     /// Harvesting needs no wares, they are checked for planting in GetPointQuality
     bool AreWaresAvailable() const override;
     /// True if the inputs for planting are there (or none are needed)
@@ -65,5 +74,7 @@ public:
                                  const std::vector<const MapResourceDesc*>& rules);
     /// True if the plantation can plant its map object at the point: The point is free (or has only decoration), no
     /// road, no buildings or other fields/objects next to it (flags are allowed) and the object grows naturally there
-    static bool CanPlantAt(const GameWorldBase& world, MapPoint pt, const civ::LuaWork& work);
+    static bool CanPlantAt(const GameWorldBase& world, MapPoint pt, unsigned objIdx);
+    /// Dasselbe für irgendeine Pflanze der Plantage. Keine Plantage: nein
+    static bool CanPlantAnyAt(const GameWorldBase& world, MapPoint pt, const civ::LuaWork& work);
 };

@@ -57,6 +57,28 @@ struct Source
     SourceKind kind = SourceKind::None;
     unsigned index = 0;
 };
+inline bool sameSource(const Source& lhs, const Source& rhs)
+{
+    return lhs.kind == rhs.kind && lhs.index == rhs.index;
+}
+
+/// Womit die KI plant: ein Gebäudetyp. Nehmen seine Gruppen Verschiedenes von der Karte (OreCollector, GrainFarm, Mine,
+/// T52 Nutzer 2026-12-23), jede Gruppe für sich: Ein OreCollector am Kupfer hilft nicht gegen einen Mangel an Zinn. Die
+/// KI braucht dann einen, der am Zinn steht
+struct PlanType
+{
+    BuildingType building;
+    /// Nummer der Gruppe. -1: das ganze Gebäude
+    int group = -1;
+
+    PlanType(BuildingType building, int group = -1) : building(building), group(group) {}
+    bool operator==(const PlanType& other) const { return building == other.building && group == other.group; }
+    bool operator!=(const PlanType& other) const { return !(*this == other); }
+    bool operator<(const PlanType& other) const
+    {
+        return building != other.building ? building < other.building : group < other.group;
+    }
+};
 
 /// How a building makes wares, read from the game data (built-in buildings and workshops from lua)
 /// One input of a recipe: any of its wares (one ware: exactly that one), `amount` per work step
@@ -118,6 +140,9 @@ struct Recipe
     /// kein Erzeuger davon. CowSkin beim Schlachthof kommt nicht zurück: Keine Kuh wird aus einem CowSkin gemacht
     std::vector<GoodType> returned;
     Source source;
+    /// Rezept des ganzen Gebäudes: alle verschiedenen Quellen seiner Gruppen (source ist die der ersten). Eine Gruppe:
+    /// ihre eigene. Leer ohne Quelle
+    std::vector<Source> sources;
     /// Radius around the building in which its worker takes the source (trees, stone piles, fish, ore, map objects of
     /// lua). 0: the source cannot be counted around the building (animals, land, water, plants) or there is none
     unsigned reach = 0;
@@ -162,6 +187,17 @@ public:
     const std::vector<Recipe>& GetBuildingRecipes() const { return buildingRecipes_; }
     /// Das Rezept des ganzen Gebäudes (GetBuildingRecipes) oder nullptr
     const Recipe* FindBuildingRecipe(BuildingType bld) const;
+    /// Die Gruppen des Gebäudes nehmen Verschiedenes von der Karte
+    bool HasSeveralSources(BuildingType bld) const { return hasSeveralSources_[bld]; }
+    /// Womit die KI plant (PlanType): je Gebäude sein Rezept (GetBuildingRecipes), bei mehreren Quellen je Gruppe eins
+    const std::vector<Recipe>& GetPlanRecipes() const { return planRecipes_; }
+    /// Das Rezept aus GetPlanRecipes. Das ganze Gebäude (group -1) bei mehreren Quellen: GetBuildingRecipes. Oder
+    /// nullptr
+    const Recipe* FindPlanRecipe(const PlanType& type) const;
+    PlanType GetPlanType(const Recipe& recipe) const
+    {
+        return PlanType(recipe.building, HasSeveralSources(recipe.building) ? static_cast<int>(recipe.group) : -1);
+    }
     /// Indizes der Rezepte des Gebäudes in GetRecipes (eins je Gruppe)
     const std::vector<unsigned>& GetRecipesOf(BuildingType bld) const { return recipesOf_[bld]; }
     /// Indices of the recipes making the ware (as product or byproduct)
@@ -179,7 +215,8 @@ public:
 private:
     void AddBuiltinRecipes(const GameWorldBase& world);
     void AddCustomRecipes(const GameWorldBase& world);
-    /// Die Rezepte eines Gebäudes: base mit building und source, dazu Eingänge (workDesc) und Produkte, je Gruppe eins
+    /// Die Rezepte eines Gebäudes: base mit building und source (Arbeitsweise aus Lua: je Gruppe die eigene), dazu
+    /// Eingänge (workDesc) und Produkte, je Gruppe eins
     void AddBuilding(const GameWorldBase& world, const Recipe& base, const BldWorkDescription& workDesc,
                      std::vector<GoodType> outputs, unsigned cycleGFs);
     /// Trägt die Werte ein, die für alle Rezepte eines Gebäudes gleich sind, und räumt leere Einträge auf
@@ -188,7 +225,8 @@ private:
     /// Bestimmt Recipe::returned aller Rezepte (braucht alle Erzeuger)
     void FindReturnedProducts();
 
-    std::vector<Recipe> recipes_, buildingRecipes_;
+    std::vector<Recipe> recipes_, buildingRecipes_, planRecipes_;
+    helpers::EnumArray<bool, BuildingType> hasSeveralSources_{};
     helpers::EnumArray<std::vector<unsigned>, BuildingType> recipesOf_;
     std::vector<Renewer> renewers_;
     helpers::EnumArray<std::vector<unsigned>, GoodType> producers_;

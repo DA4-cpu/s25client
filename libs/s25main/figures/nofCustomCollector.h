@@ -34,6 +34,11 @@ class nofCustomCollector : public nofFarmhand
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
     /// Ein leerer Gast füllt sich wieder: warten statt ohne Rohstoffe
     bool WaitsFor(MapPoint pt) const override;
+    /// Mehrere Vorkommen (OreCollector): das der besten gewollten Gruppe, von der etwas im Umkreis liegt
+    MapPoint FindWorkPoint(bool& wait) override;
+    bool ChoosesRecipeOutside() const override;
+    /// Kartenobjekt, das er auf diesem Gang holt
+    unsigned GetObject() const;
     /// Sammelt einen Gast (guest = true): nimmt eine Einheit vom Wirt, der Wirt bleibt
     bool CollectsGuest() const;
 

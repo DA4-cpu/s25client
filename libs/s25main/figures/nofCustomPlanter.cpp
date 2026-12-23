@@ -12,7 +12,9 @@
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/CustomGraphics.h"
+#include "civ/Recipes.h"
 #include "civ/TechTree.h"
+#include "helpers/containerUtils.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "world/GameWorld.h"
@@ -49,7 +51,70 @@ GoodType nofCustomPlanter::GetProduct() const
 {
     const civ::Products* products =
       workplace ? civ::getActiveContent().GetProducts(workplace->GetBuildingType()) : nullptr;
-    return products ? products->product : GoodType::Nothing;
+    if(!products)
+        return GoodType::Nothing;
+    const std::optional<unsigned> recipe = workplace->GetChosenRecipe();
+    return recipe && *recipe < products->recipes.size() ? products->recipes[*recipe].products.front().ware :
+                                                          products->product;
+}
+
+unsigned nofCustomPlanter::GetObject() const
+{
+    return GetWork().GetPlantObject(workplace->GetChosenRecipe().value_or(0u));
+}
+
+bool nofCustomPlanter::ChoosesRecipeOutside() const
+{
+    return workplace && GetWork().HasSeveralSources();
+}
+
+MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
+{
+    const civ::LuaWork& work = GetWork();
+    if(!work.HasSeveralSources())
+        return SearchPoint(wait);
+    const auto search = [&](const unsigned recipe, const bool harvest) {
+        workplace->SetChosenRecipe(recipe);
+        searchHarvest_ = harvest;
+        const MapPoint result = SearchPoint(wait);
+        searchHarvest_ = std::nullopt;
+        return result;
+    };
+    const std::vector<unsigned> wanted = civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::Any);
+    for(const unsigned recipe : wanted)
+    {
+        const MapPoint result = search(recipe, true);
+        if(result.isValid())
+            return result;
+    }
+    // Felder jeder Pflanze im Umkreis (wachsend und reif)
+    const unsigned numRecipes = workplace->GetNumRecipes();
+    std::vector<unsigned> fields(numRecipes, 0u);
+    for(const MapPoint pt : world->GetPointsInRadius(pos, work.plantRadius))
+    {
+        const auto* deposit = world->GetSpecObj<noDeposit>(pt);
+        for(unsigned recipe = 0; deposit && recipe < numRecipes; ++recipe)
+        {
+            if(deposit->GetObjectIdx() == work.GetPlantObject(recipe))
+                ++fields[recipe];
+        }
+    }
+    for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding, fields))
+    {
+        const MapPoint result = search(recipe, false);
+        if(result.isValid())
+            return result;
+    }
+    for(unsigned recipe = 0; recipe < numRecipes; ++recipe)
+    {
+        if(fields[recipe] == 0 || helpers::contains(wanted, recipe))
+            continue;
+        const MapPoint result = search(recipe, true);
+        if(result.isValid())
+            return result;
+    }
+    workplace->SetChosenRecipe(std::nullopt);
+    return MapPoint::Invalid();
 }
 
 bool nofCustomPlanter::HasInputs() const
@@ -96,10 +161,14 @@ bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoi
                        [&](const MapResourceDesc* rule) { return climate.AllowsNaturally(pt, *rule); });
 }
 
-bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const civ::LuaWork& work)
+bool nofCustomPlanter::CanPlantAnyAt(const GameWorldBase& world, const MapPoint pt, const civ::LuaWork& work)
 {
-    if(!work.IsPlanter())
-        return false;
+    return helpers::contains_if(work.plantObjects,
+                                [&](const unsigned objIdx) { return CanPlantAt(world, pt, objIdx); });
+}
+
+bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
+{
     // Only decoration and signs may be removed
     const NodalObjectType noType = world.GetNO(pt)->GetType();
     if(noType != NodalObjectType::Environment && noType != NodalObjectType::Nothing)
@@ -126,12 +195,15 @@ bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt,
             default: break;
         }
     }
-    return GrowsNaturallyAt(world, pt, static_cast<unsigned>(work.plantObject));
+    return GrowsNaturallyAt(world, pt, objIdx);
 }
 
 bool nofCustomPlanter::HasWaresToPlant() const
 {
-    return !HasInputs() || workplace->WaresAvailable();
+    if(!HasInputs())
+        return true;
+    const std::optional<unsigned> recipe = workplace->GetChosenRecipe();
+    return ChoosesRecipeOutside() && recipe ? workplace->HasWaresForRecipe(*recipe) : workplace->WaresAvailable();
 }
 
 bool nofCustomPlanter::AreWaresAvailable() const
@@ -142,20 +214,21 @@ bool nofCustomPlanter::AreWaresAvailable() const
 
 nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, const bool isBeforeWork) const
 {
-    const civ::LuaWork& work = GetWork();
     if(const auto* deposit = world->GetSpecObj<noDeposit>(pt))
     {
         // Harvest grown objects of the own kind (also natural ones) first
-        if(GetProduct() != GoodType::Nothing && static_cast<int>(deposit->GetObjectIdx()) == work.plantObject
+        if(searchHarvest_.value_or(true) && GetProduct() != GoodType::Nothing && deposit->GetObjectIdx() == GetObject()
            && !deposit->IsGrowing())
             return PointQuality::Class1;
         return PointQuality::NotPossible;
     }
+    if(searchHarvest_.value_or(false))
+        return PointQuality::NotPossible;
     // Pflanzen: Die Waren (falls es welche gibt) müssen beim Losgehen im Gebäude liegen, verbraucht werden sie erst
     // beim Pflanzen (WorkFinished)
     if(isBeforeWork && !HasWaresToPlant())
         return PointQuality::NotPossible;
-    if(!CanPlantAt(*world, pt, work))
+    if(!CanPlantAt(*world, pt, GetObject()))
         return PointQuality::NotPossible;
     return PointQuality::Class2;
 }
@@ -200,7 +273,7 @@ unsigned short nofCustomPlanter::GetCarryID() const
 bool nofCustomPlanter::HarvestPiece()
 {
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || deposit->IsGrowing() || static_cast<int>(deposit->GetObjectIdx()) != GetWork().plantObject)
+    if(!deposit || deposit->IsGrowing() || deposit->GetObjectIdx() != GetObject())
         return false;
     if(deposit->IsSmall())
     {
@@ -214,7 +287,6 @@ bool nofCustomPlanter::HarvestPiece()
 
 void nofCustomPlanter::WorkFinished()
 {
-    const civ::LuaWork& work = GetWork();
     ware = std::nullopt;
     if(harvest_)
     {
@@ -225,16 +297,16 @@ void nofCustomPlanter::WorkFinished()
         // Der Punkt kann inzwischen unbrauchbar geworden sein (z. B. eine Fahne daneben): Dann wird nichts gepflanzt
         // und nichts verbraucht, das Saatgut bleibt im Gebäude, nur der Weg war umsonst (Nutzer, 2026-12-15, F-109).
         // Das Saatgut wird erst jetzt verbraucht; liegt es nicht mehr im Gebäude, wird auch nicht gepflanzt
-        if(!CanPlantAt(*world, pos, work))
+        const unsigned objIdx = GetObject();
+        if(!CanPlantAt(*world, pos, objIdx))
             return;
         bool fertilized = false;
         if(HasInputs())
         {
-            if(!workplace || !workplace->WaresAvailable())
+            if(!workplace || !HasWaresToPlant())
                 return;
             workplace->ConsumeWares(&fertilized);
         }
-        const auto objIdx = static_cast<unsigned>(work.plantObject);
         world->DestroyNO(pos, false);
         // Mit Dünger (rttr:SetFertilizer, z. B. Compost) wächst es schneller
         const unsigned growthSpeed = fertilized ? civ::getActiveContent().GetFertilizedGrowthSpeed() : 100u;

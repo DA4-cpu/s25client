@@ -227,6 +227,11 @@ struct RecipeDesc
 {
     std::vector<InputDesc> inputs;
     std::vector<OutputDesc> outputs;
+    /// Sammler und Plantagen: das Kartenobjekt dieser Gruppe (object = "CopperDeposit"). Leer: das von collect oder
+    /// plant. So nimmt ein Gebäude verschiedene Vorkommen oder pflanzt verschiedene Pflanzen (T52, Nutzer 2026-12-23)
+    std::string object;
+    /// Minen: das Erz dieser Gruppe (resource = "Copper"). Leer: das von mine
+    std::string resource;
 };
 
 /// Dünger der Plantagen (rttr:SetFertilizer, Nutzer 2026-12-22): Jedes Pflanzen verbraucht ihn, wenn er im Gebäude
@@ -333,6 +338,11 @@ struct WorkshopDesc
     unsigned plantRadius = 0;
     /// Mine: Identifier of the ore (rttr:AddOre) the worker digs. Empty: no mine
     std::string mineResource;
+    /// Mine (mine = { ... }). mineResource ist leer, wenn jede Gruppe ihr eigenes Erz nennt
+    bool mines = false;
+    bool IsMine() const { return mines || !mineResource.empty(); }
+    bool IsCollector() const { return collectRadius > 0; }
+    bool IsPlanter() const { return plantRadius > 0; }
     /// Knowledge points of the finished building (like rttr:SetBuildingKnowledge)
     std::optional<KnowledgeValues> knowledge;
     /// True: The AI may build it near a land border (otherwise that space is kept free for military buildings)
@@ -374,6 +384,9 @@ struct BuiltinBuildingDesc
     std::optional<bool> aiNearBorder;
     /// Radius of a collector (collect = { radius = 8 }) or a plantation (plant = { radius = 6 }) in nodes
     std::optional<unsigned> collectRadius, plantRadius;
+    /// enabled = false: Es gibt das Gebäude im Zivilisationsmodus nicht (C2, z. B. weil ein zusammengelegtes es
+    /// ersetzt)
+    bool enabled = true;
     /// Kartenobjekt aus mapobjects.lua, das der Arbeiter sammelt bzw. pflanzt und erntet
     /// (collect = { object = "LoamDeposit", radius = 8 }, plant = { object = "WheatDeposit", radius = 2 }). Nicht
     /// gesetzt: die eigenen Objekte des Originalspiels (dann nur bei den Gebäuden, die im Original sammeln bzw.

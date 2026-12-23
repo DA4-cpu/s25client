@@ -113,18 +113,22 @@ BOOST_AUTO_TEST_CASE(DefaultTechTreeIsValid)
     }
     // Knowledge points of buildings: only structural checks, the values are balancing (workshops.lua)
     BOOST_TEST(techTree.GetBuildingKnowledge(BuildingType::Catapult)[KnowledgeType::Military] < 0);
-    // Every built-in building except the placeholder has some knowledge points
+    // Every built-in building except the placeholder has some knowledge points (nicht die mit enabled = false)
     for(unsigned i = 0; i < NUM_BUILTIN_BUILDINGS; ++i)
     {
         const auto bld = BuildingType(i);
-        if(bld == BuildingType::Nothing9)
+        if(!techTree.GetContent().IsUsed(bld))
             continue;
         const civ::KnowledgePoints& points = techTree.GetBuildingKnowledge(bld);
         BOOST_TEST_INFO(civ::getIdentifier(bld));
         BOOST_TEST(std::any_of(points.begin(), points.end(), [](int p) { return p != 0; }));
     }
-    BOOST_TEST(techTree.IsLockedAtStart(BuildingType::Farm));
-    BOOST_TEST((techTree.GetTechsUnlocking(BuildingType::Farm) == std::vector<civ::TechIdx>{*agriculture}));
+    // agriculture schaltet in der GrainFarm den Weizen frei (technology der Gruppe)
+    const auto wheat = techTree.GetContent().FindGood("Wheat");
+    const auto grainFarm = techTree.GetContent().FindBuilding("GrainFarm");
+    BOOST_TEST_REQUIRE((wheat && grainFarm));
+    BOOST_TEST(!techTree.IsLockedAtStart(*grainFarm));
+    BOOST_TEST(helpers::contains(techTree.get(*agriculture).unlockedProducts, std::make_pair(*grainFarm, *wheat)));
 }
 
 namespace {

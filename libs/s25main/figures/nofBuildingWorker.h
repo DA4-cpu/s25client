@@ -103,10 +103,15 @@ protected:
     /// Bestellungen ihrer Produkte ab. needsInputs: nur Gruppen, deren Waren im Gebäude liegen (Arbeiter im Gebäude).
     /// Ohne: Er hat draußen gearbeitet und nichts verbraucht (Sammler, Ernte, Kadaver beim Abdecker)
     void ChooseRecipe(const civ::Products& products, bool needsInputs);
+    /// Trägt die Gruppe als die des Arbeitsschritts ein, wählt ihr Wissensmedium und hakt die Bestellungen ihrer
+    /// Produkte ab
+    void StartRecipe(const civ::Products& products, unsigned recipe);
     /// Wählt das Produkt beim Beginn der Arbeit im Gebäude (nofWorkman::StartWorking): Bei einer Wahl
     /// (outputChoice, mehrere Produkte) vor dem Verbrauch der Eingänge (beforeConsume), sonst danach (dann entscheidet
     /// die verbrauchte Ware über das Produkt). Ohne Produkte aus dem Inhalt geschieht nichts
     void ChooseStepProduct(bool beforeConsume);
+    /// Der Arbeiter geht hinaus und hat die Gruppe schon beim Losgehen gewählt (LuaWork::HasSeveralSources)
+    virtual bool ChoosesRecipeOutside() const { return false; }
     /// Produkt des fertigen Arbeitsschritts: im Zivilisationsmodus das gewählte bzw. das nach den Produkten des
     /// Gebäudes (outputs), sonst `original` (das Produkt des Originalspiels). Ein Schild wird das Schild des Volkes
     helpers::OptionalEnum<GoodType> TakeStepProduct(helpers::OptionalEnum<GoodType> original);

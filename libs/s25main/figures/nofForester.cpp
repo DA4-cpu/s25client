@@ -4,6 +4,7 @@
 
 #include "nofForester.h"
 
+#include "BuildingRegister.h"
 #include "GameInterface.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
@@ -27,14 +28,22 @@
 namespace {
 bool IsPotentialNewFieldForOwnFarm(GameWorld& world, const MapPoint pt, const unsigned char player)
 {
-    // Ein Bauernhof mit einer Arbeitsweise aus Lua (plant = { object = ... }) pflanzt sein Objekt statt
-    // Getreidefeldern: geschützt sind dann die Plätze, an denen er es pflanzen kann
-    const civ::LuaWork* farmWork = civ::getActiveContent().GetLuaWork(BuildingType::Farm);
-    if(farmWork && farmWork->IsPlanter())
+    // Plantagen aus Lua (plant, auch der Bauernhof mit plant = { object = ... }): geschützt sind im Umkreis die Plätze,
+    // an denen eine ihrer Pflanzen wachsen kann
+    const civ::Content& content = civ::getActiveContent();
+    for(const BuildingType bld : content.GetPlantations())
     {
-        if(!nofCustomPlanter::CanPlantAt(world, pt, *farmWork))
-            return false;
-    } else if(farmWork || nofFarmer::GetNewFieldPointQuality(world, pt) == nofFarmhand::PointQuality::NotPossible)
+        const civ::LuaWork& work = *content.GetLuaWork(bld);
+        for(const nobUsual* plantation : world.GetPlayer(player).GetBuildingRegister().GetBuildings(bld))
+        {
+            if(world.CalcDistance(pt, plantation->GetPos()) <= work.plantRadius
+               && nofCustomPlanter::CanPlantAnyAt(world, pt, work))
+                return true;
+        }
+    }
+    // Der Bauernhof in der Arbeitsweise des Originals
+    if(content.GetLuaWork(BuildingType::Farm)
+       || nofFarmer::GetNewFieldPointQuality(world, pt) == nofFarmhand::PointQuality::NotPossible)
         return false;
 
     return world.CheckPointsInRadius(

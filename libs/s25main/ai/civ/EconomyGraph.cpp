@@ -265,14 +265,14 @@ namespace {
 
     /// Was ein Gebäude mit einer Arbeitsweise aus Lua von der Karte nimmt (Werkstätten und eingebaute Gebäude, denen
     /// rttr:SetBuilding eine andere Arbeitsweise gibt). Werkstatt im Gebäude: nichts
-    Source getLuaWorkSource(const civ::LuaWork& work)
+    Source getLuaWorkSource(const civ::LuaWork& work, const unsigned recipe)
     {
         if(work.IsCollector())
-            return {SourceKind::MapObject, static_cast<unsigned>(work.collectObject)};
+            return {SourceKind::MapObject, work.GetCollectObject(recipe)};
         if(work.IsPlanter())
-            return {SourceKind::Plantable, static_cast<unsigned>(work.plantObject)};
+            return {SourceKind::Plantable, work.GetPlantObject(recipe)};
         if(work.IsMine())
-            return {SourceKind::Ore, static_cast<unsigned>(work.mineResource)};
+            return {SourceKind::Ore, static_cast<unsigned>(work.GetMineResource(recipe))};
         return {};
     }
 
@@ -369,6 +369,17 @@ void EconomyGraph::FindReturnedProducts()
                 recipe.returned.push_back(good);
         }
     }
+    // Die Rezepte, mit denen die KI plant
+    for(const Recipe& recipe : buildingRecipes_)
+    {
+        if(!HasSeveralSources(recipe.building))
+            planRecipes_.push_back(recipe);
+        else
+        {
+            for(const unsigned idx : recipesOf_[recipe.building])
+                planRecipes_.push_back(recipes_[idx]);
+        }
+    }
 }
 
 void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
@@ -386,7 +397,7 @@ void EconomyGraph::AddBuiltinRecipes(const GameWorldBase& world)
         recipe.building = bld;
         // Mit einer Arbeitsweise aus Lua (rttr:SetBuilding) wie eine Werkstatt mit derselben Arbeitsweise
         const civ::LuaWork* luaWork = civ::getActiveContent().GetLuaWork(bld);
-        recipe.source = luaWork ? getLuaWorkSource(*luaWork) : getBuiltinSource(bld);
+        recipe.source = luaWork ? getLuaWorkSource(*luaWork, 0) : getBuiltinSource(bld);
         // Frames of the worker (original or rttr:SetBuilding)
         const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
         AddBuilding(world, recipe, workDesc, getBuiltinOutputs(world.GetTechTree().GetContent(), bld),
@@ -405,7 +416,7 @@ void EconomyGraph::AddCustomRecipes(const GameWorldBase& world)
             continue;
         Recipe recipe;
         recipe.building = bld;
-        recipe.source = getLuaWorkSource(building);
+        recipe.source = getLuaWorkSource(building, 0);
         AddBuilding(world, recipe, building.workDesc, building.GetAllProducts(), building.workGFs + building.waitGFs);
     }
 }
@@ -426,6 +437,8 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
             Recipe recipe = base;
             recipe.group = r;
             recipe.numGroups = static_cast<unsigned>(products->recipes.size());
+            if(const civ::LuaWork* luaWork = content.GetLuaWork(base.building))
+                recipe.source = getLuaWorkSource(*luaWork, r);
             setRecipeInputs(recipe, workDesc);
             setGroupProducts(recipe, products->recipes[r], content.GetOutputRatio(base.building));
             addTreeWood(content, recipe);
@@ -452,6 +465,16 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
     if(groups.empty())
         return; // Makes no wares (forester, donkey breeder ...)
     buildingRecipes_.push_back(groups.size() == 1u ? groups.front() : combineGroups(groups));
+    Recipe& all = buildingRecipes_.back();
+    all.sources.clear();
+    for(const Recipe& recipe : groups)
+    {
+        if(recipe.source.kind != SourceKind::None && !helpers::contains_if(all.sources, [&](const Source& source) {
+               return sameSource(source, recipe.source);
+           }))
+            all.sources.push_back(recipe.source);
+    }
+    hasSeveralSources_[base.building] = all.sources.size() > 1u;
     for(Recipe& recipe : groups)
     {
         const auto idx = static_cast<unsigned>(recipes_.size());
@@ -486,8 +509,23 @@ void EconomyGraph::FinishRecipe(const GameWorldBase& world, Recipe& recipe, cons
     recipe.requiredTools = GetWorkTools(content, recipe.building);
     recipe.lockedAtStart = world.GetTechTree().IsLockedAtStart(recipe.building);
     recipe.reach = getReach(recipe.source, recipe.building);
+    recipe.sources.clear();
+    if(recipe.source.kind != SourceKind::None)
+        recipe.sources.push_back(recipe.source);
     const double gfsPerMinute = static_cast<double>(duration_to_gfs(std::chrono::minutes(1)));
     recipe.nominalStepsPerMinute = gfsPerMinute / std::max(1u, cycleGFs);
+}
+
+const Recipe* EconomyGraph::FindPlanRecipe(const PlanType& type) const
+{
+    if(type.group < 0 || !HasSeveralSources(type.building))
+        return FindBuildingRecipe(type.building);
+    for(const unsigned idx : GetRecipesOf(type.building))
+    {
+        if(static_cast<int>(recipes_[idx].group) == type.group)
+            return &recipes_[idx];
+    }
+    return nullptr;
 }
 
 const Recipe* EconomyGraph::FindBuildingRecipe(const BuildingType bld) const
@@ -520,8 +558,7 @@ void EconomyGraph::AddRenewers(const GameWorldBase& world)
                && (products->product != GoodType::Nothing || !products->productChoices.empty()
                    || !products->productByInput.empty())))
             continue;
-        renewers_.push_back(
-          {bld, {SourceKind::MapObject, static_cast<unsigned>(work->plantObject)}, work->plantRadius});
+        renewers_.push_back({bld, {SourceKind::MapObject, work->plantObjects.front()}, work->plantRadius});
     }
 }
 

@@ -111,9 +111,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     plant      Arbeitsweise des Originals bei Förster (Forester), Bauernhof (Farm), Weinberg (Vineyard), Köhler
                (Charburner): plant = { radius = N }, Umkreis in Knoten (1 bis 20), in dem der Arbeiter pflanzt (Köhler:
                Meiler anlegt) und erntet.
-               Beim Bauernhof gilt der Umkreis auch für den Förster: Er pflanzt keine Bäume auf Plätze, die im
-               Umkreis eines eigenen Bauernhofs Felder werden können (mit plant = { object = ... }: Plätze, an denen
-               der Bauernhof sein Objekt pflanzen kann).
+               Beim Bauernhof und bei jeder Plantage gilt der Umkreis auch für den Förster: Er pflanzt keine Bäume auf
+               Plätze, die im Umkreis eines eigenen Bauernhofs oder einer eigenen Plantage Felder werden können.
     mine       Minen (GraniteMine, CoalMine, IronMine, GoldMine): mine = { resource = "Iron" }, das Erz, das die Mine
                abbaut: "Granite", "Coal", "Iron", "Gold" oder ein Erz aus mapobjects.lua (rttr:AddOre). Das Produkt
                steht in outputs: Eine Kohlemine mit resource = "Iron" und outputs = { "Coal" } baut Eisenerz ab und
@@ -156,6 +155,9 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     tools      wie bei rttr:AddWorkshop. Ohne tools braucht das Gebäude das Werkzeug, das sein Arbeiter im
                Originalspiel hat (z.B. die Axt), mit baseSpeed = 0; hatte der Arbeiter keins (Mühle, Brunnen,
                Brauerei ...), arbeitet es wie bisher mit Tempo 100.
+    enabled    Standard true. enabled = false: Es gibt das Gebäude nicht (weder im Baumenü noch für die KI). So
+               ersetzt ein eigenes Gebäude ein eingebautes, z.B. Mine die vier eingebauten Minen. Eine Technologie darf
+               es dann nicht freischalten (Fehler beim Laden).
     aiNearBorder Standard wie im Originalspiel: true bei Holzfäller, Steinbruch, Fischer, Minen, Hafen und Katapult,
                sonst false. Militärgebäude darf die KI immer an der Grenze bauen.
     warehouse  nur Lager: warehouse = { capacity = N }, Höchstzahl aller Waren zusammen (1 bis 100000), Bedeutung
@@ -295,7 +297,22 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               zurückkommt, zählt dabei nicht: ein Produkt mit amount, das schon in einem Eingang der Gruppe steckt.
               Beispiel Küche: Der Brunnen macht das Wasser mit einem Eimer, die Küche gibt ihn zurück. Gibt es genug
               Mahlzeiten, hält sie an, auch wenn Eimer gebraucht werden. Das Spiel erkennt solche Waren selbst.
-              Sammler und Plantagen haben genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
+              Verschiedene Vorkommen, Pflanzen oder Erze in einem Gebäude (nur rttr:AddWorkshop): Jede Gruppe eines
+              Sammlers oder einer Plantage nennt ihr Kartenobjekt (object), jede Gruppe einer Mine ihr Erz (resource).
+              Dann bleibt object bzw. resource in collect, plant oder mine weg:
+              collect = { radius = 9 },
+              recipes = { { object = "CopperDeposit", outputs = { "CopperOre" } },
+                          { object = "TinDeposit", outputs = { "TinOre" }, technology = "TinCollector" } },
+                Sammler   Vor jedem Gang nimmt er die gewollte Gruppe mit dem höchsten Wert, von der etwas im Umkreis
+                          liegt. Werden nur andere Vorkommen gebraucht, wartet er.
+                Mine      dasselbe mit den Erzen im Umkreis von 2 Knoten.
+                Plantage  Zuerst erntet er reife Felder, deren Ware gebraucht wird. Dann pflanzt er: gewollte Pflanzen, die
+                          am Platz wachsen können und deren Eingänge da sind, die mit dem höchsten Wert je Feld zuerst
+                          (Wert geteilt durch Felder dieser Pflanze + 1). Reife Felder, die niemand braucht, erntet er
+                          nur, wenn er sonst nichts zu tun hat; das macht Platz. Er bestellt nur Saatgut für Pflanzen,
+                          die im Umkreis wachsen können.
+                technology in der Gruppe gilt für jedes ihrer Produkte ohne eigene technology.
+              Sonst haben Sammler und Plantagen genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
               die Eingänge, das Ernten bringt die Produkte. Beim Sammler verbraucht das Einsammeln die Eingänge.
               Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
               ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht eins davon nach dem Regler "Wissen", dazu die
@@ -343,7 +360,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Mit inputs geht er nur los, wenn die Waren im Gebäude liegen. Verbraucht werden sie, wenn er etwas
               eingesammelt hat (ist das Objekt inzwischen weg, bleiben sie liegen). Beispiel: Der AsphaltDrawer braucht
               je Asphalt einen Eimer, inputs = { "Bucket" }.
-              Man sollte auch mehrere objects zum Collecten angeben können  
+              Mehrere Vorkommen: collect ohne object, dafür hat jede Gruppe ihr eigenes (siehe recipes, object).
               Ist object ein Gast (mapobjects.lua, guest = true, z.B. "ResinDeposit"), geht er zu einem Wirt mit diesem
               Gast, nimmt 1 Einheit und lässt den Wirt stehen. Sind alle Gäste im Umkreis gerade leer, wartet er, bis
               sie sich wieder gefüllt haben (das Gebäude ist dann nicht ohne Rohstoffe).
@@ -366,8 +383,9 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Arbeitsanimation beim Pflanzen: worker.look "Farmer" sät, sonst pflanzt er wie der Förster.
               Beim Ernten wie beim Sammler (siehe collect).
               Eigene Bilder fürs Pflanzen: Arbeiter_Pflanzen_<n> (siehe data/RTTR/assets/civ/LIESMICH.txt).
-  mine        optional: macht die Werkstatt zur Mine für ein Erz aus mapobjects.lua (rttr:AddOre):
-              mine = { resource = "Copper" }. Nur mit size = "mine". Der Arbeiter baut wie in den eingebauten Minen
+  mine        optional: macht die Werkstatt zur Mine für ein Erz (Granite, Coal, Iron, Gold oder eins aus
+              mapobjects.lua, rttr:AddOre): mine = { resource = "Copper" }. Mehrere Erze: mine = { } und je Gruppe
+              resource (siehe recipes). Nur mit size = "mine". Der Arbeiter baut wie in den eingebauten Minen
               je Arbeitsschritt eine Einheit des Erzes im Umkreis von 2 Knoten ab. Ist nichts mehr da, kommt die Meldung
               "Diese Mine ist erschöpft". Eingänge wie bei jeder Werkstatt, z.B. Nahrung:
               inputs = { { tags = "Food", storage = 6 } }.
@@ -648,81 +666,13 @@ rttr:SetBuilding{
     knowledge = { IWP = 2 },
 }
 
-rttr:SetBuilding{
-    name = "GraniteMine", -- Granitmine
-    title = "Granite mine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, Rope = 1 },
-    look = "GraniteMine",
-    worker = { title = "Miner", look = "Miner" },
-    mine = { resource = "Granite" },
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    outputs = { "Cobblestones" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 583,
-    waitTime = 558,
-    waitAfterTime = 5,
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
+rttr:SetBuilding{ name = "GraniteMine", enabled = false } -- Granitmine: ersetzt durch Mine
 
-rttr:SetBuilding{
-    name = "CoalMine", -- Kohlemine
-    title = "Coal mine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, Rope = 1 },
-    look = "CoalMine",
-    worker = { title = "Miner", look = "Miner" },
-    mine = { resource = "Coal" },
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    outputs = { "Coal" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 583,
-    waitTime = 558,
-    waitAfterTime = 5,
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
+rttr:SetBuilding{ name = "CoalMine", enabled = false } -- Kohlemine: ersetzt durch Mine
 
-rttr:SetBuilding{
-    name = "IronMine", -- Eisenmine
-    title = "Iron mine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, Rope = 1 },
-    look = "IronMine",
-    worker = { title = "Miner", look = "Miner" },
-    mine = { resource = "Iron" },
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    outputs = { "IronOre" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 583,
-    waitTime = 558,
-    waitAfterTime = 5,
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
+rttr:SetBuilding{ name = "IronMine", enabled = false } -- Eisenmine: ersetzt durch Mine
 
-rttr:SetBuilding{
-    name = "GoldMine", -- Goldmine
-    title = "Gold mine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, Rope = 1 },
-    look = "GoldMine",
-    worker = { title = "Miner", look = "Miner" },
-    mine = { resource = "Gold" },
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    outputs = { "Gold" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 583,
-    waitTime = 558,
-    waitAfterTime = 5,
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
+rttr:SetBuilding{ name = "GoldMine", enabled = false } -- Goldmine: ersetzt durch Mine
 
 rttr:SetBuilding{
     name = "Charburner", -- Köhler (Köhlerei-Addon)
@@ -796,25 +746,7 @@ rttr:SetBuilding{
     knowledge = { LWP = 1 },
 }
 
-rttr:SetBuilding{
-    name = "Farm", -- Bauernhof
-    title = "Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 4 },
-    look = "Farm",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "WheatDeposit", radius = 4 }, -- pflanzt und erntet WheatDeposit statt Getreidefeldern
-    recipes = {
-        { inputs = { "WheatSeed" },
-          outputs = { "Wheat", { "Thatch", technology = "agriculture" }, { "WheatSeed", technology = "agriculture" } } },
-    },
-    outputRatio = 2,
-    tools = { baseSpeed = 100, tools = { "Scythe" } },
-    workTime = 117,
-    waitTime = 906,
-    aiNearBorder = false,
-    knowledge = { LWP = 3 },
-}
+rttr:SetBuilding{ name = "Farm", enabled = false } -- Bauernhof: ersetzt durch GrainFarm
 
 rttr:SetBuilding{
     name = "Mill", -- Mühle
@@ -1213,195 +1145,96 @@ rttr:AddWorkshop{
 -------------------------------------------------------------------------------
 
 rttr:AddWorkshop{
-    name = "LoamPit",
-    title = "Lehmgrube",
+    name = "DiggingPit", -- Grube für alles, was man mit der Schaufel sticht
+    title = "Digging Pit",
     size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },           
-    look = "Quarry",                
-    worker = { title = "Lehmstecher", look = "Planer" },
-    collect = { object = "LoamDeposit", radius = 9 }, 
-    outputs = { "Loam" },
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Quarry",
+    worker = { title = "Digger", look = "Planer" },
+    collect = { radius = 9 },
+    recipes = { -- je Gruppe ein Vorkommen. Er holt das, was am meisten gebraucht wird
+        { object = "LoamDeposit", outputs = { "Loam" } },
+        { object = "PeatDeposit", outputs = { { "Coal", steps = 1.5 } }, technology = "PeatCollector" }, -- Torf
+    },
     outputRatio = 0.75,
-    tools = { baseSpeed = 100, tools = { "Shovel" } },
-    workTime = 140,                    
-    waitTime = 540,                   
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
-
-rttr:AddWorkshop{
-    name = "PeatCollector",
-    title = "PeatCollector",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
-    worker = { title = "Lehmstecher", look = "Planer" },
-    collect = { object = "PeatDeposit", radius = 9 }, 
-    outputs = { "Coal" },
-    outputRatio = 0.4,
     tools = { baseSpeed = 100, tools = { "Shovel", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 400,                   
+    workTime = 140,
+    waitTime = 540,
     aiNearBorder = true,
     knowledge = { IWP = 1 },
 }
 
+
 rttr:AddWorkshop{
-    name = "TinCollector",
-    title = "TinCollector",
+    name = "OreCollector", -- Abbauer für alle Vorkommen, die man mit der Spitzhacke über Tage abbaut
+    title = "Ore Collector",
     size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Quarry",
     worker = { title = "Miner", look = "Miner" },
-    collect = { object = "TinDeposit", radius = 9 }, 
-    outputs = { "TinOre" },
+    collect = { radius = 9 },
+    recipes = {
+        { object = "CopperDeposit",   outputs = { { "CopperOre", steps = 1.3 } } },
+        { object = "TinDeposit",      outputs = { "TinOre" }, technology = "TinCollector" },
+        { object = "IronDeposit",     outputs = { "IronOre" } },
+        { object = "LimeDeposit",     outputs = { "Limestone" } },
+        { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 2 } } },
+    },
     outputRatio = 0.6,
     tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 540,                   
+    workTime = 140,
+    waitTime = 540,
     aiNearBorder = true,
     knowledge = { IWP = 1 },
 }
 
-rttr:AddWorkshop{
-    name = "LimeCollector",
-    title = "LimeCollector",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
-    worker = { title = "Miner", look = "Miner" },
-    collect = { object = "LimeDeposit", radius = 9 }, 
-    outputs = { "Limestone" },
-    outputRatio = 0.6,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 540,                   
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
-
-rttr:AddWorkshop{
-    name = "CopperCollector",
-    title = "CopperCollector",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
-    worker = { title = "Miner", look = "Miner" },
-    collect = { object = "CopperDeposit", radius = 9 }, 
-    outputs = { "CopperOre" },
-    outputRatio = 0.5,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 600,                   
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
-
-rttr:AddWorkshop{
-    name = "IronCollector",
-    title = "IronCollector",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
-    worker = { title = "Miner", look = "Miner" },
-    collect = { object = "IronDeposit", radius = 9 }, 
-    outputs = { "IronOre" },
-    outputRatio = 0.7,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 640,                   
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
-
-rttr:AddWorkshop{
-    name = "ObsidianCollector",
-    title = "ObsidianCollector",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },           
-    look = "Quarry",                
-    worker = { title = "Miner", look = "Miner" },
-    collect = { object = "ObsidianDeposit", radius = 9 }, 
-    outputs = { "Obsidian" },
-    outputRatio = 0.3,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
-    workTime = 140,                    
-    waitTime = 540,                   
-    aiNearBorder = true,
-    knowledge = { IWP = 1 },
-}
 
 -------------------------------------------------------------------------------
 -- Kupfermine: baut das Erz Kupfer (mapobjects.lua) ab wie die Eisenmine das Eisenerz.
 -------------------------------------------------------------------------------
 
 rttr:AddWorkshop{
-    name = "CopperMine",
-    title = "Kupfermine",
+    name = "Mine", -- eine Mine für alle Erze
+    title = "Mine",
     size = "mine",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
+    cost = { BasicBuildingMaterial = 4, Rope = 1 },
     look = "IronMine",
     worker = { title = "Miner", look = "Miner" },
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    mine = { resource = "Copper" },
-    outputs = { "CopperOre" },
+    mine = { },
+    recipes = { -- je Gruppe ein Erz. Die Mine fördert, was im Umkreis liegt und am meisten gebraucht wird
+        { resource = "Granite", inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "Cobblestones" } },
+        { resource = "Coal",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "Coal" } },
+        { resource = "Iron",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "IronOre" } },
+        { resource = "Gold",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "Gold" } },
+        { resource = "Copper",  inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "CopperOre", steps = 0.75 } } },
+        { resource = "Tin",     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "TinOre", steps = 0.75 } } },
+        { resource = "Lime",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "Limestone", steps = 0.8 } } },
+    },
     outputRatio = 1.2,
     tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 560,
-    waitTime = 300,
-    knowledge = { IWP = 1 },
+    workTime = 583,
+    waitTime = 558,
+    waitAfterTime = 5,
     aiNearBorder = true,
+    knowledge = { IWP = 1 },
 }
 
-rttr:AddWorkshop{
-    name = "TinMine",
-    title = "TinMine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
-    look = "GraniteMine",
-    worker = { title = "Miner", look = "Miner" }, -- es sollte nicht für jedes Gebäude ein neuer Job erstellt werden, sondern auch vorhandene 
-    -- Jobs  wie zB. Miner übernommen werden können
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    storage = 2,
-    mine = { resource = "Tin" },
-    outputs = { "TinOre" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 560,
-    waitTime = 300,
-    knowledge = { IWP = 1 },
-    aiNearBorder = true,
-}
 
-rttr:AddWorkshop{
-    name = "LimeMine",
-    title = "LimeMine",
-    size = "mine",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
-    look = "GraniteMine",
-    worker = { title = "Miner", look = "Miner" }, -- es sollte nicht für jedes Gebäude ein neuer Job erstellt werden, sondern auch vorhandene 
-    -- Jobs  wie zB. Miner übernommen werden können
-    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
-    storage = 2,
-    mine = { resource = "Lime" },
-    outputs = { "Limestone" },
-    outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
-    workTime = 560,
-    waitTime = 360,
-    knowledge = { IWP = 1 },
-    aiNearBorder = true,
-}
 -- Foodfarmen
 rttr:AddWorkshop{
-    name = "CabbageFarm",
-    title = "Cabbage Farm",
+    name = "VegetableFarm", -- Gemüsefelder: ersetzt CabbageFarm, WarrigalGreensFarm, TomatoFarm und PotatoFarm
+    title = "Vegetable Farm",
     size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
-    look = "Well",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
+    look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "CabbageDeposit", radius = 4 },
-    recipes = { { inputs = { "CabbageSeed" }, outputs = { "Cabbage", "CabbageSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
+    plant = { radius = 4 },
+    recipes = { -- je Pflanze kommt ein Saatgut zurück
+        { object = "CabbageDeposit",        inputs = { "CabbageSeed" },        outputs = { "Cabbage", "CabbageSeed" } },
+        { object = "WarrigalGreensDeposit", inputs = { "WarrigalGreensSeed" }, outputs = { "WarrigalGreens", "WarrigalGreensSeed" } },
+        { object = "TomatoDeposit",         inputs = { "TomatoSeed" },         outputs = { "Tomato", "TomatoSeed" } },
+        { object = "PotatoDeposit",         inputs = { "PotatoSeed" },         outputs = { "Potato", "PotatoSeed" } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1409,85 +1242,28 @@ rttr:AddWorkshop{
     knowledge = { LWP = 2 },
 }
 
-rttr:AddWorkshop{
-    name = "WarrigalGreensFarm",
-    title = "WarrigalGreens Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
-    look = "Well",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "WarrigalGreensDeposit", radius = 4 },
-    recipes = { { inputs = { "WarrigalGreensSeed" }, outputs = { "WarrigalGreens", "WarrigalGreensSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 950,
-    knowledge = { LWP = 2 },
-}
 
 rttr:AddWorkshop{
-    name = "CornFarm",
-    title = "Corn Farm",
-    size = "large",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
+    name = "GrainFarm", -- Getreidefelder: ersetzt Farm, CornFarm und KangarooGrassFarm
+    title = "Grain Farm",
+    size = "small",
+    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
     look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "CornDeposit", radius = 4 },
-    recipes = { { inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
+    plant = { radius = 4 },
+    recipes = { -- je Gruppe eine Pflanze. Er pflanzt nur, was am Platz wachsen kann und gebraucht wird
+        { object = "WheatDeposit", inputs = { "WheatSeed" }, technology = "agriculture",
+          outputs = { { "Wheat", steps = 0.5 }, { "Thatch", steps = 0.5 }, { "WheatSeed", steps = 0.5 } } },
+        { object = "CornDeposit", inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } }, -- je Pflanze kommt ein Saatgut zurück
+        { object = "KangarooGrassDeposit", inputs = { "KangarooGrassSeed" }, outputs = { "KangarooGrass", "KangarooGrassSeed" } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
     workTime = 120,
-    waitTime = 1020,
+    waitTime = 960,
     knowledge = { LWP = 2 },
 }
 
-rttr:AddWorkshop{
-    name = "TomatoFarm",
-    title = "Tomato Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Farm",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "TomatoDeposit", radius = 4 },
-    recipes = { { inputs = { "TomatoSeed" }, outputs = { "Tomato", "TomatoSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "PotatoFarm",
-    title = "Potato Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Farm",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "PotatoDeposit", radius = 4 },
-    recipes = { { inputs = { "PotatoSeed" }, outputs = { "Potato", "PotatoSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Shovel" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "KangarooGrassFarm",
-    title = "KangarooGrassFarm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Farm",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "KangarooGrassDeposit", radius = 4 },
-    recipes = { { inputs = { "KangarooGrassSeed" }, outputs = { "KangarooGrass", "KangarooGrassSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Shovel" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
 
 -- Zuchten
 rttr:AddWorkshop{
@@ -1568,30 +1344,22 @@ rttr:AddWorkshop{
 -------------------------------------------------------------------------------
 
 rttr:AddWorkshop{
-    name = "PapyrusFarm",
-    title = "Papyrus Farm",
+    name = "FiberFarm", -- Faserpflanzen: ersetzt PapyrusFarm, LinFarm, HempFarm, ReedFarm und die zwei CottonFarm
+    title = "Fiber Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
+    look = "Farm",
     worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "PapyrusDeposit", radius = 9 },
-    recipes = { { inputs = { "PapyrusSeed" }, outputs = { "PapyrusPlant", "PapyrusSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "LinFarm",
-    title = "Lin Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "LinDeposit", radius = 4 },
-    recipes = { { inputs = { "LinSeed" }, outputs = { "Lin", "LinSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
+    plant = { radius = 9 },
+    recipes = { -- je Pflanze kommt ein Saatgut zurück
+        { object = "PapyrusDeposit", inputs = { "PapyrusSeed" }, outputs = { "PapyrusPlant", "PapyrusSeed" }, technology = "PapyrusFarm" },
+        { object = "LinDeposit",  inputs = { "LinSeed" },  outputs = { "Lin", "LinSeed" } },
+        { object = "HempDeposit", inputs = { "HempSeed" }, outputs = { "Hemp", "HempSeed" } },
+        { object = "ReedDeposit", inputs = { "ReedSeed" }, outputs = { "Reed", "ReedSeed" } },
+        { object = "OldWorldCottonDeposit", inputs = { "OldWorldCottonSeed" }, outputs = { "Cotton", "OldWorldCottonSeed" } },
+        { object = "NewWorldCottonDeposit", inputs = { "NewWorldCottonSeed" },
+          outputs = { { "Cotton", steps = 0.5 }, { "NewWorldCottonSeed", steps = 0.5 } } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
     workTime = 120,
@@ -1599,69 +1367,6 @@ rttr:AddWorkshop{
     knowledge = { LWP = 2 },
 }
 
-rttr:AddWorkshop{
-    name = "HempFarm",
-    title = "Hemp Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "HempDeposit", radius = 4 },
-    recipes = { { inputs = { "HempSeed" }, outputs = { "Hemp", "HempSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "ReedFarm",
-    title = "Reed Farm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "ReedDeposit", radius = 9 },
-    recipes = { { inputs = { "ReedSeed" }, outputs = { "Reed", "ReedSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Scythe" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "OldWorldCottonFarm",
-    title = "OldWorldCottonFarm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "OldWorldCottonDeposit", radius = 9 },
-    recipes = { { inputs = { "OldWorldCottonSeed" }, outputs = { "Cotton", "OldWorldCottonSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
-
-rttr:AddWorkshop{
-    name = "NewWorldCottonFarm",
-    title = "NewWorldCottonFarm",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
-    look = "Forester",
-    worker = { title = "Farmer", look = "Farmer" },
-    plant = { object = "NewWorldCottonDeposit", radius = 9 },
-    recipes = { { inputs = { "NewWorldCottonSeed" }, outputs = { "Cotton", "NewWorldCottonSeed" } } }, -- je Pflanze kommt ein Saatgut zurück
-    outputRatio = 2,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 1020,
-    knowledge = { LWP = 2 },
-}
 
 rttr:AddWorkshop{
     name = "SpinningMill",
@@ -1943,7 +1648,7 @@ rttr:AddWorkshop{
 }
 
 -- rttr:SetFertilizer{ tags = ..., amount = ..., growthSpeed = ..., storage = ... }
---   Dünger: Jedes Gebäude, das ein Kartenobjekt pflanzt (plant = { object = ... }, z. B. Farm und CabbageFarm), bekommt
+--   Dünger: Jedes Gebäude, das ein Kartenobjekt pflanzt (plant, z. B. GrainFarm und VegetableFarm), bekommt
 --   einen freiwilligen Eingang dafür. Liegt beim Pflanzen genug Dünger im Gebäude, verbraucht der Arbeiter ihn, und
 --   genau dieses Gepflanzte wächst schneller. Ohne Dünger pflanzt er wie sonst, das Gebäude wartet nie darauf.
 --   tags        = Tag der Ware (oder mehrere, die Ware braucht dann alle), wie bei inputs.

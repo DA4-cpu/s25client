@@ -1308,7 +1308,7 @@ MapPoint AIPlayerJH::FindLuaWorkPosition(const MapPoint& around, const BuildingT
     if(work.IsCollector())
         return FindCollectorPosition(around, type, work, radius, borderReserve);
     if(work.IsMine())
-        return FindCustomMinePosition(around, type, work.mineResource, radius, borderReserve);
+        return FindCustomMinePosition(around, type, work.mineResources.front(), radius, borderReserve);
     if(work.IsPlanter())
         return FindPlantationPosition(around, type, work, radius, borderReserve);
     return SimpleFindPosition(around, BUILDING_SIZE[type], radius, borderReserve);
@@ -1335,7 +1335,7 @@ MapPoint AIPlayerJH::FindCollectorPosition(const MapPoint& around, BuildingType 
         for(const MapPoint& pt : gwb.GetPointsInRadius(curPt, collectRadius))
         {
             const auto* deposit = gwb.GetSpecObj<noDeposit>(pt);
-            if(deposit && static_cast<int>(deposit->GetObjectIdx()) == building.collectObject)
+            if(deposit && helpers::contains(building.collectObjects, deposit->GetObjectIdx()))
                 numObjects += deposit->GetSize() + 1u;
         }
         if(numObjects > bestNumObjects)
@@ -1399,9 +1399,9 @@ MapPoint AIPlayerJH::FindPlantationPosition(const MapPoint& around, BuildingType
         for(const MapPoint& pt : gwb.GetPointsInRadius(curPt, plantRadius))
         {
             const auto* deposit = gwb.GetSpecObj<noDeposit>(pt);
-            if(deposit && static_cast<int>(deposit->GetObjectIdx()) == building.plantObject)
+            if(deposit && helpers::contains(building.plantObjects, deposit->GetObjectIdx()))
                 ++numPlaces;
-            else if(nofCustomPlanter::CanPlantAt(gwb, pt, building))
+            else if(nofCustomPlanter::CanPlantAnyAt(gwb, pt, building))
                 ++numPlaces;
         }
         if(numPlaces > bestNumPlaces)

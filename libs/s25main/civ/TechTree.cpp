@@ -125,6 +125,11 @@ TechTree::TechTree(const WorldDescription& desc)
             const auto bld = content_->FindBuilding(bldName);
             if(!bld)
                 throw GameDataError("Technology '" + tech.name + "' unlocks an invalid building '" + bldName + "'");
+            if(!content_->IsUsed(*bld))
+            {
+                throw GameDataError("Technology '" + tech.name + "' unlocks the building '" + bldName
+                                    + "' switched off with enabled = false (rttr:SetBuilding)");
+            }
             if(!helpers::contains(tech.unlockedBuildings, *bld))
                 tech.unlockedBuildings.push_back(*bld);
             lockedAtStart_[*bld] = true;

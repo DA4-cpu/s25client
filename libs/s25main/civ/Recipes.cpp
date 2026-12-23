@@ -38,6 +38,8 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, const 
     const ProductionRecipe* desc = getRecipe(building, recipe);
     if(!desc)
         return true;
+    if(!building.HasSourceForRecipe(recipe))
+        return false;
     for(const InputSlot& slot : BLD_WORK_DESC[building.GetBuildingType()].inputs)
     {
         if(slot.surplusOnly && slot.IsUsedBy(recipe))
@@ -113,13 +115,24 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
             return 0u;
         return std::nullopt;
     }
+    const std::vector<unsigned> order = getRecipeOrder(world, building, inputs);
+    return order.empty() ? std::nullopt : std::make_optional(order.front());
+}
+
+std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs,
+                                     const std::vector<unsigned>& fields)
+{
     const GamePlayer& owner = getOwner(world, building);
     const WareDistribution& distribution = owner.GetWareDistribution();
     const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
-    std::optional<unsigned> best;
-    bool bestOrdered = false;
-    Worth bestWorth = 0;
-    for(unsigned r = 0; r < numRecipes; ++r)
+    struct Entry
+    {
+        unsigned recipe;
+        bool ordered;
+        Worth worth;
+    };
+    std::vector<Entry> entries;
+    for(unsigned r = 0; r < building.GetNumRecipes(); ++r)
     {
         if(!isRecipeWanted(world, building, r)
            || (inputs != RecipeInputs::Any
@@ -130,15 +143,19 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
                                  return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
                                         && distribution.GetOrders(product.ware) > 0;
                              });
-        const Worth worth = calcRecipeWorth(world, building, r);
-        if(!best || (ordered && !bestOrdered) || (ordered == bestOrdered && worth > bestWorth))
-        {
-            best = r;
-            bestOrdered = ordered;
-            bestWorth = worth;
-        }
+        Worth worth = calcRecipeWorth(world, building, r);
+        if(r < fields.size() && worth > 0)
+            worth /= static_cast<Worth>(fields[r]) + 1;
+        entries.push_back({r, ordered, worth});
     }
-    return best;
+    // Gleich gut: die erste
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
+        return lhs.ordered != rhs.ordered ? lhs.ordered : lhs.worth > rhs.worth;
+    });
+    std::vector<unsigned> result;
+    for(const Entry& entry : entries)
+        result.push_back(entry.recipe);
+    return result;
 }
 
 bool isTreeWanted(const GameWorldBase& world, const unsigned playerId, const unsigned species)

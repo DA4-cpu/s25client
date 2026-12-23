@@ -74,29 +74,29 @@ rttr:AddTechnology{
     era = 0,
     knowledge = { LWP = 2 },
     time = 60,
-    unlocks = { buildings = { "Farm" } },
+    -- schaltet in der GrainFarm die Gruppe Wheat frei (workshops.lua, technology)
     aiPriority = 90,
 }
 
 rttr:AddTechnology{
     name = "TinCollector",
-    title = "TinCollector",
-    description = "Für was das wohl gut ist? ",
+    title = "Tin",
+    description = "The Ore Collector also collects tin ore.",
     era = 0,
     knowledge = { IWP = 5 },
     time = 60,
-    unlocks = { buildings = { "TinCollector" } },
+    -- schaltet im OreCollector das Zinn frei (workshops.lua, technology)
     aiPriority = 80,
 }
 
 rttr:AddTechnology{
     name = "PeatCollector",
-    title = "PeatCollector",
-    description = "Für was das wohl gut ist? ",
+    title = "Peat",
+    description = "The Digging Pit also digs peat, which burns like coal.",
     era = 0,
     knowledge = { IWP = 5 },
     time = 60,
-    unlocks = { buildings = { "PeatCollector" } },
+    -- schaltet im DiggingPit den Torf frei (workshops.lua, technology)
     aiPriority = 80,
 }
 
@@ -187,13 +187,13 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "PapyrusFarm",
-    title = "PapyrusFarm",
-    description = ". ",
+    title = "Papyrus",
+    description = "The Fiber Farm also grows papyrus.",
     era = 0,
     requires = { "agriculture" },
     knowledge = { LWP = 7 },
     time = 60,
-    unlocks = { buildings = { "PapyrusFarm" } },
+    -- schaltet in der FiberFarm den Papyrus frei (workshops.lua, technology)
     aiPriority = 60,
 }
 
@@ -262,7 +262,7 @@ rttr:AddTechnology{
     requires = { { "milling", "animal_husbandry" }, "storage", "BronzeAge" },
     knowledge = { IWP = 15 },
     time = 60,
-    unlocks = { buildings = { "CoalMine", "IronMine", "GraniteMine", "GoldMine", "CopperMine", "TinMine", "LimeMine" } }, -- Minen überarbeiten, dass es nur noch einen Minentypen gibt, der aber alles abbauen kann
+    unlocks = { buildings = { "Mine" } }, -- eine Mine für alle Erze
     aiPriority = 90,
 }
 

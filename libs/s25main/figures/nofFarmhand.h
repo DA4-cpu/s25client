@@ -45,6 +45,13 @@ protected:
     /// Arbeiter verbrauchen ihre Eingänge selbst (beim Pflanzen)
     bool IsCollector() const;
 
+    /// Sucht im Umkreis einen Punkt für den nächsten Arbeitsgang. wait: Es gibt gerade keinen, aber warten kann helfen.
+    /// Wer mehrere Gruppen hat (OreCollector, GrainFarm), sucht nacheinander für jede und wählt sie dabei
+    /// (nobUsual::SetChosenRecipe)
+    virtual MapPoint FindWorkPoint(bool& wait);
+    /// Eine Suche mit GetPointQuality
+    MapPoint SearchPoint(bool& wait);
+
     /// Inform derived class about the start of the whole working process
     /// (at the beginning when walking out of the house)
     virtual void WalkingStarted();

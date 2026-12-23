@@ -22,8 +22,8 @@ std::function<bool(const BuildingType type)> makeIsUnusedBuilding(const GlobalGa
             return true;
         if(!leatherAddonActive && leatheraddon::isLeatherAddonBuildingType(bld))
             return true;
-        // Custom buildings of the civilization mode which are not defined in this game
-        if(isCustomBuilding(bld) && !civ::getActiveContent().IsUsed(bld))
+        // Custom buildings of the civilization mode which are not defined in this game, eingebaute mit enabled = false
+        if(!civ::getActiveContent().IsUsed(bld))
             return true;
         return false;
     };

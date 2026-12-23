@@ -591,7 +591,7 @@ BOOST_AUTO_TEST_CASE(WaysOfWorkingFromLua)
     const civ::LuaWork* quarry = content.GetLuaWork(BuildingType::Quarry);
     BOOST_TEST_REQUIRE(quarry);
     BOOST_TEST(quarry->IsCollector());
-    BOOST_TEST(quarry->collectObject == 0);
+    BOOST_TEST(quarry->GetCollectObject(0) == 0u);
     BOOST_TEST((content.GetWorkRadius(BuildingType::Quarry) == 8u));
     BOOST_TEST(BLD_WORK_DESC[BuildingType::Quarry].inputs.empty());
     // Werkstatt: kein Sammler, keine Plantage, kein Umkreis
@@ -604,13 +604,13 @@ BOOST_AUTO_TEST_CASE(WaysOfWorkingFromLua)
     const civ::LuaWork* farm = content.GetLuaWork(BuildingType::Farm);
     BOOST_TEST_REQUIRE(farm);
     BOOST_TEST(farm->IsPlanter());
-    BOOST_TEST(farm->plantObject == 1);
+    BOOST_TEST(farm->GetPlantObject(0) == 1u);
     BOOST_TEST(content.HarvestsPlants(BuildingType::Farm));
     BOOST_TEST(content.GetLuaWork(BuildingType::Forester)->IsPlanter());
     BOOST_TEST(!content.HarvestsPlants(BuildingType::Forester));
     // Mine nach der Größe: der Holzfäller wird eine, die Kohlemine ist keine mehr
     BOOST_TEST(BuildingProperties::IsMine(BuildingType::Woodcutter));
-    BOOST_TEST((content.GetLuaWork(BuildingType::Woodcutter)->mineResource == ResourceType::Granite));
+    BOOST_TEST((content.GetLuaWork(BuildingType::Woodcutter)->GetMineResource(0) == ResourceType::Granite));
     BOOST_TEST(!content.GetWorkRadius(BuildingType::Woodcutter).has_value());
     BOOST_TEST(!BuildingProperties::IsMine(BuildingType::CoalMine));
     BOOST_TEST((content.GetMineResource(BuildingType::CoalMine) == ResourceType::Nothing));

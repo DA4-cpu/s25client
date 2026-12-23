@@ -116,6 +116,9 @@ protected:
     helpers::OptionalEnum<GoodType> chosenProduct_;
     /// Gruppe des laufenden Arbeitsschritts (recipes). Nichts: kein Schritt oder noch nicht gewählt
     std::optional<unsigned> chosenRecipe_;
+    /// Plantage mit mehreren Pflanzen: ob die Pflanze der Gruppe im Umkreis wachsen kann (HasSourceForRecipe). Klima
+    /// und Gelände ändern sich nicht: einmal berechnet, nicht gespeichert
+    mutable std::vector<std::optional<bool>> canGrowHere_;
     /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
     const civ::Products* GetRecipes() const;
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
@@ -268,6 +271,10 @@ public:
     /// So viele Stück dieses Produkts der Gruppe macht der laufende Arbeitsschritt
     unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware) const;
     std::optional<unsigned> GetChosenRecipe() const { return chosenRecipe_; }
+    /// Gebäude, dessen Gruppen Verschiedenes nehmen oder pflanzen (LuaWork::HasSeveralSources): Kommt die Gruppe an
+    /// diesem Platz überhaupt infrage? Plantage: Ihre Pflanze kann im Umkreis wachsen. Mine: Ihr Erz liegt im Umkreis.
+    /// Sammler: immer ja, er sieht beim Losgehen nach. Andere Gebäude: ja
+    bool HasSourceForRecipe(unsigned recipe) const;
     void SetChosenRecipe(std::optional<unsigned> recipe) { chosenRecipe_ = recipe; }
     /// Saved work steps of the product in hundredths (productSavings_)
     unsigned GetSavedSteps(GoodType product) const;

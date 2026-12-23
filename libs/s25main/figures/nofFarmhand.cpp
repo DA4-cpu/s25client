@@ -117,81 +117,11 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
         case State::Waiting1:
         {
             // Start working after the initial wait period
-            // Work radius
-            const unsigned max_radius = GetWorkRadius(workplace->GetBuildingType());
-            // Number of additional radii in which points should be found
-            // I.e. 0 => Don't search for points further away than ones already found
-            const unsigned additionalRadiiToFind = [this](Job job) {
-                // Arbeiter der Arbeitsweisen aus Lua (auch mit eingebautem Beruf): Plantage wie der Bauer, Sammler wie
-                // der Steinmetz
-                if(GetGOT() == GO_Type::NofCustomPlanter)
-                    return 1u;
-                if(GetGOT() == GO_Type::NofCustomCollector)
-                    return 0u;
-                switch(job)
-                {
-                    case Job::Woodcutter:
-                    case Job::Fisher:
-                    case Job::Forester:
-                    case Job::Carpenter:
-                    case Job::Hunter:
-                    case Job::Farmer:
-                    case Job::CharBurner:
-                    case Job::Winegrower: return 1u;
-                    case Job::Stonemason: return 0u;
-                    default: throw std::logic_error("Invalid job");
-                }
-            }(job_);
-
             bool wait = false; // Whether waiting might make points available
-            // Number of radii in which points have been found
-            unsigned numFoundRadii = 0;
-
-            helpers::EnumArray<std::vector<MapPoint>, PointQuality> available_points;
-
-            for(MapCoord tx = world->GetXA(pos, Direction::West), r = 1; r <= max_radius;
-                tx = world->GetXA(MapPoint(tx, pos.y), Direction::West), ++r)
+            const MapPoint workPoint = FindWorkPoint(wait);
+            if(workPoint.isValid())
             {
-                bool pointFound = false;
-
-                MapPoint pt(tx, pos.y);
-                for(const auto dir : helpers::enumRange(Direction::NorthEast))
-                {
-                    for(MapCoord r2 = 0; r2 < r; pt = world->GetNeighbour(pt, dir), ++r2)
-                    {
-                        const auto quality = GetPointQuality(pt, true);
-                        if(quality != PointQuality::NotPossible && world->FindHumanPath(this->pos, pt, 20))
-                        {
-                            if(!world->GetNode(pt).reserved)
-                            {
-                                available_points[quality].push_back(pt);
-                                pointFound = true;
-                            } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
-                                wait = true;
-                        } else if(quality == PointQuality::NotPossible && !wait && WaitsFor(pt))
-                            wait = true;
-                    }
-                }
-
-                // Stop if we found enough radii with points
-                if(pointFound)
-                {
-                    if(numFoundRadii++ == additionalRadiiToFind)
-                        break;
-                }
-            }
-
-            if(numFoundRadii > 0)
-            {
-                // Prefer points with lower class (better)
-                for(auto& available_point : available_points)
-                {
-                    if(!available_point.empty())
-                    {
-                        dest = RANDOM_ELEMENT(available_point);
-                        break;
-                    }
-                }
+                dest = workPoint;
 
                 // Start working
                 workplace->is_working = true;
@@ -233,6 +163,85 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
         break;
         default: break;
     }
+}
+
+MapPoint nofFarmhand::FindWorkPoint(bool& wait)
+{
+    return SearchPoint(wait);
+}
+
+MapPoint nofFarmhand::SearchPoint(bool& wait)
+{
+    // Work radius
+    const unsigned max_radius = GetWorkRadius(workplace->GetBuildingType());
+    // Number of additional radii in which points should be found
+    // I.e. 0 => Don't search for points further away than ones already found
+    const unsigned additionalRadiiToFind = [this](Job job) {
+        // Arbeiter der Arbeitsweisen aus Lua (auch mit eingebautem Beruf): Plantage wie der Bauer, Sammler wie
+        // der Steinmetz
+        if(GetGOT() == GO_Type::NofCustomPlanter)
+            return 1u;
+        if(GetGOT() == GO_Type::NofCustomCollector)
+            return 0u;
+        switch(job)
+        {
+            case Job::Woodcutter:
+            case Job::Fisher:
+            case Job::Forester:
+            case Job::Carpenter:
+            case Job::Hunter:
+            case Job::Farmer:
+            case Job::CharBurner:
+            case Job::Winegrower: return 1u;
+            case Job::Stonemason: return 0u;
+            default: throw std::logic_error("Invalid job");
+        }
+    }(job_);
+
+    // Number of radii in which points have been found
+    unsigned numFoundRadii = 0;
+
+    helpers::EnumArray<std::vector<MapPoint>, PointQuality> available_points;
+
+    for(MapCoord tx = world->GetXA(pos, Direction::West), r = 1; r <= max_radius;
+        tx = world->GetXA(MapPoint(tx, pos.y), Direction::West), ++r)
+    {
+        bool pointFound = false;
+
+        MapPoint pt(tx, pos.y);
+        for(const auto dir : helpers::enumRange(Direction::NorthEast))
+        {
+            for(MapCoord r2 = 0; r2 < r; pt = world->GetNeighbour(pt, dir), ++r2)
+            {
+                const auto quality = GetPointQuality(pt, true);
+                if(quality != PointQuality::NotPossible && world->FindHumanPath(this->pos, pt, 20))
+                {
+                    if(!world->GetNode(pt).reserved)
+                    {
+                        available_points[quality].push_back(pt);
+                        pointFound = true;
+                    } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
+                        wait = true;
+                } else if(quality == PointQuality::NotPossible && !wait && WaitsFor(pt))
+                    wait = true;
+            }
+        }
+
+        // Stop if we found enough radii with points
+        if(pointFound)
+        {
+            if(numFoundRadii++ == additionalRadiiToFind)
+                break;
+        }
+    }
+
+    // Prefer points with lower class (better)
+    for(auto& available_point : available_points)
+    {
+        if(!available_point.empty())
+            return RANDOM_ELEMENT(available_point);
+    }
+    return MapPoint::Invalid();
 }
 
 void nofFarmhand::WalkToWorkpoint()

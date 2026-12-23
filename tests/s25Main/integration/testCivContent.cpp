@@ -534,7 +534,7 @@ BOOST_AUTO_TEST_CASE(MapObjectsAndCollectors)
     BOOST_TEST(!content.FindMapObject("Other"));
     const civ::CustomBuilding& pit = *content.GetBuilding(BuildingType::Custom0);
     BOOST_TEST(pit.IsCollector());
-    BOOST_TEST(pit.collectObject == 0);
+    BOOST_TEST(pit.GetCollectObject(0) == 0u);
     BOOST_TEST(pit.collectRadius == 6u);
     BOOST_TEST((pit.product == GoodType::Custom0));
     BOOST_TEST(pit.workDesc.inputs.empty());

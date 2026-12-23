@@ -384,6 +384,20 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         }
         return !content.GetTreeSpecies().empty();
     }
+    // Mine und Plantage mit mehreren Erzen oder Pflanzen: Es zählen nur die Gruppen, die an diesem Platz möglich sind.
+    // Ist keine möglich (Mine erschöpft), hält sie nicht an, dann meldet der Arbeiter es
+    const LuaWork* work = content.GetLuaWork(bld);
+    if(work && work->HasSeveralSources())
+    {
+        bool possible = false;
+        for(unsigned recipe = 0; recipe < building.GetNumRecipes(); ++recipe)
+        {
+            if(isRecipeWanted(world, building, recipe))
+                return false;
+            possible |= building.HasSourceForRecipe(recipe);
+        }
+        return possible;
+    }
     const BuildingProducts& products = getBuildingProducts(world, bld);
     if(products.products.empty())
         return false;

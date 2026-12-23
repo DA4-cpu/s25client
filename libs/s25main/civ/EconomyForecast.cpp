@@ -75,7 +75,8 @@ bool needsFields(const BuildingType bld)
     return bld == BuildingType::Farm;
 }
 
-unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const MapPoint pt, const bool placed)
+unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const MapPoint pt, const bool placed,
+                         const int recipe)
 {
     const MapPoint flagPt = world.GetNeighbour(pt, Direction::SouthEast);
     const auto nextToBuilding = [&](const MapPoint node) {
@@ -98,8 +99,14 @@ unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const M
         radius = custom->plantRadius;
         isField = [&](const MapPoint node) {
             const auto* deposit = world.GetSpecObj<noDeposit>(node);
-            return (deposit && static_cast<int>(deposit->GetObjectIdx()) == custom->plantObject)
-                   || nofCustomPlanter::CanPlantAt(world, node, *custom);
+            if(recipe >= 0)
+            {
+                const unsigned plant = custom->GetPlantObject(static_cast<unsigned>(recipe));
+                return (deposit && deposit->GetObjectIdx() == plant)
+                       || nofCustomPlanter::CanPlantAt(world, node, plant);
+            }
+            return (deposit && helpers::contains(custom->plantObjects, deposit->GetObjectIdx()))
+                   || nofCustomPlanter::CanPlantAnyAt(world, node, *custom);
         };
     } else
         return 0;
@@ -120,8 +127,8 @@ unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const M
 SourceInfo countSources(const GameWorld& world, const MapPoint pt, const civai::Recipe& recipe, const bool placed)
 {
     SourceInfo info;
-    info.inReach = recipe.reach > 0 ? civai::MapProfile::CountSourceNodes(world, pt, recipe.reach, recipe.source) : 0u;
-    info.nearby = recipe.reach >= 2 ? civai::MapProfile::CountSourceNodes(world, pt, recipe.reach / 2, recipe.source) :
+    info.inReach = recipe.reach > 0 ? civai::MapProfile::CountSourceNodes(world, pt, recipe.reach, recipe.sources) : 0u;
+    info.nearby = recipe.reach >= 2 ? civai::MapProfile::CountSourceNodes(world, pt, recipe.reach / 2, recipe.sources) :
                                       info.inReach;
     info.fields = needsFields(recipe.building) ? countFieldNodes(world, recipe.building, pt, placed) : 0u;
     return info;
