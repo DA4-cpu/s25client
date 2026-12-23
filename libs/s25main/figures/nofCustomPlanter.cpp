@@ -58,7 +58,7 @@ GoodType nofCustomPlanter::GetProduct() const
                                                           products->product;
 }
 
-unsigned nofCustomPlanter::GetObject() const
+unsigned nofCustomPlanter::GetObjectIdx() const
 {
     return GetWork().GetPlantObject(workplace->GetChosenRecipe().value_or(0u));
 }
@@ -217,8 +217,8 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
     if(const auto* deposit = world->GetSpecObj<noDeposit>(pt))
     {
         // Harvest grown objects of the own kind (also natural ones) first
-        if(searchHarvest_.value_or(true) && GetProduct() != GoodType::Nothing && deposit->GetObjectIdx() == GetObject()
-           && !deposit->IsGrowing())
+        if(searchHarvest_.value_or(true) && GetProduct() != GoodType::Nothing
+           && deposit->GetObjectIdx() == GetObjectIdx() && !deposit->IsGrowing())
             return PointQuality::Class1;
         return PointQuality::NotPossible;
     }
@@ -228,7 +228,7 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
     // beim Pflanzen (WorkFinished)
     if(isBeforeWork && !HasWaresToPlant())
         return PointQuality::NotPossible;
-    if(!CanPlantAt(*world, pt, GetObject()))
+    if(!CanPlantAt(*world, pt, GetObjectIdx()))
         return PointQuality::NotPossible;
     return PointQuality::Class2;
 }
@@ -273,7 +273,7 @@ unsigned short nofCustomPlanter::GetCarryID() const
 bool nofCustomPlanter::HarvestPiece()
 {
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || deposit->IsGrowing() || deposit->GetObjectIdx() != GetObject())
+    if(!deposit || deposit->IsGrowing() || deposit->GetObjectIdx() != GetObjectIdx())
         return false;
     if(deposit->IsSmall())
     {
@@ -297,7 +297,7 @@ void nofCustomPlanter::WorkFinished()
         // Der Punkt kann inzwischen unbrauchbar geworden sein (z. B. eine Fahne daneben): Dann wird nichts gepflanzt
         // und nichts verbraucht, das Saatgut bleibt im Gebäude, nur der Weg war umsonst (Nutzer, 2026-12-15, F-109).
         // Das Saatgut wird erst jetzt verbraucht; liegt es nicht mehr im Gebäude, wird auch nicht gepflanzt
-        const unsigned objIdx = GetObject();
+        const unsigned objIdx = GetObjectIdx();
         if(!CanPlantAt(*world, pos, objIdx))
             return;
         bool fertilized = false;

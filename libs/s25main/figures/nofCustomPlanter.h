@@ -48,8 +48,9 @@ class nofCustomPlanter : public nofFarmhand
     /// reife Felder der anderen: Sie machen Platz
     MapPoint FindWorkPoint(bool& wait) override;
     bool ChoosesRecipeOutside() const override;
-    /// Kartenobjekt, das er auf diesem Gang pflanzt oder erntet
-    unsigned GetObject() const;
+    /// Kartenobjekt, das er auf diesem Gang pflanzt oder erntet. Nicht GetObject: windows.h macht daraus per Makro
+    /// GetObjectW
+    unsigned GetObjectIdx() const;
     /// Harvesting needs no wares, they are checked for planting in GetPointQuality
     bool AreWaresAvailable() const override;
     /// True if the inputs for planting are there (or none are needed)

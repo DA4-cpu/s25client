@@ -37,8 +37,8 @@ class nofCustomCollector : public nofFarmhand
     /// Mehrere Vorkommen (OreCollector): das der besten gewollten Gruppe, von der etwas im Umkreis liegt
     MapPoint FindWorkPoint(bool& wait) override;
     bool ChoosesRecipeOutside() const override;
-    /// Kartenobjekt, das er auf diesem Gang holt
-    unsigned GetObject() const;
+    /// Kartenobjekt, das er auf diesem Gang holt. Nicht GetObject: windows.h macht daraus per Makro GetObjectW
+    unsigned GetObjectIdx() const;
     /// Sammelt einen Gast (guest = true): nimmt eine Einheit vom Wirt, der Wirt bleibt
     bool CollectsGuest() const;
 
