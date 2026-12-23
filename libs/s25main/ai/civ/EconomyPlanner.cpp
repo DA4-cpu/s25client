@@ -85,7 +85,7 @@ namespace {
     /// Militärgebäuden, für die er reicht (ComputeSpareMilitaryBuildings). Je so viele davon kommt eine
     /// Militärbaustelle mehr dazu, höchstens so viele mehr
     constexpr double SPARE_PER_GROWTH_SITE = 3.;
-    constexpr unsigned MAX_GROWTH_SITES = 4;
+    constexpr unsigned MAX_GROWTH_SITES = 6;
     /// Die zusätzlichen stehen mindestens so weit von jeder anderen Militärbaustelle weg
     constexpr unsigned GROWTH_SITE_DISTANCE = 12;
     /// Ab so vielen will die KI auch mehr Soldaten: je SPARE_PER_SOLDIER_GOAL das Soldatenziel einmal mehr, höchstens

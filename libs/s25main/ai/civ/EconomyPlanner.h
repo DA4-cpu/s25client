@@ -402,9 +402,9 @@ public:
     /// F-111 (Nutzer, 2026-12-15): Ein Gebäude wartet auf Eingang, wenn es in der Bilanzlänge weniger als diesen Anteil
     /// (Prozent) seiner Soll-Arbeitszeit gearbeitet hat und mindestens WAITING_INPUT_SHARE Prozent der fehlenden Zeit
     /// auf Eingänge gewartet hat (WaitsForInput)
-    static constexpr unsigned WAITING_BELOW_PRODUCTIVITY = 50;
+    static constexpr unsigned WAITING_BELOW_PRODUCTIVITY = 70;
     /// Dieser Anteil (Prozent) der fehlenden Soll-Arbeitszeit muss Warten auf Eingänge sein (Nutzer, 2026-12-17)
-    static constexpr unsigned WAITING_INPUT_SHARE = 50;
+    static constexpr unsigned WAITING_INPUT_SHARE = 30;
     /// Mit weniger Soll-Arbeitszeit (gerade erst besetzt) entscheidet der Augenblick (Diagnose „Eingang fehlt")
     static constexpr unsigned MIN_MEASURED_MINUTES = 1;
 

@@ -75,9 +75,9 @@ rttr:AddTool{ ware = "CopperHammer",     material = "Copper", durability = 100, 
 rttr:AddTool{ ware = "CopperAxe",        material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperSaw",        material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Säge
 rttr:AddTool{ ware = "CopperPickAxe",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Spitzhacke
-rttr:AddTool{ ware = "CopperShovel",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schaufel
+--rttr:AddTool{ ware = "CopperShovel",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schaufel
 rttr:AddTool{ ware = "CopperCrucible",   material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schmelztiegel
-rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 202, outputRatio = 0.20 } 
+--rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperCleaver",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperKnife",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperSpear",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 

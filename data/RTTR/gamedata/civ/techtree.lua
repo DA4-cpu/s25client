@@ -390,7 +390,6 @@ rttr:AddTechnology{
     knowledge = { MWP = 12+2 },
     time = 60,
     unlocks = { buildings = { "LookoutTower" } },
-    addon = "LEATHER",
     aiPriority = 89,
 }
 

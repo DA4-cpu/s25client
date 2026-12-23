@@ -334,10 +334,10 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "PeatDeposit",
 	object = "PeatDeposit",
-	amount = 6,
+	amount = 5,
 	terrain = { "land" },
-	cluster = 7, 
-	density = 80,  
+	cluster = 6, 
+	density = 70,  
 	weights = {
 		{ humidity = {90, 100}, factor = 1 }, { humidity = {80, 90}, factor = 0.5 }, {humidity = {0, 80}, factor = 0}                          
                           
@@ -570,7 +570,7 @@ rttr:AddMapResource{
 	amount = 4, 
     terrain = { "land", "mountain" },
 	cluster = 8, 
-	density = 50, 
+	density = 70, 
 	weights = {
 		{ humidity = {80, 100}, factor = 0.2 }, 
 		{ humidity = {60, 80}, factor = 0.4}, 
