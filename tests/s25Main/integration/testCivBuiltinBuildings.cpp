@@ -334,7 +334,8 @@ BOOST_AUTO_TEST_CASE(InvalidBuildings)
          std::string(R"(rttr:SetBuilding{ name = "Storehouse", military = { soldiers = 1, radius = 5, coins = 0 } })"),
          std::string(R"(rttr:SetBuilding{ name = "Woodcutter", warehouse = { capacity = 5 } })"),
          // Eingänge und Produkte
-         std::string(R"(rttr:SetBuilding{ name = "Woodcutter", inputs = { "Water" } })"),
+         std::string(R"(rttr:SetBuilding{ name = "Quarry", inputs = { "Wood" }, outputs = { "Stones" },
+             inheritProperties = true })"),
          std::string(R"(rttr:SetBuilding{ name = "Forester", outputs = { "Wood" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Temple", outputs = { "Gold" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Temple", inputs = { "Wine" } })"),
@@ -464,6 +465,31 @@ BOOST_FIXTURE_TEST_CASE(CollectorBringsTheProductOfLua, OtherProductsFixture)
     BOOST_TEST(countInHQ(GoodType::Stones) == numStones);
 }
 
+namespace {
+struct CollectorInputsFixture : public BuiltinWorldFixture
+{
+    CollectorInputsFixture()
+        : BuiltinWorldFixture(R"(rttr:SetBuilding{ name = "Quarry", inputs = { "Water" }, waitTime = 20 })")
+    {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(CollectorsOfTheOriginalWithInputs, CollectorInputsFixture)
+{
+    // Der Steinmetz arbeitet wie im Original, braucht aber je Stein 1 Wasser. 3 Stücke im Steinhaufen, 2 Wasser
+    hq().AddToInventory(GoodCounts::make(GoodType::PickAxe, 1), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Water, 2), true);
+    const MapPoint pilePos = world.MakeMapPoint(hqPos + Position(8, 0));
+    world.DestroyNO(pilePos, false);
+    world.SetNO(pilePos, new noGranite(GraniteType::One, 2));
+    placeConnectedBuilding(BuildingType::Quarry, Position(6, 2));
+    const auto numWater = [&]() { return world.GetPlayer(0).GetInventory().goods[GoodType::Water]; };
+    RTTR_EXEC_TILL(30000, numWater() == 0u);
+    RTTR_SKIP_GFS(6000);
+    BOOST_TEST_REQUIRE((world.GetNO(pilePos)->GetType() == NodalObjectType::Granite));
+    BOOST_TEST(world.GetSpecObj<noGranite>(pilePos)->IsSmall());
+}
+
 BOOST_FIXTURE_TEST_CASE(WorkerUsesTheInputsOfLua, OtherProductsFixture)
 {
     // Die Mühle braucht je Schritt 1 Raw statt Getreide und bringt Fisch statt Mehl
@@ -589,6 +615,9 @@ BOOST_AUTO_TEST_CASE(WaysOfWorkingFromLua)
     BOOST_TEST(!BuildingProperties::IsMine(BuildingType::CoalMine));
     BOOST_TEST((content.GetMineResource(BuildingType::CoalMine) == ResourceType::Nothing));
     BOOST_TEST(content.GetLuaWork(BuildingType::CoalMine)->IsCollector());
+    // Ohne inputs braucht sie nichts mehr (die Nahrung der Mine entfällt)
+    BOOST_TEST(BLD_WORK_DESC[BuildingType::CoalMine].inputs.empty());
+    BOOST_TEST(BLD_WORK_DESC[BuildingType::CoalMine].useOneWareEach);
     BOOST_TEST(BuildingProperties::IsMine(BuildingType::IronMine));
 }
 
@@ -612,8 +641,6 @@ BOOST_AUTO_TEST_CASE(InvalidWaysOfWorking)
          std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "", radius = 8 } })"),
          std::string(R"(rttr:SetBuilding{ name = "Quarry", collect = { object = "LoamDeposit" } })"),
          // Felder, die die Arbeitsweise nicht hat
-         std::string(R"(rttr:SetBuilding{ name = "Mill", collect = { object = "LoamDeposit", radius = 8 },
-             inputs = { "Water" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Mill", collect = { object = "LoamDeposit", radius = 8 },
              waitAfterTime = 5 })"),
          std::string(R"(rttr:SetBuilding{ name = "Farm", plant = { object = "WheatDeposit", radius = 2 },
@@ -646,6 +673,19 @@ BOOST_AUTO_TEST_CASE(InvalidWaysOfWorking)
           waitAfterTime = 5 })",
               desc));
     BOOST_CHECK_NO_THROW(civ::Content{desc});
+    // Gültig: ein Sammler mit Eingängen, sie ersetzen die des Originals (Mühle: Getreide)
+    {
+        WorldDescription withInputs;
+        BOOST_TEST_REQUIRE(loadLua(luaWorkBase + R"(rttr:SetBuilding{ name = "Mill",
+            collect = { object = "LoamDeposit", radius = 8 }, inputs = { "Water" }, storage = 3 })",
+                                   withInputs));
+        const civ::Content content(withInputs);
+        BOOST_TEST(content.GetLuaWork(BuildingType::Mill)->IsCollector());
+        const auto& inputs = content.GetBuiltinWorkDesc(BuildingType::Mill).inputs;
+        BOOST_TEST_REQUIRE(inputs.size() == 1u);
+        BOOST_TEST((inputs[0].wares == std::vector<GoodType>{GoodType::Water}));
+        BOOST_TEST(inputs[0].storage == 3u);
+    }
 }
 
 namespace {

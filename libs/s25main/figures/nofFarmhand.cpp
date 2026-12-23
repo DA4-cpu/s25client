@@ -97,6 +97,11 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
         {
             // Done working -> Handle results of the work (step)
             WorkFinished();
+            // Sammler mit Eingängen (collect und inputs, z.B. Eimer für den Asphaltsee): Die Waren liegen beim Losgehen
+            // im Gebäude, verbraucht werden sie erst, wenn er etwas in der Hand hat (wie das Saatgut der Plantagen, das
+            // erst beim Pflanzen verbraucht wird). War der Weg umsonst, bleiben sie liegen
+            if(ware && workplace && IsCollector())
+                workplace->ConsumeWares();
             // Civilization mode: yield of the work step (output ratio)
             ProducedWare();
             world->SetReserved(pos, false);
@@ -291,6 +296,18 @@ void nofFarmhand::WalkHome()
     {
         // All good, let's start walking there
         StartWalking(*dir);
+    }
+}
+
+bool nofFarmhand::IsCollector() const
+{
+    switch(GetGOT())
+    {
+        case GO_Type::NofWoodcutter:
+        case GO_Type::NofStonemason:
+        case GO_Type::NofFisher:
+        case GO_Type::NofCustomCollector: return true;
+        default: return false;
     }
 }
 

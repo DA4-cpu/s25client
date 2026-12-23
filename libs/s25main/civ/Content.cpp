@@ -586,6 +586,10 @@ Content::Content(const WorldDescription& desc) : Content()
             bld.mineResource = *ore;
         }
 
+        // Ein Sammler hat genau ein Produkt, auch mit Eingängen (z.B. Eimer für den Asphaltsee)
+        if(bld.IsCollector() && wsDesc.inheritProperties)
+            throw GameDataError(context + ": a collector has exactly one product (no inheritProperties)");
+
         // Inputs: a place for all wares of the tag query each
         bld.workDesc.inputs = resolveInputs(wsDesc.inputs, wsDesc.storage, context);
         const bool hasOutput = !wsDesc.outputs.empty() || !wsDesc.recipes.empty();
@@ -1439,20 +1443,19 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             // plantations, they go out again after waitTime)
             if(!collects && !plants)
                 allowed.push_back("waitAfterTime");
-            // Sammler nehmen nichts aus Eingängen (wie die Sammler aus rttr:AddWorkshop)
-            if(!collects)
-            {
-                allowed.push_back("inputs");
-                // Plätze gibt es nur für Eingänge (die des Originalspiels oder inputs aus Lua)
-                if(!building.workDesc.inputs.empty() || (bldDesc.inputs && !bldDesc.inputs->empty()) || bldDesc.recipes)
-                    allowed.push_back("storage");
-            }
+            allowed.push_back("inputs");
+            // Plätze gibt es nur für Eingänge: inputs aus Lua oder die des Originalspiels (die entfallen beim Sammler)
+            if((!building.workDesc.inputs.empty() && !collects) || (bldDesc.inputs && !bldDesc.inputs->empty())
+               || bldDesc.recipes)
+                allowed.push_back("storage");
             // Der Förster pflanzt im Original nur, er hat kein Produkt
             if(*bld != BuildingType::Forester || work != BuiltinWork::Original)
             {
                 allowed.push_back("outputs");
                 allowed.push_back("recipes");
-                allowed.push_back("inheritProperties");
+                // Ein Sammler hat genau ein Produkt, auch mit Eingängen
+                if(!collects)
+                    allowed.push_back("inheritProperties");
                 allowed.push_back("outputChoice");
             }
             kind = "this building";
@@ -1551,15 +1554,11 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             building.workDesc.producedWare = building.products.GetProduct(std::nullopt);
             building.workDesc.numSpacesPerWare = static_cast<uint8_t>(defaultStorage);
             building.workDesc.useOneWareEach = true;
-            if(!building.workDesc.inputs.empty()
-               && ((work == BuiltinWork::Original && origCollector) || work == BuiltinWork::Collector))
-            {
-                throw GameDataError(context + ": a collector has no inputs (its worker takes objects on the map)");
-            }
-        } else if(work == BuiltinWork::Collector)
+        } else if(work == BuiltinWork::Collector && !bldDesc.inputs)
         {
-            // Ein Sammler nimmt nichts aus Eingängen: die Eingänge des Originals entfallen (z.B. Sägewerk als Sammler)
+            // Ein Sammler ohne inputs braucht nichts: die Eingänge des Originals entfallen (z.B. Sägewerk als Sammler)
             building.workDesc.inputs.clear();
+            building.workDesc.useOneWareEach = true;
         } else if(bldDesc.inputs)
         {
             // Eingänge aus Lua ersetzen die des Originalspiels. Jeder Arbeitsschritt braucht dann von jedem Eingang

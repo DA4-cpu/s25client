@@ -717,9 +717,6 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     }
     if(const auto inputTable = luaData.getOptional<kaguya::LuaTable>("inputs"))
         inputs = parseInputs(*inputTable, context + ", inputs");
-    const bool hasInputs = !inputs.empty() || std::any_of(recipes.begin(), recipes.end(), [](const RecipeDesc& recipe) {
-        return !recipe.inputs.empty();
-    });
     if(luaData.getOptional<kaguya::LuaRef>("consume"))
     {
         throw GameDataError(
@@ -747,8 +744,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         collectData.checkUnused();
         if(collectRadius == 0 || collectRadius > 20)
             throw GameDataError(context + ": collect radius must be in [1, 20] (nodes)");
-        if(hasInputs || isLibrary)
-            throw GameDataError(context + ": a workshop that collects map objects has no inputs and is no library");
+        if(isLibrary)
+            throw GameDataError(context + ": a workshop that collects map objects is no library");
     }
     if(auto plantTable = luaData.getOptional<kaguya::LuaTable>("plant"))
     {

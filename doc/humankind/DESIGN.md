@@ -85,6 +85,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-22 | **KI, Gebäude nur für Wissen** (T50, F-129): nur mit genug Eingängen für vollen Betrieb, fehlende Zulieferer zählen mit Kosten und Punkten mit, kein Verbrauch von Baumaterial, das auf Baustellen fehlt. |
 | 2026-12-22 | **KI wächst schneller, wenn Baumaterial übrig ist** (F-125): bis zu 6 statt 2 Militärbaustellen für die Ausdehnung und ein bis zu dreifaches Soldatenziel. |
 | 2026-12-22 | **Technologien für IronPlough und WoodenPress** (F-61, Auswahl dem Entwickler überlassen): `iron_plough` (Ära 2, nach agriculture und toolmaking, 16 LWP) und `wooden_press` (Ära 1, nach der PapyrusFarm, 6 IWP). |
+| 2026-12-23 | **Sammler dürfen Eingänge haben** (Nutzer: „collect muss so angepasst werden, dass es Inputs akzeptiert“): `inputs` neben `collect`, auch bei Holzfäller, Steinbruch, Fischer und Jäger. Verbraucht wird beim Einsammeln, nicht beim Losgehen. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -481,6 +482,16 @@ Eine Werkstatt mit `collect = { object = "LoamDeposit", radius = 8 }` ist ein **
 der Steinmetz): Der Arbeiter geht zum nächsten Objekt im Umkreis, arbeitet `workTime` und bringt das Produkt zurück.
 Gibt es keins mehr, kommt die Meldung „Kein … mehr im Umkreis“. Die KI baut Sammler in die Nähe der Objekte und
 reißt sie ab, wenn nichts mehr da ist (wie Steinbrüche).
+
+**Eingänge eines Sammlers (Stand 2026-12-23):** Neben `collect` darf `inputs` (oder eine Gruppe in `recipes` mit Eingängen) stehen,
+z. B. AsphaltDrawer mit `inputs = { "Bucket" }` und `collect = { object = "AsphaltLake", radius = 9 }`. Das gilt für
+`rttr:AddWorkshop` und `rttr:SetBuilding`, auch für Woodcutter, Quarry, Fishery und Hunter in der Arbeitsweise des Originals.
+- Der Arbeiter geht nur los, wenn die Waren eines Arbeitsschritts im Gebäude liegen. Sonst wartet er wie eine Werkstatt auf Waren.
+- Verbraucht werden sie, wenn er etwas eingesammelt hat (`nofFarmhand::HandleDerivedEvent`, `nofHunter::HandleStateEviscerating`),
+  wie das Saatgut der Plantagen (F-109). Ist das Objekt inzwischen weg, bleiben sie liegen.
+- `inheritProperties` bleibt bei Sammlern ein Ladefehler: Ein Sammler hat genau ein Produkt.
+- Die KI rechnet Eingänge und Vorkommen zusammen, wie schon bei den Minen (Nahrung und Erz).
+- Tests: `CollectorConsumesItsInputs`, `CollectorsOfTheOriginalWithInputs`.
 
 ### Plantagen (Stand 2026-11-06)
 
@@ -3230,7 +3241,7 @@ Regeln:
 - `rttr:SetBuilding` hat bei den Produktionsgebäuden zusätzlich `inputs`, `outputs` (mit `steps`), `inheritProperties`,
   `outputChoice`, Bedeutung wie bei `rttr:AddWorkshop`. Ohne `inputs`/`outputs` gilt das Originalspiel; `inputs = { }`
   heißt: keine Eingänge. `inheritProperties` und `outputChoice` nur mit `outputs` im selben Eintrag (Ladefehler).
-- Sammler (Holzfäller, Steinbruch, Fischer, Jäger): keine `inputs`, genau 1 Produkt. Förster: `inputs` (je Pflanzen
+- Sammler (Holzfäller, Steinbruch, Fischer, Jäger): genau 1 Produkt, `inputs` seit 2026-12-23 erlaubt (vorher nicht). Förster: `inputs` (je Pflanzen
   verbraucht), keine `outputs`. Bauernhof, Weinberg: `inputs` je Pflanzen verbraucht, Ernten braucht nichts, genau 1
   Produkt. Köhler: siehe oben, genau 1 Produkt. Minen: genau 1 Produkt. Alle anderen: bis zu 10 Eingänge, beliebig
   viele Produkte (Gesamtverteilung, `outputChoice = "knowledge"` nach dem Regler „Wissen“).

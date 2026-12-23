@@ -394,6 +394,9 @@ void nofHunter::HandleStateEviscerating()
 
     // Fleisch in die Hand nehmen
     ware = TakeStepProduct(GoodType::Meat);
+    // Jäger mit Eingängen (inputs in rttr:SetBuilding): verbraucht werden sie erst, wenn er ein Tier erlegt hat
+    if(ware && workplace)
+        workplace->ConsumeWares();
     // Zivilisationsmodus: Ertrag des Arbeitsschritts (outputRatio)
     ProducedWare();
     // und zurück zur Hütte

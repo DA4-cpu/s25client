@@ -41,6 +41,10 @@ protected:
     /// Do next step for walking home
     void WalkHome();
 
+    /// Holt er etwas von der Karte (collect: Holzfäller, Steinmetz, Fischer, Sammler von Kartenobjekten)? Pflanzende
+    /// Arbeiter verbrauchen ihre Eingänge selbst (beim Pflanzen)
+    bool IsCollector() const;
+
     /// Inform derived class about the start of the whole working process
     /// (at the beginning when walking out of the house)
     virtual void WalkingStarted();

@@ -51,8 +51,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
       recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
       und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten).
       Welche davon ein Gebäude hat, hängt von seiner Arbeitsweise ab:
-        Sammler (geht zu Objekten und bringt das Produkt): keine inputs und kein storage, kein waitAfterTime, genau
-          ein Produkt in outputs oder eine Gruppe in recipes.
+        Sammler (geht zu Objekten und bringt das Produkt): inputs (bei jedem Einsammeln verbraucht), kein
+          waitAfterTime, genau ein Produkt in outputs oder eine Gruppe in recipes.
         Plantage (pflanzt und erntet): inputs (bei jedem Pflanzen verbraucht), kein waitAfterTime, ein Produkt in
           outputs, eine Gruppe in recipes oder keins (dann pflanzt sie nur, wie der Förster).
         Arbeiter im Gebäude (Werkstatt, Mine): inputs, outputs (eine Mine genau eins) oder recipes, waitAfterTime.
@@ -78,7 +78,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                  mine = { resource = ... }.
                Sammler: collect = { object = "LoamDeposit", radius = 8 }. Der Arbeiter geht zu einem Objekt aus
                  mapobjects.lua im Umkreis, arbeitet dort workTime, nimmt 1 Einheit und bringt das Produkt (wie bei
-                 rttr:AddWorkshop). Die Eingänge des Originals entfallen.
+                 rttr:AddWorkshop). Die Eingänge des Originals entfallen, eigene inputs sind möglich.
                Plantage: plant = { object = "WheatDeposit", radius = 2 }. Der Arbeiter erntet ausgewachsene Objekte
                  dieser Art im Umkreis (wilde und gepflanzte). Ist keins reif, pflanzt er eins und verbraucht dabei
                  die Eingänge (wie bei rttr:AddWorkshop). Das Objekt braucht growTime in mapobjects.lua.
@@ -124,6 +124,9 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                heißt: keine Eingänge. Jeder Arbeitsschritt braucht von jedem Eingang seine Menge (amount, mit dem
                inputRatio der Werkzeuge), auch in den Minen. Wann verbraucht wird:
                  Arbeiter im Gebäude (Sägewerk, Minen, Brunnen ...): beim Beginn der Arbeit im Gebäude.
+                 Sammler (Holzfäller, Steinbruch, Fischer, Jäger und jedes Gebäude mit collect): Er geht nur los, wenn
+                 die Waren im Gebäude liegen. Verbraucht werden sie, wenn er etwas eingesammelt hat. War der Weg
+                 umsonst, bleiben sie liegen.
                  Förster, Bauernhof, Weinberg: bei jedem Pflanzen (Ernten braucht nichts). Ist unter den Waren, die
                  der Förster verbraucht, ein Setzling (sapling in mapobjects.lua, Bäume), pflanzt er dessen Baumart,
                  sonst eine zufällige Art der Landschaft wie im Original.
@@ -289,7 +292,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Beispiel Küche: Der Brunnen macht das Wasser mit einem Eimer, die Küche gibt ihn zurück. Gibt es genug
               Mahlzeiten, hält sie an, auch wenn Eimer gebraucht werden. Das Spiel erkennt solche Waren selbst.
               Sammler und Plantagen haben genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
-              die Eingänge, das Ernten bringt die Produkte.
+              die Eingänge, das Ernten bringt die Produkte. Beim Sammler verbraucht das Einsammeln die Eingänge.
               Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
               ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht eins davon nach dem Regler "Wissen", dazu die
               anderen Produkte der Gruppe.
@@ -332,7 +335,11 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               zerstört, sind die Medien verloren. Ohne inputs, outputs, workTime, waitTime und waitAfterTime.
   collect     optional: macht die Werkstatt zum Sammler wie den Steinbruch. Der Arbeiter geht zu Objekten auf der Karte
               (mapobjects.lua) im Umkreis radius, arbeitet dort workTime Frames und bringt sein Produkt (outputs) nach Hause:
-              collect = { object = "LoamDeposit", radius = 8 }. Ohne inputs. Man sollte auch mehrere objects zum Collecten angeben können  
+              collect = { object = "LoamDeposit", radius = 8 }.
+              Mit inputs geht er nur los, wenn die Waren im Gebäude liegen. Verbraucht werden sie, wenn er etwas
+              eingesammelt hat (ist das Objekt inzwischen weg, bleiben sie liegen). Beispiel: Der AsphaltDrawer braucht
+              je Asphalt einen Eimer, inputs = { "Bucket" }.
+              Man sollte auch mehrere objects zum Collecten angeben können  
               Ist object ein Gast (mapobjects.lua, guest = true, z.B. "ResinDeposit"), geht er zu einem Wirt mit diesem
               Gast, nimmt 1 Einheit und lässt den Wirt stehen. Sind alle Gäste im Umkreis gerade leer, wartet er, bis
               sie sich wieder gefüllt haben (das Gebäude ist dann nicht ohne Rohstoffe).

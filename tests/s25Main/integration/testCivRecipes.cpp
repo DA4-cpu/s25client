@@ -252,12 +252,17 @@ BOOST_AUTO_TEST_CASE(InvalidRecipes)
         BOOST_TEST_REQUIRE(loadLua(waresLua + mapObject + shopLua("Shop", fields), desc));
         BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
-    // Ein Sammler nimmt nichts aus Eingängen
+    // Auch die Gruppe eines Sammlers darf Eingänge haben (Nutzer, 2026-12-23), aber es gibt nur eine Gruppe
     WorldDescription builtin;
     BOOST_TEST_REQUIRE(loadLua(waresLua + R"(rttr:SetBuilding{ name = "Quarry",
     recipes = { { inputs = { "Feed" }, outputs = { "Stones" } } } })",
                                builtin));
-    BOOST_CHECK_THROW(civ::Content{builtin}, GameDataError);
+    BOOST_CHECK_NO_THROW(civ::Content{builtin});
+    WorldDescription twoGroups;
+    BOOST_TEST_REQUIRE(loadLua(waresLua + R"(rttr:SetBuilding{ name = "Quarry",
+    recipes = { { inputs = { "Feed" }, outputs = { "Stones" } }, { outputs = { "Stones" } } } })",
+                               twoGroups));
+    BOOST_CHECK_THROW(civ::Content{twoGroups}, GameDataError);
 }
 
 BOOST_FIXTURE_TEST_CASE(EveryStepMakesAllProducts, RecipeFixture)

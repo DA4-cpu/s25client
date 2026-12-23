@@ -599,12 +599,31 @@ rttr:AddWorkshop{ name = "LoamPit", title = "Lehmgrube", size = "small", cost = 
     };
     for(const std::string& invalid :
         {replaced("sizes = 4", "sizes = 0"), replaced("sizes = 4", "sizes = 17"),
-         replaced("tint = 0xC08050", "tint = 0x1000000"), replaced("radius = 8", "radius = 0"),
-         replaced("collect = {", "inputs = { \"Loam\" }, collect = {")})
+         replaced("tint = 0xC08050", "tint = 0x1000000"), replaced("radius = 8", "radius = 0")})
     {
         WorldDescription desc;
         BOOST_TEST_INFO(invalid);
         BOOST_TEST(!load(invalid, desc));
+    }
+    // Ein Sammler darf Eingänge haben (inputs oder in der Gruppe), aber nur ein Produkt
+    for(const std::string& valid :
+        {replaced("collect = {", "inputs = { \"Boards\" }, collect = {"),
+         replaced("outputs = { \"Loam\" }", "recipes = { { inputs = { \"Boards\" }, outputs = { \"Loam\" } } }")})
+    {
+        WorldDescription desc;
+        BOOST_TEST_INFO(valid);
+        BOOST_TEST_REQUIRE(load(valid, desc));
+        const civ::Content content(desc);
+        const civ::CustomBuilding& pit = *content.GetBuilding(BuildingType::Custom0);
+        BOOST_TEST(pit.IsCollector());
+        BOOST_TEST_REQUIRE(pit.workDesc.inputs.size() == 1u);
+        BOOST_TEST((pit.workDesc.inputs[0].wares == std::vector<GoodType>{GoodType::Boards}));
+    }
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(
+          load(replaced("collect = {", "inputs = { \"Loam\" }, inheritProperties = true, collect = {"), desc));
+        BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
     // Das Aussehen prüft der Inhalt (es kann eine Baumart aus rttr:AddTree sein)
     {
@@ -1118,6 +1137,56 @@ BOOST_FIXTURE_TEST_CASE(CollectorCollectsDeposits, CollectorWorldFixture)
     RTTR_SKIP_GFS(2000);
     BOOST_TEST(countInHQ(GoodType::Custom0) == 4u);
     BOOST_TEST(bld.GetProductivity() == 0u);
+}
+
+namespace {
+/// Wie makeCollectorDesc, aber je Loam braucht die Grube einen Eimer (Bucket)
+WorldDescription makeCollectorWithInputDesc()
+{
+    WorldDescription desc = makeCollectorDesc(2);
+    desc.wares.push_back(makeWare("Bucket"));
+    desc.workshops[0].inputs = {InputDesc{{"Bucket"}}};
+    return desc;
+}
+struct CollectorWithInputFixture : public ContentWorldFixture
+{
+    CollectorWithInputFixture() : ContentWorldFixture(makeCollectorWithInputDesc()) {}
+    const GoodType loam = GoodType::Custom0, bucket = getCustomGood(1);
+    unsigned inInventory(GoodType good) { return world.GetPlayer(0).GetInventory()[good]; }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(CollectorConsumesItsInputs, CollectorWithInputFixture)
+{
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(4, 2));
+    const MapPoint depositPos = world.MakeMapPoint(bldPos + Position(2, 0));
+    world.SetNO(depositPos, new noDeposit(depositPos, 0, 1)); // 2 Einheiten
+    world.RecalcBQAroundPointBig(depositPos);
+    placeConnectedBuilding(BuildingType::Custom0);
+    const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
+    RTTR_EXEC_TILL(4000, bld.HasWorker());
+    BOOST_TEST((bld.GetWorker()->GetGOT() == GO_Type::NofCustomCollector));
+    // Ohne Eimer bleibt er im Gebäude, das Vorkommen bleibt ganz
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(loam) == 0u);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noDeposit>(depositPos));
+    BOOST_TEST(world.GetSpecObj<noDeposit>(depositPos)->GetSize() == 1u);
+    // 1 Eimer: genau 1 Lehm, dann wartet er wieder
+    hq().AddToInventory(GoodCounts::make(bucket, 1), true);
+    RTTR_EXEC_TILL(8000, countInHQ(loam) == 1u);
+    BOOST_TEST(inInventory(bucket) == 0u);
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(loam) == 1u);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noDeposit>(depositPos));
+    BOOST_TEST(world.GetSpecObj<noDeposit>(depositPos)->GetSize() == 0u);
+    // 3 Eimer: Er holt den letzten Lehm. Die anderen 2 Eimer verbraucht er nicht, weil es nichts mehr zu holen gibt
+    hq().AddToInventory(GoodCounts::make(bucket, 3), true);
+    RTTR_EXEC_TILL(8000, countInHQ(loam) == 2u);
+    BOOST_TEST(!world.GetSpecObj<noDeposit>(depositPos));
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(loam) == 2u);
+    BOOST_TEST(inInventory(bucket) == 2u);
 }
 
 BOOST_FIXTURE_TEST_CASE(SerializeDepositsAndCollectors, CollectorWorldFixture)
