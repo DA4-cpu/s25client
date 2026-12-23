@@ -114,8 +114,8 @@ struct Recipe
     std::vector<GoodType> fixedByproducts;
     /// Davon die, die nur zurückkommen (F-131, Nutzer 2026-12-22): Sie stecken schon in einem Eingang der Gruppe, der
     /// aus ihnen gemacht wird. Beispiel Kitchen: Water wird im Well mit einem WoodenBucket gemacht, der Eimer kommt zu
-    /// 0,9 je Schritt zurück. Es entsteht kein neuer: Sie halten das Gebäude nicht am Laufen, und für die KI ist es kein
-    /// Erzeuger davon. CowSkin beim Schlachthof kommt nicht zurück: Keine Kuh wird aus einem CowSkin gemacht
+    /// 0,9 je Schritt zurück. Es entsteht kein neuer: Sie halten das Gebäude nicht am Laufen, und für die KI ist es
+    /// kein Erzeuger davon. CowSkin beim Schlachthof kommt nicht zurück: Keine Kuh wird aus einem CowSkin gemacht
     std::vector<GoodType> returned;
     Source source;
     /// Radius around the building in which its worker takes the source (trees, stone piles, fish, ore, map objects of

@@ -505,8 +505,8 @@ public:
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
 
     /// Waren der Rekrutierung (rttr:SetRecruitment, T37): Ein Soldat braucht von jedem Eintrag 1 seiner Waren. Ohne
-    /// Angabe 1 Schwert, 1 Schild und 1 Bier wie im Original (SOLDIER_RECRUIT_WARES). Eine Ware steht in höchstens einem
-    /// Eintrag. Schilde aller Völker sind die eine Ware ShieldRomans
+    /// Angabe 1 Schwert, 1 Schild und 1 Bier wie im Original (SOLDIER_RECRUIT_WARES). Eine Ware steht in höchstens
+    /// einem Eintrag. Schilde aller Völker sind die eine Ware ShieldRomans
     const std::vector<std::vector<GoodType>>& GetRecruitmentWares() const { return recruitment_; }
 
     /// Names of the used custom slots in order. Used to check that a savegame fits the lua definitions

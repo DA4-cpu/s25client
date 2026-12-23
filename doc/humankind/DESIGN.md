@@ -79,6 +79,12 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-22 | **Wahl der Gruppe:** Die Gesamtverteilung nimmt je Arbeitsschritt die Gruppe mit dem höchsten Wert (Produkte minus Eingänge), nur unter Gruppen, deren Eingänge im Gebäude liegen. `inputs`/`outputs` bleibt für Gebäude, die je Schritt **ein** Produkt wählen (Metalworks, WoodWorkshop). |
 | 2026-12-22 | **Technologie je Produkt** (T27): `{ "Bones", technology = "bone_carving" }` in `outputs` und `recipes`: Das Gebäude stellt das Produkt erst her, wenn der Spieler die Technologie erforscht hat. |
 | 2026-12-22 | **Kompost ist Dünger der Plantagen** (T31, F-66): Jede Pflanzung verbraucht 1 Compost, wenn er im Gebäude liegt; das Gepflanzte wächst dann 1,5-mal so schnell. Ohne Compost pflanzt das Gebäude wie sonst. Menge, Tempo und Lagerplätze stellt der Nutzer in Lua ein (`rttr:SetFertilizer`). |
+| 2026-12-22 | **Zurückkommende Waren halten kein Gebäude am Laufen** (F-131): Gibt ein Gebäude eine Ware nur zurück, die in einem seiner Eingänge steckt (WoodenBucket im Water), zählt sie beim Anhalten nicht. |
+| 2026-12-22 | **Rekrutierung mit eigenen Waffen** (T37, F-16, F-17, F-130): `rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }`, je Eintrag eine Tag-Abfrage. Verbraucht wird die Ware mit dem größten Bestand. Gilt auch für die KI. |
+| 2026-12-22 | **KI, Sammler** (F-122): Ein Sammler kommt nur an ein Vorkommen, das seine Kosten einbringt. Ausnahme: der erste Erzeuger einer Ware. |
+| 2026-12-22 | **KI, Gebäude nur für Wissen** (T50, F-129): nur mit genug Eingängen für vollen Betrieb, fehlende Zulieferer zählen mit Kosten und Punkten mit, kein Verbrauch von Baumaterial, das auf Baustellen fehlt. |
+| 2026-12-22 | **KI wächst schneller, wenn Baumaterial übrig ist** (F-125): bis zu 6 statt 2 Militärbaustellen für die Ausdehnung und ein bis zu dreifaches Soldatenziel. |
+| 2026-12-22 | **Technologien für IronPlough und WoodenPress** (F-61, Auswahl dem Entwickler überlassen): `iron_plough` (Ära 2, nach agriculture und toolmaking, 16 LWP) und `wooden_press` (Ära 1, nach der PapyrusFarm, 6 IWP). |
 
 ## Zuordnung Humankind → Siedler
 
@@ -2451,10 +2457,13 @@ Erzeuger kommt und **wie viele**: Darüber entscheiden Kosten und Nutzen in Ware
   höchstens `SOLDIER_LEAD_MINUTES` = 60 Minuten ergibt, und endet erst bei mehr als 90 Minuten (kein Hin und Her). Der
   Verbrauch ist gemessen, mindestens was die Ausdehnung braucht. Beispiel: Barracks mit 2 Soldaten alle 3 Minuten = 0,67
   je Minute, das Ziel gilt ab 16 + 60 × 0,67 = 56 Soldaten im Lager. Menge: das Größte aus 0,5 je Minute, Land ÷ 6000 und
-  Verbrauch. Waffen und Bier im Lager decken den Bedarf der ersten 10 Minuten.
-- **Eine Ware der Rekrutierung ohne Weg:** Liegt ihre Quelle nur außerhalb des Gebiets und ist nichts davon im Lager
-  (kein Getreide, also kein Bier), warten die Ketten der anderen Waren. Waffen ohne Bier ergeben keinen Soldaten. Die
-  Forschung läuft weiter, und die Ausdehnung zieht zur Quelle.
+  Verbrauch. Waffen und Bier im Lager decken den Bedarf der ersten 10 Minuten. Ist Baumaterial übrig, wird das Ziel größer
+  (F-125, unten „Schneller wachsen“).
+- **Eine Ware der Rekrutierung ohne Weg** (erweitert am 2026-12-22 mit T37): Gibt es zu einem Eintrag der Rekrutierung noch
+  keinen Weg (Brauerei nicht erforscht, Getreide nur außerhalb des Gebiets), warten die Ketten der anderen Einträge, sobald
+  von ihnen so viel im Lager liegt wie von diesem. Waffen ohne Bier ergeben keinen Soldaten. Die Forschung läuft weiter, und
+  die Ausdehnung zieht zur Quelle. Beispiel: 6 Bier im Startvorrat, noch keine Brauerei, 6 Schwerter: Es kommt keine
+  ObsidianWorkshop für Waffen.
 - **Werkzeuge:** Ein Ziel sind nur Werkzeuge, ohne die etwas stillsteht. Werkzeuge, die ein Gebäude schneller machen, sind
   eine Möglichkeit der Deckung (unten).
 
@@ -2507,6 +2516,20 @@ Abschreibungszeit (F-115).
   2. Dann das erste Gebäude jedes Typs, das die Kette der gewünschten Forschung später braucht. 3. Erst dann Gebäude nur
   für Wissen, höchstens 3 auf einmal. In jeder Stufe das mit den geringsten Fixkosten je Punkt. Immer muss es arbeiten
   können: Eingänge vorhanden, eigenes Vorkommen, gültiger Bauplatz. Holzfäller kommen nie nur für Wissen.
+- **Gebäude nur für Wissen brauchen volle Eingänge** (F-129, T50, Nutzer 2026-12-22, „Alle drei Regeln“). Anlass: 48 von 59
+  AdobeProducern der KI standen nur für Wissen da und arbeiteten 24 % der Zeit. Eine Lehmgrube genügte der KI für beliebig
+  viele. Jetzt gilt (`AddKnowledgeInputs`):
+  1. **Von jedem Eingang ist genug für vollen Betrieb frei** (`GetFreeRate`): Herstellung je Minute (fertige Gebäude und
+     Baustellen im vollen Betrieb) minus voller Verbrauch aller Abnehmer (fertige, Baustellen, Aufträge, auch pausierte).
+     Was frei im Lager liegt, zählt verteilt auf 60 Minuten dazu (`KNOWLEDGE_STOCK_MINUTES`). Beispiel: 2 LoamPits bringen
+     2,4 Loam je Minute, ein AdobeProducer verbraucht 1,7: Es reicht für einen. Für den zweiten bleiben 0,7, er kommt nicht.
+  2. **Fehlende Zulieferer kommen mit** und zählen mit ihren Kosten und Punkten. Beispiel: 1 AdobeProducer + 2 LoamPits = 19
+     Baumaterial für 4 Industrie-Wissenspunkte, also 4,75 je Punkt. Ein anderes Gebäude mit 4 je Punkt gewinnt. Zusammen
+     höchstens 4 Gebäude (`MAX_KNOWLEDGE_BUNDLE`), die Zulieferer stehen in der Liste über dem Gebäude.
+  3. **Kein Baumaterial, das auf Baustellen fehlt:** Brauchen Baustellen mehr Holz, Bretter, Steine oder Rope, als im Lager
+     liegt, kommt kein Gebäude nur für Wissen, das davon verbraucht. Ausnahme (von Claude): Es macht mehr Baumaterial daraus,
+     als es verbraucht (Sägewerk).
+  Das erste Gebäude jedes Typs, das die Kette der gewünschten Forschung braucht (Stufe 2), ist davon nicht betroffen.
 - **Kein Baumaterial für Wissen, das die Ausdehnung braucht** (`GetMaterialForKnowledge`): Solange die eigene Herstellung
   weniger liefert, als die Ausdehnung verbraucht, lebt die KI vom Vorrat. Dann bleibt vor jedem Gebäude nur für Wissen im
   Lager: was Baustellen und andere Aufträge brauchen, die Ausdehnung der nächsten 10 Minuten (Barracks: 20 Baumaterial) und
@@ -2516,6 +2539,66 @@ Abschreibungszeit (F-115).
 - **Keine Forschung für einen Umwandler ohne Eingang:** Ohne Bäume im Gebiet und ohne Holzfäller deckt ein Sägewerk kein
   Baumaterial, seine Forschung wird dann nicht vorgemerkt.
 - **Jäger:** Jedes Tier zählt geteilt durch die Jäger, die es erreichen. Ein Jäger braucht 9 (`ANIMALS_PER_HUNTER`).
+
+#### Sammler nur an lohnenden Vorkommen (F-122, Nutzer 2026-12-22)
+
+Vorher reichte 1 Einheit, wenn kein anderer Sammler das Vorkommen erreichte. Viele Sammler standen nur wenige Minuten und
+brachten weniger ein, als sie kosteten. Jetzt muss das Vorkommen im Umkreis so viele Einheiten haben, dass ihr Nettowert
+mindestens die Fixkosten des Sammlers deckt (`GetUnitsToPayOff`):
+
+- Nötige Einheiten = Fixkosten (Baumaterial, Bauplatz, Arbeiter) ÷ Nettowert je Ware (Warenwert minus Eingänge und
+  Verschleiß). Beispiel LoamPit: Fixkosten 24 Arbeitsminuten, 1 Loam bringt 1,2: Er braucht 20 Loam. Wird Loam doppelt so
+  knapp, reichen 10.
+- Gezählt werden nur Einheiten, die der Arbeiter erreicht, geteilt durch die Sammler, die sie auch erreichen. Teilt er
+  sie mit anderen, braucht er weiter mindestens 28 (`UNITS_PER_HARVESTER`).
+- **Ausnahme:** Der erste Erzeuger einer Ware, die sonst niemand herstellt (kein Gebäude, keine Baustelle), darf an jedes
+  Vorkommen.
+- **Nicht betroffen:** Quellen, die nachwachsen (Bäume mit Förster, Harz, Bienenstöcke).
+- Das Log nennt die Grenze: `das Vorkommen lohnt sich ab 20 Einheiten`. Gibt es im Gebiet kein so großes, steht der Grund
+  unter „Ohne Erzeuger“, und die KI nimmt einen anderen Weg oder dehnt sich aus.
+
+#### Schneller wachsen, wenn Baumaterial übrig ist (F-125, Nutzer 2026-12-22)
+
+Antwort des Nutzers: „Mehr Land und Soldaten“. Vorher lagen Hunderte Baumaterial im Lager, während die KI höchstens 2
+Militärbaustellen gleichzeitig hatte.
+
+- **Was übrig ist** (`ComputeSpareMilitaryBuildings`), gemessen in Militärgebäuden des billigsten Typs: Lager minus Bedarf aller
+  Baustellen und Aufträge minus die normale Ausdehnung der nächsten 10 Minuten. Es zählt nur, wenn die eigene Herstellung die
+  normale Ausdehnung deckt, und ohne den Startvorrat: Am Anfang ist noch kein Ziel erfüllt. Beispiel: 150 Baumaterial im
+  Lager, 30 davon verplant, 20 für die Ausdehnung, eine Barracks kostet 6: (150 − 50) ÷ 6 = 16,7.
+- **Land:** 2 Militärbaustellen gleichzeitig, je 3 übrige Militärgebäude eine mehr, höchstens 6 (`GetMaxExpansionSites`).
+- **Soldaten:** Ab 10 übrigen gilt das Soldatenziel immer, und seine Menge wächst: 1 + übrige ÷ 20, höchstens das Dreifache
+  (`GetSoldierGrowth`). Beispiel: 20 übrig: 1 statt 0,5 Soldaten je Minute.
+- **Abstand:** Eine zusätzliche Militärbaustelle (ab der dritten) steht mindestens 12 Felder von jeder anderen weg
+  (`GROWTH_SITE_DISTANCE`). Direkt daneben brächte sie fast dasselbe Land und nähme den nächsten den Platz an der Grenze.
+- Sinkt der Rest, gilt wieder das normale Tempo. Das Ziel Baumaterial bleibt dabei unverändert: Verbraucht wird nur, was
+  übrig ist.
+
+#### Forschung für gesperrte Zulieferer (Stand 2026-12-22)
+
+Fehler bis dahin: War ein Gebäude erforscht, aber der Erzeuger eines seiner Eingänge nicht, merkte die KI keine Forschung vor.
+Beispiel: Die Brewery ist erforscht, der Well für ihr Water nicht. Der Bericht nannte „kein Weg zu Water (Well nicht
+erforscht)“, erforscht wurde er nie. Jetzt geht die KI die Kette der Eingänge hinunter und merkt die Forschung für jeden
+gesperrten Erzeuger vor, dessen Quelle im Gebiet liegt (`AddResearchForInputs`). Test: `ResearchForALockedSupplier`.
+
+#### Ergebnis der Änderungen vom 2026-12-22 (F-122, F-125, F-129, T37, gesperrte Zulieferer)
+
+8 Karten (512 × 512, Seeds 3, 5, 9, 11, 13, 17, 21, 23), je 4 KI und 3 Stunden, Summe aller 32 KI:
+
+| Kennzahl | vorher (`1878078`) | nachher |
+|---|---|---|
+| Land nach 1 / 2 / 3 Stunden | 97 079 / 172 410 / 241 575 | 93 765 / 211 369 / 329 772 |
+| Militärstärke nach 1 / 2 / 3 Stunden | 1666 / 2166 / 3754 | 1664 / 2437 / 5103 |
+| Hergestellte Soldaten | 1636 | 2720 |
+| Erforschte Technologien | 617 | 721 |
+| AdobeProducer: gebaut / davon nur für Wissen / Arbeitszeit | 194 / 167 / 23 % | 47 / 14 / 46 % |
+| WoodWorkshop: gebaut / davon nur für Wissen / Arbeitszeit | 66 / 49 / 62 % | 50 / 23 / 90 % |
+| CopperCollector / BronzeSmelter / BronzeArmory / ObsidianWorkshop gebaut | 30 / 8 / 0 / 5 | 343 / 70 / 79 / 22 |
+| Abgerissene Sammler / davon mit weniger als 10 Minuten Arbeit | 1917 / 708 (37 %) | 2156 / 629 (29 %) |
+| KI mit weniger als 5000 Land am Ende | 2 | 5 |
+
+Offen: Die 5 KI mit wenig Land finden kein Militärgebäude mit Bauplatz an der Grenze mehr (F-124, nicht Teil dieser
+Änderungen). Das kommt jetzt öfter vor als vorher.
 
 #### Förster
 
@@ -2571,8 +2654,6 @@ Seed 9 fror vorher in Minute 12 ein. Jetzt läuft die Partie 3 Stunden, alle 4 K
   Holzfäller in freiem Wald sich schneller bezahlt machen (Beispiel Seed 9: 15 gegen 28 Minuten).
 - **Lange Amortisationszeiten:** Der Bedarf wird immer gedeckt, auch wenn sich das Gebäude erst nach Hunderten Minuten
   bezahlt macht. Eine Grenze wäre eine feste Abschreibungszeit; der Nutzer entscheidet.
-- **Sammler an sehr kleinen Vorkommen** (1 Einheit genügt, wenn kein anderer Sammler sie erreicht, Regel vom 18.11.) werden
-  nach wenigen Minuten wieder abgerissen und bringen oft weniger ein, als sie kosten.
 
 ### Walddichte, Eingänge vor dem Bau, Überschuss verwerten (Stand 2026-12-16)
 

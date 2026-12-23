@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "RttrConfig.h"
@@ -64,7 +65,8 @@ struct RecruitmentFixture : public WorldWithGCExecution1P
     nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
     void add(GoodType good, unsigned num) { hq().AddToInventory(GoodCounts::make(good, num), true); }
     unsigned stock(GoodType good) { return hq().GetNumRealWares(good); }
-    unsigned soldiers() { return hq().GetNumRealFigures(Job::Private); }
+    /// Bisher rekrutierte Soldaten (ein Teil geht gleich in die Reserve des Hauptquartiers)
+    unsigned soldiers() { return world.GetPlayer(0).GetEconomyStatistics().GetSoldiersCreated(60, em.GetCurrentGF()); }
 };
 } // namespace
 
@@ -72,8 +74,8 @@ BOOST_AUTO_TEST_CASE(EntriesFromLua)
 {
     using Entries = std::vector<std::vector<GoodType>>;
     // Ohne Angabe wie im Original
-    BOOST_TEST((civ::Content().GetRecruitmentWares()
-                == Entries{{GoodType::Sword}, {GoodType::ShieldRomans}, {GoodType::Beer}}));
+    BOOST_TEST(
+      (civ::Content().GetRecruitmentWares() == Entries{{GoodType::Sword}, {GoodType::ShieldRomans}, {GoodType::Beer}}));
     {
         WorldDescription desc;
         BOOST_TEST_REQUIRE(loadLua(waresLua + "rttr:SetRecruitment{ \"Beer\", \"Weapon\", \"Shield\" }", desc));
@@ -150,7 +152,8 @@ BOOST_FIXTURE_TEST_CASE(WeaponsAreAGroup, RecruitmentFixture)
                       civ::EconomyForecast::Extra{});
     BOOST_TEST(
       helpers::contains(forecast->GetEntrySets(), std::vector<GoodType>{GoodType::Sword, BRONZE_SWORD, SPEAR}));
-    BOOST_TEST(helpers::contains(forecast->GetEntrySets(), std::vector<GoodType>{GoodType::ShieldRomans, BRONZE_SHIELD}));
+    BOOST_TEST(
+      helpers::contains(forecast->GetEntrySets(), std::vector<GoodType>{GoodType::ShieldRomans, BRONZE_SHIELD}));
 }
 
 BOOST_AUTO_TEST_CASE(ShippedRecruitment)
@@ -162,8 +165,8 @@ BOOST_AUTO_TEST_CASE(ShippedRecruitment)
     const auto& entries = content.GetRecruitmentWares();
     BOOST_TEST_REQUIRE(entries.size() == 3u);
     BOOST_TEST((entries[0] == std::vector<GoodType>{GoodType::Beer}));
-    for(const char* name : {"IronSword", "CopperSword", "BronzeSword", "ObsidianSword", "CopperSpear", "BronzeSpear",
-                            "ObsidianSpear"})
+    for(const char* name :
+        {"IronSword", "CopperSword", "BronzeSword", "ObsidianSword", "CopperSpear", "BronzeSpear", "ObsidianSpear"})
         BOOST_TEST(helpers::contains(entries[1], content.FindGood(name).value()));
     for(const char* name : {"IronShield", "CopperShield", "BronzeShield"})
         BOOST_TEST(helpers::contains(entries[2], content.FindGood(name).value()));

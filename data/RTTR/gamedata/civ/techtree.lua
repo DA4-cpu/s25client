@@ -46,7 +46,7 @@ Ohne Forschung verfügbar (Grundwirtschaft): Holzfäller, Förster, Steinbruch, 
 Brunnen, Baracke, Wachstube, Spähturm.
 
 WP-Hinweis: Wissenspunkte werden nicht verbraucht, sondern "belegt". Um alle Technologien zu haben, braucht ein Spieler
-mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-11-24: LWP 116, IWP 190, MWP 137 mit allen
+mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-22: LWP 132, IWP 196, MWP 137 mit allen
 Addons). 
 ]]
 

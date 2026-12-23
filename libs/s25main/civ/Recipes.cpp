@@ -126,11 +126,10 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
                && !building.HasWaresForRecipe(r, inputs == RecipeInputs::InBuildingForStep)))
             continue;
         const ProductionRecipe* desc = getRecipe(building, r);
-        const bool ordered =
-          desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
-              return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
-                     && distribution.GetOrders(product.ware) > 0;
-          });
+        const bool ordered = desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
+                                 return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
+                                        && distribution.GetOrders(product.ware) > 0;
+                             });
         const Worth worth = calcRecipeWorth(world, building, r);
         if(!best || (ordered && !bestOrdered) || (ordered == bestOrdered && worth > bestWorth))
         {

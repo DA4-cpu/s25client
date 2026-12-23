@@ -446,6 +446,9 @@ public:
     /// So viele jagdbare Tiere braucht ein Jäger in seinem Umkreis (wie AIPlayerJH::IsPlaceAllowed), geteilt mit den
     /// Jägern, die sie auch erreichen (Nutzer, 2026-12-17)
     static constexpr unsigned ANIMALS_PER_HUNTER = 9;
+    /// F-122 (Nutzer, 2026-12-22): So viele Einheiten seiner Quelle muss ein neuer Sammler dieses Typs bekommen, damit
+    /// das Vorkommen seine Fixkosten einbringt. 0: 1 Einheit reicht (siehe die private Funktion für ein Rezept)
+    double GetUnitsToPayOff(BuildingType bld) const;
     /// Tiere im Umkreis eines Jägers am Punkt, jedes geteilt durch die Zahl der Jäger, die es erreichen (dieser und die
     /// vorhandenen, Baustellen und bestellten)
     double GetAnimalsForHunter(MapPoint pt) const;
@@ -461,6 +464,16 @@ public:
     /// So viele Gebäude nur für Wissen dieses Typs erlaubt das Baumaterial im Lager (F-117). Unbegrenzt, sobald die
     /// eigene Herstellung die Ausdehnung deckt
     unsigned GetMaterialForKnowledge(BuildingType bld) const;
+    /// Schneller wachsen (F-125, Nutzer 2026-12-22): Für so viele Militärgebäude (das billigste) reicht das
+    /// Baumaterial, das nach allen Baustellen, Aufträgen und der normalen Ausdehnung der nächsten 10 Minuten übrig ist.
+    /// 0, solange die eigene Herstellung die Ausdehnung nicht deckt; der Startvorrat zählt nicht
+    double GetSpareMilitaryBuildings() const { return spareMilitaryBuildings_; }
+    /// Militärbaustellen und bestellte Militärbaustellen
+    unsigned CountMilitarySites() const;
+    /// So viele Militärbaustellen für die Ausdehnung dürfen damit gleichzeitig stehen: 2, je 3 übrige eine mehr, bis 6
+    static unsigned GetMaxExpansionSites(double spareBuildings);
+    /// Mal so viele Soldaten je Minute sind damit das Ziel: 1 unter 10 übrigen, sonst 1 + übrige ÷ 20, höchstens 3
+    static double GetSoldierGrowth(double spareBuildings);
     /// Verteilt die Bäume der Förster auf die Holzfäller: inReach[i] sind die Förster (0 bis numRenewers − 1), die
     /// Holzfäller i versorgen können. Jeder Holzfäller fällt fellRate Bäume je Minute, jeder Förster pflanzt plantRate.
     /// Ergebnis: Bäume je Minute für jeden Holzfäller, zusammen so viele wie möglich. Beispiel: Holzfäller A und B
@@ -539,6 +552,9 @@ private:
         bool free = false;
         unsigned nodes = 0, freeNodes = 0;
         double sharedUnits = 0;
+        /// So viele Einheiten muss ein neuer Sammler bekommen (GetUnitsToPayOff), und so viele gibt es höchstens an
+        /// einem Platz (in den Regionen, die sein Umkreis berühren kann; nur gezählt, wenn payOff > 0)
+        double payOff = 0, bestUnits = 0;
         /// Sammler dieser Quelle (Gebäude, Baustellen, bestellte Baustellen)
         unsigned harvesters = 0;
     };
@@ -690,6 +706,9 @@ private:
                              PlanGoal goal);
     /// Forschung zu einem Gebäude oder Produkt vormerken (niedrige Dringlichkeit zuerst; die niedrigste gilt)
     void AddResearchNeed(const ResearchTarget& target, double urgency);
+    /// Ein erforschtes Gebäude hat keinen Weg zu einem Eingang, weil dessen Erzeuger nicht erforscht ist: die Forschung
+    /// dahin vormerken, über alle Stufen der Kette. checked: schon angesehene Waren. true: etwas vorgemerkt
+    bool AddResearchForInputs(const Recipe& recipe, double urgency, std::vector<GoodType>& checked);
     /// Was für die Ware aus diesem Rezept noch erforscht werden muss: das Gebäude, sonst das Produkt. Nichts: nichts
     std::optional<ResearchTarget> GetLockedTarget(const Recipe& recipe, GoodType good) const;
     /// Die Technologien, die das Gebäude bzw. das Produkt freischalten
@@ -751,10 +770,63 @@ private:
     int GetResearchDistance(const ResearchTarget& target) const;
     /// Wissenspunkte je Art (Zehntel), die alle Technologien bis zum Gebäude zusammen belegen
     civ::KnowledgePoints GetPathKnowledge(const ResearchTarget& target) const;
+    /// Neue Zulieferer für ein Gebäude nur für Wissen
+    struct KnowledgeSupplier
+    {
+        BuildingType building;
+        unsigned count;
+        GoodType ware;
+    };
+    /// Ein Gebäude für Wissenspunkte
+    struct KnowledgeOption
+    {
+        BuildingType building = BuildingType::Headquarters;
+        /// Nur für Wissen: Die Wirtschaft braucht sein Produkt nicht
+        bool onlyKnowledge = false;
+        /// Zulieferer, die für seinen vollen Betrieb fehlen (nur für Wissen)
+        std::vector<KnowledgeSupplier> suppliers;
+        /// Für so viele davon auf einmal reichen die freien Eingänge
+        unsigned maxCount = std::numeric_limits<unsigned>::max();
+        /// Fixkosten und Wissenspunkte der Art, mit den Zulieferern
+        double cost = 0;
+        int points = 0;
+
+        unsigned GetNumBuildings() const
+        {
+            unsigned result = 1;
+            for(const KnowledgeSupplier& supplier : suppliers)
+                result += supplier.count;
+            return result;
+        }
+    };
     /// Wissensziel (F-117, Nutzer 2026-12-17): der Gebäudetyp mit den geringsten Fixkosten je Wissenspunkt der Art.
     /// Zuerst Gebäude, deren Produkt die Wirtschaft braucht (Zielwirtschaft, Ketten der gewünschten Forschung), erst
-    /// danach Gebäude nur für Wissen. Immer nur mit gültigem Bauplatz. onlyKnowledge: nur für Wissen
-    BuildingType ChooseKnowledgeBuilding(civ::KnowledgeType type, bool& onlyKnowledge) const;
+    /// danach Gebäude nur für Wissen. Immer nur mit gültigem Bauplatz.
+    /// Gebäude nur für Wissen nach F-129 (Nutzer, 2026-12-22): 1. Von jedem Eingang ist genug für vollen Betrieb frei.
+    /// 2. Reicht ein Eingang nicht, kommen die fehlenden Zulieferer mit und zählen mit ihren Kosten und Punkten. 3.
+    /// Keins verbraucht Baumaterial, das auf Baustellen fehlt. Beispiel: 1 LoamPit bringt 1,2 Loam je Minute, 1
+    /// AdobeProducer verbraucht 1,7: Zum ersten AdobeProducer kommen 2 LoamPits, zusammen 19 Baumaterial für 4
+    /// Industrie-Wissenspunkte
+    std::optional<KnowledgeOption> ChooseKnowledgeBuilding(civ::KnowledgeType type);
+    /// Prüft die Eingänge von `count` Gebäuden des Rezepts nach F-129 und trägt fehlende Zulieferer in option ein.
+    /// false: Ein Eingang lässt sich nicht decken
+    bool AddKnowledgeInputs(const Recipe& recipe, unsigned count, civ::KnowledgeType type, KnowledgeOption& option,
+                            unsigned depth);
+    /// Arbeitsschritte je Minute im vollen Betrieb (Werkstatt ohne Wartezeiten)
+    static double GetFullSteps(const Recipe& recipe);
+    /// Waren je Minute, die alle vorhandenen Gebäude und Baustellen im vollen Betrieb herstellen, je Ware (einmal je
+    /// Schritt)
+    const helpers::EnumArray<double, GoodType>& GetFullProduction();
+    /// So viel ist von den Waren je Minute frei: volle Herstellung minus voller Verbrauch aller Abnehmer (fertige,
+    /// Baustellen, Aufträge), dazu was frei im Lager liegt, verteilt auf KNOWLEDGE_STOCK_MINUTES. Negativ: Es reicht
+    /// schon jetzt nicht
+    double GetFreeRate(const std::vector<GoodType>& wares);
+    /// Baumaterial, das auf Baustellen fehlt: Sie brauchen mehr davon, als im Lager liegt
+    const helpers::EnumArray<bool, GoodType>& GetLackingOnSites();
+    /// Das Rezept verbraucht Baumaterial, das auf Baustellen fehlt, und macht daraus nicht mehr davon
+    bool TakesLackingMaterial(const Recipe& recipe);
+    /// Gebäude des Typs, die auf Eingänge warten (WaitsForInput)
+    unsigned CountWaitingForInput(BuildingType bld) const;
     /// Gebäudetypen, die das Gebäude und seine Zulieferer sind (bis zu den Rohstoffen)
     void CollectChainBuildings(BuildingType bld, std::vector<BuildingType>& result, unsigned depth) const;
     /// Eine Entscheidung sofort ins Log (Platzieren, Entfernen), mit Spielzeit
@@ -803,8 +875,18 @@ private:
     bool IsPlaceValid(const Order& order, const Recipe* recipe, MapPoint pt);
     /// Enough units of the source of the harvester in its reach at the place: only nodes its worker can walk to (path
     /// of at most 20 like the worker), each node shared with the other harvesters of the source reaching it (buildings,
-    /// sites, sites ordered). At least UNITS_PER_HARVESTER, 1 if no other harvester reaches its nodes
+    /// sites, sites ordered). At least UNITS_PER_HARVESTER, 1 if no other harvester reaches its nodes. In beiden Fällen
+    /// mindestens so viele, dass das Vorkommen die Kosten einbringt (GetUnitsToPayOff)
     bool HasUnitsForHarvester(const Recipe& recipe, MapPoint pt) const;
+    /// F-122 (Nutzer, 2026-12-22): So viele Einheiten seiner Quelle muss ein neuer Sammler bekommen, damit sie
+    /// mindestens so viel wert sind wie seine Fixkosten (GetFixedCost: Baumaterial, Bauplatz, Arbeiter). Beispiel
+    /// LoamPit: 24 Arbeitsminuten, 1 Loam bringt 1,2: 20 Loam. 0 (1 Einheit reicht) für den ersten Erzeuger einer Ware,
+    /// die sonst niemand herstellt, und für Quellen, die nachwachsen (Bäume mit Förster, Gäste wie Harz)
+    double GetUnitsToPayOff(const Recipe& recipe) const;
+    /// Ein Gebäude stellt die Ware her (IsProducible), oder ein Erzeuger ist im Bau: Baustelle, bestellte Baustelle
+    bool IsMadeOrComing(GoodType good) const;
+    /// Ein Erzeuger der Ware ist im Bau: Baustelle, bestellte Baustelle oder in diesem Schritt platziert
+    bool IsProducerComing(GoodType good) const;
     /// Die Sammler der Quelle und ihre Reichweite: Gebäude, Baustellen und vom Planer bestellte Baustellen
     std::vector<std::pair<MapPoint, unsigned>> GetHarvesters(const Source& source) const;
     /// L2: Kann ein weiterer Sammler des Rezepts im Gebiet etwas von seiner Quelle bekommen? Notwendige Bedingung der
@@ -1085,8 +1167,10 @@ private:
     std::vector<std::string> tornDown_;
     /// Gesperrte Plätze: Mitte und GF, bis zu dem die Sperre gilt (OnSiteNotConnected)
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
-    /// L2: je Quelle (Art, Index), was ein weiterer Sammler bekäme (je Planungsschritt neu)
-    mutable std::map<std::pair<SourceKind, unsigned>, FreeSourceInfo> freeSourceCache_;
+    /// L2: je Quelle (Art, Index) und Sammler, was ein weiterer davon bekäme (je Planungsschritt neu)
+    mutable std::map<std::tuple<SourceKind, unsigned, BuildingType>, FreeSourceInfo> freeSourceCache_;
+    /// GetUnitsToPayOff je Sammler in diesem Schritt
+    mutable std::map<BuildingType, double> payOffCache_;
     /// Gebäude (und Produkte) der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel ×
     /// GOAL_URGENCY_STEP + fehlende Wissenspunkte; niedriger ist dringender)
     std::map<ResearchTarget, double> researchNeeds_;
@@ -1125,6 +1209,8 @@ private:
     /// Je Planungsschritt: vorhandene Gebäude, Fixkosten, Kosten der Zulieferketten, Werkzeuge als Möglichkeit und die
     /// Gebäudetypen, deren Werkzeuge schon verplant sind
     std::map<BuildingType, unsigned> haveCache_;
+    std::unique_ptr<helpers::EnumArray<double, GoodType>> fullProduction_;
+    std::unique_ptr<helpers::EnumArray<bool, GoodType>> lackingOnSites_;
     mutable std::map<BuildingType, double> fixedCostCache_, outputMinutesCache_;
     mutable std::map<civ::KnowledgeType, double> knowledgePriceCache_;
     /// Zahl der Kreise beim Rechnen der Zulieferketten (Ergebnisse mit einem Kreis werden nicht gemerkt)
@@ -1135,8 +1221,11 @@ private:
     std::vector<BuildingType> toolsPlanned_;
     /// Eigene Rechnung der Warenwerte, solange die Gesamtverteilung noch keine hat (erste GFs)
     mutable std::unique_ptr<civ::WareValues> ownWorths_;
-    /// Das Soldatenziel gilt (SOLDIER_LEAD_MINUTES)
+    /// Das Soldatenziel gilt (SOLDIER_LEAD_MINUTES oder Baumaterial übrig)
     bool soldierGoalActive_ = false;
+    /// GetSpareMilitaryBuildings dieses Schritts
+    double spareMilitaryBuildings_ = 0;
+    double ComputeSpareMilitaryBuildings() const;
     /// Materialvorrang der Werkzeuge: wann zuletzt geprüft, und was zuletzt gesetzt wurde
     unsigned lastToolMaterialGF_ = 0;
     std::vector<uint8_t> toolMaterialPriorities_;

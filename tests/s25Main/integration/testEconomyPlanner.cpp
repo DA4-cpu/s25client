@@ -488,6 +488,30 @@ BOOST_FIXTURE_TEST_CASE(ResearchForALockedProducer, PlannerFixture)
     BOOST_TEST(findOrder(KILN) == -1);
 }
 
+BOOST_FIXTURE_TEST_CASE(ResearchForALockedSupplier, PlannerFixture)
+{
+    // Der Brennofen ist erforscht, die Grube für seinen Lehm nicht (wie Brewery und Well). Die Technologie „digging",
+    // die die Grube freischaltet, ist die gewünschte Forschung
+    WorldDescription desc = makeDesc();
+    TechnologyDesc digging;
+    digging.name = "digging";
+    digging.title = "Digging";
+    digging.unlockedBuildings = {"Pit"};
+    desc.technologies.add(digging);
+    const BuildingType hut = addHut(desc);
+    startGame(desc);
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).IsBuildingEnabled(KILN));
+    BOOST_TEST_REQUIRE(!world.GetPlayer(curPlayer).IsBuildingEnabled(PIT));
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const std::vector<civ::TechIdx> wanted = planner()->GetResearchWanted();
+    BOOST_TEST_REQUIRE(wanted.size() == 1u);
+    BOOST_TEST(world.GetTechTree().get(wanted.front()).name == "digging");
+}
+
 namespace {
 /// Finished woodcutter near the trees placed before. Returns its position
 MapPoint placeWoodcutter(PlannerFixture& fixture)
@@ -596,6 +620,188 @@ BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromTheLastMaterial, PlannerFixture)
     startAI();
     step();
     BOOST_TEST(planner()->GetMaterialForKnowledge(KILN) == 0u);
+}
+
+namespace {
+/// Der Brennofen ist gesperrt, seine Technologie „kilns" kostet 2 IWP. „BrickMaker" macht aus Lehm Ziegel (Ware 2,
+/// Baumaterial des Hauses) und gibt 2 IWP. Er verbraucht im vollen Betrieb höchstens 2 Lehm je Minute, eine Grube
+/// bringt mehr
+const BuildingType BRICK_MAKER = getCustomBuilding(2);
+WorldDescription makeKnowledgeDesc(const std::string& brickInput = "Loam")
+{
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("Brick"));
+    WorkshopDesc bricks = makeWorkshop("BrickMaker");
+    bricks.inputs = {InputDesc{{brickInput}}};
+    bricks.outputs = {{"Brick"}};
+    bricks.workTime = 600;
+    desc.workshops.push_back(bricks);
+    addHut(desc);
+    WorkshopDesc house = makeWorkshop("House");
+    house.cost = {{{"Brick"}, 1}};
+    desc.workshops.push_back(house);
+    TechnologyDesc kilns;
+    kilns.name = "kilns";
+    kilns.title = "Kilns";
+    kilns.unlockedBuildings = {"Kiln"};
+    kilns.knowledge = {{0, 2, 0}};
+    desc.technologies.add(kilns);
+    desc.buildingKnowledge["BrickMaker"] = {{0, 2, 0}};
+    return desc;
+}
+const BuildingType KNOWLEDGE_HUT = getCustomBuilding(3);
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(KnowledgeBuildingComesWithItsSuppliers, PlannerFixture)
+{
+    // F-129 (Nutzer, 2026-12-22): Es gibt noch keinen Lehm. Der BrickMaker nur für Wissen kommt mit der Grube, die er
+    // im vollen Betrieb braucht, und die Grube steht über ihm in der Liste
+    startGame(makeKnowledgeDesc());
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* maker = planLine(BRICK_MAKER);
+    BOOST_TEST_REQUIRE(maker);
+    BOOST_TEST((maker->goal == civai::PlanGoal::Knowledge));
+    BOOST_TEST(maker->target == 1u);
+    const civai::PlanLine* pit = planLine(PIT);
+    BOOST_TEST_REQUIRE(pit);
+    BOOST_TEST((pit->goal == civai::PlanGoal::Knowledge));
+    BOOST_TEST(pit->depth == 1u);
+    BOOST_TEST(pit->target == 1u);
+    for(unsigned i = 0; i < 4; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(PIT) == 1u);
+    BOOST_TEST(countSites(BRICK_MAKER) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingWithoutItsInput, PlannerFixture)
+{
+    // Ohne Lehmvorkommen gibt es keinen Zulieferer: kein BrickMaker, auch wenn ein paar Lehm im Lager liegen. Sie
+    // reichen keine Stunde
+    startGame(makeKnowledgeDesc());
+    hq().AddToInventory(GoodCounts::make(LOAM, 30), true);
+    BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planLine(BRICK_MAKER));
+}
+
+BOOST_FIXTURE_TEST_CASE(KnowledgeBuildingFromAFullStock, PlannerFixture)
+{
+    // 300 Lehm im Lager reichen für 2 je Minute länger als eine Stunde: Der BrickMaker kommt ohne Grube
+    startGame(makeKnowledgeDesc());
+    hq().AddToInventory(GoodCounts::make(LOAM, 300), true);
+    BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* maker = planLine(BRICK_MAKER);
+    BOOST_TEST_REQUIRE(maker);
+    BOOST_TEST(maker->target == 1u);
+    BOOST_TEST(!planLine(PIT));
+}
+
+BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromLackingMaterial, PlannerFixture)
+{
+    // Der BrickMaker verbraucht hier Ton. Ton ist das Baumaterial der Hütte, und ihre Baustelle wartet darauf: Kein
+    // Gebäude nur für Wissen nimmt ihn ihr weg
+    startGame(makeKnowledgeDesc("Clay"));
+    placeDeposits();
+    BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planLine(BRICK_MAKER));
+}
+
+namespace {
+/// Schwerter und Keulen sind Waffen. Keulen (Ware 2) macht der ClubMaker (Werkstatt 2) aus Lehm
+const BuildingType CLUB_MAKER = getCustomBuilding(2);
+WorldDescription makeClubDesc(const std::vector<TagQuery>& recruitment)
+{
+    WorldDescription desc = makeDesc();
+    BuiltinWareDesc sword;
+    sword.kind = {"Weapon"};
+    desc.builtinWares["Sword"] = sword;
+    WareDesc club = makeWare("Club");
+    club.kind = {"Weapon"};
+    desc.wares.push_back(club);
+    WorkshopDesc maker = makeWorkshop("ClubMaker");
+    maker.inputs = {InputDesc{{"Loam"}}};
+    maker.outputs = {{"Club"}};
+    desc.workshops.push_back(maker);
+    desc.recruitment = recruitment;
+    return desc;
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(SoldiersWithAnyWeapon, PlannerFixture)
+{
+    // T37 (F-130, Nutzer 2026-12-22): Eine Keule aus Lehm ist auch eine Waffe. Zu Schwertern gibt es hier keinen Weg,
+    // also baut die KI für ihre Soldaten Keulen
+    startGame(makeClubDesc({{"Weapon"}}));
+    placeDeposits();
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 40), true);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->IsSoldierGoalActive());
+    const civai::PlanLine* line = planLine(CLUB_MAKER);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST((line->goal == civai::PlanGoal::Soldiers));
+    BOOST_TEST(planLine(PIT));
+}
+
+BOOST_FIXTURE_TEST_CASE(WeaponsWaitForTheBeer, PlannerFixture)
+{
+    // Ein Soldat braucht auch Bier, und dazu gibt es hier keinen Weg (kein Wasser, kein Getreide). Ohne Bier nützen
+    // Keulen nichts: Kein ClubMaker
+    startGame(makeClubDesc({{"Beer"}, {"Weapon"}}));
+    placeDeposits();
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 40), true);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->IsSoldierGoalActive());
+    BOOST_TEST(!planLine(CLUB_MAKER));
+    // Mit 5 Bier im Lager braucht die KI Waffen für 5 Soldaten
+    hq().AddToInventory(GoodCounts::make(GoodType::Beer, 5), true);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planLine(CLUB_MAKER));
+}
+
+BOOST_FIXTURE_TEST_CASE(GrowsFasterWithSpareMaterial, PlannerFixture)
+{
+    // F-125 (Nutzer, 2026-12-22): 2 Militärbaustellen, je 3 Militärgebäude, für die das Baumaterial übrig ist, eine
+    // mehr, höchstens 6. Das Soldatenziel wächst ab 10 übrigen, höchstens auf das Dreifache
+    using civai::EconomyPlanner;
+    BOOST_TEST(EconomyPlanner::GetMaxExpansionSites(0) == 2u);
+    BOOST_TEST(EconomyPlanner::GetMaxExpansionSites(2.9) == 2u);
+    BOOST_TEST(EconomyPlanner::GetMaxExpansionSites(3) == 3u);
+    BOOST_TEST(EconomyPlanner::GetMaxExpansionSites(100) == 6u);
+    BOOST_TEST(EconomyPlanner::GetSoldierGrowth(9) == 1.);
+    BOOST_TEST(EconomyPlanner::GetSoldierGrowth(20) == 2.);
+    BOOST_TEST(EconomyPlanner::GetSoldierGrowth(500) == 3.);
+    // Viel Startvorrat, aber noch keine eigene Herstellung: Nichts ist übrig
+    startGame(makeDesc(), 400);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 91), true);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetSpareMilitaryBuildings() == 0.);
+    BOOST_TEST(!planner()->IsSoldierGoalActive());
+    // In den letzten 10 Minuten wurden 60 Bretter hergestellt, mehr als die Ausdehnung braucht (2 alle 3 Minuten)
+    world.GetPlayer(curPlayer).IncreaseInventoryWare(GoodType::Boards, 60, WareSource::Production);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetSpareMilitaryBuildings() > 100.);
+    BOOST_TEST(planner()->IsSoldierGoalActive());
 }
 
 BOOST_AUTO_TEST_CASE(ForestersOfAGroupShareTheirTrees)
@@ -1077,6 +1283,59 @@ BOOST_FIXTURE_TEST_CASE(HarvestersShareTheUnitsOfTheirSource, PlannerFixture)
         if(order->building == PIT)
             BOOST_TEST((order->state == civai::OrderState::Placed));
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(HarvesterOnlyWhereItPaysOff, PlannerFixture)
+{
+    // F-122 (Nutzer, 2026-12-22): Eine Grube ist schon im Bau, Lehm wird also hergestellt. Eine zweite kommt nur an ein
+    // Vorkommen, dessen Lehm so viel wert ist wie ihr Baumaterial. 1 Einheit abseits der ersten reicht dafür nicht
+    WorldDescription desc = makeDesc();
+    const BuildingType hut = addHut(desc, 60);
+    startGame(desc);
+    placeDeposits(Position(6, 1));
+    const Position small(-6, 0);
+    placeObject(small, [](MapPoint pt) { return new noDeposit(pt, 0, 0); });
+    MapPoint firstPit = MapPoint::Invalid();
+    for(const MapPoint pt : world.GetPointsInRadius(world.MakeMapPoint(hqPos + Position(6, 1)), 3))
+    {
+        if(world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut && !world.GetNode(pt).obj
+           && world.CalcDistance(pt, world.MakeMapPoint(hqPos + small)) > 6u)
+        {
+            firstPit = pt;
+            break;
+        }
+    }
+    BOOST_TEST_REQUIRE(firstPit.isValid());
+    world.SetBuildingSite(PIT, firstPit, curPlayer);
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    // Freie Bauplätze zählen (sonst gelten Bauplätze als höchst knapp, und kein Vorkommen brächte sie ein)
+    civ::updateDistribution(world, curPlayer);
+    startAI();
+    for(unsigned i = 0; i < 4; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const double needed = planner()->GetUnitsToPayOff(PIT);
+    BOOST_TEST_REQUIRE(needed > 1.);
+    BOOST_TEST(countSites(PIT) == 1u);
+    // Genug Lehm an derselben Stelle: Die zweite Grube kommt
+    unsigned units = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(world.MakeMapPoint(hqPos + small), 3))
+    {
+        if(units >= 2 * needed)
+            break;
+        if(world.GetNode(pt).owner != curPlayer + 1u || world.GetNO(pt)->GetType() != NodalObjectType::Nothing
+           || world.CalcDistance(pt, firstPit) <= 6u)
+            continue;
+        world.SetNO(pt, new noDeposit(pt, 0, 1));
+        world.RecalcBQAroundPointBig(pt);
+        units += 2;
+    }
+    BOOST_TEST_REQUIRE(units >= needed);
+    startAI();
+    for(unsigned i = 0; i < 4; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(PIT) == 2u);
 }
 
 BOOST_FIXTURE_TEST_CASE(NoHarvesterWhereItsWorkerCannotWalk, PlannerFixture)
