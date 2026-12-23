@@ -431,6 +431,7 @@ InputDesc parseInput(const kaguya::LuaRef& value, const std::string& context)
         result.storage = *storage;
     }
     result.surplusOnly = data.getOrDefault("surplusOnly", false);
+    result.separate = data.getOrDefault("separate", false);
     data.checkUnused();
     return result;
 }

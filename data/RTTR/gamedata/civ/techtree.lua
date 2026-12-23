@@ -503,3 +503,52 @@ rttr:AddTechnology{
     unlocks = { buildings = { "Fortress" } },
     aiPriority = 90,
 }
+
+-------------------------------------------------------------------------------
+-- Wissensmedien (Knotenschnurbündel, Wachstafel, Pergament) und Kalkbrennen
+-------------------------------------------------------------------------------
+
+rttr:AddTechnology{
+    name = "knotted_records",
+    title = "Knotted Records",
+    description = "The CordageShop ties knowledge into bundles of knotted cords.",
+    era = 0,
+    requires = { "storage" },
+    knowledge = { LWP = 3, IWP = 3 },
+    time = 60,
+    aiPriority = 60,
+}
+
+rttr:AddTechnology{
+    name = "lime_burning",
+    title = "Lime Burning",
+    description = "The Lime Kiln burns limestone to quicklime.",
+    era = 0,
+    knowledge = { IWP = 5 },
+    time = 60,
+    unlocks = { buildings = { "LimeKiln" } },
+    aiPriority = 50,
+}
+
+rttr:AddTechnology{
+    name = "wax_tablets",
+    title = "Wax Tablets",
+    description = "The BoneCarver makes writing tablets of wood and beeswax.",
+    era = 1,
+    requires = { "bone_carving" },
+    knowledge = { LWP = 5, IWP = 5 },
+    time = 60,
+    aiPriority = 40,
+}
+
+rttr:AddTechnology{
+    name = "parchment",
+    title = "Parchment",
+    description = "The Tannery turns skins and quicklime into parchment.",
+    era = 2,
+    requires = { "tanning", "lime_burning" },
+    knowledge = { LWP = 8, IWP = 8 },
+    time = 60,
+    addon = "LEATHER",
+    aiPriority = 40,
+}

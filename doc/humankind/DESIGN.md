@@ -88,6 +88,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Sammler dürfen Eingänge haben** (Nutzer: „collect muss so angepasst werden, dass es Inputs akzeptiert“): `inputs` neben `collect`, auch bei Holzfäller, Steinbruch, Fischer und Jäger. Verbraucht wird beim Einsammeln, nicht beim Losgehen. |
 | 2026-12-23 | **Holzfäller und Förster richten sich nach der Gesamtverteilung** (Nutzer: „Der Holzfäller sollte durch die Gesamtverteilung erkennen, welche Holzart er fällen darf und welche nicht“). Dazu gelten austauschbare Waren zusammen als Überschuss. Abschnitt „Gesamtverteilung“, Punkte 4 und 7. |
 | 2026-12-23 | **Wissensmedien als Überschuss** (F-152): Reichen die freien Wissenspunkte einer Art für alle noch erforschbaren Technologien, werden keine Medien dieser Art mehr hergestellt. Kein Schalter für einzelne Rohstoffe (F-155), das regelt die Gesamtverteilung. |
+| 2026-12-23 | **Neun Warenketten eingetragen** (F-153, Nutzer: „Generell sind es sinnvolle Warenketten“): Torch, Bellows, ClayCrucible, Tar und BoneGlue, FishingNet und Pfeile, Limestone als Baustein, Cheese, Kupfer- und Bronzewaffen, Wissensmedien (ClayTablet, Quipu, WaxTablet, Parchment). Die Fackel braucht einen brennbaren Stoff (Tag `flammable`: Resin, Pitch, Tar, Bitumen, BirchBark, Beeswax), nicht Seil oder Leim. Pfeile gibt es aus Obsidian, Kupfer, Bronze und Eisen. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -339,7 +340,12 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    eins davon, die anderen Produkte der Gruppe entstehen dazu (PapyrusPress).
 8. **`outputs` ohne Gruppen** heißt weiter: Das Gebäude **wählt** je Schritt **eins** seiner Produkte (Metalworks: eine Axt
    oder eine Säge, WoodWorkshop). `inputs`, `outputs` oder `inheritProperties` neben `recipes` ist ein Ladefehler.
-   Grenzen: 10 Gruppen und 10 verschiedene Eingänge je Gebäude.
+   Grenzen: 20 Gruppen und 20 verschiedene Eingänge je Gebäude (seit 2026-12-23, vorher je 10).
+9. **Eigener Platz** (`separate = true` an einem Eingang, 2026-12-23): Überschneiden sich die Waren zweier Gruppen nur zum
+   Teil, gehört eine Ware sonst der ersten Gruppe, die sie nennt (Slaughterhouse: erst Cow, dann alle anderen Tiere).
+   Ein Eingang mit eigenem Platz nimmt sie trotzdem. Beispiel WoodWorkshop: Die Werkzeuge brauchen `fastener` (Rope,
+   Resin, Pitch ...), die Fackel `flammable` (Resin, Pitch, BirchBark ...). Resin kann in beide Plätze geliefert werden.
+   Test: `SeparateInputTakesWaresOfOtherRecipes`.
 
 **Fenster:** Das Gebäudefenster zeigt bei mehreren Gruppen, welche gerade läuft und was sie herstellt. In der
 „Gesamtverteilung“ stehen jetzt auch Saatgut, Setzlinge, Knochen usw. als normale Produkte.

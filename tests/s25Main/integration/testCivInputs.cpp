@@ -177,31 +177,31 @@ rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "
         BOOST_TEST_REQUIRE(pos != std::string::npos);
         return result.replace(pos, from.size(), to);
     };
-    std::string elevenInputs = "inputs = { ";
-    for(unsigned i = 0; i < 11; ++i)
-        elevenInputs += "\"Raw\", ";
-    elevenInputs += "}";
+    std::string tooManyInputs = "inputs = { ";
+    for(unsigned i = 0; i <= MAX_WORKSHOP_INPUTS; ++i)
+        tooManyInputs += "\"Raw\", ";
+    tooManyInputs += "}";
     for(const std::string& invalid :
         {replaced("outputs = { \"Product\" }", "consume = \"any\", outputs = { \"Product\" }"),
          replaced("amount = 0.5", "amount = 0"), replaced("amount = 0.5", "amount = -1"),
          replaced("amount = 0.5", "amount = 100"), replaced("storage = 4", "storage = 0"),
          replaced("storage = 4", "storage = 100"), replaced("amount = 0.5", "amount = 0.5, typo = 1"),
-         replaced("inputs = { \"Raw\", { tags = \"Food2\", amount = 0.5, storage = 4 } }", elevenInputs)})
+         replaced("inputs = { \"Raw\", { tags = \"Food2\", amount = 0.5, storage = 4 } }", tooManyInputs)})
     {
         WorldDescription invalidDesc;
         BOOST_TEST_INFO(invalid);
         BOOST_TEST(!loadLua(invalid, invalidDesc));
     }
-    // 10 inputs are fine, overlapping inputs too
-    std::string tenInputs = "inputs = { ";
-    for(unsigned i = 0; i < 10; ++i)
-        tenInputs += "\"Raw\", ";
-    tenInputs += "}";
+    // MAX_WORKSHOP_INPUTS inputs are fine, overlapping inputs too
+    std::string mostInputs = "inputs = { ";
+    for(unsigned i = 0; i < MAX_WORKSHOP_INPUTS; ++i)
+        mostInputs += "\"Raw\", ";
+    mostInputs += "}";
     {
         WorldDescription tenDesc;
         BOOST_TEST_REQUIRE(loadLua(
-          replaced("inputs = { \"Raw\", { tags = \"Food2\", amount = 0.5, storage = 4 } }", tenInputs), tenDesc));
-        BOOST_TEST(civ::Content(tenDesc).GetBuilding(SHOP)->workDesc.inputs.size() == 10u);
+          replaced("inputs = { \"Raw\", { tags = \"Food2\", amount = 0.5, storage = 4 } }", mostInputs), tenDesc));
+        BOOST_TEST(civ::Content(tenDesc).GetBuilding(SHOP)->workDesc.inputs.size() == MAX_WORKSHOP_INPUTS);
     }
     // More wares per step than the input holds
     {

@@ -110,7 +110,7 @@ rttr:AddWare{ name = "PapyrusScrollMWP", title = "Papyrus Scroll MWP", kind = {"
 
 -- Werkstoffe 
 rttr:AddWare{ name = "TinOre", title = "Tin Ore", kind = "Ore", look = "Gold", transport = "Gold" }
-rttr:AddWare{ name = "Limestone", title = "Limestone", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Limestone", title = "Limestone", kind = "Stones", look = "Stones", transport = "Stones" }
 
 rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "IronOre", transport = "IronOre" } -- hier sollte man auch eine Farbe hinschreiben können, sodass die Waren und Icons eingefärbt werden. 
 
@@ -153,7 +153,10 @@ rttr:AddWare{name = "Obsidian", title = "Obsidian", look = "Coal", transport = "
 
 rttr:AddWare{name = "ObsidianSword", title = "Obsidian Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "ObsidianSpear", title = "Obsidian Spear", kind = "Weapon", look = "Sword", transport = "Sword"}
-rttr:AddWare{name = "ObsidianArrow", title = "Obsidian Arrow", look = "Bow", transport = "Bow"}
+rttr:AddWare{name = "ObsidianArrow", title = "Obsidian Arrow", kind = "Arrow", look = "Bow", transport = "Bow"} -- Pfeile (Tag Arrow) sind Werkzeuge des Jägers (tools.lua)
+rttr:AddWare{ name = "CopperArrow", title = "Copper Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "BronzeArrow", title = "Bronze Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "IronArrow", title = "Iron Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 
 rttr:AddWare{name = "ObsidianAxe", title = "Obsidian Axe", kind = "Axe", look = "Axe", transport = "Axe"}
 rttr:AddWare{ name = "ObsidianSaw", title = "Obsidian Saw", kind = "Saw", look = "Saw", transport = "Saw" }
@@ -198,9 +201,9 @@ rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", pr
 rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Cotton", title = "Cotton", kind = {"Fibers", "Wool"}, look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- vom Holzfäller, wenn er eine Linde fällt (workshops.lua, recipes, tree = "Linden")
-rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable"}, look = "Wood", transport = "Wood"} -- vom Holzfäller, wenn er eine Birke fällt (workshops.lua, recipes, tree = "Birch")
+rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable", "flammable" }, look = "Wood", transport = "Wood"} -- vom Holzfäller, wenn er eine Birke fällt (workshops.lua, recipes, tree = "Birch")
 
-rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", look = "Coins", transport = "Coins"} -- vom HoneyCollector, mit jedem Honig eins. Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
+rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", properties = { "flammable" }, look = "Coins", transport = "Coins"} -- vom HoneyCollector, mit jedem Honig eins. Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
 rttr:AddWare{ name = "Honey", title = "Honey", kind = "Food", look = "Gold", transport = "Gold"} -- vom HoneyCollector aus wilden Bienenstöcken gesammelt (wie Beeswax)
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
@@ -221,14 +224,16 @@ rttr:AddWare{ name = "Ivory", title = "Ivory",  look = "Stones", transport = "St
 rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
 rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = {"Skins"}, look = "Skins", transport = "Skins"}  
 rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "Cheese", title = "Cheese", kind = { "Food", "Ingredient" }, look = "Bread", transport = "Bread" } -- wird in der Kitchen aus Milch (Tag Milk) und Firewood hergestellt
 rttr:AddWare{ name = "CowMilk", title = "CowMilk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"}  
 
 
--- Klebstoffe
-rttr:AddWare{ name = "Resin", title = "Resin", kind ={"adhesive", "fastener"}, look = "Gold", transport = "Gold"} -- vom ResinTapper an Kiefern und Tannen gesammelt (Gast ResinDeposit in mapobjects.lua, Regel Harz in world/mapgen.lua), die Bäume bleiben stehen. Fichte und Pinie gibt es noch nicht als Baumart (rttr:AddTree)
-rttr:AddWare{ name = "Pitch", title = "Pitch", kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
-rttr:AddWare{ name = "Tar", title = "Tar", kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"}
-rttr:AddWare{ name = "Bitumen", title = "Bitumen",  kind ={"adhesive", "fastener"}, look = "Coal", transport = "Coal"}
+-- Klebstoffe. flammable: brennbarer Stoff für die Fackel (Torch, workshops.lua, WoodWorkshop); auch BirchBark und Beeswax
+rttr:AddWare{ name = "Resin", title = "Resin", kind ={"adhesive", "fastener"}, properties = { "flammable" }, look = "Gold", transport = "Gold"} -- vom ResinTapper an Kiefern und Tannen gesammelt (Gast ResinDeposit in mapobjects.lua, Regel Harz in world/mapgen.lua), die Bäume bleiben stehen. Fichte und Pinie gibt es noch nicht als Baumart (rttr:AddTree)
+rttr:AddWare{ name = "Pitch", title = "Pitch", kind ={"adhesive", "fastener"}, properties = { "flammable" }, look = "Coal", transport = "Coal"} -- wird in der PitchBoiler (workshops.lua) aus BirchBark und Firewood hergestellt
+rttr:AddWare{ name = "Tar", title = "Tar", kind ={"adhesive", "fastener"}, properties = { "flammable" }, look = "Coal", transport = "Coal"} -- wird im PitchBoiler (workshops.lua) aus Nadelholz (Softwood) und Firewood hergestellt
+rttr:AddWare{ name = "BoneGlue", title = "Bone Glue", kind = { "adhesive", "fastener" }, look = "Gold", transport = "Gold" } -- wird im PitchBoiler aus Bones, Firewood und Water gekocht. Brennt schlecht, deshalb nicht flammable
+rttr:AddWare{ name = "Bitumen", title = "Bitumen",  kind ={"adhesive", "fastener"}, properties = { "flammable" }, look = "Coal", transport = "Coal"}
 
 rttr:AddWare{ name = "Asphalt", title = "Asphalt", look = "Water", transport = "Water"}
 
@@ -279,3 +284,25 @@ rttr:AddWare{ name = "Compost", title = "Compost", kind = "Fertilizer", properti
 -- Ohne diese Zeile gilt das Original: 1 Schwert, 1 Schild, 1 Bier.
 -------------------------------------------------------------------------------
 rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }
+
+-- Hilfsmittel für Minen, Schmelzen und Fischer (Werkzeuge, tools.lua)
+rttr:AddWare{ name = "Torch", title = "Torch", kind = "Light", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Bellows", title = "Bellows", look = "Leather", transport = "Leather" }
+rttr:AddWare{ name = "ClayCrucible", title = "Clay Crucible", kind = "Crucible", look = "Crucible", transport = "Crucible" }
+rttr:AddWare{ name = "FishingNet", title = "Fishing Net", kind = "Net", look = "RodAndLine", transport = "RodAndLine" }
+
+rttr:AddWare{ name = "Quicklime", title = "Quicklime", look = "Flour", transport = "Flour" } -- gebrannter Kalk aus dem LimeKiln, für Pergament (Tannery)
+
+-- Wissensmedien: Tontafel (Pottery), Knotenschnurbündel (CordageShop), Wachstafel (BoneCarver), Pergament (Tannery)
+rttr:AddWare{ name = "ClayTabletLWP", title = "Clay Tablet LWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 2 } }
+rttr:AddWare{ name = "ClayTabletIWP", title = "Clay Tablet IWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 2 } }
+rttr:AddWare{ name = "ClayTabletMWP", title = "Clay Tablet MWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "MWP" }, look = "Stones", transport = "Stones", knowledge = { MWP = 2 } }
+rttr:AddWare{ name = "QuipuLWP", title = "Quipu LWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "LWP" }, look = "Flour", transport = "Flour", knowledge = { LWP = 2 } }
+rttr:AddWare{ name = "QuipuIWP", title = "Quipu IWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "IWP" }, look = "Flour", transport = "Flour", knowledge = { IWP = 2 } }
+rttr:AddWare{ name = "QuipuMWP", title = "Quipu MWP", kind = { "Quipu", "KnowledgeMedium" }, properties = { "MWP" }, look = "Flour", transport = "Flour", knowledge = { MWP = 2 } }
+rttr:AddWare{ name = "WaxTabletLWP", title = "Wax Tablet LWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "LWP" }, look = "Boards", transport = "Boards", knowledge = { LWP = 2 } }
+rttr:AddWare{ name = "WaxTabletIWP", title = "Wax Tablet IWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "IWP" }, look = "Boards", transport = "Boards", knowledge = { IWP = 2 } }
+rttr:AddWare{ name = "WaxTabletMWP", title = "Wax Tablet MWP", kind = { "WaxTablet", "KnowledgeMedium" }, properties = { "MWP" }, look = "Boards", transport = "Boards", knowledge = { MWP = 2 } }
+rttr:AddWare{ name = "ParchmentLWP", title = "Parchment LWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "LWP" }, look = "Skins", transport = "Skins", knowledge = { LWP = 3 } }
+rttr:AddWare{ name = "ParchmentIWP", title = "Parchment IWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "IWP" }, look = "Skins", transport = "Skins", knowledge = { IWP = 3 } }
+rttr:AddWare{ name = "ParchmentMWP", title = "Parchment MWP", kind = { "Parchment", "KnowledgeMedium" }, properties = { "MWP" }, look = "Skins", transport = "Skins", knowledge = { MWP = 3 } }

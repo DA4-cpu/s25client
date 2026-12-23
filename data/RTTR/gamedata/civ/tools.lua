@@ -63,10 +63,17 @@ rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, 
 rttr:AddTool{ ware = "WoodenWheelbarrows",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.4 } 
+rttr:AddTool{ ware = "Torch",       material = "Wood", durability = 10, speed = 10 } -- Licht der Minen
+rttr:AddTool{ ware = "Bellows",     material = "Wood", durability = 100, speed = 20 } -- Blasebalg
 
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
 
 rttr:AddTool{ ware = "ClayMold",  material = "Clay", durability = 50, speed = 0, outputRatio = 0.2 }  
+rttr:AddTool{ ware = "ClayCrucible", material = "Clay", durability = 30, speed = 10, outputRatio = 0.10 } -- Schmelztiegel
+
+rttr:AddToolMaterial{ name = "Plant", title = "Plant" }
+
+rttr:AddTool{ ware = "FishingNet", material = "Plant", durability = 60, speed = 0, outputRatio = 0.30 } -- Netz des Fischers
 
 rttr:AddToolMaterial{ name = "Copper", title = "Copper" }
 
@@ -76,11 +83,11 @@ rttr:AddTool{ ware = "CopperAxe",        material = "Copper", durability = 100, 
 rttr:AddTool{ ware = "CopperSaw",        material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Säge
 rttr:AddTool{ ware = "CopperPickAxe",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Spitzhacke
 --rttr:AddTool{ ware = "CopperShovel",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schaufel
-rttr:AddTool{ ware = "CopperCrucible",   material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schmelztiegel
 --rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperCleaver",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperKnife",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperSpear",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
+rttr:AddTool{ ware = "CopperArrow",    material = "Copper", durability = 20, speed = 20 } -- Pfeile des Jägers gehen schnell verloren
 
 rttr:AddToolMaterial{ name = "Bronze", title = "Bronze" }
 
@@ -96,6 +103,7 @@ rttr:AddTool{ ware = "BronzeCleaver",    material = "Bronze", durability = 150, 
 rttr:AddTool{ ware = "BronzePlough",    material = "Bronze", durability = 150, speed = 50, outputRatio = 0 }
 rttr:AddTool{ ware = "BronzeKnife",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
 rttr:AddTool{ ware = "BronzeSpear",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
+rttr:AddTool{ ware = "BronzeArrow",    material = "Bronze", durability = 25, speed = 25 }
 
 rttr:AddToolMaterial{ name = "Obsidian", title = "Obsidian" }
 
@@ -105,6 +113,7 @@ rttr:AddTool{ ware = "ObsidianScythe",     material = "Obsidian", durability = 5
 rttr:AddTool{ ware = "ObsidianCleaver",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
 rttr:AddTool{ ware = "ObsidianKnife",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
 rttr:AddTool{ ware = "ObsidianSpear",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
+rttr:AddTool{ ware = "ObsidianArrow",    material = "Obsidian", durability = 15, speed = 30 }
 
 
 rttr:AddToolMaterial{ name = "Iron", title = "Iron" }
@@ -120,6 +129,7 @@ rttr:AddTool{ ware = "IronScythe", material = "Iron", durability = 200, speed = 
 rttr:AddTool{ ware = "IronCleaver", material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }  
 rttr:AddTool{ ware = "IronPlough",    material = "Iron", durability = 200, speed = 60, outputRatio = 0 }
 rttr:AddTool{ ware = "IronKnife",    material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }
+rttr:AddTool{ ware = "IronArrow",    material = "Iron", durability = 30, speed = 30 }
 
 
 rttr:SetToolReorder(15)

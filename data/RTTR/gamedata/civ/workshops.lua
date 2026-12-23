@@ -203,7 +203,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               werden. Welche Werkzeuge in der Werkstatt liegen, steht unter tools.
               Eigene Bilder für Gebäude und Arbeiter: Ordner data/RTTR/assets/civ/<name>/,
               siehe data/RTTR/assets/civ/LIESMICH.txt
-  inputs      optional: bis zu 10 Eingänge. Jeder Eingang ist ein Platz für alle Waren einer Tag-Abfrage, auch gemischt:
+  inputs      optional: bis zu 20 Eingänge. Jeder Eingang ist ein Platz für alle Waren einer Tag-Abfrage, auch gemischt:
               inputs = { "Wood", { tags = "Food", amount = 1, storage = 6 }, { tags = { "Bretter", "Nadelholz" } } }
               Kurzform: eine Tag-Abfrage ("Wood" oder { "Bretter", "Nadelholz" }) = ein Platz mit amount 1.
               tags     Tag-Abfrage: jede Ware mit allen diesen Tags kann geliefert werden (z.B. "Food": Fisch, Fleisch,
@@ -266,8 +266,12 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               inputs   wie oben beschrieben (Tag-Abfragen, amount, amounts, storage, surplusOnly), auch ganz ohne.
                        Gruppen mit denselben Waren teilen sich einen Platz (im Beispiel Grain). Überschneiden sich die
                        Waren nur zum Teil, gehört eine Ware der ersten Gruppe, die sie nennt: Steht erst eine Gruppe mit
-                       "Cow" und dann eine mit "Animal", nimmt die zweite alle Tiere außer Kühen. Höchstens 10
-                       verschiedene Eingänge und höchstens 10 Gruppen je Gebäude.
+                       "Cow" und dann eine mit "Animal", nimmt die zweite alle Tiere außer Kühen. Höchstens 20
+                       verschiedene Eingänge und höchstens 20 Gruppen je Gebäude.
+                       separate = true  gibt einem Eingang einen eigenen Platz: Er nimmt auch Waren, die eine frühere
+                       Gruppe in einem anderen Eingang nimmt. Beispiel WoodWorkshop: Werkzeuge brauchen "fastener"
+                       (Seil, Harz, Pech ...), die Fackel { tags = "flammable", separate = true } (Harz, Pech,
+                       Birkenrinde ...). Harz kann in beide Plätze geliefert werden.
               outputs  Liste der Produkte, jedes genau eine Ware. Das erste ist das Hauptprodukt (so rechnet die KI).
                        Felder hinter den Tags:
                        steps       Arbeitsschritte je Stück wie bei outputs (Standard 1). Jeder Schritt spart
@@ -655,7 +659,7 @@ rttr:SetBuilding{
     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Cobblestones" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -674,7 +678,7 @@ rttr:SetBuilding{
     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Coal" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -693,7 +697,7 @@ rttr:SetBuilding{
     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "IronOre" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -712,7 +716,7 @@ rttr:SetBuilding{
     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } },
     outputs = { "Gold" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -753,7 +757,7 @@ rttr:SetBuilding{
     collect = { radius = 7 },
     outputs = { "Fish" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "RodAndLine", "Boat" } },
+    tools = { baseSpeed = 100, tools = { "RodAndLine", "Boat", "Net" } },
     workTime = 729,
     waitTime = 625,
     aiNearBorder = true,
@@ -770,7 +774,7 @@ rttr:SetBuilding{
     collect = { radius = 19 },
     recipes = { { outputs = { "Meat", { "Bones", technology = "bone_carving" } } } }, -- je Tier 1 Fleisch und 1 Knochen
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Bow" } },
+    tools = { baseSpeed = 100, tools = { "Bow", "Arrow" } },
     waitTime = 900,
     aiNearBorder = false,
     knowledge = { LWP = 2 },
@@ -968,7 +972,7 @@ rttr:SetBuilding{
     storage = 6,
     outputs = { "Iron" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Crucible" } },
+    tools = { baseSpeed = 100, tools = { "Crucible", "Bellows" } },
     workTime = 950,
     waitTime = 360,
     waitAfterTime = 5,
@@ -986,7 +990,8 @@ rttr:SetBuilding{
     inputs = { "Iron", "Boards" },
     storage = 6,
     outputs = { "IronTongs", "IronHammer", "IronAxe", "IronSaw", "IronPickAxe", "IronShovel", "IronCrucible",
-         "IronScythe", "IronCleaver", "IronKnife", { "IronPlough", technology = "iron_plough" } },
+         "IronScythe", "IronCleaver", "IronKnife", { "IronPlough", technology = "iron_plough" },
+         { "IronArrow", steps = 0.25 } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Tongs", "Mold" } },
     workTime = 850,
@@ -1026,7 +1031,7 @@ rttr:SetBuilding{
     storage = 6,
     outputs = { "Coins" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Crucible" } },
+    tools = { baseSpeed = 100, tools = { "Crucible", "Bellows" } },
     workTime = 1050,
     waitTime = 370,
     waitAfterTime = 5,
@@ -1079,9 +1084,12 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Tannery",
     worker = { title = "Tanner", look = "Tanner" },
-    inputs = { "Skins", "Wood" },
     storage = 6,
-    outputs = { "Leather" },
+    recipes = {
+        { inputs = { "Skins", "Wood" }, outputs = { "Leather" } },
+        { inputs = { "Skins", { tags = "Quicklime", amount = 0.5 } }, outputs = { { "Parchment", technology = "parchment" } } },
+    },
+    outputChoice = "knowledge",
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
     workTime = 470,
@@ -1134,8 +1142,12 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },
     look = "Woodcutter",
     worker = { title = "Lehmverarbeiter", look = "Miner" },
-    inputs = { "Clay", {"Firewood"}, {tags = "Fibers", amount = 0.6} },
-    outputs = { "ClayMold" }, -- hier sollen noch Amphoren, Krüge, Kannen, Schalen hinzukommen, aber welchen Zweck sollen sie erfüllen?
+    recipes = { -- hier sollen noch Amphoren, Krüge, Kannen, Schalen hinzukommen, aber welchen Zweck sollen sie erfüllen?
+        { inputs = { "Clay", "Firewood", { tags = "Fibers", amount = 0.6 } }, outputs = { "ClayMold" } },
+        { inputs = { "Clay", "Firewood" }, outputs = { "ClayCrucible" } },
+        { inputs = { "Clay" }, outputs = { "ClayTablet" } }, -- Tontafel: ein Wissensmedium nach dem Regler "Wissen"
+    },
+    outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 740,
 }
@@ -1152,8 +1164,10 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 }, 
     look = "Hunter",      
     worker = { title = "BoneCarver", look = "Butcher" },
-    inputs = { "Bones" },
-    outputs = { "GeritzterKnochen" },
+    recipes = {
+        { inputs = { "Bones" }, outputs = { "GeritzterKnochen" } },
+        { inputs = { { tags = "Wood", amount = 0.5 }, "Beeswax" }, outputs = { { "WaxTablet", technology = "wax_tablets" } } },
+    },
     outputChoice = "knowledge",
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
     workTime = 1000,         
@@ -1332,7 +1346,7 @@ rttr:AddWorkshop{
     mine = { resource = "Copper" },
     outputs = { "CopperOre" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 560,
     waitTime = 300,
     knowledge = { IWP = 1 },
@@ -1352,7 +1366,7 @@ rttr:AddWorkshop{
     mine = { resource = "Tin" },
     outputs = { "TinOre" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 560,
     waitTime = 300,
     knowledge = { IWP = 1 },
@@ -1372,7 +1386,7 @@ rttr:AddWorkshop{
     mine = { resource = "Lime" },
     outputs = { "Limestone" },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light" } },
     workTime = 560,
     waitTime = 360,
     knowledge = { IWP = 1 },
@@ -1538,6 +1552,8 @@ rttr:AddWorkshop{
     recipes = {
         { inputs = { { tags = "Ingredient", amount = 2 }, "Water", { tags = "Firewood", amount = 0.3 } },
           outputs = { "Meal", { "WoodenBucket", amount = 0.9 } } },
+        { inputs = { { tags = "Milk", amount = 2 }, { tags = "Firewood", amount = 0.3 } },
+          outputs = { { "Cheese", steps = 1.5 } } },
     },
     outputRatio = 3,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1670,8 +1686,12 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
     look = "Vineyard",
     worker = { title = "Spinner", look = "Farmer" },
-    inputs = { { tags = "Yarn", amount = 1 } },
-    outputs = { { "Rope", steps = 2 } },
+    recipes = {
+        { inputs = { "Yarn" }, outputs = { { "Rope", steps = 2 } } },
+        { inputs = { { tags = "Yarn", amount = 2 } }, outputs = { "FishingNet" } },
+        { inputs = { { tags = "Yarn", amount = 2 } }, outputs = { { "Quipu", technology = "knotted_records" } } }, -- Knotenschnurbündel
+    },
+    outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 120,
     waitTime = 200,
@@ -1691,8 +1711,20 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
     look = "Sawmill",
     worker = { title = "Metalworker", look = "Metalworker" },
-    inputs = { "Wood", {tags = "fastener", amount = 0.5} }, 
-    outputs = { {"Rollingpin"}, {"RodAndLine"}, {"Bow"}, {"WoodenSpindle"}, {"WoodenBucket"}, {"WoodenHammer"}, {"WoodenPress", steps = 3, technology = "wooden_press"}, {"WoodenWheelbarrows", steps = 2} },
+    -- Jedes Produkt hat seine eigene Gruppe: Alle Produkte einer Gruppe entstehen in jedem Arbeitsschritt zusammen
+    recipes = {
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "Rollingpin" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "RodAndLine" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "Bow" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenSpindle" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenBucket" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenHammer" } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenWheelbarrows", steps = 2 } } },
+        -- 2 Fackeln aus 1 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
+        { inputs = { "Wood", { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
+        { inputs = { "Wood", "Leather" }, outputs = { "Bellows" } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
     workTime = 700,
@@ -1707,7 +1739,7 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "Obsidian", "Wood", "adhesive" },
-    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", "ObsidianArrow", "ObsidianKnife"},
+    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", { "ObsidianArrow", steps = 0.25 }, "ObsidianKnife"},
     outputRatio = 0.8,
     workTime = 600,
     knowledge = { IWP = 2 },
@@ -1721,9 +1753,10 @@ rttr:AddWorkshop{
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
     inputs = { "CopperOre", "Coal" },
-    outputs = { "CopperTongs", "CopperHammer", "CopperAxe", "CopperSaw", "CopperPickAxe", "CopperKnife" },
+    outputs = { "CopperTongs", "CopperHammer", "CopperAxe", "CopperSaw", "CopperPickAxe", "CopperKnife",
+         { "CopperArrow", steps = 0.25 }, "CopperSword", "CopperShield", "CopperSpear" },
     outputRatio = 0.5,
-    tools = { baseSpeed = 100, tools = { "Tongs" } },
+    tools = { baseSpeed = 100, tools = { "Tongs", "Bellows" } },
     workTime = 600,
     knowledge = { IWP = 2 },
 }
@@ -1776,8 +1809,10 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },
     look = "LeatherWorks",
     worker = { title = "BitumenProducer", look = "Metalworker" },
-    inputs = { "Asphalt", "Firewood" }, 
-    outputs = { "Bitumen" },
+    -- Er leert den Eimer des AsphaltDrawer und gibt ihn zurück; 1 von 10 geht kaputt
+    recipes = {
+        { inputs = { "Asphalt", "Firewood" }, outputs = { "Bitumen", { "WoodenBucket", amount = 0.9 } } },
+    },
     outputRatio = 0.5,
     workTime = 1400,
     knowledge = { IWP = 3 },
@@ -1835,8 +1870,12 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
     look = "Ironsmelter",
     worker = { title = "PitchBoiler", look = "IronFounder" },
-    inputs = { "BirchBark", {tags="Firewood", amount = 0.5 }},
-    outputs = { "Pitch" },
+    recipes = {
+        { inputs = { "BirchBark", { tags = "Firewood", amount = 0.5 } }, outputs = { "Pitch" } },
+        { inputs = { "Softwood", { tags = "Firewood", amount = 0.5 } }, outputs = { "Tar" } },
+        { inputs = { "Bones", { tags = "Firewood", amount = 0.5 }, { tags = "Water", amount = 0.5 } },
+          outputs = { "BoneGlue", { "WoodenBucket", amount = 0.4 } } }, -- der Eimer des Wassers kommt zurück
+    },
     outputRatio = 1,
     workTime = 1000,
     knowledge = { IWP = 2 },
@@ -1852,7 +1891,7 @@ rttr:AddWorkshop{
     inputs = { "CopperOre", "Coal", {tags = "TinOre", amount = 0.2} },
     outputs = { "BronzeIngot" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Crucible" } },
+    tools = { baseSpeed = 100, tools = { "Crucible", "Bellows" } },
     workTime = 1000,
     knowledge = { IWP = 3 },
 }
@@ -1865,7 +1904,7 @@ rttr:AddWorkshop{
     look = "Armory",
     worker = { title = "Armorer", look = "Armorer" },
     inputs = { "BronzeIngot", "Coal"},
-    outputs = { "BronzeSword", "BronzeShield" },
+    outputs = { "BronzeSword", "BronzeShield", "BronzeSpear" },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Hammer" } },
     workTime = 1000,
@@ -1881,7 +1920,7 @@ rttr:AddWorkshop{
     worker = { title = "Armorer", look = "Armorer" },
     inputs = { "BronzeIngot", "Coal"},
     outputs = { "BronzeTongs", "BronzeAxe", "BronzeSaw",  "BronzeHammer", "BronzePickAxe", "BronzeScythe", "BronzeShovel", "BronzeCrucible", "BronzeCleaver",
-    "BronzeKnife", "BronzePlough"}, 
+    "BronzeKnife", "BronzePlough", { "BronzeArrow", steps = 0.25 } }, 
     outputRatio = 0.8,
     tools = { baseSpeed = 100, tools = { "Tongs", "Mold" } },
     workTime = 900,
@@ -1915,3 +1954,17 @@ rttr:AddWorkshop{
 --   Gilt nicht für die Getreidefelder, Weinfelder und Bäume des Originalspiels (plant ohne object).
 --   Ohne diesen Aufruf gibt es keinen Dünger.
 rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage = 2 }
+
+rttr:AddWorkshop{
+    name = "LimeKiln", -- Kalkofen: brennt Kalkstein zu Quicklime für Pergament (Tannery)
+    title = "Lime Kiln",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 4, Stones = 4 },
+    look = "Ironsmelter",
+    worker = { title = "Lime Burner", look = "IronFounder" },
+    inputs = { "Limestone", "Firewood" },
+    outputs = { "Quicklime" },
+    outputRatio = 1,
+    workTime = 900,
+    knowledge = { IWP = 2 },
+}

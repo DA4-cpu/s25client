@@ -202,6 +202,31 @@ BOOST_AUTO_TEST_CASE(OverlappingInputsBelongToTheFirstRecipe)
     BOOST_CHECK_THROW(civ::Content{wrongOrder}, GameDataError);
 }
 
+BOOST_FIXTURE_TEST_CASE(SeparateInputTakesWaresOfOtherRecipes, RecipeFixture)
+{
+    // Eigener Platz (separate): Die zweite Gruppe nimmt alle Tiere, auch Cattle der ersten. Die dritte bekommt davon
+    // unabhängig Goat und teilt keinen Platz mit der zweiten. Wie die Fackel der WoodWorkshop: Harz ist Klebstoff für
+    // Werkzeuge und Brennstoff für die Fackel
+    init(R"(recipes = {
+    { inputs = { "Cattle" }, outputs = { "Hide" } },
+    { inputs = { { tags = "Beast", separate = true } }, outputs = { "Milk" } },
+    { inputs = { "Goat" }, outputs = { "Feed" } },
+})");
+    const auto& inputs = civ::getActiveContent().GetBuilding(SHOP)->workDesc.inputs;
+    BOOST_TEST_REQUIRE(inputs.size() == 3u);
+    BOOST_TEST((inputs[0].wares == std::vector<GoodType>{CATTLE}));
+    BOOST_TEST((inputs[1].wares == std::vector<GoodType>{CATTLE, GOAT}));
+    BOOST_TEST((inputs[2].wares == std::vector<GoodType>{GOAT}));
+    // Nur Milk wird gebraucht: Das Gebäude macht sie aus Cattle, die im Platz der zweiten Gruppe liegen
+    setPaused(HIDE, true);
+    setPaused(FEED, true);
+    add(CATTLE, 4);
+    placeShop();
+    RTTR_EXEC_TILL(20000, inInventory(MILK) == 4u);
+    BOOST_TEST(inInventory(CATTLE) == 0u);
+    BOOST_TEST(inInventory(HIDE) == 0u);
+}
+
 BOOST_AUTO_TEST_CASE(InvalidRecipes)
 {
     // Fehler beim Lesen
@@ -598,6 +623,13 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
                                                          {"Bakery", "WoodenBucket"},
                                                          {"PapyrusPress", "WoodenBucket"},
                                                          {"HoneyCollector", "Beeswax"},
+                                                         {"WoodWorkshop", "Torch"},
+                                                         {"WoodWorkshop", "Bellows"},
+                                                         {"Pottery", "ClayTabletLWP"},
+                                                         {"PitchBoiler", "BoneGlue"},
+                                                         {"Tannery", "ParchmentIWP"},
+                                                         {"Kitchen", "Cheese"},
+                                                         {"CordageShop", "QuipuMWP"},
                                                          {"Woodcutter", "BirchBark"}})
     {
         BOOST_TEST_INFO(building << " " << ware);
@@ -608,6 +640,19 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     BOOST_TEST_REQUIRE(cowFarm.has_value());
     BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 2u);
     BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 2u);
+    // Die Fackel nimmt jeden brennbaren Stoff, auch Harz, das die Werkzeuge der WoodWorkshop als Klebstoff nehmen
+    const auto woodWorkshop = content.FindBuilding("WoodWorkshop");
+    BOOST_TEST_REQUIRE(woodWorkshop.has_value());
+    for(const std::string ware : {"Resin", "Pitch", "Tar", "Bitumen", "BirchBark", "Beeswax"})
+    {
+        BOOST_TEST_INFO(ware);
+        const auto good = content.FindGood(ware);
+        BOOST_TEST_REQUIRE(good.has_value());
+        BOOST_TEST(
+          helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs, [&](const InputSlot& slot) {
+              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 8) == 50u;
+          }));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

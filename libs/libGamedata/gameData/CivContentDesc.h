@@ -199,6 +199,9 @@ struct InputDesc
     /// Nur Überschuss (surplusOnly = true): Der Platz bestellt und nimmt nur Waren, die die Gesamtverteilung des
     /// Spielers gerade nicht will (Überschuss oder vom Spieler angehalten), und nie ein Produkt des Gebäudes selbst
     bool surplusOnly = false;
+    /// Eigener Platz (separate = true, nur in recipes): Der Eingang nimmt auch Waren, die eine frühere Gruppe schon in
+    /// einem anderen Eingang nimmt. Ohne das gehört eine Ware der ersten Gruppe, die sie nennt
+    bool separate = false;
 };
 
 /// Ein Produkt: ein Eintrag von outputs, im Gebäude selbst oder in einer Gruppe (recipes)
@@ -427,8 +430,8 @@ constexpr unsigned MAX_TOTAL_COST = 31;
 /// Maximum number of entries in outputs of a workshop
 constexpr unsigned MAX_WORKSHOP_OUTPUTS = 16;
 /// Maximum number of inputs of a workshop (rows in the building window)
-constexpr unsigned MAX_WORKSHOP_INPUTS = 10;
+constexpr unsigned MAX_WORKSHOP_INPUTS = 20;
 /// Höchste Zahl der Gruppen eines Gebäudes (recipes)
-constexpr unsigned MAX_RECIPES = 10;
+constexpr unsigned MAX_RECIPES = 20;
 /// Höchste feste Menge eines Produkts je Arbeitsschritt (amount in recipes) in Hundertsteln
 constexpr unsigned MAX_FIXED_AMOUNT = 800;

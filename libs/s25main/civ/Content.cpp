@@ -1020,6 +1020,9 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                               "when planting and makes its outputs when harvesting)");
     }
     bool hasMedia = false;
+    // Eingänge mit eigenem Platz (separate): Sie teilen ihn nur mit derselben Abfrage und nehmen keiner Gruppe Waren
+    // weg
+    std::vector<bool> isSeparate;
     for(unsigned r = 0; r < recipes.size(); ++r)
     {
         const std::string recipeContext = context + ", recipe " + std::to_string(r + 1);
@@ -1044,13 +1047,14 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                 return -1;
             };
             int shared = findShared();
-            if(shared < 0)
+            const bool separate = recipes[r].inputs[i].separate;
+            if(shared < 0 && !separate)
             {
                 for(unsigned w = 0; w < slot.wares.size();)
                 {
-                    const bool isTaken =
-                      std::any_of(inputs.begin(), inputs.begin() + numBefore,
-                                  [&](const auto& other) { return helpers::contains(other.wares, slot.wares[w]); });
+                    bool isTaken = false;
+                    for(unsigned k = 0; k < numBefore && !isTaken; ++k)
+                        isTaken = !isSeparate[k] && helpers::contains(inputs[k].wares, slot.wares[w]);
                     if(isTaken)
                     {
                         slot.wares.erase(slot.wares.begin() + w);
@@ -1076,6 +1080,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                 slot.recipeAmounts.assign(recipes.size(), {});
                 slot.recipeAmounts[r] = std::move(amounts);
                 inputs.push_back(std::move(slot));
+                isSeparate.push_back(separate);
             } else
             {
                 InputSlot& other = inputs[shared];
