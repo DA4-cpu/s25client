@@ -8,8 +8,10 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
+#include "RttrForeachPt.h"
 #include "Savegame.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
@@ -19,6 +21,7 @@
 #include "network/PlayerGameCommands.h"
 #include "world/GameWorld.h"
 #include "world/MapLoader.h"
+#include "nodeObjs/noDeposit.h"
 #include "gameTypes/BuildingCount.h"
 #include "gameTypes/MapInfo.h"
 #include "gameData/GameConsts.h"
@@ -166,6 +169,37 @@ void HeadlessGame::PrintCivSummary()
         name.resize(std::max<size_t>(name.size(), 22u), ' ');
         bnw::cout << "  " << name << line << '\n';
     }
+
+    // Nachwachsende Vorkommen (regrow in mapobjects.lua) und Fischgründe der ganzen Karte
+    struct RegrowCount
+    {
+        unsigned full = 0, partly = 0, empty = 0;
+        void Add(const unsigned amount, const unsigned fullAmount)
+        {
+            ++(amount == 0 ? empty : amount < fullAmount ? partly : full);
+        }
+    };
+    std::vector<RegrowCount> deposits(content.GetMapObjects().size());
+    RegrowCount fishGrounds;
+    RTTR_FOREACH_PT(MapPoint, world_.GetSize())
+    {
+        const auto* deposit = world_.GetSpecObj<noDeposit>(pt);
+        if(deposit && deposit->Regrows())
+            deposits[deposit->GetObjectIdx()].Add(deposit->GetAmount(), deposit->GetFullAmount());
+        if(world_.GetNode(pt).resources.getType() == ResourceType::Fish)
+            fishGrounds.Add(civ::getFish(world_, pt), civ::FISH_PER_NODE);
+    }
+    const auto print = [](const std::string& name, const RegrowCount& count) {
+        bnw::cout << " " << name << " " << count.full << "/" << count.partly << "/" << count.empty;
+    };
+    bnw::cout << "Nachwachsende Vorkommen der Karte (voll/teilweise geerntet/leer):\n ";
+    print("Fischgruende", fishGrounds);
+    for(unsigned i = 0; i < deposits.size(); ++i)
+    {
+        if(deposits[i].full + deposits[i].partly + deposits[i].empty > 0)
+            print(content.GetMapObject(i)->name, deposits[i]);
+    }
+    bnw::cout << '\n';
 }
 
 void HeadlessGame::Close()

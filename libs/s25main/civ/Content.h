@@ -79,6 +79,8 @@ struct CustomMapObject
     bool guest = false;
     /// Gast: GFs, bis er nach dem letzten Sammeln wieder voll ist
     unsigned refillGFs = 0;
+    /// Nachwachsendes Vorkommen (regrow): GFs je Ware, die nachwächst. 0: Es verschwindet mit der letzten Ware
+    unsigned regrowGFs = 0;
 
     bool CanBePlanted() const { return growGFs > 0; }
 };
@@ -583,6 +585,8 @@ public:
     /// Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo in Prozent, wenn beim Pflanzen Dünger verbraucht
     /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
+    /// Fischgründe (rttr:SetFishGrounds): GFs je Fisch, der an einem Knoten nachwächst. 0: keiner (Original)
+    unsigned GetFishRegrowGFs() const { return fishRegrowGFs_; }
 
     /// Waren der Rekrutierung (rttr:SetRecruitment, T37): Ein Soldat braucht von jedem Eintrag 1 seiner Waren. Ohne
     /// Angabe 1 Schwert, 1 Schild und 1 Bier wie im Original (SOLDIER_RECRUIT_WARES). Eine Ware steht in höchstens
@@ -678,6 +682,7 @@ private:
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
     unsigned fertilizedGrowthSpeed_ = 100;
+    unsigned fishRegrowGFs_ = 0;
     std::vector<BuildingType> plantations_;
     std::vector<std::vector<GoodType>> recruitment_;
     std::vector<BuildingType> militaryBuildings_;

@@ -23,6 +23,9 @@ unsigned getPlaceholderTreeImage(unsigned state, unsigned sizes);
 /// if there are any, otherwise the tinted placeholder (granite pile or tree, look). colorMod is multiplied (e.g. fog of
 /// war)
 void drawMapObject(unsigned objIdx, unsigned state, DrawPoint drawPt, unsigned colorMod = 0xFFFFFFFF);
+/// Zeichnet ein leeres nachwachsendes Vorkommen (regrow): das eigene Bild (Leer.png) oder das Bild der kleinsten Größe
+/// halb durchsichtig
+void drawEmptyMapObject(unsigned objIdx, DrawPoint drawPt, unsigned colorMod = 0xFFFFFFFF);
 
 /// Image of the sign of the built-in ore in the map graphics for the amount index (0 = little .. 2 = much)
 unsigned getOreSignImage(ResourceType look, unsigned amountIdx);

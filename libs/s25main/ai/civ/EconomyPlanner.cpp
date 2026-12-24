@@ -18,6 +18,7 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
@@ -223,8 +224,14 @@ namespace {
         return isDeposit(source) || source.kind == SourceKind::Ore || source.kind == SourceKind::Fish;
     }
 
+    /// Zeitraum, für den der Planer mit dem Nachwuchs nachwachsender Vorkommen und Fischgründe rechnet: 30 Minuten
+    constexpr unsigned REGROW_HORIZON_GFS = 36000;
+    /// Einheiten, die in diesem Zeitraum an einem Knoten nachwachsen (regrowGFs je Einheit, 0: keine)
+    unsigned getRegrownUnits(const unsigned regrowGFs) { return regrowGFs > 0 ? REGROW_HORIZON_GFS / regrowGFs : 0u; }
+
     /// Units of the source at the node: a tree 1, a stone pile its stones, a map object of lua its wares, ore and fish
-    /// their amount in the ground
+    /// their amount in the ground. Nachwachsende Vorkommen und Fischgründe: ihre volle Menge und dazu, was in
+    /// REGROW_HORIZON_GFS nachwächst
     unsigned getSourceUnits(const GameWorldBase& world, const MapPoint pt, const Source& source)
     {
         switch(source.kind)
@@ -246,7 +253,9 @@ namespace {
                     return guests && guest && guests->Has(source.index) ? guest->sizes : 0u;
                 }
                 const auto* deposit = world.GetSpecObj<noDeposit>(pt);
-                return deposit && deposit->GetObjectIdx() == source.index ? deposit->GetSize() + 1u : 0u;
+                if(!deposit || deposit->GetObjectIdx() != source.index)
+                    return 0;
+                return deposit->GetLastingAmount() + getRegrownUnits(deposit->GetRegrowGFs());
             }
             case SourceKind::Ore:
             {
@@ -254,8 +263,11 @@ namespace {
                 return resources.getType() == static_cast<ResourceType>(source.index) ? resources.getAmount() : 0u;
             }
             case SourceKind::Fish:
-                return world.GetNode(pt).resources.has(ResourceType::Fish) ? world.GetNode(pt).resources.getAmount() :
-                                                                             0u;
+            {
+                const unsigned fish = civ::getLastingFish(world, pt);
+                const bool regrows = fish > 0 && civ::doFishGroundsRegrow(world);
+                return fish + getRegrownUnits(regrows ? civ::getActiveContent().GetFishRegrowGFs() : 0u);
+            }
             case SourceKind::None:
             case SourceKind::Water:
             case SourceKind::Animals:

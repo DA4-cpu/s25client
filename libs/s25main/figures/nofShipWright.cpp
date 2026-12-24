@@ -179,8 +179,7 @@ bool nofShipWright::IsPointGood(const MapPoint pt) const
     }
 
     return (world->IsPlayerTerritory(pt) && world->IsCoastalPointToSeaWithHarbor(pt)
-            && (world->GetNO(pt)->GetType() == NodalObjectType::Environment
-                || world->GetNO(pt)->GetType() == NodalObjectType::Nothing));
+            && world->GetNO(pt)->CanBeReplaced());
 }
 
 void nofShipWright::WalkToWorkpoint()
@@ -260,7 +259,7 @@ void nofShipWright::WorkFinished()
         auto* obj = world->GetSpecObj<noBase>(pos);
         if(obj)
         {
-            if(obj->GetType() != NodalObjectType::Environment)
+            if(!obj->CanBeReplaced())
                 // Mittlerweile wurde anderes Objekt hierhin gesetzt --> können kein Schiff mehr bauen
                 return;
 

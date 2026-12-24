@@ -140,9 +140,9 @@ bool nofCustomCollector::CollectPiece()
         return guests && guests->Take(GetObjectIdx(), GetEvMgr().GetCurrentGF());
     }
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || deposit->GetObjectIdx() != GetObjectIdx())
+    if(!deposit || deposit->GetObjectIdx() != GetObjectIdx() || deposit->IsEmpty())
         return false;
-    if(deposit->IsSmall())
+    if(deposit->DisappearsWithNextWare())
     {
         // Last ware: The object disappears
         world->DestroyNO(pos);
@@ -166,8 +166,8 @@ nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt,
         return PointQuality::NotPossible;
     }
     const auto* deposit = world->GetSpecObj<noDeposit>(pt);
-    // Nicht, solange es wächst (gepflanzt), und nicht mit einem verschonten Gast (collect = { spare = ... })
-    if(deposit && deposit->GetObjectIdx() == GetObjectIdx() && !deposit->IsGrowing()
+    // Nicht, solange es wächst (gepflanzt) oder leer ist, und nicht mit einem verschonten Gast (collect = { spare })
+    if(deposit && deposit->GetObjectIdx() == GetObjectIdx() && deposit->CanBeCollected()
        && !deposit->GetGuests().HasAny(work.spare))
         return PointQuality::Class1;
     return PointQuality::NotPossible;
@@ -176,7 +176,11 @@ nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt,
 bool nofCustomCollector::WaitsFor(const MapPoint pt) const
 {
     if(!CollectsGuest())
-        return false;
+    {
+        // Ein leeres Vorkommen wächst nach
+        const auto* deposit = world->GetSpecObj<noDeposit>(pt);
+        return deposit && deposit->IsEmpty() && deposit->GetObjectIdx() == GetObjectIdx();
+    }
     const civ::GuestList* guests = civ::getHostGuests(*world, pt);
     return guests && guests->Has(GetObjectIdx());
 }

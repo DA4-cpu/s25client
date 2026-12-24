@@ -5,6 +5,7 @@
 #include "ai/civ/MapProfile.h"
 #include "RttrForeachPt.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/TechTree.h"
 #include "figures/nofCustomPlanter.h"
@@ -174,7 +175,8 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
             }
             case SourceKind::Ore:
                 return resources.getAmount() > 0 && resources.getType() == static_cast<ResourceType>(source.index);
-            case SourceKind::Fish: return resources.getAmount() > 0 && resources.getType() == ResourceType::Fish;
+            // Leere Fischgründe zählen mit, wenn sie sich erholen
+            case SourceKind::Fish: return civ::getLastingFish(world, curPt) > 0;
             case SourceKind::Water: return resources.getAmount() > 0 && resources.getType() == ResourceType::Water;
             case SourceKind::None:
             case SourceKind::Animals:
@@ -270,10 +272,11 @@ void MapProfile::ScanRegion(const unsigned idx)
                     addTo(owned);
             };
 
-            if(node.resources.getAmount() > 0)
+            const ResourceType type = node.resources.getType();
+            const unsigned amount =
+              type == ResourceType::Fish ? civ::getLastingFish(world_, pt) : node.resources.getAmount();
+            if(amount > 0)
             {
-                const ResourceType type = node.resources.getType();
-                const unsigned amount = node.resources.getAmount();
                 add([&](ResourceProfile& p) { p.resources[type] += amount; });
             }
             for(const auto& figure : node.figures)
@@ -289,6 +292,21 @@ void MapProfile::ScanRegion(const unsigned idx)
                 });
             }
             const noBase* obj = world_.GetNO(pt);
+            // Freies Land: Zierobjekte, Schilder und leere nachwachsende Vorkommen dürfen verschwinden
+            if(obj->CanBeReplaced())
+            {
+                const uint64_t info = staticInfo_[world_.GetIdx(pt)];
+                if(info & 1u)
+                    add([](ResourceProfile& p) { ++p.land; });
+                for(unsigned i = 0; i < plantableObjects_.size(); ++i)
+                {
+                    if(info & (uint64_t(1) << (i + 1u)))
+                    {
+                        const unsigned objIdx = plantableObjects_[i];
+                        add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
+                    }
+                }
+            }
             // Gäste auf dem Wirt (Baum oder Kartenobjekt): je Gast seine volle Menge
             if(const civ::GuestList* guests = civ::getHostGuests(world_, pt))
             {
@@ -321,27 +339,12 @@ void MapProfile::ScanRegion(const unsigned idx)
                     const unsigned objIdx = deposit->GetObjectIdx();
                     if(objIdx < numMapObjects)
                     {
-                        const unsigned pieces = deposit->GetSize() + 1u;
+                        const unsigned pieces = deposit->GetLastingAmount();
                         add([objIdx, pieces](ResourceProfile& p) { p.mapObjects[objIdx] += pieces; });
-                        // Eine Pflanze ihrer Art erntet die Plantage (auch eine wilde): Teil ihrer Anbaufläche
-                        if(helpers::contains(plantableObjects_, objIdx))
+                        // Eine Pflanze ihrer Art erntet die Plantage (auch eine wilde): Teil ihrer Anbaufläche. Ein
+                        // leeres Vorkommen ist oben schon als freies Land gezählt
+                        if(!deposit->IsEmpty() && helpers::contains(plantableObjects_, objIdx))
                             add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
-                    }
-                    break;
-                }
-                case NodalObjectType::Nothing:
-                case NodalObjectType::Environment:
-                {
-                    const uint64_t info = staticInfo_[world_.GetIdx(pt)];
-                    if(info & 1u)
-                        add([](ResourceProfile& p) { ++p.land; });
-                    for(unsigned i = 0; i < plantableObjects_.size(); ++i)
-                    {
-                        if(info & (uint64_t(1) << (i + 1u)))
-                        {
-                            const unsigned objIdx = plantableObjects_[i];
-                            add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
-                        }
                     }
                     break;
                 }

@@ -96,6 +96,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Bessere Werkzeuge ersetzen schlechtere** (F-158, Nutzer: „Ja“): Ein Werkzeug ist Überschuss, wenn von allen mindestens gleich guten derselben Art zusammen genug da sind. Vorher entstanden bis zu 16 Stück je Material. |
 | 2026-12-23 | **Pflanzen und Tiere der Zonen** (Nutzer: „Füge die neuen Pflanzen und Tiere aus den letzten Chats im Code hinzu“): 20 Feldpflanzen, 27 Baumarten, 47 Tierarten, eigene Waldpakete und Tierpakete je Zone. Regeln des Nutzers: Eine Art steht nur in Zonen, in denen sie oder ihre wilde Stammform schon vor 12 000 Jahren lebte; Zonen dürfen Lücken haben; ausgestorbene Tiere sind erlaubt. Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-23 | **Zuchten fangen ihre ersten Tiere** (Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen, um sie dann züchten zu können“): `capture` an PigFarm, CowFarm, SheepFarm und den neuen Höfen. Abschnitt „Pflanzen und Tiere der Zonen“. |
+| 2026-12-24 | **Nachwachsende Vorkommen und Fischgründe** (T11, F-56, F-164, Nutzer: „Leere Ressourcenvorkommen versperren nichts und können überbaut werden und andere Plantagen/Förster/etc. pflanzen bevorzugt auf anderen Feldern“): `regrow` in `rttr:AddMapObject`, `rttr:SetFishGrounds`. Abschnitt „Nachwachsende Vorkommen“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -525,7 +526,8 @@ Die Beispiele zeigen nur das Format; welche Waren und Werkstätten es gibt, legt
 
 `civ/mapobjects.lua` definiert Objekte, die eine Werkstatt einsammelt (`rttr:AddMapObject{ name, title, sizes, look,
 tint }`), z. B. `LoamDeposit`. Im Spiel ist das ein `noDeposit` mit Objektindex und Größe (0 = kleinste); jedes
-Einsammeln macht es eine Größe kleiner, nach der kleinsten verschwindet es. In Karten stehen sie als Objekttyp
+Einsammeln macht es eine Größe kleiner, nach der kleinsten verschwindet es (mit `regrow` bleibt es leer stehen, siehe
+„Nachwachsende Vorkommen“). In Karten stehen sie als Objekttyp
 `0xD0 + Index % 32` mit dem Info-Byte `Größe + 32 * (Index / 32)` (bis zu 256 Objekte; Karten mit höchstens 16
 Objekten sehen aus wie vorher: Typ `0xD0 + Index`, Info = Größe), nur im Zivilisationsmodus geladen. Kodierung in
 `civ/MapCodes.h`. Der Kartengenerator setzt sie über eine Regel in `world/mapgen.lua` (`object = "LoamDeposit"`).
@@ -579,6 +581,67 @@ z. B. AsphaltDrawer mit `inputs = { "Bucket" }` und `collect = { object = "Aspha
 - KI: Plantagen und Minen will sie je 1 (wie Werkstätten ohne Eingang, begrenzt durch Arbeiter/Werkzeug).
   Plantage: Platz mit den meisten pflanzbaren Stellen und eigenen Objekten im Umkreis (mindestens 3, nicht neben einer
   gleichen Plantage), `AIPlayerJH::FindPlantationPosition`.
+
+### Nachwachsende Vorkommen (Stand 2026-12-24, T11)
+
+**Was es ist:** Natürliche Vorkommen, die leben (wilde Pflanzen, Robben, Schildkröten, Fische), gehen nicht mehr endgültig
+zu Ende. Sind alle Waren geerntet, bleibt das Vorkommen leer auf der Karte stehen und füllt sich langsam wieder.
+
+```lua
+rttr:AddMapObject{ name = "WheatDeposit", sizes = 3, growTime = 300, plantSize = 3, regrow = 200, ... }
+rttr:SetFishGrounds{ regrow = 25 }
+```
+
+**Regeln für Kartenobjekte** (`regrow` = Sekunden je Ware, 1 bis 3600, nicht bei Gästen)
+
+1. Beispiel: Ein wildes Weizenfeld hat 3 Waren. Die GrainFarm erntet alle 3. Das Feld ist leer, verschwindet aber nicht.
+   Alle 200 Sekunden wächst 1 Ware nach, nach 600 Sekunden sind es wieder 3.
+2. Voll ist es mit so vielen Waren wie am Anfang des Spiels (der Kartengenerator würfelt 1 bis `sizes`), nie mit mehr.
+3. Die Zeit beginnt mit dem ersten Ernten und läuft weiter, während geerntet wird.
+4. **Ein leeres Vorkommen versperrt nichts.** Gebäude, Fahnen und Straßen dürfen darauf, Tiere laufen darüber, die Bauplätze
+   rundum sind wie ohne Vorkommen. Wird darauf gebaut oder gepflanzt, ist es endgültig weg. Sobald wieder 1 Ware
+   nachgewachsen ist, versperrt es seinen Knoten wie vorher.
+5. **Wer pflanzt, nimmt ein leeres Vorkommen zuletzt.** Plantagen, Förster, Bauer, Winzer und Köhler suchen erst in ihrem
+   ganzen Umkreis nach einem anderen Platz (`PointQuality::Class4` in `nofFarmhand::SearchPoint`). Ist ein Arbeiter schon
+   auf dem Weg dorthin, wächst bis zu seiner Ankunft nichts nach (sonst wäre sein Weg umsonst).
+6. **Gepflanzte Felder wachsen nicht nach.** Sie verschwinden mit der letzten Ware wie bisher.
+7. Ein Sammler, in dessen Umkreis nur noch leere Vorkommen stehen, wartet. Die Meldung „Kein … mehr im Umkreis“ und der Abriss
+   kommen erst, wenn auch die leeren weg sind.
+8. Geologen stellen auf leeren Vorkommen keine Schilder auf, und ein Skelett nach einem Kampf ersetzt sie nicht.
+
+**Regeln für Fischgründe** (`rttr:SetFishGrounds`, nur im Zivilisationsmodus)
+
+- Ein Fischgrund ist ein Knoten im Wasser mit Fischen. Am Anfang hat er 4 (`civ::FISH_PER_NODE`). Alle `regrow` Sekunden
+  bekommt jeder Fischgrund mit weniger als 4 Fischen einen dazu, auch ein leergefischter.
+- 25 Sekunden sind 500 GF, die „500 Ticks“ aus dem Konzept des Nutzers. Ein Fischer ohne Werkzeugbonus braucht je Gang 1 354 GF
+  (729 Arbeit, 625 Warten) und den Weg. Ein einziger Fischgrund versorgt damit rund 3 Fischer: Überfischen ist kaum möglich.
+- In jedem GF ist ein anderer Teil der Knoten dran (`Knotennummer % 500 == GF % 500`). So muss nichts gespeichert werden, und die
+  Rechenzeit verteilt sich gleichmäßig.
+- Das Addon „unerschöpfliche Fische“ wirkt wie vorher: Dann wird kein Fisch abgezogen.
+
+**Startwerte** (`civ/mapobjects.lua`, jeder Wert ist einzeln änderbar)
+
+| Vorkommen | Sekunden je Ware | Grund |
+| --- | --- | --- |
+| Fischgründe | 25 | Vorgabe des Nutzers: „+1 Fisch alle 500 Ticks“ |
+| 33 wilde Feldpflanzen | 50 (Corn) bis 300 (Hemp, Tea, Coca) | 2 × `growTime` ÷ `plantSize`: doppelt so lange je Ware wie ein gepflanztes Feld, auf 5 gerundet. Mit 25 Sekunden wäre ein wildes Weizenfeld nach 75 Sekunden wieder voll, ein gesätes braucht 300. Säen hätte keinen Sinn |
+| SealColony | 60 | dieselbe Regel |
+| SeaTurtleColony | 120 | wird nicht gezüchtet, vermehrt sich langsamer als Robben |
+
+Nicht nachwachsend: LoamDeposit, LimeDeposit, PeatDeposit, ObsidianDeposit, TinDeposit, CopperDeposit, IronDeposit und AsphaltLake
+(kein Lebewesen), Erze im Boden. Bäume pflanzt der Förster, Gäste (Harz, Früchte) haben `refill`.
+
+**KI:** Sie zählt leere Vorkommen und Fischgründe mit ihrer vollen Menge (`noDeposit::GetLastingAmount`,
+`civ::getLastingFish`), damit sie Sammler nicht abreißt, die nur warten. Für die Frage, ob ein Sammler seine Kosten einbringt
+(F-122), kommt dazu, was in 30 Minuten nachwächst (`REGROW_HORIZON_GFS`). Beispiel: ein volles Weizenfeld zählt 3 + 1800 ÷ 200 =
+12 Einheiten statt 3. Leere Vorkommen zählen außerdem als freies Land und als Anbaufläche.
+
+**Anzeige:** Bild `Leer.png` im Ordner des Objekts, sonst die kleinste Größe halb durchsichtig. Tooltip: „Surface: WheatDeposit 0/3
+(empty, regrowing)“, „Underground: Fish 2/4 (regrowing)“. Auf der Übersichtskarte sieht ein leeres Vorkommen aus wie freies Land.
+
+**Code:** `noDeposit` (`Collect`, `IsEmpty`, `CanBeCollected`, `HandleRegrowEvent`), `noBase::CanBeReplaced` (darf das Objekt
+verschwinden, wenn hier gebaut oder gepflanzt wird: Zierobjekte, Schilder, leere Vorkommen), `civ/FishGrounds.*`,
+`drawEmptyMapObject`. Spielstand-Version 47, ältere laden nicht. Tests: `CivRegrowSuite`.
 
 ### Dünger: Kompost (Stand 2026-12-22, T31, F-66)
 
@@ -2707,7 +2770,8 @@ mindestens die Fixkosten des Sammlers deckt (`GetUnitsToPayOff`):
   sie mit anderen, braucht er weiter mindestens 28 (`UNITS_PER_HARVESTER`).
 - **Ausnahme:** Der erste Erzeuger einer Ware, die sonst niemand herstellt (kein Gebäude, keine Baustelle), darf an jedes
   Vorkommen.
-- **Nicht betroffen:** Quellen, die nachwachsen (Bäume mit Förster, Harz, Bienenstöcke).
+- **Nicht betroffen:** Quellen, die nachwachsen (Bäume mit Förster, Harz, Bienenstöcke). Nachwachsende Vorkommen und
+  Fischgründe (T11) zählen mit ihrer vollen Menge und dem, was in 30 Minuten nachwächst.
 - Das Log nennt die Grenze: `das Vorkommen lohnt sich ab 20 Einheiten`. Gibt es im Gebiet kein so großes, steht der Grund
   unter „Ohne Erzeuger“, und die KI nimmt einen anderen Weg oder dehnt sich aus.
 

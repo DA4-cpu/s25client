@@ -43,13 +43,16 @@ unsigned IngameMinimap::CalcPixelColor(const MapPoint pt, const unsigned t)
         {
             const MapNode& node = gwv.GetNode(pt);
             owner = node.owner;
-            if(node.obj)
+            // Ein leeres nachwachsendes Vorkommen sieht aus wie freies Land
+            if(node.obj && !(node.obj->GetType() == NodalObjectType::Deposit && node.obj->CanBeReplaced()))
                 noType = node.obj->GetType();
         } else
         {
             const FoWNode& node = gwv.GetYoungestFOWNode(pt);
             owner = node.owner;
-            if(node.object)
+            if(node.object
+               && !(node.object->GetType() == FoW_Type::Deposit
+                    && static_cast<const fowDeposit&>(*node.object).IsEmpty()))
                 fot = node.object->GetType();
         }
 

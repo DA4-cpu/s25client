@@ -18,14 +18,16 @@ public:
         NotPossible, /// Work is not possible at this position
         Class1,      /// Work is possible, points are preferred to other points
         Class2,      /// Work is possible, points are preferred to other points class 2
-        Class3       /// Work is possible, points are only chosen if there are no other class 1/2's
+        Class3,      /// Work is possible, points are only chosen if there are no other class 1/2's
+        Class4       /// Pflanzen auf einem leeren nachwachsenden Vorkommen, nur wenn es im ganzen Umkreis nichts
+                     /// anderes gibt (SearchPoint)
     };
 
 protected:
     /// Point the worker is going to work at
     MapPoint dest;
 
-    friend constexpr auto maxEnumValue(PointQuality) { return PointQuality::Class3; }
+    friend constexpr auto maxEnumValue(PointQuality) { return PointQuality::Class4; }
 
     /// Called by base class (noFigure) after having walked to new point
     void WalkedDerived() override;
@@ -49,7 +51,9 @@ protected:
     /// Wer mehrere Gruppen hat (OreCollector, GrainFarm), sucht nacheinander für jede und wählt sie dabei
     /// (nobUsual::SetChosenRecipe)
     virtual MapPoint FindWorkPoint(bool& wait);
-    /// Eine Suche mit GetPointQuality
+    /// Eine Suche mit GetPointQuality. Wer pflanzt (Plantage, Förster, Bauer, Winzer, Köhler), nimmt ein leeres
+    /// nachwachsendes Vorkommen erst, wenn es im ganzen Umkreis keinen anderen Platz gibt (Nutzer 2026-12-24, T11):
+    /// Es wäre danach endgültig weg
     MapPoint SearchPoint(bool& wait);
 
     /// Inform derived class about the start of the whole working process
@@ -78,8 +82,8 @@ public:
     /// Return the quality of this working point (including if the worker can work here at all)
     /// isBeforeWork determines whether the evaluation happens before leaving for work or afterwards
     virtual PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const = 0;
-    /// Gibt es hier etwas, das später wieder geht (ein leerer Gast füllt sich wieder)? Dann ist das Gebäude nicht ohne
-    /// Rohstoffe, der Arbeiter wartet
+    /// Gibt es hier etwas, das später wieder geht (ein leerer Gast füllt sich wieder, ein leeres Vorkommen oder
+    /// Fischgrund wächst nach)? Dann ist das Gebäude nicht ohne Rohstoffe, der Arbeiter wartet
     virtual bool WaitsFor(MapPoint /*pt*/) const { return false; }
     PointQuality GetPointQuality(MapPoint pt) const { return GetPointQuality(pt, false); }
 };

@@ -10,6 +10,7 @@
 #include "addons/AddonEconomyModeGameLength.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
+#include "civ/FishGrounds.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "lua/LuaInterfaceGame.h"
@@ -80,6 +81,8 @@ void Game::RunGF()
     unsigned numPlayersAlive = getNumAlivePlayers(world_);
     //  EventManager Bescheid sagen
     em_->ExecuteNextGF();
+    // Zivilisationsmodus: Fischgründe erholen sich (rttr:SetFishGrounds)
+    civ::regrowFish(world_, em_->GetCurrentGF());
     // Notfallprogramm durchlaufen lassen
     for(unsigned i = 0; i < world_.GetNumPlayers(); ++i)
     {

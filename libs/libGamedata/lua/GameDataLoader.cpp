@@ -58,6 +58,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
+        .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
         .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
         .addFunction("AddWare", &GameDataLoader::AddWare)
         .addFunction("SetWare", &GameDataLoader::SetWare)
@@ -410,6 +411,13 @@ void GameDataLoader::SetFertilizer(const kaguya::LuaTable& data)
     if(worldDesc_.fertilizer)
         throw GameDataError("Fertilizer (rttr:SetFertilizer) is defined twice");
     worldDesc_.fertilizer = FertilizerDesc(data);
+}
+
+void GameDataLoader::SetFishGrounds(const kaguya::LuaTable& data)
+{
+    if(worldDesc_.fishGrounds)
+        throw GameDataError("Fish grounds (rttr:SetFishGrounds) are defined twice");
+    worldDesc_.fishGrounds = FishGroundsDesc(data);
 }
 
 void GameDataLoader::SetRecruitment(const kaguya::LuaTable& data)

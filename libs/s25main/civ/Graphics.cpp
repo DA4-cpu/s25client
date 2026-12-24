@@ -71,6 +71,18 @@ void drawMapObject(unsigned objIdx, unsigned state, DrawPoint drawPt, unsigned c
       drawPt, multiplyColors(0xFF000000u | obj->tint, colorMod));
 }
 
+void drawEmptyMapObject(const unsigned objIdx, const DrawPoint drawPt, const unsigned colorMod)
+{
+    // Eigenes Bild (assets/civ/<Bezeichner>/Leer.png)
+    if(glSmartBitmap* sprite = LOADER.GetCivGraphics().GetEmptyMapObject(objIdx))
+    {
+        sprite->draw(drawPt, colorMod);
+        return;
+    }
+    constexpr unsigned halfTransparent = 0x60FFFFFF;
+    drawMapObject(objIdx, 0, drawPt, multiplyColors(halfTransparent, colorMod));
+}
+
 unsigned getOreSignImage(ResourceType look, unsigned amountIdx)
 {
     unsigned imgId;

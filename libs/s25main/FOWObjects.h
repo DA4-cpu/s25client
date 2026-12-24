@@ -95,13 +95,16 @@ class fowDeposit : public FOWObject
 {
     const uint8_t objIdx;
     const uint8_t state;
+    /// Leeres nachwachsendes Vorkommen
+    const bool empty;
 
 public:
-    fowDeposit(unsigned objIdx, unsigned state);
+    fowDeposit(unsigned objIdx, unsigned state, bool empty);
     fowDeposit(SerializedGameData& sgd);
     void Serialize(SerializedGameData& sgd) const override;
     void Draw(DrawPoint drawPt) const override;
     FoW_Type GetType() const override { return FoW_Type::Deposit; }
+    bool IsEmpty() const { return empty; }
 };
 
 class fowGranite : public FOWObject

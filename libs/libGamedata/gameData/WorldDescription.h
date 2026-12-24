@@ -58,6 +58,8 @@ struct WorldDescription
     std::map<std::string, BuiltinWareDesc> builtinWares;
     /// Objects on the map that workshops can collect (civilization mode) in order of definition
     std::vector<MapObjectDesc> mapObjects;
+    /// Fischgründe (rttr:SetFishGrounds). Nicht gesetzt: Gefangene Fische wachsen nicht nach (Original)
+    std::optional<FishGroundsDesc> fishGrounds;
     /// Ores in the mountains (civilization mode) in order of definition
     std::vector<OreDesc> ores;
     /// Neue Baumarten (rttr:AddTree, Zivilisationsmodus) in der Reihenfolge der Definition

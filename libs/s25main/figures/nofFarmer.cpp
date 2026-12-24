@@ -73,14 +73,13 @@ nofFarmhand::PointQuality nofFarmer::GetNewFieldPointQuality(const GameWorld& wo
         return PointQuality::NotPossible;
 
     // Ist Platz frei?
-    NodalObjectType noType = world.GetNO(pt)->GetType();
-    if(noType != NodalObjectType::Environment && noType != NodalObjectType::Nothing)
+    if(!world.GetNO(pt)->CanBeReplaced())
         return PointQuality::NotPossible;
 
     for(const MapPoint nb : world.GetNeighbours(pt))
     {
         // Nicht direkt neben andere Getreidefelder und Gebäude setzen!
-        noType = world.GetNO(nb)->GetType();
+        const NodalObjectType noType = world.GetNO(nb)->GetType();
         if(noType == NodalObjectType::Grainfield || noType == NodalObjectType::Grapefield
            || noType == NodalObjectType::Building || noType == NodalObjectType::Buildingsite)
             return PointQuality::NotPossible;
@@ -123,11 +122,8 @@ void nofFarmer::WorkFinished()
         if(GetPointQuality(pos) == PointQuality::NotPossible)
             return;
 
-        // Was stand hier vorher?
-        NodalObjectType noType = world->GetNO(pos)->GetType();
-
-        // Nur Zierobjekte und Schilder dürfen weggerissen werden
-        if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
+        // Nur Zierobjekte, Schilder und leere Vorkommen dürfen weggerissen werden
+        if(world->GetNO(pos)->CanBeReplaced())
         {
             // Zivilisationsmodus: Die Eingänge (Saatgut) werden erst beim Säen verbraucht (Nutzer, 2026-12-15,
             // F-109). Liegen sie nicht mehr im Gebäude, wird nicht gesät

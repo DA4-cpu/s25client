@@ -114,6 +114,9 @@ Kartenobjekt  (Ordner = Bezeichner des Objekts, z.B. LoamDeposit)
   Groesse<N>.png               N = 0 (kleinstes, kurz vor dem Verschwinden) bis sizes-1 (volles Vorkommen),
   Groesse<N>_Schatten.png      sizes steht in mapobjects.lua (Lehmvorkommen: 0 bis 5).
   Fehlt eine Größe, wird für sie der eingefärbte Platzhalter gezeichnet. Die Vorlagen sind schon eingefärbt.
+  Leer.png, Leer_Schatten.png  nur Objekte, die nachwachsen (regrow in mapobjects.lua, z.B. WheatDeposit): das leere
+                               Vorkommen, an dem gerade nichts zu ernten ist. Fehlt das Bild, zeichnet das Spiel die
+                               kleinste Größe (Groesse0) halb durchsichtig.
   Von einer Plantage gepflanzte Objekte wachsen durch die Größen: Sie beginnen mit Groesse0 und werden bis zur
   Größe plantSize-1 (mapobjects.lua) größer.
 

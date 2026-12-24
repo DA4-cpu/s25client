@@ -10,6 +10,7 @@
 #include "SerializedGameData.h"
 #include "SoundManager.h"
 #include "addons/const_addons.h"
+#include "civ/FishGrounds.h"
 #include "enum_cast.hpp"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
@@ -135,4 +136,12 @@ nofFarmhand::PointQuality nofFisher::GetPointQuality(const MapPoint pt, bool /* 
     }
 
     return PointQuality::NotPossible;
+}
+
+bool nofFisher::WaitsFor(const MapPoint pt) const
+{
+    return PathConditionHuman(*world).IsNodeOk(pt)
+           && helpers::contains_if(world->GetNeighbours(pt),
+                                   [this](const MapPoint nb) { return civ::isEmptyFishGround(*world, nb); })
+           && world->FindHumanPath(pos, pt, 20);
 }

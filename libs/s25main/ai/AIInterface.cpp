@@ -126,7 +126,7 @@ AISurfaceResource AIInterface::GetSurfaceResource(const MapPoint pt) const
                 return AISurfaceResource::Blocked;
         } else if(no == NodalObjectType::Granite)
             return AISurfaceResource::Stones;
-        else if(no == NodalObjectType::Nothing || no == NodalObjectType::Environment)
+        else if(!node.obj || node.obj->CanBeReplaced())
             return AISurfaceResource::Nothing;
         else
             return AISurfaceResource::Blocked;

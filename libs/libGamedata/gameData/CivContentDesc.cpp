@@ -1081,6 +1081,23 @@ MapObjectDesc::MapObjectDesc(const kaguya::LuaTable& luaTable)
             throw GameDataError(context + ": a guest can not be planted (no growTime)");
     } else if(refill > 0)
         throw GameDataError(context + ": refill is only possible for a guest (guest = true)");
+    if(const auto value = luaData.getOptional<unsigned>("regrow"))
+    {
+        if(guest)
+            throw GameDataError(context + ": a guest has refill instead of regrow");
+        regrow = *value;
+        if(regrow == 0 || regrow > 3600)
+            throw GameDataError(context + ": regrow must be in [1, 3600] (seconds per ware)");
+    }
+    luaData.checkUnused();
+}
+
+FishGroundsDesc::FishGroundsDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    luaData.getOrThrow(regrow, "regrow");
+    if(regrow == 0 || regrow > 3600)
+        throw GameDataError("Fish grounds (rttr:SetFishGrounds): regrow must be in [1, 3600] (seconds per fish)");
     luaData.checkUnused();
 }
 

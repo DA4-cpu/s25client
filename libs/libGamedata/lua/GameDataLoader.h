@@ -36,6 +36,7 @@ private:
     void SetAIStorageFull(unsigned percent);
     void SetFlagWorkLimit(unsigned numWares);
     void SetFertilizer(const kaguya::LuaTable& data);
+    void SetFishGrounds(const kaguya::LuaTable& data);
     void SetRecruitment(const kaguya::LuaTable& data);
     void AddWare(const kaguya::LuaTable& data);
     void SetWare(const kaguya::LuaTable& data);

@@ -112,9 +112,8 @@ void nofForester::WorkFinished()
             return;
     }
 
-    NodalObjectType noType = world->GetNO(pos)->GetType();
-    // Wenn Objekt ein Zierobjekt ist, dann löschen, ansonsten den Baum NICHT einsetzen!
-    if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
+    // Wenn Objekt ein Zierobjekt oder ein leeres Vorkommen ist, dann löschen, ansonsten den Baum NICHT einsetzen!
+    if(world->GetNO(pos)->CanBeReplaced())
     {
         // Zivilisationsmodus: Die Eingänge (Setzlinge) werden erst beim Pflanzen verbraucht (Nutzer, 2026-12-15,
         // F-109). Liegen sie nicht mehr im Gebäude, wird nichts gepflanzt

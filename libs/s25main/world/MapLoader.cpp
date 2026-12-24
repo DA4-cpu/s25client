@@ -13,6 +13,7 @@
 #include "buildings/nobHQ.h"
 #include "civ/Climate.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/MapCodes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -287,7 +288,7 @@ bool MapLoader::InitNodes(const libsiedler2::ArchivItem_Map& map, Exploration ex
         else if(mapResource > 0x58 && mapResource < 0x60)
             resource = Resource(ResourceType::Granite, mapResource - 0x58);
         else if(mapResource > 0x80 && mapResource < 0x90) // fish
-            resource = Resource(ResourceType::Fish, 4);   // Use 4 fish
+            resource = Resource(ResourceType::Fish, civ::FISH_PER_NODE);
         else if(const auto ore = civ::decodeOre(mapResource))
         {
             // Ores defined in lua (civilization mode). Without it or the definition there is nothing

@@ -31,6 +31,7 @@
 #include "postSystem/PostMsgWithBuilding.h"
 #include "world/MapGeometry.h"
 #include "world/TerritoryRegion.h"
+#include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFighting.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noShip.h"
@@ -285,6 +286,9 @@ void GameWorld::BuildRoad(const unsigned char playerId, const bool boat_road, co
 
 bool GameWorld::HasRemovableObjForRoad(const MapPoint pt) const
 {
+    // Ein leeres nachwachsendes Vorkommen verschwindet unter der Straße
+    if(const auto* deposit = GetSpecObj<noDeposit>(pt))
+        return deposit->IsEmpty();
     const auto* obj = GetSpecObj<noStaticObject>(pt);
     return obj && obj->GetSize() == 0;
 }

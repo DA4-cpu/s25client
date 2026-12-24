@@ -38,4 +38,6 @@ public:
 
     /// Returns the quality of this working point or determines if the worker can work here at all
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
+    /// Hier hat er leergefischt, und die Fische wachsen nach (Zivilisationsmodus): warten statt ohne Rohstoffe
+    bool WaitsFor(MapPoint pt) const override;
 };

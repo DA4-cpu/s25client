@@ -95,7 +95,7 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
         const auto* deposit = world->GetSpecObj<noDeposit>(pt);
         for(unsigned recipe = 0; deposit && recipe < numRecipes; ++recipe)
         {
-            if(deposit->GetObjectIdx() == work.GetPlantObject(recipe))
+            if(deposit->GetObjectIdx() == work.GetPlantObject(recipe) && !deposit->IsEmpty())
                 ++fields[recipe];
         }
     }
@@ -169,9 +169,8 @@ bool nofCustomPlanter::CanPlantAnyAt(const GameWorldBase& world, const MapPoint 
 
 bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
 {
-    // Only decoration and signs may be removed
-    const NodalObjectType noType = world.GetNO(pt)->GetType();
-    if(noType != NodalObjectType::Environment && noType != NodalObjectType::Nothing)
+    // Only decoration, signs and empty deposits may be removed
+    if(!world.GetNO(pt)->CanBeReplaced())
         return false;
     if(world.GetNode(pt).boundary_stones[BorderStonePos::OnPoint])
         return false;
@@ -214,7 +213,8 @@ bool nofCustomPlanter::AreWaresAvailable() const
 
 nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, const bool isBeforeWork) const
 {
-    if(const auto* deposit = world->GetSpecObj<noDeposit>(pt))
+    // Auf einem leeren Vorkommen kann er pflanzen (unten), am schlechtesten von allen Plätzen (SearchPoint)
+    if(const auto* deposit = world->GetSpecObj<noDeposit>(pt); deposit && !deposit->IsEmpty())
     {
         // Harvest grown objects of the own kind (also natural ones) first
         if(searchHarvest_.value_or(true) && GetProduct() != GoodType::Nothing
@@ -236,7 +236,8 @@ nofFarmhand::PointQuality nofCustomPlanter::GetPointQuality(const MapPoint pt, c
 void nofCustomPlanter::WalkingStarted()
 {
     // Das Saatgut bleibt im Gebäude, bis gepflanzt wird (Nutzer, 2026-12-15, F-109)
-    harvest_ = world->GetSpecObj<noDeposit>(dest) != nullptr;
+    const auto* deposit = world->GetSpecObj<noDeposit>(dest);
+    harvest_ = deposit && !deposit->IsEmpty();
 }
 
 void nofCustomPlanter::DrawWorking(DrawPoint drawPt)
@@ -273,9 +274,9 @@ unsigned short nofCustomPlanter::GetCarryID() const
 bool nofCustomPlanter::HarvestPiece()
 {
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
-    if(!deposit || deposit->IsGrowing() || deposit->GetObjectIdx() != GetObjectIdx())
+    if(!deposit || !deposit->CanBeCollected() || deposit->GetObjectIdx() != GetObjectIdx())
         return false;
-    if(deposit->IsSmall())
+    if(deposit->DisappearsWithNextWare())
     {
         // Last ware: The object disappears
         world->DestroyNO(pos);

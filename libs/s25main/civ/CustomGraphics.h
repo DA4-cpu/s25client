@@ -128,6 +128,8 @@ public:
     const std::vector<glArchivItem_Bitmap_Player*>& GetPlantFrames(Job job) const;
     /// Own sprite of the map object in the state (size) or nullptr
     glSmartBitmap* GetMapObject(unsigned objIdx, unsigned state) const;
+    /// Eigenes Bild des leeren nachwachsenden Vorkommens (Leer.png) oder nullptr
+    glSmartBitmap* GetEmptyMapObject(unsigned objIdx) const;
     /// Own sign of the geologist for the ore (index) and amount (0..2) or nullptr
     glArchivItem_Bitmap* GetOreSign(unsigned oreIdx, unsigned amountIdx) const;
 
@@ -179,6 +181,8 @@ private:
     std::array<BuildingGfx, NUM_CUSTOM_BUILDINGS> buildings_;
     /// Map object -> state -> sprite (nullptr: placeholder)
     std::vector<std::vector<glSmartBitmap*>> mapObjects_;
+    /// Kartenobjekt -> Bild des leeren nachwachsenden Vorkommens (nullptr: Platzhalter)
+    std::vector<glSmartBitmap*> emptyMapObjects_;
     /// Ore -> amount index -> sign (nullptr: placeholder)
     std::vector<std::array<glArchivItem_Bitmap*, 3>> oreSigns_;
     unsigned numLoaded_ = 0, numTemplates_ = 0;

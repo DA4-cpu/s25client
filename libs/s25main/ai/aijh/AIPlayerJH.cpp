@@ -21,6 +21,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
@@ -1336,7 +1337,7 @@ MapPoint AIPlayerJH::FindCollectorPosition(const MapPoint& around, BuildingType 
         {
             const auto* deposit = gwb.GetSpecObj<noDeposit>(pt);
             if(deposit && helpers::contains(building.collectObjects, deposit->GetObjectIdx()))
-                numObjects += deposit->GetSize() + 1u;
+                numObjects += deposit->GetLastingAmount();
         }
         if(numObjects > bestNumObjects)
         {
@@ -2993,7 +2994,7 @@ bool AIPlayerJH::ValidFishInRange(const MapPoint pt)
     return gwb.CheckPointsInRadius(
       pt, max_radius,
       [this, pt](const MapPoint curPt, unsigned) {
-          if(gwb.GetNode(curPt).resources.has(ResourceType::Fish)) // fish on current spot?
+          if(civ::getLastingFish(gwb, curPt) > 0) // fish on current spot (or it will come back)?
           {
               // try to find a path to a neighboring node on the coast
               for(const MapPoint nb : gwb.GetNeighbours(curPt))

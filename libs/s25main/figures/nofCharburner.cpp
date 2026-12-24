@@ -97,11 +97,9 @@ void nofCharburner::WorkFinished()
     if(GetPointQuality(pos) != PointQuality::NotPossible)
     {
         // Delete previous elements
-        // Only environ objects and signs are allowed to be removed by the worker!
+        // Only environ objects, signs and empty deposits are allowed to be removed by the worker!
         // Otherwise just do nothing
-        NodalObjectType noType = no->GetType();
-
-        if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
+        if(no->CanBeReplaced())
         {
             world->DestroyNO(pos, false);
             // Plant charburner pile

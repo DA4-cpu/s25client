@@ -154,21 +154,27 @@ void fowTree::Draw(DrawPoint drawPt) const
 ////////////////////////////////////////////////////////////////////////////////////
 // fowDeposit
 
-fowDeposit::fowDeposit(const unsigned objIdx, const unsigned state)
-    : objIdx(static_cast<uint8_t>(objIdx)), state(static_cast<uint8_t>(state))
+fowDeposit::fowDeposit(const unsigned objIdx, const unsigned state, const bool empty)
+    : objIdx(static_cast<uint8_t>(objIdx)), state(static_cast<uint8_t>(state)), empty(empty)
 {}
 
-fowDeposit::fowDeposit(SerializedGameData& sgd) : objIdx(sgd.PopUnsignedChar()), state(sgd.PopUnsignedChar()) {}
+fowDeposit::fowDeposit(SerializedGameData& sgd)
+    : objIdx(sgd.PopUnsignedChar()), state(sgd.PopUnsignedChar()), empty(sgd.PopBool())
+{}
 
 void fowDeposit::Serialize(SerializedGameData& sgd) const
 {
     sgd.PushUnsignedChar(objIdx);
     sgd.PushUnsignedChar(state);
+    sgd.PushBool(empty);
 }
 
 void fowDeposit::Draw(DrawPoint drawPt) const
 {
-    civ::drawMapObject(objIdx, state, drawPt, FOW_DRAW_COLOR);
+    if(empty)
+        civ::drawEmptyMapObject(objIdx, drawPt, FOW_DRAW_COLOR);
+    else
+        civ::drawMapObject(objIdx, state, drawPt, FOW_DRAW_COLOR);
 }
 
 // fowGranite

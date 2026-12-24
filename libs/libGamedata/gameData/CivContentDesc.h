@@ -133,9 +133,21 @@ struct MapObjectDesc
     bool guest = false;
     /// Gast: Sekunden, bis er nach dem letzten Sammeln wieder voll ist (1..3600)
     unsigned refill = 0;
+    /// Nachwachsendes Vorkommen: Sekunden je Ware, die nachwächst (1..3600). 0: Es verschwindet mit der letzten Ware
+    unsigned regrow = 0;
 
     MapObjectDesc() = default;
     explicit MapObjectDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Fischgründe (rttr:SetFishGrounds, Nutzer 2026-12-24, T11): Leergefischte Knoten erholen sich
+struct FishGroundsDesc
+{
+    /// Sekunden je Fisch, der an einem Knoten nachwächst (1..3600)
+    unsigned regrow = 0;
+
+    FishGroundsDesc() = default;
+    explicit FishGroundsDesc(const kaguya::LuaTable& luaData);
 };
 
 /// Neue Baumart (rttr:AddTree): ein echter Baum wie die eingebauten (wächst, wiegt im Wind, wird gefällt, erzeugt

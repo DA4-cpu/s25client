@@ -332,6 +332,7 @@ void CustomGraphics::clear(Loader& loader)
     wares_ = {};
     buildings_ = {};
     mapObjects_.clear();
+    emptyMapObjects_.clear();
     oreSigns_.clear();
     sprites_.clear();
     bitmaps_.clear();
@@ -363,6 +364,7 @@ void CustomGraphics::fillCaches(Loader& loader, glTexturePacker* stp, const Cont
                      building.IsPlanter());
     }
     mapObjects_.resize(content.GetMapObjects().size());
+    emptyMapObjects_.assign(content.GetMapObjects().size(), nullptr);
     for(unsigned i = 0; i < content.GetMapObjects().size(); ++i)
         loadMapObject(loader, stp, content, i, content.GetMapObjects()[i]);
     oreSigns_.resize(content.GetOres().size());
@@ -770,8 +772,8 @@ void CustomGraphics::loadMapObject(Loader& loader, glTexturePacker* stp, const C
     unsigned tint = obj.tint;
     if(treeLook)
         tint = multiplyColors(0xFF000000u | obj.tint, 0xFF000000u | treeLook->tint) & 0xFFFFFFu;
-    for(unsigned state = 0; state < obj.sizes; ++state)
-    {
+    // Ein Bild und sein Schatten, Platzhalter ist das Bild der Größe state
+    const auto loadSprite = [&](const std::string& imageName, const unsigned state) -> glSmartBitmap* {
         unsigned imageIdx, shadowIdx;
         if(treeLook)
         {
@@ -786,22 +788,26 @@ void CustomGraphics::loadMapObject(Loader& loader, glTexturePacker* stp, const C
         }
         const ArchivItem_BitmapBase* lookImage = loader.GetMapImage(imageIdx);
         const ArchivItem_BitmapBase* lookShadow = loader.GetMapImage(shadowIdx);
-        const std::string imageName = "Groesse" + std::to_string(state);
         glArchivItem_Bitmap* image = loadImage(folder, imageName, getAnchorRef(lookImage));
         glArchivItem_Bitmap* shadow = loadImage(folder, imageName + "_Schatten", getAnchorRef(lookShadow));
         writeTemplate(folder, imageName + landscapeSuffix, lookImage, false, DrawPoint(0, 0), tint);
         writeTemplate(folder, imageName + "_Schatten" + landscapeSuffix, lookShadow, true);
         if(!image)
-            continue;
+            return nullptr;
         auto sprite = std::make_unique<glSmartBitmap>();
         sprite->add(image);
         if(shadow)
             sprite->addShadow(shadow);
         if(stp)
             stp->add(*sprite);
-        sprites[state] = sprite.get();
         sprites_.push_back(std::move(sprite));
-    }
+        return sprites_.back().get();
+    };
+    for(unsigned state = 0; state < obj.sizes; ++state)
+        sprites[state] = loadSprite("Groesse" + std::to_string(state), state);
+    // Leeres nachwachsendes Vorkommen
+    if(obj.regrowGFs > 0)
+        emptyMapObjects_[objIdx] = loadSprite("Leer", 0);
 }
 
 void CustomGraphics::loadOre(Loader& loader, unsigned oreIdx, const CustomOre& ore)
@@ -877,6 +883,11 @@ glSmartBitmap* CustomGraphics::GetMapObject(unsigned objIdx, unsigned state) con
     if(objIdx >= mapObjects_.size() || state >= mapObjects_[objIdx].size())
         return nullptr;
     return mapObjects_[objIdx][state];
+}
+
+glSmartBitmap* CustomGraphics::GetEmptyMapObject(const unsigned objIdx) const
+{
+    return objIdx < emptyMapObjects_.size() ? emptyMapObjects_[objIdx] : nullptr;
 }
 
 } // namespace civ

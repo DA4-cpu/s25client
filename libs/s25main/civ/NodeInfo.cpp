@@ -6,6 +6,7 @@
 #include "EventManager.h"
 #include "civ/Climate.h"
 #include "civ/Content.h"
+#include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -60,7 +61,17 @@ namespace {
     {
         const CustomMapObject* obj = content.GetMapObject(deposit.GetObjectIdx());
         const std::string name = obj ? obj->title : _("Map object");
-        const unsigned units = deposit.GetSize() + 1u;
+        const unsigned units = deposit.GetAmount();
+        if(deposit.Regrows())
+        {
+            // Nachwachsendes Vorkommen: voll ist es mit so vielen Waren wie am Anfang des Spiels
+            const unsigned fullUnits = deposit.GetFullAmount();
+            if(deposit.IsEmpty())
+                return helpers::format(_("%1% %2%/%3% (empty, regrowing)"), name, units, fullUnits);
+            if(units < fullUnits)
+                return helpers::format(_("%1% %2%/%3% (regrowing)"), name, units, fullUnits);
+            return helpers::format("%1% %2%/%3%", name, units, fullUnits);
+        }
         const unsigned maxUnits = obj ? obj->sizes : units;
         if(deposit.IsFertilized())
             return helpers::format(_("%1% %2%/%3% (growing, fertilized)"), name, units, maxUnits);
@@ -141,8 +152,19 @@ namespace {
     }
 
     /// Bodenschatz, Fische oder Grundwasser mit Menge, sonst leer
-    std::string describeUnderground(const Resource resource, const Content& content)
+    std::string describeUnderground(const GameWorldBase& world, const MapPoint pt, const Content& content)
     {
+        const Resource resource = world.GetNode(pt).resources;
+        // Fischgründe, die sich erholen: auch die leergefischten, mit der vollen Menge
+        if(resource.getType() == ResourceType::Fish && doFishGroundsRegrow(world))
+        {
+            const unsigned fish = getFish(world, pt);
+            if(fish == 0u)
+                return helpers::format(_("Fish 0/%1% (empty, regrowing)"), FISH_PER_NODE);
+            if(fish < FISH_PER_NODE)
+                return helpers::format(_("Fish %1%/%2% (regrowing)"), fish, FISH_PER_NODE);
+            return helpers::format(_("Fish %1%/%2%"), fish, FISH_PER_NODE);
+        }
         if(resource.getAmount() == 0u)
             return "";
         std::string name;
@@ -195,7 +217,7 @@ std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint
     const std::vector<std::string> animals = describeAnimals(world, pt);
     if(!animals.empty())
         lines.push_back(helpers::format(_("Animals: %1%"), joinOrDash(animals)));
-    const std::string underground = describeUnderground(world.GetNode(pt).resources, content);
+    const std::string underground = describeUnderground(world, pt, content);
     lines.push_back(helpers::format(_("Underground: %1%"), underground.empty() ? std::string("-") : underground));
     return lines;
 }

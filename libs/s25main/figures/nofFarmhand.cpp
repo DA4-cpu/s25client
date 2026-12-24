@@ -213,13 +213,18 @@ MapPoint nofFarmhand::SearchPoint(bool& wait)
         {
             for(MapCoord r2 = 0; r2 < r; pt = world->GetNeighbour(pt, dir), ++r2)
             {
-                const auto quality = GetPointQuality(pt, true);
+                auto quality = GetPointQuality(pt, true);
+                if(quality != PointQuality::NotPossible && !IsCollector()
+                   && world->GetNO(pt)->GetType() == NodalObjectType::Deposit && world->GetNO(pt)->CanBeReplaced())
+                    quality = PointQuality::Class4;
                 if(quality != PointQuality::NotPossible && world->FindHumanPath(this->pos, pt, 20))
                 {
                     if(!world->GetNode(pt).reserved)
                     {
                         available_points[quality].push_back(pt);
-                        pointFound = true;
+                        // Für ein leeres Vorkommen allein endet die Suche nicht: Weiter außen kann es bessere geben
+                        if(quality != PointQuality::Class4)
+                            pointFound = true;
                     } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
                         wait = true;
                 } else if(quality == PointQuality::NotPossible && !wait && WaitsFor(pt))

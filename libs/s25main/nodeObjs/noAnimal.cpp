@@ -316,8 +316,7 @@ helpers::OptionalEnum<Direction> noAnimal::FindDir()
             const MapPoint dst = world->GetNeighbour(pos, dir);
             const noBase* no = world->GetNO(dst);
 
-            if(no->GetType() != NodalObjectType::Nothing && no->GetType() != NodalObjectType::Environment
-               && no->GetType() != NodalObjectType::Tree)
+            if(!no->CanBeReplaced() && no->GetType() != NodalObjectType::Tree)
                 continue;
 
             // Schließlich auch möglichst keine anderen Figuren bzw. Tiere

@@ -414,6 +414,8 @@ Content::Content(const WorldDescription& desc) : Content()
         obj.refillGFs = std::max(1u, static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(objDesc.refill))));
         if(!obj.guest)
             obj.refillGFs = 0;
+        // CivContentDesc.cpp prüft regrow: mindestens 1 Sekunde, nicht bei Gästen
+        obj.regrowGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(objDesc.regrow)));
         mapObjects_.push_back(obj);
     }
 
@@ -661,6 +663,8 @@ Content::Content(const WorldDescription& desc) : Content()
 
     applyBuiltinBuildings(desc);
     applyFertilizer(desc);
+    if(desc.fishGrounds)
+        fishRegrowGFs_ = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.fishGrounds->regrow)));
     applyRecruitment(desc);
     initMilitary();
     for(const auto bld : helpers::enumRange<BuildingType>())

@@ -104,11 +104,8 @@ void nofWinegrower::WorkFinished()
         if(GetPointQuality(pos) == PointQuality::NotPossible)
             return;
 
-        // What is currently here
-        const NodalObjectType noType = world->GetNO(pos)->GetType();
-
-        // Only demolish ornamental objects and signs
-        if(noType == NodalObjectType::Environment || noType == NodalObjectType::Nothing)
+        // Only demolish ornamental objects, signs and empty deposits
+        if(world->GetNO(pos)->CanBeReplaced())
         {
             world->DestroyNO(pos, false);
             // place new grapefield
@@ -151,14 +148,13 @@ nofFarmhand::PointQuality nofWinegrower::GetPointQuality(const MapPoint pt, cons
             return PointQuality::NotPossible;
 
         // Is space free?
-        NodalObjectType noType = world->GetNO(pt)->GetType();
-        if(noType != NodalObjectType::Environment && noType != NodalObjectType::Nothing)
+        if(!world->GetNO(pt)->CanBeReplaced())
             return PointQuality::NotPossible;
 
         for(const MapPoint nb : world->GetNeighbours(pt))
         {
             // Do not build near to other grapefields and buildings!
-            noType = world->GetNO(nb)->GetType();
+            const NodalObjectType noType = world->GetNO(nb)->GetType();
             if(noType == NodalObjectType::Grapefield || noType == NodalObjectType::Grainfield
                || noType == NodalObjectType::Building || noType == NodalObjectType::Buildingsite)
                 return PointQuality::NotPossible;
