@@ -2876,10 +2876,10 @@ Bauplatz.
 
 - **Wald versperrt die Grenze** (Seed 21, Spieler 3, und Seed 23, Spieler 0; fast alle der 186 Minuten): Die KI sitzt auf einer
   Halbinsel. Der einzige Weg zum freien Land führt durch dichten Wald, Bäume verhindern dort Gebäude und Straßen. Es gibt also
-  wirklich keinen Platz. **Offen (F-199):** Soll die KI dann einen rodenden Holzfäller an die Grenze setzen?
+  wirklich keinen Platz. **Offen (F-205):** Soll die KI dann einen rodenden Holzfäller an die Grenze setzen?
 - **Baumaterial ganz aufgebraucht** (Seed 6, Spieler 1, ab Minute 64): andere Ursache. Alle Steinhaufen sind abgebaut, die
   Holzfäller haben keine Bäume in Reichweite, die Förster keine Setzlinge, und jeder neue Erzeuger kostet selbst Baumaterial.
-  **Offen (F-200).**
+  **Offen (F-206):** Soll Claude die Ursache untersuchen?
 
 Tests: `MilitaryPlacesSuite` (5 Fälle, jeder schlägt mit dem alten Verhalten fehl).
 
