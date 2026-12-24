@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomySnapshot.h"
 #include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
@@ -16,6 +17,7 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
+#include "civ/EconomyForecast.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -184,7 +186,7 @@ struct PlannerFixture : public WorldWithGCExecution<1, 32, 32>
         civ::WareSetting setting = distribution.GetSetting(good);
         setting.autoPause = false;
         setting.paused = true;
-        BOOST_TEST_REQUIRE(this->SetWareDistribution(distribution.UsesForecast(), {{good, setting}}));
+        BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
         civ::updateDistribution(world, curPlayer);
     }
     civai::EconomyPlanner* planner() { return static_cast<AIJH::AIPlayerJH&>(*ai).GetEconomyPlanner(); }
@@ -1641,9 +1643,13 @@ BOOST_FIXTURE_TEST_CASE(PlannedDemandGoesToTheGame, PlannerFixture)
     }
     BOOST_TEST(boards == ware(GoodType::Boards).plannedByOrders);
     BOOST_TEST(boards >= 5u);
-    BOOST_TEST(distribution.UsesForecast());
-    civ::updateDistribution(world, curPlayer);
-    BOOST_TEST(distribution.GetNumber(GoodType::Boards) == std::llround(ware(GoodType::Boards).forecast * 100));
+    const GamePlayer& owner = world.GetPlayer(curPlayer);
+    civ::EconomyForecast::Extra extra;
+    for(const civ::PlannedDemand& demand : distribution.GetPlanned())
+        extra.planned.push_back({demand.wares, static_cast<civ::Amount>(demand.amount) * civ::AMOUNT_UNIT, true});
+    civ::EconomyForecast forecast(world.GetDistributionData().graph);
+    forecast.Compute(owner, em.GetCurrentGF(), takeEconomySnapshot(owner), extra);
+    BOOST_TEST(forecast.GetWare(GoodType::Boards).forecast == std::llround(ware(GoodType::Boards).forecast * 100));
 }
 
 BOOST_FIXTURE_TEST_CASE(SitesPlanNoInputSpaces, PlannerFixture)

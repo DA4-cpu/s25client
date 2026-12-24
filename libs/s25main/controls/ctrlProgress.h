@@ -19,6 +19,9 @@ public:
     void Resize(const Extent& newSize) override;
     void SetPosition(unsigned short position);
     const unsigned short& GetPosition() const { return position; }
+    /// Eigener Text und eigene Farbe des Balkens statt der Prozentzahl. Leerer Text: wieder die Prozentzahl
+    void SetBarText(const std::string& text, unsigned color = 0);
+    const std::string& GetBarText() const { return barText_; }
 
     void Msg_ButtonClick(unsigned ctrl_id) override;
     bool Msg_LeftDown(const MouseCoords& mc) override;
@@ -41,6 +44,8 @@ private:
 
     /// Falls der Balken immer eine bestimmte Farben haben soll, ansonsten 0 setzen!
     unsigned force_color;
+    /// Text statt der Prozentzahl (SetBarText)
+    std::string barText_;
 
     unsigned CalcBarWidth() const;
 };

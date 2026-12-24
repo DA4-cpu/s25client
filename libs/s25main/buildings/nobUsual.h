@@ -118,9 +118,9 @@ protected:
     helpers::OptionalEnum<GoodType> chosenProduct_;
     /// Gruppe des laufenden Arbeitsschritts (recipes). Nichts: kein Schritt oder noch nicht gewählt
     std::optional<unsigned> chosenRecipe_;
-    /// Plantage mit mehreren Pflanzen: ob die Pflanze der Gruppe im Umkreis wachsen kann (HasSourceForRecipe). Klima
-    /// und Gelände ändern sich nicht: einmal berechnet, nicht gespeichert
-    mutable std::vector<std::optional<bool>> canGrowHere_;
+    /// Was es an diesem Platz gibt (civ::findSourcesAt): je Gruppe, Baumart oder Tierart. Neu bestimmt vor jeder
+    /// Rechnung der Gesamtverteilung (UpdateSources). Leer: Dieses Gebäude unterscheidet nichts
+    std::vector<bool> sourcesHere_;
     /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
     const civ::Products* GetRecipes() const;
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
@@ -305,9 +305,28 @@ public:
     bool AddBreeder(GoodType good);
     std::optional<unsigned> GetChosenRecipe() const { return chosenRecipe_; }
     /// Gebäude, dessen Gruppen Verschiedenes nehmen oder pflanzen (LuaWork::HasSeveralSources): Kommt die Gruppe an
-    /// diesem Platz überhaupt infrage? Plantage: Ihre Pflanze kann im Umkreis wachsen. Mine: Ihr Erz liegt im Umkreis.
-    /// Sammler: immer ja, er sieht beim Losgehen nach. Andere Gebäude: ja
+    /// diesem Platz infrage (F-203, Nutzer 2026-12-24)? Plantage: Ihre Pflanze kann im Umkreis wachsen, und der Spieler
+    /// hat Saatgut davon oder sie steht im Umkreis. Mine und Sammler: Ihr Erz oder Vorkommen liegt im Umkreis. Andere
+    /// Gebäude: ja
     bool HasSourceForRecipe(unsigned recipe) const;
+    /// Kann die Pflanze der Gruppe hier wachsen (civ::canPlantGrowAt)? Ob es Saatgut gibt, zählt nicht
+    bool CanPlantGrowHere(unsigned recipe) const;
+    /// Bestimmt neu, was es an diesem Platz gibt (civ::findSourcesAt)
+    void UpdateSources();
+    /// Gibt es hier die Quelle mit dieser Nummer (Gruppe, beim Holzfäller Baumart, beim Jäger Tierart)? Gebäude, die
+    /// nichts unterscheiden: ja
+    bool IsSourceHere(unsigned idx) const { return idx >= sourcesHere_.size() || sourcesHere_[idx]; }
+    /// Gibt es hier überhaupt eine? Gebäude, die nichts unterscheiden: ja
+    bool HasAnySourceHere() const;
+    /// Plantage mit mehreren Pflanzen: Der Eingang nimmt Saatgut, das die Plantage selbst wieder liefert. Alle diese
+    /// Eingänge teilen sich einen Vorrat (GetNumMissingSeeds)
+    bool IsSharedSeedInput(unsigned input) const;
+    /// So viel Saatgut fehlt der Plantage noch: Von allen Pflanzen, die sie gerade anbauen will, soll zusammen so viel
+    /// da sein, wie ein Eingang fasst (Nutzer, F-203). Beispiel: 6 NewWorldCottonSeed im Gebäude: Es fehlt keins, auch
+    /// wenn sie Lin anbauen würde
+    unsigned GetNumMissingSeeds() const;
+    /// Der Eingang hat noch Platz für eine Ware (mit denen unterwegs)
+    bool HasSpaceInInput(unsigned input) const;
     void SetChosenRecipe(std::optional<unsigned> recipe) { chosenRecipe_ = recipe; }
     /// Saved work steps of the product in hundredths (productSavings_)
     unsigned GetSavedSteps(GoodType product) const;
@@ -382,6 +401,9 @@ private:
     void StartToolOrderEvent();
     /// Order one ware for the input from the next warehouse having any of its wares
     Ware* OrderInput(unsigned input);
+    /// Plantage: bestellt 1 Saatgut, wenn welches fehlt: von der Pflanze, die sie als Nächstes am liebsten hätte und
+    /// von der Saatgut in einem Lager liegt
+    Ware* OrderSeed();
     /// Input a ware of this type goes to: the first one taking it with space left, -1 if none. Inputverteilung: zuerst
     /// Eingänge mit einem Anteil an der Ware, der leerste davon
     int FindInputFor(GoodType good) const;

@@ -663,8 +663,8 @@ public:
     }
 };
 
-/// Civilization mode: settings of the distribution of all wares (Gesamtverteilung): values from the forecast or the
-/// number of wares, and the settings of the wares given (value and stop automatic or by the player)
+/// Civilization mode: settings of the distribution of all wares (Gesamtverteilung) for the wares given (scarcity and
+/// stop automatic or by the player)
 class SetWareDistribution : public GameCommand
 {
     GC_FRIEND_DECL;
@@ -673,29 +673,23 @@ public:
     using Settings = std::vector<std::pair<GoodType, civ::WareSetting>>;
 
 private:
-    const bool usesForecast;
     const Settings settings;
 
 protected:
-    SetWareDistribution(bool usesForecast, Settings settings)
-        : GameCommand(GCType::SetWareDistribution), usesForecast(usesForecast), settings(std::move(settings))
-    {}
-    SetWareDistribution(Serializer& ser)
-        : GameCommand(GCType::SetWareDistribution), usesForecast(ser.PopBool()), settings(popSettings(ser))
-    {}
+    SetWareDistribution(Settings settings) : GameCommand(GCType::SetWareDistribution), settings(std::move(settings)) {}
+    SetWareDistribution(Serializer& ser) : GameCommand(GCType::SetWareDistribution), settings(popSettings(ser)) {}
 
 public:
     void Execute(GameWorld& world, uint8_t playerId) override;
     void Serialize(Serializer& ser) const override
     {
         GameCommand::Serialize(ser);
-        ser.PushBool(usesForecast);
         ser.PushUnsignedShort(static_cast<uint16_t>(settings.size()));
         for(const auto& [good, setting] : settings)
         {
             helpers::pushEnum<uint16_t>(ser, good);
             ser.PushBool(setting.autoValue);
-            ser.PushUnsignedShort(setting.manualValue);
+            ser.PushUnsignedShort(setting.manualScarcity);
             ser.PushBool(setting.autoPause);
             ser.PushBool(setting.paused);
         }
@@ -709,7 +703,7 @@ private:
         {
             good = helpers::popEnum<GoodType>(ser);
             setting.autoValue = ser.PopBool();
-            setting.manualValue = ser.PopUnsignedShort();
+            setting.manualScarcity = ser.PopUnsignedShort();
             setting.autoPause = ser.PopBool();
             setting.paused = ser.PopBool();
         }

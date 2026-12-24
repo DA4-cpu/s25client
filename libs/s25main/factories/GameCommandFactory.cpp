@@ -174,10 +174,9 @@ bool GameCommandFactory::SetClearingWoodcutter(const MapPoint pt, const bool cle
     return AddGC(new gc::SetClearingWoodcutter(pt, clearing));
 }
 
-bool GameCommandFactory::SetWareDistribution(const bool usesForecast,
-                                             const std::vector<std::pair<GoodType, civ::WareSetting>>& settings)
+bool GameCommandFactory::SetWareDistribution(const std::vector<std::pair<GoodType, civ::WareSetting>>& settings)
 {
-    return AddGC(new gc::SetWareDistribution(usesForecast, settings));
+    return AddGC(new gc::SetWareDistribution(settings));
 }
 
 bool GameCommandFactory::ChangeWareOrders(const GoodType good, const int change)

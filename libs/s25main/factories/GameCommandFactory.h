@@ -81,8 +81,8 @@ public:
     bool SetKnowledgeDistribution(const std::array<uint8_t, 3>& values);
     /// Civilization mode, tool reform: Set the regulator "Werkzeuge" (priority 0..10 per tool material)
     bool SetToolMaterialPriorities(const std::vector<uint8_t>& values);
-    /// Civilization mode: distribution of all wares: values from the forecast or the number of wares, settings of wares
-    bool SetWareDistribution(bool usesForecast, const std::vector<std::pair<GoodType, civ::WareSetting>>& settings);
+    /// Civilization mode: settings of wares in the distribution of all wares
+    bool SetWareDistribution(const std::vector<std::pair<GoodType, civ::WareSetting>>& settings);
     /// Civilization mode: change the orders of a ware by `change`
     bool ChangeWareOrders(GoodType good, int change);
     /// Civilization mode: the planned demand of the AI for the distribution of all wares

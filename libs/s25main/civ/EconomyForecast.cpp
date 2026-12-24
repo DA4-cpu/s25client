@@ -9,10 +9,12 @@
 #include "RTTR_Assert.h"
 #include "Ware.h"
 #include "ai/civ/MapProfile.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofCustomPlanter.h"
@@ -526,7 +528,6 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
     // work time counts always (nicht bei voller Fahne)
     const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
-    const GameWorld& world = player.GetGameWorld();
     const auto& recipes = graph_.GetBuildingRecipes();
     std::vector<BuildingType> counted;
     for(unsigned idx = 0; idx < recipes.size(); ++idx)
@@ -535,40 +536,38 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         if((extra.counts && !extra.counts(recipe.building)) || helpers::contains(counted, recipe.building))
             continue;
         counted.push_back(recipe.building);
+        if(graph_.HasSeveralSources(recipe.building))
+        {
+            ComputeFlowsByPlace(player, snapshot, extra, idx);
+            continue;
+        }
         // In hundredths of buildings
         Amount coming =
           (snapshot.buildings[recipe.building].numSites + extra.pendingSites[recipe.building]) * AMOUNT_UNIT;
         Amount standing = 0;
+        // Junge Gebäude, die gerade angehalten sind: Sie zählen wie die anderen angehaltenen (unten)
+        Amount comingStopped = 0;
         for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(recipe.building))
         {
             const unsigned age = gf_ > building->GetFinishedGF() ? gf_ - building->GetFinishedGF() : 0u;
             if(age < windowGFs)
             {
-                coming += AMOUNT_UNIT - AMOUNT_UNIT * age / windowGFs;
+                (building->IsProductionStopped() ? comingStopped : coming) +=
+                  AMOUNT_UNIT - AMOUNT_UNIT * age / windowGFs;
                 continue;
             }
-            std::vector<GoodType> missing;
-            const Diagnosis diagnosis =
-              extra.diagnose ? extra.diagnose(*building, recipe) : diagnose(player, *building, recipe, missing, [&]() {
-                  return countSources(world, building->GetPos(), recipe, true);
-              });
-            // Eine volle Fahne: Das Gebäude kann nichts abgeben und würde auch mit mehr Eingängen nichts verbrauchen
-            // (Nutzer, 2026-12-05). Sein Verbrauch nach Arbeitszeit zählt nicht
-            if(diagnosis == Diagnosis::Working || diagnosis == Diagnosis::Stopped || diagnosis == Diagnosis::Exhausted
-               || diagnosis == Diagnosis::FlagFull)
-                continue;
-            standing += building->HasWorker() ?
-                          AMOUNT_UNIT - std::min<Amount>(AMOUNT_UNIT, building->GetProductivity()) :
-                          AMOUNT_UNIT;
+            standing += GetStandingShare(player, *building, recipe, extra);
         }
         // Stopped buildings (by the player or the distribution of all wares, also those gone since) count with their
         // full work (Nutzer, 2026-11-22): in the minutes they stood stopped what one makes per minute, extrapolated
         // like the measured production. Not what they would use: they take their inputs once they work again
         const Amount stoppedGFs = measures_[recipe.building].stoppedGFs;
-        if(stoppedGFs > 0)
+        if(stoppedGFs > 0 || comingStopped > 0)
         {
             const auto addStopped = [&](const GoodType good) {
-                const Amount amount = stoppedGFs * ProducedPerBuilding(recipe.building, good) * length / measuredGFs_;
+                const Amount perBuilding = ProducedPerBuilding(recipe.building, good) * length;
+                const Amount amount =
+                  stoppedGFs * perBuilding / measuredGFs_ + comingStopped * perBuilding / AMOUNT_UNIT;
                 production_[good] += amount;
                 stoppedProduction_[good] += amount;
             };
@@ -626,6 +625,239 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
                     groupConsumption_.emplace_back(sorted(input.wares), amountOf(steps, input.AverageAmount()));
             }
         }
+    }
+}
+
+Amount EconomyForecast::GetStandingShare(const GamePlayer& player, const nobUsual& building,
+                                         const civai::Recipe& recipe, const Extra& extra) const
+{
+    std::vector<GoodType> missing;
+    const Diagnosis diagnosis =
+      extra.diagnose ? extra.diagnose(building, recipe) : diagnose(player, building, recipe, missing, [&]() {
+          return countSources(player.GetGameWorld(), building.GetPos(), recipe, true);
+      });
+    // Eine volle Fahne: Das Gebäude kann nichts abgeben und würde auch mit mehr Eingängen nichts verbrauchen
+    // (Nutzer, 2026-12-05). Sein Verbrauch nach Arbeitszeit zählt nicht
+    if(diagnosis == Diagnosis::Working || diagnosis == Diagnosis::Stopped || diagnosis == Diagnosis::Exhausted
+       || diagnosis == Diagnosis::FlagFull)
+        return 0;
+    return building.HasWorker() ? AMOUNT_UNIT - std::min<Amount>(AMOUNT_UNIT, building.GetProductivity()) : AMOUNT_UNIT;
+}
+
+Amount EconomyForecast::GetMadeSteps(const BuildingType bld, const Amount outputRatio) const
+{
+    if(!player_)
+        return 0;
+    const EconomyStatistics& stats = player_->GetEconomyStatistics();
+    const std::vector<unsigned>& indices = graph_.GetRecipesOf(bld);
+    const auto getMade = [&](const GoodType good) -> Amount {
+        return stats.GetProducedBy(bld, good, BALANCE_MINUTES, gf_);
+    };
+    Amount steps = 0;
+    for(const unsigned idx : indices)
+    {
+        const civai::Recipe& recipe = graph_.GetRecipes()[idx];
+        for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+        {
+            const GoodType good = recipe.outputs[k];
+            // Die Statistik zählt je Gebäudetyp, nicht je Gruppe. Was andere Gruppen nebenbei davon bringen, gehört zu
+            // deren Schritten (Meat der Robben beim SealHunter). Ist sie in mehreren Gruppen das Hauptprodukt (Cotton
+            // beider Arten), zählt sie für jede zum gleichen Teil
+            Amount made = getMade(good) * AMOUNT_UNIT;
+            Amount numMain = 0;
+            for(const unsigned otherIdx : indices)
+            {
+                const civai::Recipe& other = graph_.GetRecipes()[otherIdx];
+                if(helpers::contains(other.outputs, good))
+                    ++numMain;
+                for(unsigned j = 0; j < other.byproducts.size(); ++j)
+                {
+                    if(other.byproducts[j] == good && !other.outputs.empty())
+                        made -=
+                          getMade(other.outputs.front()) * other.byproductAmounts[j] * other.byproductShares[j] / 100;
+                }
+            }
+            if(made > 0)
+                steps +=
+                  made * recipe.outputSteps[k] / (std::max<Amount>(1, outputRatio) * std::max<Amount>(1, numMain));
+        }
+    }
+    return steps;
+}
+
+void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra,
+                                          const unsigned idx)
+{
+    const civai::Recipe& all = graph_.GetBuildingRecipes()[idx];
+    const BuildingType bld = all.building;
+    const GameWorld& world = player.GetGameWorld();
+    const std::vector<unsigned>& indices = graph_.GetRecipesOf(bld);
+    const unsigned numGroups = std::max(1u, all.numGroups);
+    const Amount length = BALANCE_MINUTES;
+    const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
+    // Ein Gebäude, verteilt auf die Gruppen, in Zehntausendsteln
+    constexpr Amount BUILDING = 10000;
+    using PerGroup = std::vector<Amount>;
+    // Rückgabe: Wird dort etwas davon gebraucht?
+    const auto addBuilding = [&](PerGroup& list, const std::vector<bool>& sources, const Amount amount) {
+        // Was es hier gibt und gebraucht wird, zu gleichen Teilen. Wird nichts davon gebraucht, alles, was es gibt
+        std::vector<unsigned> groups, wanted;
+        for(unsigned group = 0; group < numGroups; ++group)
+        {
+            if(group < sources.size() && !sources[group])
+                continue;
+            groups.push_back(group);
+            if(areRecipeProductsWanted(world, player.GetPlayerId(), bld, group))
+                wanted.push_back(group);
+        }
+        const std::vector<unsigned>& used = wanted.empty() ? groups : wanted;
+        for(const unsigned group : used)
+            list[group] += amount / static_cast<Amount>(used.size());
+        return !wanted.empty();
+    };
+    const auto getSources = [&](const nobUsual& building) {
+        std::vector<bool> sources;
+        for(unsigned group = 0; group < numGroups; ++group)
+            sources.push_back(building.HasSourceForRecipe(group));
+        return sources;
+    };
+
+    PerGroup coming(numGroups, 0), standing(numGroups, 0), stopped(numGroups, 0), anyState(numGroups, 0);
+    // Kommende, die gerade angehalten sind, und Baustellen, an deren Platz nichts gebraucht wird: Sie zählen wie
+    // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen
+    PerGroup comingStopped(numGroups, 0);
+    const auto isAnyWanted = [&](const std::vector<bool>& sources) {
+        PerGroup unused(numGroups, 0);
+        return addBuilding(unused, sources, 0);
+    };
+    // In Hundertsteln eines Gebäudes, für Eingänge, die alle Gruppen brauchen (Nahrung der Mine)
+    Amount numComing = 0, numStanding = 0;
+    Amount numStopped = 0, numAll = 0;
+    if(snapshot.buildings[bld].numSites > 0)
+    {
+        for(const noBuildingSite* site : player.GetBuildingRegister().GetBuildingSites())
+        {
+            if(site->GetBuildingType() != bld)
+                continue;
+            const std::vector<bool> sources = findSourcesAt(world, player.GetPlayerId(), bld, site->GetPos());
+            const bool isWanted = isAnyWanted(sources);
+            addBuilding(isWanted ? coming : comingStopped, sources, BUILDING);
+            if(isWanted)
+                numComing += AMOUNT_UNIT;
+        }
+    }
+    // Bestellte Baustellen der KI, deren Platz die Prognose nicht kennt: jede Gruppe gleich
+    if(extra.pendingSites[bld] > 0)
+    {
+        addBuilding(coming, {}, extra.pendingSites[bld] * BUILDING);
+        numComing += extra.pendingSites[bld] * AMOUNT_UNIT;
+    }
+    for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
+    {
+        const std::vector<bool> sources = getSources(*building);
+        ++numAll;
+        addBuilding(anyState, sources, BUILDING);
+        if(building->IsProductionStopped())
+        {
+            ++numStopped;
+            addBuilding(stopped, sources, BUILDING);
+        }
+        const unsigned age = gf_ > building->GetFinishedGF() ? gf_ - building->GetFinishedGF() : 0u;
+        if(age < windowGFs)
+        {
+            const Amount share = BUILDING - BUILDING * age / windowGFs;
+            addBuilding(building->IsProductionStopped() ? comingStopped : coming, sources, share);
+            if(!building->IsProductionStopped())
+                numComing += share * AMOUNT_UNIT / BUILDING;
+            continue;
+        }
+        const Amount share = GetStandingShare(player, *building, all, extra);
+        if(share > 0)
+        {
+            addBuilding(standing, sources, share * BUILDING / AMOUNT_UNIT);
+            numStanding += share;
+        }
+    }
+
+    // Arbeitsschritte eines Gebäudes je Minute in Hundertsteln, gemessen in den Minuten, in denen es nicht angehalten
+    // war (Nutzer, 2026-11-22), ohne Messung nach den Spieldaten
+    const TypeMeasure& measure = measures_[bld];
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    const unsigned runningGFs = measure.buildingGFs - measure.stoppedGFs;
+    const Amount steps = measure.worked && runningGFs >= gfsPerMinute ?
+                           GetMadeSteps(bld, all.outputRatio) * gfsPerMinute / runningGFs :
+                           nominalSteps_[idx];
+    // Schritte (Hundertstel) der Gruppe: alle ihre Produkte
+    const auto addProducts = [&](const civai::Recipe& recipe, const Amount groupSteps, const bool isStopped) {
+        const auto add = [&](const GoodType good, const Amount amount) {
+            production_[good] += amount;
+            if(isStopped)
+                stoppedProduction_[good] += amount;
+        };
+        Amount mainPieces = 0;
+        for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+        {
+            const Amount pieces =
+              groupSteps * static_cast<Amount>(recipe.outputRatio)
+              / (static_cast<Amount>(std::max(1u, recipe.outputSteps[k])) * static_cast<Amount>(recipe.outputs.size()));
+            mainPieces += pieces;
+            if(isProductUnlocked(player, recipe.outputTechs[k]))
+                add(recipe.outputs[k], pieces);
+        }
+        for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
+        {
+            if(isProductUnlocked(player, recipe.byproductTechs[j]))
+                add(recipe.byproducts[j],
+                    mainPieces * static_cast<Amount>(recipe.byproductAmounts[j] * recipe.byproductShares[j]) / 10000);
+        }
+    };
+    const auto isCommonInput = [&](const civai::RecipeInput& input) {
+        return std::all_of(indices.begin(), indices.end(), [&](const unsigned other) {
+            return helpers::contains_if(graph_.GetRecipes()[other].inputs,
+                                        [&](const civai::RecipeInput& entry) { return entry.wares == input.wares; });
+        });
+    };
+    const auto addConsumption = [&](const civai::RecipeInput& input, const Amount amount) {
+        if(input.wares.size() == 1u)
+            consumption_[input.wares.front()] += amount;
+        else
+            groupConsumption_.emplace_back(sorted(input.wares), amount);
+    };
+    for(const unsigned recipeIdx : indices)
+    {
+        const civai::Recipe& recipe = graph_.GetRecipes()[recipeIdx];
+        const unsigned group = recipe.group;
+        if(group >= numGroups)
+            continue;
+        const Amount comingSteps = coming[group] * steps * length / BUILDING;
+        const Amount standingSteps = standing[group] * nominalSteps_[idx] * length / BUILDING;
+        addProducts(recipe, comingSteps, false);
+        // Angehaltene Gebäude zählen mit ihrer vollen Arbeitskraft (Nutzer, 2026-11-22): was die, die gerade stehen, an
+        // ihren Plätzen herstellen würden
+        const Amount stoppedShare = numStopped > 0 ? stopped[group] / numStopped :
+                                    numAll > 0     ? anyState[group] / numAll :
+                                                     0;
+        const Amount stoppedSteps =
+          static_cast<Amount>(measure.stoppedGFs) * steps * length / measuredGFs_ * stoppedShare / BUILDING
+          + comingStopped[group] * steps * length / BUILDING;
+        addProducts(recipe, stoppedSteps, true);
+        for(const civai::RecipeInput& input : recipe.inputs)
+        {
+            if(!isCommonInput(input))
+                addConsumption(input, amountOf(comingSteps + standingSteps, input.AverageAmount()));
+        }
+    }
+    // Eingänge, die alle Gruppen brauchen (die Nahrung und das Holz der Mine): wie bei einem Gebäude mit einer Gruppe
+    for(const civai::RecipeInput& input : all.inputs)
+    {
+        if(!isCommonInput(input))
+            continue;
+        Amount used = 0;
+        for(const GoodType good : input.wares)
+            used += UsedPerBuilding(bld, good);
+        addConsumption(input,
+                       numComing * used * length / AMOUNT_UNIT
+                         + amountOf(nominalSteps_[idx] * numStanding * length / AMOUNT_UNIT, input.AverageAmount()));
     }
 }
 

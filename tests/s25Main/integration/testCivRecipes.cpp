@@ -119,13 +119,13 @@ struct RecipeFixture : public WorldWithGCExecution1P
         return shop.HasWorker()
                && shop.GetWorker()->GetState() == nofBuildingWorker::State::WaitingForWaresOrProductionStopped;
     }
-    /// Der Spieler stellt den Wert der Ware ein (0..1000)
-    void setValue(GoodType good, uint16_t value)
+    /// Der Spieler stellt Bedarf ÷ Angebot der Ware ein, in Tausendsteln
+    void setScarcity(GoodType good, uint16_t scarcity)
     {
         civ::WareSetting setting = distribution().GetSetting(good);
         setting.autoValue = false;
-        setting.manualValue = value;
-        BOOST_TEST_REQUIRE(this->SetWareDistribution(distribution().UsesForecast(), {{good, setting}}));
+        setting.manualScarcity = scarcity;
+        BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
     }
     /// Der Spieler hält die Ware an
     void setPaused(GoodType good, bool paused)
@@ -133,7 +133,7 @@ struct RecipeFixture : public WorldWithGCExecution1P
         civ::WareSetting setting = distribution().GetSetting(good);
         setting.autoPause = false;
         setting.paused = paused;
-        BOOST_TEST_REQUIRE(this->SetWareDistribution(distribution().UsesForecast(), {{good, setting}}));
+        BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
         civ::updateDistribution(world, 0);
     }
 };
@@ -323,8 +323,8 @@ BOOST_FIXTURE_TEST_CASE(TheRecipeWithTheHighestWorthIsChosen, RecipeFixture)
     add(FEED, 5);
     add(PAIL, 5);
     // Milch ist viel wert, Vieh nichts: die zweite Gruppe
-    setValue(MILK, 1000);
-    setValue(CATTLE, 0);
+    setScarcity(MILK, 10000);
+    setScarcity(CATTLE, 100);
     nobUsual& shop = placeShop();
     BOOST_TEST(shop.GetNumRecipes() == 2u);
     BOOST_TEST(civ::calcRecipeWorth(world, shop, 1) > civ::calcRecipeWorth(world, shop, 0));
@@ -334,8 +334,8 @@ BOOST_FIXTURE_TEST_CASE(TheRecipeWithTheHighestWorthIsChosen, RecipeFixture)
     const unsigned numMilk = inInventory(MILK), numCattle = inInventory(CATTLE);
 
     // Umgekehrt: die erste Gruppe, auch wenn Eimer da sind
-    setValue(MILK, 0);
-    setValue(CATTLE, 1000);
+    setScarcity(MILK, 100);
+    setScarcity(CATTLE, 10000);
     BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > civ::calcRecipeWorth(world, shop, 1));
     BOOST_TEST_REQUIRE(shop.GetNumWares(1) > 0u);
     add(FEED, 4);
@@ -348,8 +348,8 @@ BOOST_FIXTURE_TEST_CASE(OnlyRecipesWithTheirInputs, RecipeFixture)
 {
     // Milch ist mehr wert, aber es gibt keine Eimer: Das Gebäude wartet nicht, es macht die erste Gruppe
     init(barnRecipes);
-    setValue(MILK, 1000);
-    setValue(CATTLE, 100);
+    setScarcity(MILK, 10000);
+    setScarcity(CATTLE, 1000);
     add(FEED, 4);
     nobUsual& shop = placeShop();
     RTTR_EXEC_TILL(20000, inInventory(FEED) == 0u && isWaiting(shop));
@@ -361,8 +361,8 @@ BOOST_FIXTURE_TEST_CASE(OrderedProductsFirst, RecipeFixture)
 {
     // Vieh ist mehr wert, bestellt sind 2 Milch: erst die zweite Gruppe, bis die Bestellung fertig ist
     init(barnRecipes);
-    setValue(MILK, 0);
-    setValue(CATTLE, 1000);
+    setScarcity(MILK, 100);
+    setScarcity(CATTLE, 10000);
     add(PAIL, 3);
     nobUsual& shop = placeShop();
     civ::updateDistribution(world, 0);
@@ -466,7 +466,7 @@ BOOST_FIXTURE_TEST_CASE(MediaAreWorthMoreWhileKnowledgeIsMissing, RecipeFixture)
     const civ::WareValues& worths = distribution().GetWorths();
     nobUsual& shop = placeShop();
     // Keine laufende Forschung: der niedrigste Wert, die Werkstatt macht lieber Hide
-    setValue(HIDE, 100);
+    setScarcity(HIDE, 1000);
     update();
     BOOST_TEST(worths.GetScarcity(SCROLL_I) == civ::MIN_SCARCITY);
     BOOST_TEST(worths.GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
@@ -539,8 +539,8 @@ BOOST_FIXTURE_TEST_CASE(OutputsAfterATechnology, RecipeFixture)
     init(R"(inputs = { "Feed" }, outputs = { "Cattle", { "Milk", technology = "tech" } })");
     BOOST_TEST(
       (world.GetTechTree().get(0).unlockedProducts == std::vector<std::pair<BuildingType, GoodType>>{{SHOP, MILK}}));
-    setValue(MILK, 1000);
-    setValue(CATTLE, 0);
+    setScarcity(MILK, 10000);
+    setScarcity(CATTLE, 100);
     add(FEED, 4);
     nobUsual& shop = placeShop();
     RTTR_EXEC_TILL(20000, inInventory(FEED) == 0u && isWaiting(shop));
@@ -574,8 +574,8 @@ BOOST_FIXTURE_TEST_CASE(SerializeRecipes, RecipeFixture)
 {
     // Während eines Schritts: die Gruppe, das Gesparte und die vorausbezahlten Eimer bleiben
     init(barnRecipes);
-    setValue(MILK, 1000);
-    setValue(CATTLE, 0);
+    setScarcity(MILK, 10000);
+    setScarcity(CATTLE, 100);
     add(PAIL, 1);
     nobUsual& shop = placeShop();
     RTTR_EXEC_TILL(4000, shop.HasWorker() && shop.GetNumWares(1) == 1u);

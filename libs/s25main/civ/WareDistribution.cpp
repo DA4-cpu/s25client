@@ -17,6 +17,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
+#include "civ/SourcesAtPlace.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofCustomPlanter.h"
 #include "helpers/EnumRange.h"
@@ -59,6 +60,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     }
     for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
         products[recipe.building].onlyReturned = recipe.returned;
+    FindOwnSeeds();
 
     // Die Abnehmer: Wer nimmt welche Waren gleich gern?
     const auto addConsumer = [this](std::vector<GoodType> wares) {
@@ -116,6 +118,39 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     FindCollectorsOfTrees(world);
     FindManagedInputs(world);
     FindPlants(world);
+}
+
+void DistributionData::FindOwnSeeds()
+{
+    helpers::EnumArray<std::vector<GoodType>, BuildingType> alsoOtherwise;
+    for(const civai::Recipe& recipe : graph.GetRecipes())
+    {
+        BuildingProducts& entry = products[recipe.building];
+        entry.ownSeeds.resize(std::max<std::size_t>(entry.ownSeeds.size(), recipe.group + 1u));
+        const auto addProduct = [&](const GoodType good) {
+            // Recipe::inputs enthält weder Zuchttiere noch Dünger noch Eingänge „nur Überschuss“
+            const bool isInput = helpers::contains_if(
+              recipe.inputs, [&](const civai::RecipeInput& input) { return helpers::contains(input.wares, good); });
+            std::vector<GoodType>& list = isInput ? entry.ownSeeds[recipe.group] : alsoOtherwise[recipe.building];
+            if(!helpers::contains(recipe.returned, good) && !helpers::contains(list, good))
+                list.push_back(good);
+        };
+        for(const GoodType good : recipe.outputs)
+            addProduct(good);
+        for(const GoodType good : recipe.byproducts)
+            addProduct(good);
+    }
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        for(const std::vector<GoodType>& seeds : products[bld].ownSeeds)
+        {
+            for(const GoodType good : seeds)
+            {
+                if(!helpers::contains(alsoOtherwise[bld], good) && !products[bld].IsOnlyOwnSeed(good))
+                    products[bld].onlyOwnSeeds.push_back(good);
+            }
+        }
+    }
 }
 
 void DistributionData::FindManagedInputs(const GameWorldBase& world)
@@ -259,6 +294,12 @@ bool BuildingProducts::IsReturned(const unsigned group, const GoodType good) con
     return group < returned.size() && helpers::contains(returned[group], good);
 }
 
+const std::vector<GoodType>& BuildingProducts::GetOwnSeeds(const unsigned group) const
+{
+    static const std::vector<GoodType> none;
+    return group < ownSeeds.size() ? ownSeeds[group] : none;
+}
+
 bool BuildingProducts::IsUnlocked(const GamePlayer& player, const unsigned idx) const
 {
     return isProductUnlocked(player, techs[idx]);
@@ -276,12 +317,29 @@ const civ::DistributionData& GameWorldBase::GetDistributionData() const
 
 namespace civ {
 
+namespace {
+    uint16_t limitScarcity(const unsigned scarcity)
+    {
+        return static_cast<uint16_t>(std::clamp(scarcity, MIN_SCARCITY, MAX_SCARCITY));
+    }
+} // namespace
+
+unsigned getScarcityStep(const unsigned scarcity)
+{
+    // Nach dem Verhältnis, nicht nach dem Abstand: 1450 liegt näher an 1600 als an 1250
+    unsigned step = 0;
+    while(step + 1u < SCARCITY_STEPS.size()
+          && scarcity * scarcity >= static_cast<unsigned>(SCARCITY_STEPS[step]) * SCARCITY_STEPS[step + 1u])
+        ++step;
+    return step;
+}
+
 WareDistribution::WareDistribution() : inputs_(std::make_unique<InputDistribution>()) {}
 WareDistribution::~WareDistribution() = default;
 WareDistribution::WareDistribution(const WareDistribution& other)
-    : usesForecast_(other.usesForecast_), settings_(other.settings_), orders_(other.orders_), values_(other.values_),
-      numbers_(other.numbers_), states_(other.states_), unwanted_(other.unwanted_), planned_(other.planned_),
-      worths_(other.worths_), inputs_(std::make_unique<InputDistribution>(*other.inputs_))
+    : settings_(other.settings_), orders_(other.orders_), numbers_(other.numbers_), states_(other.states_),
+      unwanted_(other.unwanted_), planned_(other.planned_), worths_(other.worths_),
+      inputs_(std::make_unique<InputDistribution>(*other.inputs_))
 {}
 WareDistribution& WareDistribution::operator=(const WareDistribution& other)
 {
@@ -296,7 +354,7 @@ void WareDistribution::SetSetting(const GoodType good, const WareSetting& settin
 {
     WareSetting& own = settings_[good];
     own = setting;
-    own.manualValue = std::min(own.manualValue, DISTRIBUTION_SHOWN);
+    own.manualScarcity = limitScarcity(own.manualScarcity);
 }
 
 void WareDistribution::ChangeOrders(const GoodType good, const int change)
@@ -337,9 +395,9 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
 {
     const GamePlayer& player = world.GetPlayer(playerId);
     const DistributionData& data = world.GetDistributionData();
-    // Made by a finished building of the player: jedes Produkt, dessen Technologie erforscht ist (E5, Nutzer
-    // 2026-12-22: Saatgut, Setzlinge und Knochen galten als „kein Gebäude“, obwohl sie hergestellt werden)
-    helpers::EnumArray<bool, GoodType> made{};
+    // Was die fertigen Gebäude herstellen könnten (jedes Produkt, dessen Technologie erforscht ist, E5, Nutzer
+    // 2026-12-22), und was sie davon an ihren Plätzen wirklich können (F-203, Nutzer 2026-12-24)
+    helpers::EnumArray<bool, GoodType> hasBuilding{}, isPossible{};
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(!BuildingProperties::IsUsual(bld) || player.GetBuildingRegister().GetBuildings(bld).empty())
@@ -348,15 +406,13 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         for(unsigned i = 0; i < entry.products.size(); ++i)
         {
             if(entry.IsUnlocked(player, i) && !entry.IsOnlyReturned(entry.products[i]))
-                made[entry.products[i]] = true;
+                hasBuilding[entry.products[i]] = true;
         }
+        for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
+            forEachPossibleProduct(world, *building, [&](const GoodType good) { isPossible[good] = true; });
     }
-    // The number of a ware: its own, or the lower one of a group with it a consumer asks for exactly (what none of the
-    // wares of the group has left is missing for each of them). Values: the number of the mode set. Surplus: always the
-    // number of wares (in the forecast mode a building would stop for its own production, Nutzer 2026-11-21)
-    const auto numberOf = [this](const ForecastStatus& status) {
-        return usesForecast_ ? status.forecast : status.count;
-    };
+    // Die Warenzahl: die eigene, oder die niedrigere einer Gruppe mit ihr, die ein Abnehmer genau so anfragt (was keine
+    // Ware der Gruppe hat, fehlt jeder von ihnen)
     // Surplus: the number of wares is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK (the start
     // stock counts, Nutzer 2026-11-21)
     const auto isSurplus = [](const ForecastStatus& status) {
@@ -370,7 +426,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         if(good == GoodType::Nothing)
             continue;
         const ForecastStatus& status = forecast.GetWare(good);
-        numbers[good] = numberOf(status);
+        numbers[good] = status.count;
         // Werkzeuge (F-158, Nutzer 2026-12-23): Alle, die es ersetzen, zählen mit. Beispiel: 20 IronAxe, 0 CopperAxe:
         // CopperAxe ist Überschuss. 20 CopperAxe, 0 IronAxe: IronAxe wird weiter gemacht
         const std::vector<GoodType>& tools = data.replacingTools[good];
@@ -383,7 +439,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         const ForecastStatus group = forecast.GetGroup(wares);
         for(const GoodType good : wares)
         {
-            numbers[good] = std::min(numbers[good], numberOf(group));
+            numbers[good] = std::min(numbers[good], group.count);
         }
         // E7 (Nutzer 2026-12-22): Eine Gruppe hat ihre eigene Schwelle aus dem Verbrauch aller ihrer Waren. Beispiel:
         // Die Minen essen 5 Nahrung je Minute, fast nur Brot. 17 Fische sind mehr als die Schwelle 16 der Fische, aber
@@ -421,10 +477,8 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         }
         return true;
     };
-    std::vector<GoodType> valued;
     for(const auto good : helpers::enumRange<GoodType>())
     {
-        values_[good] = 0;
         numbers_[good] = numbers[good];
         if(good == GoodType::Nothing || !isInDistribution(good))
         {
@@ -435,52 +489,27 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         }
         const WareSetting& setting = settings_[good];
         unwanted_[good] = setting.autoPause ? surplus[good] : setting.paused;
-        if(!made[good])
+        if(!hasBuilding[good])
             states_[good] = WareDistState::NoBuilding;
+        else if(!isPossible[good])
+            states_[good] = WareDistState::NotPossible;
         else if(unwanted_[good])
             states_[good] = setting.autoPause ? WareDistState::Surplus : WareDistState::Paused;
         else
-        {
             states_[good] = WareDistState::Valued;
-            valued.push_back(good);
-        }
-    }
-    if(valued.empty())
-        return;
-    // The lowest number (largest shortage) gets the highest value, the highest number 0. Values set by the player stay
-    Amount lowest = numbers[valued.front()], highest = lowest;
-    for(const GoodType good : valued)
-    {
-        lowest = std::min(lowest, numbers[good]);
-        highest = std::max(highest, numbers[good]);
-    }
-    for(const GoodType good : valued)
-    {
-        const WareSetting& setting = settings_[good];
-        if(!setting.autoValue)
-            values_[good] = static_cast<uint32_t>(setting.manualValue) * (DISTRIBUTION_SCALE / DISTRIBUTION_SHOWN);
-        else if(highest == lowest)
-            values_[good] = DISTRIBUTION_SCALE;
-        else
-        {
-            values_[good] = static_cast<uint32_t>(static_cast<Amount>(DISTRIBUTION_SCALE) * (highest - numbers[good])
-                                                  / (highest - lowest));
-        }
     }
 }
 
 void WareDistribution::Serialize(SerializedGameData& sgd) const
 {
-    sgd.PushBool(usesForecast_);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         const WareSetting& setting = settings_[good];
         sgd.PushBool(setting.autoValue);
-        sgd.PushUnsignedShort(setting.manualValue);
+        sgd.PushUnsignedShort(setting.manualScarcity);
         sgd.PushBool(setting.autoPause);
         sgd.PushBool(setting.paused);
         sgd.PushUnsignedShort(orders_[good]);
-        sgd.PushUnsignedInt(values_[good]);
         sgd.PushSignedInt(static_cast<int32_t>(std::clamp<Amount>(numbers_[good], INT32_MIN, INT32_MAX)));
         helpers::pushEnum<uint8_t>(sgd, states_[good]);
         sgd.PushBool(unwanted_[good]);
@@ -499,16 +528,14 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
 
 void WareDistribution::Deserialize(SerializedGameData& sgd)
 {
-    usesForecast_ = sgd.PopBool();
     for(const auto good : helpers::enumRange<GoodType>())
     {
         WareSetting& setting = settings_[good];
         setting.autoValue = sgd.PopBool();
-        setting.manualValue = std::min(sgd.PopUnsignedShort(), DISTRIBUTION_SHOWN);
+        setting.manualScarcity = limitScarcity(sgd.PopUnsignedShort());
         setting.autoPause = sgd.PopBool();
         setting.paused = sgd.PopBool();
         orders_[good] = sgd.PopUnsignedShort();
-        values_[good] = sgd.PopUnsignedInt();
         numbers_[good] = sgd.PopSignedInt();
         states_[good] = helpers::popEnum<WareDistState>(sgd);
         unwanted_[good] = sgd.PopBool();
@@ -571,6 +598,10 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
                                         return helpers::contains(slot.wares, tree.sapling);
                                     });
             // Setzlinge von Obstbäumen: nur, wenn dieser Förster sie pflanzen soll (isSaplingWantedBy)
+            // Holzfäller: nur Arten, von denen ein Baum im Umkreis steht (F-203). Stehen dort gar keine Bäume, meldet
+            // er es
+            if(bld == BuildingType::Woodcutter && building.HasAnySourceHere() && !building.IsSourceHere(species))
+                continue;
             if(possible
                && (bld == BuildingType::Woodcutter || tree.fellable ?
                      isTreeWanted(world, building.GetPlayer(), species) :
@@ -579,8 +610,10 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         }
         return !content.GetTreeSpecies().empty();
     }
-    // Mine und Plantage mit mehreren Erzen oder Pflanzen: Es zählen nur die Gruppen, die an diesem Platz möglich sind.
-    // Ist keine möglich (Mine erschöpft), hält sie nicht an, dann meldet der Arbeiter es
+    // Sammler, Mine und Plantage mit mehreren Vorkommen, Erzen oder Pflanzen: Es zählen nur die Gruppen, die an diesem
+    // Platz möglich sind (HasSourceForRecipe). Beispiel: Beim OreCollector liegt nur noch Kupfer im Umkreis, und
+    // CopperOre ist Überschuss: Er hält an, auch wenn TinOre fehlt. Ist keine möglich (Mine erschöpft), hält das
+    // Gebäude nicht an, dann meldet der Arbeiter es
     const LuaWork* work = content.GetLuaWork(bld);
     if(work && work->HasSeveralSources())
     {
@@ -593,12 +626,14 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         }
         return possible;
     }
-    // Jäger des Originals: Es zählt, ob es eine Tierart gibt, von der etwas gebraucht wird
+    // Jäger des Originals: Es zählt, ob in seinem Gebiet ein Tier lebt, von dem etwas gebraucht wird. Ist gar keins da,
+    // zählt jede Art
     if(bld == BuildingType::Hunter && !work)
     {
         for(unsigned kind = 0; kind < content.GetAnimalKinds().size(); ++kind)
         {
-            if(content.GetAnimalKinds()[kind].huntable && isAnimalWanted(world, building.GetPlayer(), kind))
+            if(content.GetAnimalKinds()[kind].huntable && (!building.HasAnySourceHere() || building.IsSourceHere(kind))
+               && isAnimalWanted(world, building.GetPlayer(), kind))
                 return false;
         }
         return true;
@@ -610,12 +645,12 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     const WareDistribution& distribution = owner.GetWareDistribution();
     // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
     // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen
-    // neuen her (F-131, Nutzer 2026-12-22)
+    // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut zählt auch nicht (F-203)
     for(unsigned i = 0; i < products.products.size(); ++i)
     {
         const GoodType good = products.products[i];
         if(products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
-           && (!distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0))
+           && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)) || distribution.GetOrders(good) > 0))
             return false;
     }
     return true;
@@ -641,8 +676,16 @@ namespace {
         for(const auto& [building, wasStopped] : before)
         {
             nofBuildingWorker* worker = building->GetWorkerToNotify();
-            if(!worker || building->IsProductionStopped() == wasStopped)
+            if(!worker)
                 continue;
+            if(building->IsProductionStopped() == wasStopped)
+            {
+                // Mehrere Gruppen: Das Gebäude war nicht angehalten, aber dem, was gebraucht wurde, fehlte etwas. Jetzt
+                // kann eine andere Gruppe gebraucht oder möglich sein, für die alles da ist
+                if(!wasStopped && building->GetNumRecipes() > 1u)
+                    worker->GotWareOrProductionAllowed();
+                continue;
+            }
             if(wasStopped)
                 worker->GotWareOrProductionAllowed();
             else
@@ -657,6 +700,21 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
     if(!world.GetPlayer(playerId).GetWareDistribution().GetWorths().ArePlacesCounted())
         countPlaces(world);
     const auto before = getPauseStates(world, playerId);
+    // Was es an den Plätzen der Gebäude gibt, kann sich geändert haben: Vorkommen leer, erstes Saatgut gefunden
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        for(nobUsual* building : world.GetPlayer(playerId).GetBuildingRegister().GetBuildings(bld))
+        {
+            building->UpdateSources();
+            // Ein Sammler oder eine Mine, an deren Platz nichts mehr liegt: Der Arbeiter geht nicht mehr los, um das
+            // selbst zu merken. Der Spieler bekommt einmal eine Nachricht, die KI reißt das Gebäude ab
+            const LuaWork* work = getActiveContent().GetLuaWork(bld);
+            if(work && work->HasSeveralSources() && !work->IsPlanter() && !building->HasAnySourceHere())
+                building->OnOutOfResources();
+        }
+    }
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
                                                            planInputs);
     notifyChanged(before);
@@ -763,11 +821,11 @@ GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vec
     // Weights for the building: its highest value 1000 (100 %), its lowest 0 (0 %). All equal: equal weights.
     // `minWeight` 1: ordered products, each one possible
     const auto pick = [&](const std::vector<GoodType>& candidates, const uint32_t minWeight) {
-        uint32_t lowest = DISTRIBUTION_SCALE, highest = 0;
+        uint32_t lowest = MAX_SCARCITY, highest = 0;
         for(const GoodType good : candidates)
         {
-            lowest = std::min(lowest, distribution.GetValue(good));
-            highest = std::max(highest, distribution.GetValue(good));
+            lowest = std::min(lowest, distribution.GetScarcity(good));
+            highest = std::max(highest, distribution.GetScarcity(good));
         }
         std::vector<uint32_t> weights;
         uint32_t total = 0;
@@ -776,9 +834,7 @@ GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vec
             uint32_t weight = 1;
             if(highest > lowest)
             {
-                weight =
-                  std::max(minWeight, static_cast<uint32_t>(static_cast<uint64_t>(distribution.GetValue(good) - lowest)
-                                                            * 1000u / (highest - lowest)));
+                weight = std::max(minWeight, (distribution.GetScarcity(good) - lowest) * 1000u / (highest - lowest));
             }
             weights.push_back(weight);
             total += weight;

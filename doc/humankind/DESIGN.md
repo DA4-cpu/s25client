@@ -99,6 +99,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-24 | **Nachwachsende Vorkommen und Fischgründe** (T11, F-56, F-164, Nutzer: „Leere Ressourcenvorkommen versperren nichts und können überbaut werden und andere Plantagen/Förster/etc. pflanzen bevorzugt auf anderen Feldern“): `regrow` in `rttr:AddMapObject`, `rttr:SetFishGrounds`. Abschnitt „Nachwachsende Vorkommen“. |
 | 2026-12-24 | **Inputverteilung** (T60, F-175 bis F-177, Nutzer: „Ja, Konkurrenz“, „Ja“, „Ja“): Eine Spielregel verteilt alle Eingangswaren so auf Gebäude und Baustellen, dass alle zusammen den höchsten Wert erzeugen. Sie ersetzt im Zivilisationsmodus die alte Warenverteilung. Baustellen konkurrieren mit Werkstätten um Material, die Kosten eines Arbeitsschritts verteilen sich gleich auf alle seine Produkte, und der Spieler kann Anteile von Hand festlegen (A/M). Siehe „Inputverteilung“ und „Warenwerte“. |
 | 2026-12-24 | **KI findet jeden erlaubten Militärplatz** (F-124, Nutzer: „Untersuche und korrigiere bitte als nächstes F-124“): Findet die Suche zu den besten Regionen nichts, prüft die KI alle Plätze ihres Landes, sucht jede Minute wieder und schließt Straßen auch an der Fahne eines Militärgebäudes an. Siehe „Kein Bauplatz an der Grenze“. |
+| 2026-12-24 | **Saatgut und Unerreichbares** (F-203, Nutzer: „Ja“): Farmen bauen nur Pflanzen an, deren Ware gebraucht wird; das eigene Saatgut zählt nicht. Sie fragen nur Saatgut an, das der Spieler bekommen kann, und davon 6 zusammen statt 6 je Pflanze. Farmen, Sammler, Minen, Holzfäller und Jäger halten an, wenn an ihrem Platz nur Überschuss zu holen ist. |
+| 2026-12-24 | **Wert nach Bedarf** (F-204, Nutzer: „Ja aber das mit den Prozenten macht dann auch keinen Sinn mehr“): Der Wert in der Gesamtverteilung ist Bedarf ÷ Angebot der nächsten 10 Minuten (x0.10 bis x10) statt eines Vergleichs der Stückzahlen (0 bis 1000, in Prozent). Der Schalter „Prognose oder Warenzahlen“ entfällt. Dabei korrigiert: die Arbeitszeit in den Warenwerten und die Prognose der zusammengelegten Gebäude. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -325,8 +327,9 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    - Gruppen mit einem bestellten Produkt gehen vor.
    - Sonst gewinnt der höchste Wert: Summe der Produkte des Schritts (Menge × Warenwert) minus Summe der Eingänge (Menge
      × Warenwert der billigsten Ware, die der Platz nimmt). Warenwert = Grundwert × Knappheit (Abschnitt „Warenwerte“).
-     Hat der Spieler im Fenster „Gesamtverteilung“ einen Wert von Hand eingestellt, ersetzt er die Knappheit (0 = 0,
-     500 = 5, 1000 = 10). Gleicher Wert: die zuerst genannte Gruppe.
+     Hat der Spieler im Fenster „Gesamtverteilung“ einen Wert von Hand eingestellt, ersetzt er die Knappheit (x0.10 bis
+     x10). Gleicher Wert: die zuerst genannte Gruppe. Von austauschbaren Waren zählt der Grundwert der billigsten
+     (`GetUseBase`, Abschnitt „Warenwerte“).
    - Beispiel: Cow ist 20 wert, CowMilk 9, Grain 5, Bucket 10. Gruppe 1: 20 − 5 = 15. Gruppe 2: 9 + 20 ÷ 3 − 5 − 0,2 × 10
      = 8,7. Das Gebäude macht eine Kuh. Wird Milch knapp und steigt auf 18, ist Gruppe 2 mit 17,7 besser.
 5. **Eingänge:** Gruppen, die genau dieselben Waren nennen, teilen sich einen Platz im Gebäude (Grain). Überschneiden sie
@@ -731,9 +734,27 @@ rttr:SetBuilding{ name = "Farm", enabled = false }
      einer Pflanze zählt dabei geteilt durch (ihre Felder im Umkreis + 1). Beispiel: Wheat ist 6 wert, Corn 3. Auf 2
      Felder Wheat kommt 1 Feld Corn. Ohne diese Teilung stünde bis zur ersten Ernte nur Wheat da.
    - Reife Felder ernten, deren Ware gerade nicht gebraucht wird. So wird der Platz wieder frei.
-   Saatgut für Pflanzen, die im Umkreis nicht wachsen können, bestellt das Gebäude nicht (`HasSourceForRecipe`).
-4. **Anhalten:** Das Gebäude hält an, wenn alle Gruppen, die an diesem Platz möglich sind, nur Überschuss bringen.
-5. Der Förster lässt um jede Plantage deren Felder frei (vorher nur um die Farm).
+4. **Was am Platz möglich ist** (F-203 „Saatgut und Unerreichbares“, Nutzer 2026-12-24, `civ::findSourcesAt` in
+   `civ/SourcesAtPlace.*`): Jedes Gebäude merkt sich, welche seiner Gruppen an seinem Platz möglich sind. Das Spiel
+   bestimmt es vor jeder Rechnung der Gesamtverteilung neu (alle 200 GF).
+   - Sammler: Ihr Vorkommen liegt im Umkreis, auch ein leeres, das nachwächst.
+   - Mine: Ihr Erz liegt im Umkreis.
+   - Plantage: Ihre Pflanze kann im Umkreis wachsen (Klima, Gelände) **und** der Spieler besitzt Saatgut davon oder die
+     Pflanze steht im Umkreis. Beispiel: Ein Spieler hat NewWorldCottonSeed und kein OldWorldCottonSeed. Seine FiberFarm
+     fragt nur NewWorldCottonSeed an.
+   - Holzfäller und Jäger des Originals: die Baumarten und Tierarten in ihrer Reichweite.
+5. **Eigenes Saatgut** (F-203) ist eine Ware, die eine Gruppe verbraucht und selbst zurückbringt. Es zählt nicht als
+   Grund, eine Pflanze anzubauen. Beispiel: Der Spieler hält Lin an. LinSeed ist nicht im Überschuss, trotzdem baut die
+   FiberFarm kein Lin mehr an. Nur eine Bestellung von LinSeed im Fenster „Gesamtverteilung“ lässt sie weiter anbauen.
+   Vorher galt jede Pflanze immer als gebraucht, weil ihr Saatgut fehlte, und keine Farm hielt je an.
+6. **6 Saatgut zusammen** (F-203): Eine Plantage lagert und bestellt höchstens 6 Saatgut für alle gebrauchten Pflanzen
+   zusammen, nicht 6 je Pflanze (`GetNumMissingSeeds`, `OrderSeed`). Sie bestellt zuerst die Pflanze mit dem höchsten Wert
+   geteilt durch (Felder + Saatgut + 1).
+7. **Anhalten:** Das Gebäude hält an, wenn alle Gruppen, die an diesem Platz möglich sind, nur Überschuss bringen.
+   Beispiel: Beim OreCollector liegt nur Kupfer, CopperOre ist Überschuss. Er hält an, auch wenn TinOre fehlt.
+8. **Nichts mehr da:** Liegt bei einem Sammler oder einer Mine nichts mehr, bekommt der Spieler einmal die Nachricht
+   „No more ... in range“, auch wenn der Arbeiter gerade kein Werkzeug hat. Die KI reißt das Gebäude ab.
+9. Der Förster lässt um jede Plantage deren Felder frei (vorher nur um die Farm).
 
 **Zusammengelegt in den Spieldaten** (6 Gebäude statt 27)
 
@@ -763,7 +784,7 @@ Produkt (Kupfererz 1.3, Obsidian 2, Torf 1.5). Die Werte sind von Claude gesetzt
 
 **Code:** `RecipeDesc::object/resource`, `checkRecipeSources` (`CivContentDesc.cpp`); `LuaWork::collectObjects`,
 `plantObjects`, `mineResources` (je Gruppe ein Eintrag), `HasSeveralSources`; `civ::getRecipeOrder`,
-`nobUsual::HasSourceForRecipe`; `nofFarmhand::FindWorkPoint`, `nofCustomCollector`, `nofCustomPlanter`,
+`nobUsual::HasSourceForRecipe`, `civ::findSourcesAt`; `nofFarmhand::FindWorkPoint`, `nofCustomCollector`, `nofCustomPlanter`,
 `nofCustomWorker`. Tests: `CivSeveralSourcesSuite`, `EconomyPlannerSuite/PlansEverySourceOfABuildingAlone`.
 
 ### Klima im Spiel (`civ/Climate.*`)
@@ -3888,9 +3909,10 @@ Claude überlassen, Beispielwert 0,5.
   `RestOfAWareCountsForAnyWare`, `PartsOfAStepAreExact`, `InputAmountShowsTheNextWare`,
   `PartsOfAStepAreSavedWithAmounts`; `CivBuiltinBuildingsSuite/InputsAndOutputsFromLua` (`amounts` bei `rttr:SetBuilding`).
 
-## Gesamtverteilung (Stand 2026-11-21)
+## Gesamtverteilung (Stand 2026-12-24)
 
-Entscheidungen des Nutzers vom 18. bis 21.11.2026 (Chats „Werkzeug-Prüfung für Gebäude“ und „Gesamtverteilung“).
+Entscheidungen des Nutzers vom 18. bis 21.11.2026 (Chats „Werkzeug-Prüfung für Gebäude“ und „Gesamtverteilung“) und vom
+24.12.2026 (F-203 „Saatgut und Unerreichbares“, F-204 „Wert nach Bedarf“).
 Code: `civ/EconomyForecast.*` (Rechnung), `civ/WareDistribution.*` (Spielregel), `ingameWindows/iwWareDistribution.*`
 (Fenster), Befehle `gc::SetWareDistribution`, `gc::ChangeWareOrders`, `gc::SetPlannedDemand`.
 
@@ -3917,7 +3939,8 @@ können? Das passt nicht zum Spiel.“
    (Hundertstel einer Ware, `civ::Amount`), nur aus dem Spielzustand. Nur im Zivilisationsmodus.
 2. **Waren:** alle Waren außer den Wissensmedien (der Regler „Wissen“ bleibt ein eigener Regler). Der Regler
    „Werkzeuge“ (Materialvorrang) bleibt und spielt für die Gesamtverteilung keine Rolle.
-3. **Zahl je Ware**, je Spieler umschaltbar:
+3. **Prognose und Warenzahl je Ware.** Aus der Prognose kommt der Wert (Regel 5), aus der Warenzahl der Überschuss (Regel
+   4). Den Schalter „Werte aus Prognose oder Warenzahlen“ gibt es seit 2026-12-24 nicht mehr (F-204).
    - Prognose = (Lagerbestand + reserviert − offen − unterwegs zu Abnehmern − geplant) + Herstellung − Verbrauch, für
      die Bilanzlänge. Dieselbe Rechnung wie im Bauplaner (Abschnitt „Prognose“). Reserviert zählt nicht zusätzlich: Die
      Herstellung der nächsten Bilanzlänge steckt schon in der Prognose.
@@ -3941,9 +3964,9 @@ können? Das passt nicht zum Spiel.“
      Forschung will 1 Eisenaxt, 6 Plätze „Axe“ sind leer, Vorrat 2 Äxte geplant: Einzeln stehen alle drei Äxte bei 0,
      die Gruppe bei −5. Alle drei bekommen −5, also sehen Schlosserei, Kupferwerk und Obsidianwerkstatt die Axt als
      knappstes Produkt; sobald eine davon eine Axt herstellt, steigt die Gruppenzahl für alle drei.
-4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), in beiden Modi (Entscheidung
-   des Nutzers, 2026-11-21: Im Prognose-Modus hielte ein Gebäude sonst wegen seiner eigenen Herstellung an, z. B. Holz
-   Lager 3 + Herstellung 13 = Prognose 16 > 8). Die Werte kommen weiter aus der Zahl des eingestellten Modus. Für
+4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), nicht nach der Prognose (Entscheidung
+   des Nutzers, 2026-11-21: Mit der Prognose hielte ein Gebäude sonst wegen seiner eigenen Herstellung an, z. B. Holz
+   Lager 3 + Herstellung 13 = Prognose 16 > 8). Für
    Gruppen gilt (Nutzer, 2026-12-22, F-121): Jede Gruppe, die ein Abnehmer genau so anfragt, hat ihre eigene Schwelle aus
    dem Verbrauch aller ihrer Waren. Eine Ware ist nur Überschuss, wenn sie selbst **und** jede dieser Gruppen über ihrer
    Schwelle liegen. Beispiel: Die Minen essen 5 Nahrung je Minute, fast nur Brot. 17 Fische und 2 Brote liegen im Lager:
@@ -3973,38 +3996,43 @@ können? Das passt nicht zum Spiel.“
    diese erreichbar wären). Dann stellt kein Gebäude mehr Medien dieser Art her. Beispiel: Offen sind Technologien für 20
    LWP und 30 IWP, frei sind 25 LWP und 10 IWP: Der BoneCarver macht keine Medien mit LWP mehr, nur noch die mit IWP. Der
    Regler „Wissen“ verteilt nur unter den gebrauchten Medien. Test: `MediaStopWhenAllTechnologiesAreCovered`.
-5. **Wertung:** Darin steht jede Ware, die ein fertiges Gebäude des Spielers herstellt und deren
-   Technologie erforscht ist (auch Saatgut, Setzlinge und Knochen, seit 2026-12-22, F-121), die nicht unerwünscht und kein Wissensmedium ist. Wert = 1 000 000 × (höchste Zahl − Zahl) ÷ (höchste
-   Zahl − niedrigste Zahl): Der größte Mangel bekommt den höchsten Wert, die höchste Zahl 0. Alle gleich: alle den
-   höchsten Wert. Angezeigt wird 0–1000. Manuelle Werte bleiben, wie der Spieler sie stellt; die Spanne ergibt sich aus
-   den Zahlen aller Waren der Wertung.
+5. **Wert nach Bedarf** (F-204, Nutzer 2026-12-24): Wert = Bedarf ÷ Angebot in den nächsten 10 Minuten, von x0.10 bis x10.
+   Es ist die Knappheit der Warenwerte (Abschnitt „Warenwerte“). x1: ausgeglichen. x4: Viermal so viel wird gebraucht, wie
+   da ist. x0.10: Niemand braucht die Ware. Bis dahin verglich ein Wert von 0 bis 1000 (im Fenster in Prozent) die Stückzahl
+   aller Waren miteinander. Beispiel: OldWorldCottonSeed stand bei 0 Stück auf 100 %, obwohl niemand es brauchte.
+   Zustände: `Valued` (hat einen Wert), `Surplus`, `Paused`, `NoBuilding` (kein Gebäude des Spielers stellt sie her) und
+   `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“).
+   Der Spieler kann den Wert selbst festlegen (`WareSetting::manualScarcity`).
 6. **Gebäude, die ein Produkt wählen** (`outputs` mit mehreren Produkten, Schlosserei, Waffenschmiede; Gebäude mit
    Gruppen siehe „Gruppen aus Eingängen und Produkten“) wählen bei jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
    - zuerst ein bestelltes Produkt (die Bestellung gilt für alle Gebäude, wer zuerst anfängt, erfüllt sie);
    - sonst unter den erwünschten Produkten: Gebäudewert = (Wert − niedrigster Wert der eigenen Produkte) ÷ (höchster −
      niedrigster), höchstes 100 %, niedrigstes 0 %; Wahrscheinlichkeit = Gebäudewert ÷ Summe. Beispiel Schlosserei:
-     Axt −1, Sense 1, Säge 3, Hammer 9 (Überschuss, fällt heraus) → Axt 100 %, Sense 50 %, Säge 0 % → 2/3 Äxte, 1/3
+     Axt x5, Sense x3, Säge x1, Hammer im Überschuss (fällt heraus) → Axt 100 %, Sense 50 %, Säge 0 % → 2/3 Äxte, 1/3
      Sensen. Alle gleich: gleich verteilt;
    - Bei Ertrag über 1 wird jede weitere Ware neu gewählt.
 7. **Anhalten:** Eine Ware ist unerwünscht, wenn sie automatisch angehalten wird und Überschuss ist, oder wenn der
    Spieler sie angehalten hat. Ein Gebäude hält an, wenn alle seine erforschten Produkte
-   unerwünscht sind und keines bestellt ist (Bauernhof: Getreide und Stroh). Angehalten heißt wie „Produktion
+   unerwünscht sind und keines bestellt ist (Bauernhof: Getreide und Stroh). Eigenes Saatgut und Waren, die nur
+   zurückkommen, zählen nicht (F-203, F-131). Bei Gebäuden mit mehreren Vorkommen, Pflanzen oder Erzen zählen nur die, die
+   an ihrem Platz möglich sind. Angehalten heißt wie „Produktion
    stoppen“: kein Arbeitsschritt, keine Eingänge und Werkzeuge bestellen (`nobUsual::IsProductionStopped`). Was von
    selbst anhält, läuft von selbst wieder an; was der Spieler anhält, bleibt angehalten. Ein Gebäude speichert keinen
    eigenen Zustand dafür; ändert er sich, wird der Arbeiter geweckt bzw. gestoppt.
    **Holzfäller und Förster** (Nutzer, 2026-12-23, `isTreeWanted`): Eine Baumart ist gebraucht, wenn ihr Holz oder ein
    Nebenprodukt nur dieser Art (LindenBast, BirchBark) nicht unerwünscht oder bestellt ist. Setzlinge zählen dabei
-   nicht. Der Holzfäller geht nur zu Bäumen gebrauchter Arten; stehen nur andere da, wartet er, und das Gebäude gilt
-   nicht als erschöpft. Der Förster bestellt nur Setzlinge gebrauchter Arten und pflanzt sie zuerst. Ist keine Art
+   nicht. Der Holzfäller geht nur zu Bäumen gebrauchter Arten; stehen nur andere da, hält er an, und das Gebäude gilt
+   nicht als erschöpft (F-203; der Jäger ebenso, wenn in seinem Gebiet nur Tiere leben, deren Waren Überschuss sind). Der Förster bestellt nur Setzlinge gebrauchter Arten und pflanzt sie zuerst. Ist keine Art
    gebraucht, halten beide an. Beispiel: 400 PineLog im Lager, der SpinningMill fehlt LindenBast: Es werden nur Linden
    gefällt und gepflanzt. Alle anderen Sammler, Plantagen und Minen haben ein Hauptprodukt und halten an, wenn alle ihre
    Produkte Überschuss sind. Tests: `WoodcutterFellsOnlyWantedSpecies`, `ForesterPlantsOnlyWantedSpecies`.
 8. **Frequenz:** alle 200 GF (10 Sekunden), versetzt: Spieler p rechnet bei GF mod 200 = p × 200 ÷ Spielerzahl. Eine
    geänderte Einstellung wirkt sofort.
 9. **Fenster** (statt des Werkzeugfensters, Knopf „Werkzeuge“ im Hauptmenü): eine Zeile je Ware unter Überschriften
-   (Werkzeugart, sonst Warenart aus Lua, sonst „Sonstige“), 12 Zeilen je Seite. Je Zeile: Name mit Zahl, Regler 0–1000
-   (verschieben = manuell), A/M für den Wert, Bestellungen mit +/−, Anhalten (A: automatisch, „läuft“, „angehalten“).
-   Oben: Werte aus Prognose oder Warenzahlen. Seit 2026-12-22: Spalte „Worth“ mit dem Warenwert und der Abschnitt „Land
+   (Werkzeugart, sonst Warenart aus Lua, sonst „Sonstige“), 12 Zeilen je Seite. Je Zeile: Name mit Warenzahl, Balken mit
+   dem Wert als Faktor (z. B. „x4.0“; rot ab x2, grün bis x0.50, dazwischen gelb; 21 Stufen, x1 in der Mitte; verschieben =
+   manuell; „-“, wenn die Ware nicht möglich ist), A/M für den Wert, Bestellungen mit +/−, Anhalten (A: automatisch,
+   „running“, „surplus“, „no building“, „not here“). Seit 2026-12-22: Spalte „Worth“ mit dem Warenwert und der Abschnitt „Land
    and people“ (Bauplätze je Größe, Arbeiter, Soldat, jeweils mit der freien Zahl). Alle Texte dieses Fensters sind
    englisch.
 10. **Waffenschmiede:** gehört dazu; das Addon „halbe Kosten für Militärausrüstung“ wirkt im Zivilisationsmodus nicht
@@ -4024,6 +4052,34 @@ können? Das passt nicht zum Spiel.“
     und 5 Sägen, Axt −8, Säge +3: Äxte 5 + 8 = 13, Sägen 5 − 3 = 2, zusammen 15, Kapazität 10, es fehlen 5 → 1 neue
     Schlosserei (je Produkt gerechnet wären es 2).
     Nicht für den Holzfäller: Er wählt sein Holz nicht (L1, „Korrekturen der Planung", 05.12.).
+
+### Tests und Ergebnisse zu F-203 und F-204 (Stand 2026-12-24)
+
+**Tests:** `CivSeveralSourcesSuite` (`OwnSeedDoesNotKeepTheFarmRunning`, `SurplusStopsTheFarm`,
+`FarmAsksOnlyForSeedItCanGet`, `SeedsOfAllPlantsShareTheSpace`, `CollectorStopsWithOnlySurplusInReach`,
+`EmptyCollectorTellsThePlayer`, `SourcesAreSaved`, `WindowShowsTheNeedAsAFactor`, `ForecastCountsWhatThePlaceOffers`,
+`WorkTimeOfSeveralSourcesIsMeasured`), `CivOutputChoiceSuite` (`ScarcitySteps`, `ValueIsDemandComparedToSupply`,
+`BuildingChoosesByTheDemand`). Dazu eine Partie nach 2 Stunden gespeichert, geladen und wieder gespeichert (beide
+Spielstände gleich) und eine Aufzeichnung ohne Abweichung abgespielt.
+
+**Testspiele:** Zufallskarte 512, 4 KI, 3 Stunden, „a lot“, Kartennummern 1, 3, 5 und 9. Vorher = ohne diese Änderung.
+
+| Messung (niedrigster bis höchster Wert der 4 Karten) | vorher | nachher |
+|---|---|---|
+| Die Ware mit dem höchsten Wert ist an keinem Platz des Spielers möglich | 29 bis 78 % der Minuten | 0 bis 0,6 % |
+| Angefragtes Saatgut je Farm im Mittel | 22 bis 55 Stück | 0 bis 2,6 Stück |
+| Davon Saatgut, das der Spieler nicht bekommen kann | 87 bis 98 % | 0 bis 1,5 % |
+| OreCollector angehalten (hätte halten sollen: vorher 53 bis 70 %, nachher 54 bis 65 %) | 4 bis 31 % | 54 bis 65 % |
+| DiggingPit angehalten (hätte halten sollen: vorher 59 bis 74 %, nachher 51 bis 72 %) | 4 bis 25 % | 51 bis 72 % |
+| Land aller KI zusammen, alle 4 Karten | 176 841 | 178 689 |
+
+- Der Spieler hält alle Fasern an (Karte 5, ab Minute 90): vorher 0 von 1465 Gebäudeminuten der FiberFarm angehalten und
+  2262 Pflanzen weiter geerntet, nachher 264 von 269 Gebäudeminuten angehalten und 0 geerntet.
+- Die GrainFarm erntet weiter Weizen, der Überschuss ist, solange Thatch gebraucht wird: Beides kommt aus derselben Pflanze.
+- **Kaum besser: die Genauigkeit der Prognose** für zusammengelegte Gebäude. Verglichen mit dem, was in den nächsten 10
+  Minuten wirklich entstand, sagte sie auf den Karten 5 und 9 vorher 38 und 37 % zu viel voraus, nachher 42 und 35 %. Der
+  Anteil für Waren, die der Spieler nirgends gewinnen kann, sank von 6 und 4 % auf 2 %. Der Rest kommt daher, dass die
+  Prognose die letzten 10 Minuten fortschreibt, Sammler aber oft die Ware wechseln oder ihr Vorkommen leeren.
 
 ### Rekrutierung mit eigenen Waffen (T37, Stand 2026-12-22)
 
@@ -4053,13 +4109,19 @@ Code: `Content::GetRecruitmentWares`, `nobBaseWarehouse::HandleRecrutingEvent`, 
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
 Werte. Code: `civ/WareValues.*`, Test-Suite `CivWareValuesSuite`. Spielregel: nur ganze Zahlen, auf jedem Rechner gleich, im
-Spielstand gespeichert (seit Version 48 mit den Regeln W1 bis W4; ältere Spielstände laden nicht). Die Produktwahl der Gebäude (Regeln 5 und 6) nutzt
-weiter ihre eigenen Werte 0–1000 (F-121).
+Spielstand gespeichert (seit Version 48 mit den Regeln W1 bis W4, seit Version 49 mit `GetUseBase`; ältere Spielstände laden
+nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt die Knappheit (F-204).
 
 **Warenwert = Grundwert × Knappheit**, in Arbeitsminuten (gespeichert in Tausendsteln).
 
 - **Grundwert** (F-118, Variante A): die Arbeitszeit, die in 1 Stück steckt.
   - Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück (gemessen, sonst aus den Spieldaten).
+  - **Messung** (`EconomyForecast::GetMadeSteps`): Arbeitszeit aller Gebäude des Typs in den letzten 10 Minuten ÷
+    Arbeitsschritte, die in ihren hergestellten Waren stecken. Sie gilt für alle Gebäude, auch für die mit mehreren
+    Gruppen. Fehler bis 2026-12-24: Für Gebäude mit mehreren Gruppen (alle zusammengelegten: OreCollector, DiggingPit, Mine
+    und die Farmen) galt immer die Zeit der Spieldaten mal 2 für die Wege. In Testspielen brauchte die FiberFarm nur 25 bis
+    31 % dieser Zeit, der OreCollector 40 bis 47 %, der DiggingPit 45 bis 61 %. Ihre Waren zählten also 1,4- bis 4-mal zu
+    viel.
   - Hergestellte Ware: Grundwerte der Eingänge + eigene Arbeitszeit + Verschleiß der Werkzeuge.
   - **Mehrere Produkte in einem Arbeitsschritt** (W1, F-176 „Nebenprodukte“, Nutzer 2026-12-24): Die Kosten verteilen sich
     gleich auf alle Stücke, die der Schritt bringt. Beispiel SheepFarm: 1 Schritt kostet 0,70 Minuten Arbeit und 1 Wheat
@@ -4068,14 +4130,21 @@ weiter ihre eigenen Werte 0–1000 (F-121).
     zurückkommen (WoodenBucket des Wassers), senken die Kosten der Eingänge. Was nur bei einzelnen Baum- oder Tierarten
     entsteht, zählt mit dem Anteil dieser Arten.
   - **Mehrere Wege:** der billigste, den der Spieler gehen kann (W2). Er muss das Gebäude bauen dürfen. Braucht das Rezept
-    eine Pflanze, ein Vorkommen oder ein Erz, muss es eins davon im eigenen Land geben, oder ein Gebäude des Spielers hat
-    in den letzten 10 Minuten so gearbeitet. Beispiel: In Europa wächst kein Cotton. Yarn ist dort nicht so billig, wie es
+    ein Vorkommen oder ein Erz, muss es eins davon im eigenen Land geben, oder ein Gebäude des Spielers hat in den letzten
+    10 Minuten so gearbeitet. Braucht es eine Pflanze, muss sie im eigenen Land wachsen können, und der Spieler muss
+    Saatgut davon besitzen oder die Pflanze muss dort stehen (F-203). Beispiel: In Europa wächst kein Cotton. Yarn ist dort nicht so billig, wie es
     mit Cotton wäre. Alle anderen Wege zählen nur für Waren, die sonst gar keinen Wert hätten.
   - **Mehrere mögliche Waren in einem Eingang** (W3): Es zählt die Mischung, die der Gebäudetyp in den letzten 10 Minuten
     wirklich verbraucht hat, ohne Verbrauch die billigste Ware. Beispiel: Die SpinningMill hat 6 Reed und 1 SheepWool
     verbraucht. Yarn kostet das Mittel davon. Höchstens das Dreifache des billigsten Wegs, damit sich Werte in Kreisläufen
     nicht hochschaukeln (`MAX_MIXTURE_FACTOR`).
   - Auch noch nicht hergestellte Waren haben einen Grundwert.
+  - **Austauschbare Waren** (`GetUseBase`, `GetUseWorth`, 2026-12-24): Nimmt der Abnehmer, dem die Ware am meisten fehlt, auch
+    andere Waren, ist sie ihm nur so viel wert wie die billigste davon. Damit wählen Gebäude zwischen ihren Gruppen.
+    Beispiel: 1 Reed kostet 1,9 Arbeitsminuten, 1 Cotton 0,9. Der SpinningMill ist es gleich, was sie bekommt. Mit den
+    eigenen Grundwerten baute die FiberFarm die teurere Pflanze an, die je Arbeitsschritt weniger bringt (in Testspielen auf
+    den Karten 1 und 9 bei 27 und 33 % der Entscheidungen, jetzt bei 1 und 0 %). Werkzeuge behalten ihren eigenen Grundwert, denn eine Eisenaxt ist
+    besser als eine Kupferaxt.
 - **Eingangspreis** (W4, `getInputPrice` in `civ/Recipes.cpp`): Was ein Eingang kostet, wenn ein Gebäude zwischen seinen
   Gruppen wählt. Mit einem Plan der Inputverteilung ist es der Verdrängungswert der Ware, sonst das Kleinere aus Grundwert und
   Warenwert. Vorher zählte der volle Warenwert mit Knappheit. Dann schien ein Gebäude Wert zu vernichten, dessen Eingang nur
@@ -4121,6 +4190,14 @@ im Lager), Angel 30,6 (3,1 × 10, keine da und gebraucht).
 Spiel und auf ganze Zahlen umgestellt. Der Bauplaner nutzt sie und gibt seine abgeschickten Baubefehle und seine
 Auftragsliste dazu (`Extra`); die Gesamtverteilung gibt den geplanten Bedarf der KI dazu (Regel 3). Gemessen wird mit dem Spielzustand: Fertigstellung und Arbeiter seit (`nobUsual`,
 Spielstand 30), abgerissene Gebäude der Bilanzlänge (`GamePlayer::GetGoneBuildings`).
+
+**Zusammengelegte Gebäude** (`ComputeFlowsByPlace`, 2026-12-24): Für jede Baustelle und jedes Gebäude zählt nur, was an seinem
+Platz möglich ist und gebraucht wird, zu gleichen Teilen. Beispiel: Eine Baustelle eines OreCollector am Kupfer bringt in der
+Prognose CopperOre und kein TinOre. Vorher zählte jede das Mittel aller Gruppen, also auch Waren, die der Spieler nirgends
+gewinnen kann.
+**Junge Gebäude** (vor weniger als 10 Minuten fertig), die gerade angehalten sind, zählen wie andere angehaltene: mit dem, was
+sie herstellen könnten, aber nicht mit dem, was sie brauchen. Dasselbe gilt für Baustellen zusammengelegter Gebäude, an deren
+Platz nichts gebraucht wird.
 
 ### Offen
 

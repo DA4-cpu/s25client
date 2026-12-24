@@ -156,9 +156,11 @@
 /// 47: Nachwachsende Vorkommen (regrow in rttr:AddMapObject): gepflanzt oder natürlich, leer, Event der nächsten Ware
 /// 48: Inputverteilung je Spieler (Anteile, Guthaben, Gebote, vom Spieler festgelegte Anteile), Warenwerte mit den
 ///     Vorkommen im eigenen Land
-static const unsigned currentGameDataVersion = 48;
-/// Oldest game data that can still be loaded (ab 48 speichern die Spieler ihre Inputverteilung)
-static const unsigned minGameDataVersion = 48;
+/// 49: Gesamtverteilung nach Bedarf ÷ Angebot statt Werten von 0 bis 1000, je Gebäude die Vorkommen, Pflanzen, Bäume
+///     oder Tiere an seinem Platz, Warenwerte mit dem Grundwert für den Abnehmer
+static const unsigned currentGameDataVersion = 49;
+/// Oldest game data that can still be loaded (ab 49 gibt es die alten Werte der Gesamtverteilung nicht mehr)
+static const unsigned minGameDataVersion = 49;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

@@ -442,7 +442,7 @@ void pauseWare(InputFixture& fixture, const GoodType good)
     civ::WareSetting setting = distribution.GetSetting(good);
     setting.autoPause = false;
     setting.paused = true;
-    BOOST_TEST_REQUIRE(fixture.SetWareDistribution(distribution.UsesForecast(), {{good, setting}}));
+    BOOST_TEST_REQUIRE(fixture.SetWareDistribution({{good, setting}}));
     civ::updateDistribution(fixture.world, 0);
 }
 } // namespace

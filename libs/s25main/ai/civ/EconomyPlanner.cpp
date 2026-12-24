@@ -7748,11 +7748,11 @@ std::string EconomyPlanner::GetReport() const
         for(const std::string& text : decisions_)
             out << "\n    " << text;
     }
-    // Distribution of all wares (rule of the game): value 0..1000, number (forecast or number of wares), state
+    // Distribution of all wares (rule of the game): Bedarf ÷ Angebot, Warenzahl, Zustand
     if(civ::isDistributionActive(player_.GetGameWorld()))
     {
         const civ::WareDistribution& distribution = player_.GetWareDistribution();
-        out << "\n  Gesamtverteilung (" << (distribution.UsesForecast() ? "Prognose" : "Warenzahl") << "):";
+        out << "\n  Gesamtverteilung (Bedarf ÷ Angebot, Warenzahl):";
         for(const auto good : helpers::enumRange<GoodType>())
         {
             if(!civ::isInDistribution(good))
@@ -7760,13 +7760,14 @@ std::string EconomyPlanner::GetReport() const
             const char* state = "";
             switch(distribution.GetState(good))
             {
-                case civ::WareDistState::NoBuilding: continue;
+                case civ::WareDistState::NoBuilding:
+                case civ::WareDistState::NotPossible: continue;
                 case civ::WareDistState::Valued: state = ""; break;
                 case civ::WareDistState::Surplus: state = " Überschuss"; break;
                 case civ::WareDistState::Paused: state = " angehalten"; break;
             }
             out << " " << wareName(good) << " "
-                << distribution.GetValue(good) * civ::DISTRIBUTION_SHOWN / civ::DISTRIBUTION_SCALE << " ("
+                << num(static_cast<double>(distribution.GetScarcity(good)) / civ::SCARCITY_UNIT) << " ("
                 << num(static_cast<double>(distribution.GetNumber(good)) / civ::AMOUNT_UNIT) << state;
             if(distribution.GetOrders(good) > 0)
                 out << ", bestellt " << distribution.GetOrders(good);

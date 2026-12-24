@@ -221,6 +221,9 @@ public:
     /// (ForecastStatus::production zählt es mit)
     Amount GetRunningProduction(GoodType good) const { return production_[good] - stoppedProduction_[good]; }
     const civai::Recipe* FindRecipe(BuildingType bld) const;
+    /// Arbeitsschritte, die in den Waren stecken, die der Gebäudetyp in der Bilanzlänge hergestellt hat, in
+    /// Hundertsteln: je Gruppe Stück × Arbeitsschritte je Stück. outputRatio: Ausbeute je Schritt in Hundertsteln
+    Amount GetMadeSteps(BuildingType bld, Amount outputRatio) const;
     /// Minutes of the balance length measured so far (at least one), in GFs
     unsigned GetMeasuredGFs() const { return measuredGFs_; }
 
@@ -228,6 +231,14 @@ private:
     void ComputeMeasures(const GamePlayer& player);
     void ComputeFlows(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra);
     void ComputeStatuses(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra);
+    /// ComputeFlows für einen Gebäudetyp, dessen Gruppen Verschiedenes von der Karte nehmen (Index seines Rezepts in
+    /// GetBuildingRecipes): Es zählt je Gebäude und Baustelle, was es an ihrem Platz gibt. Beispiel: Eine Baustelle
+    /// eines OreCollector am Kupfer bringt CopperOre, kein TinOre
+    void ComputeFlowsByPlace(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra,
+                             unsigned idx);
+    /// So viel eines Gebäudes (Hundertstel), das keinen vollen Betrieb hat, weil ihm etwas fehlt: 0, wenn es arbeitet
+    Amount GetStandingShare(const GamePlayer& player, const nobUsual& building, const civai::Recipe& recipe,
+                            const Extra& extra) const;
 
     const civai::EconomyGraph& graph_;
     /// The player of the last computation (for the measured values per building)

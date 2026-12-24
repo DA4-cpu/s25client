@@ -13,6 +13,7 @@
 #include "civ/Content.h"
 #include "civ/CustomGraphics.h"
 #include "civ/Recipes.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
 #include "helpers/containerUtils.h"
 #include "network/GameClient.h"
@@ -89,16 +90,7 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
     }
     // Felder jeder Pflanze im Umkreis (wachsend und reif)
     const unsigned numRecipes = workplace->GetNumRecipes();
-    std::vector<unsigned> fields(numRecipes, 0u);
-    for(const MapPoint pt : world->GetPointsInRadius(pos, work.plantRadius))
-    {
-        const auto* deposit = world->GetSpecObj<noDeposit>(pt);
-        for(unsigned recipe = 0; deposit && recipe < numRecipes; ++recipe)
-        {
-            if(deposit->GetObjectIdx() == work.GetPlantObject(recipe) && !deposit->IsEmpty())
-                ++fields[recipe];
-        }
-    }
+    const std::vector<unsigned> fields = civ::countFieldsOfRecipes(*world, *workplace);
     for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding, fields))
     {
         const MapPoint result = search(recipe, false);

@@ -445,7 +445,7 @@ BOOST_FIXTURE_TEST_CASE(WoodcutterFellsOnlyWantedSpecies, TreeWorldFixture)
         civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
         setting.autoPause = false;
         setting.paused = paused;
-        this->SetWareDistribution(false, {{good, setting}});
+        this->SetWareDistribution({{good, setting}});
         civ::updateDistribution(world, 0);
     };
     for(const GoodType good : {GoodType::Wood, BIRCH_LOG, BIRCH_BARK})
@@ -487,7 +487,7 @@ BOOST_FIXTURE_TEST_CASE(ForesterPlantsOnlyWantedSpecies, TreeWorldFixture)
         civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
         setting.autoPause = false;
         setting.paused = paused;
-        this->SetWareDistribution(false, {{good, setting}});
+        this->SetWareDistribution({{good, setting}});
         civ::updateDistribution(world, 0);
     };
     setPaused(BIRCH_LOG, true);

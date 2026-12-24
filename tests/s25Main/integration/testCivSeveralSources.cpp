@@ -3,37 +3,54 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AddonHelperFunctions.h"
+#include "EconomySnapshot.h"
+#include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/civ/EconomyGraph.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/EconomyForecast.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "controls/ctrlProgress.h"
+#include "controls/ctrlText.h"
+#include "controls/ctrlTextButton.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "helpers/containerUtils.h"
+#include "ingameWindows/iwWareDistribution.h"
 #include "lua/GameDataLoader.h"
+#include "postSystem/PostBox.h"
+#include "postSystem/PostManager.h"
+#include "uiHelper/uiHelpers.hpp"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "world/GameWorldViewer.h"
 #include "nodeObjs/noDeposit.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingConsts.h"
+#include "gameData/GoodConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
+#include <cstdlib>
 #include <memory>
+#include <string>
+#include <utility>
 
 // Gleichartige Gebäude zusammengelegt (T52, Nutzer 2026-12-23): Die Gruppen eines Sammlers, einer Plantage oder einer
 // Mine nehmen oder pflanzen Verschiedenes
@@ -139,7 +156,7 @@ struct SeveralSourcesFixture : public WorldWithGCExecution1P
         civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
         setting.autoPause = false;
         setting.paused = paused;
-        this->SetWareDistribution(false, {{good, setting}});
+        this->SetWareDistribution({{good, setting}});
         civ::updateDistribution(world, 0);
     }
 };
@@ -357,6 +374,310 @@ BOOST_FIXTURE_TEST_CASE(AIPlansEveryRecipeAlone, SeveralSourcesFixture)
     BOOST_TEST(all.outputs.size() == 2u);
     // Andere Gebäude plant sie wie bisher als Ganzes
     BOOST_TEST(graph.FindPlanRecipe(getCustomBuilding(1)) == graph.FindBuildingRecipe(getCustomBuilding(1)));
+}
+
+// ---- F-203 "Saatgut und Unerreichbares" (Nutzer, 2026-12-24)
+
+namespace {
+/// Eine Farm wie im Spiel: Jede Pflanze gibt ihr Saatgut zurück, 6 je Pflanze passen in das Gebäude
+const std::string seedFarmLua = shopLua("GrainFarm", R"(size = "small", plant = { radius = 3 }, recipes = {
+    { object = "RyeField", inputs = { "RyeSeed" }, outputs = { "Rye", { "RyeSeed", amount = 1.5 } } },
+    { object = "OatField", inputs = { "OatSeed" }, outputs = { "Oat", { "OatSeed", amount = 1.5 } } } })");
+
+unsigned getNumSeeds(const nobUsual& farm)
+{
+    unsigned result = 0;
+    for(unsigned i = 0; i < BLD_WORK_DESC[SHOP].inputs.size(); ++i)
+        result += farm.GetNumWares(i) + farm.GetNumOrderedWares(i);
+    return result;
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OwnSeedDoesNotKeepTheFarmRunning, SeveralSourcesFixture)
+{
+    init(seedFarmLua);
+    BOOST_TEST(civ::getBuildingProducts(world, SHOP).IsOwnSeed(0, RYE_SEED));
+    BOOST_TEST(!civ::getBuildingProducts(world, SHOP).IsOwnSeed(0, RYE));
+    BOOST_TEST(!civ::getBuildingProducts(world, SHOP).IsOwnSeed(1, RYE_SEED));
+    add(RYE_SEED, 6);
+    add(OAT_SEED, 6);
+    const nobUsual& farm = placeShop();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!farm.IsProductionStopped());
+    // Der Spieler hält Roggen an: Die Farm baut nur noch Hafer an, obwohl die Roggensaat selbst nicht im Überschuss ist
+    setPaused(RYE, true);
+    BOOST_TEST(!world.GetPlayer(0).GetWareDistribution().IsUnwanted(RYE_SEED));
+    BOOST_TEST(!civ::isRecipeWanted(world, farm, 0));
+    BOOST_TEST(civ::isRecipeWanted(world, farm, 1));
+    BOOST_TEST(!farm.IsProductionStopped());
+    RTTR_EXEC_TILL(20000, countInHQ(OAT) >= 2u);
+    BOOST_TEST(countDeposits(RYE_FIELD) == 0u);
+    BOOST_TEST(countInHQ(RYE) == 0u);
+    // Beides angehalten: Die Farm steht
+    setPaused(OAT, true);
+    BOOST_TEST(farm.IsProductionStopped());
+    BOOST_TEST(farm.IsPausedByDistribution());
+    const unsigned oat = inInventory(OAT);
+    RTTR_SKIP_GFS(6000);
+    BOOST_TEST(inInventory(OAT) <= oat + 1u); // eine Ernte war schon unterwegs
+    // Bestelltes Saatgut: Die Farm baut die Pflanze dafür an
+    this->ChangeWareOrders(RYE_SEED, 2);
+    BOOST_TEST(civ::isRecipeWanted(world, farm, 0));
+    BOOST_TEST(!farm.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(SurplusStopsTheFarm, SeveralSourcesFixture)
+{
+    // Von allein: Roggen und Hafer sind Überschuss, vom Saatgut ist kaum etwas da
+    init(seedFarmLua);
+    add(RYE_SEED, 2);
+    add(OAT_SEED, 2);
+    const nobUsual& farm = placeShop();
+    add(RYE, civ::MIN_STOCK + 1);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!farm.IsProductionStopped());
+    add(OAT, civ::MIN_STOCK + 1);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!world.GetPlayer(0).GetWareDistribution().IsUnwanted(RYE_SEED));
+    BOOST_TEST(farm.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(FarmAsksOnlyForSeedItCanGet, SeveralSourcesFixture)
+{
+    // Der Spieler hat nur Roggensaat. Hafer gibt es bei ihm nicht: kein Saatgut, keine Pflanze im Umkreis
+    init(seedFarmLua);
+    add(RYE_SEED, 1);
+    nobUsual& farm = placeShop();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farm.HasSourceForRecipe(0));
+    BOOST_TEST(!farm.HasSourceForRecipe(1));
+    BOOST_TEST(farm.IsInputNeeded(0));
+    BOOST_TEST(!farm.IsInputNeeded(1));
+    BOOST_TEST(!farm.CanTakeInput(1, OAT_SEED));
+    // Hafer ist für ihn nicht möglich: kein Wert, die Farm kann ihn hier nicht herstellen
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    BOOST_TEST((distribution.GetState(OAT) == civ::WareDistState::NotPossible));
+    BOOST_TEST((distribution.GetState(RYE) == civ::WareDistState::Valued));
+    BOOST_TEST((distribution.GetState(TIN_ORE) == civ::WareDistState::NoBuilding));
+    // Es werden 6 Saatgut angefragt, nicht 6 je Pflanze
+    const auto countAsked = [&]() {
+        unsigned asked = 0;
+        for(const OpenDemand& demand : takeEconomySnapshot(world.GetPlayer(0)).openDemand)
+        {
+            if(helpers::contains(demand.wares, RYE_SEED) || helpers::contains(demand.wares, OAT_SEED))
+                asked += demand.amount;
+        }
+        return asked;
+    };
+    BOOST_TEST(countAsked() == 6u - getNumSeeds(farm));
+    // Wilder Hafer im Umkreis: Er kann ihn ernten und bekommt so Saatgut
+    placeDeposit(Position(2, 0), OAT_FIELD, 0);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farm.HasSourceForRecipe(1));
+    BOOST_TEST(farm.IsInputNeeded(1));
+    BOOST_TEST((distribution.GetState(OAT) == civ::WareDistState::Valued));
+    BOOST_TEST(countAsked() == 6u - getNumSeeds(farm));
+}
+
+BOOST_FIXTURE_TEST_CASE(SeedsOfAllPlantsShareTheSpace, SeveralSourcesFixture)
+{
+    // Zusammen höchstens 6 Saatgut im Gebäude und unterwegs, von beiden Pflanzen etwas
+    init(seedFarmLua);
+    add(RYE_SEED, 20);
+    add(OAT_SEED, 20);
+    const nobUsual& farm = placeShop();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farm.GetNumMissingSeeds() <= 6u);
+    unsigned most = 0, mostRye = 0, mostOat = 0;
+    for(unsigned gf = 0; gf < 8000; gf += 20)
+    {
+        RTTR_SKIP_GFS(20);
+        most = std::max(most, getNumSeeds(farm));
+        mostRye = std::max(mostRye, countDeposits(RYE_FIELD));
+        mostOat = std::max(mostOat, countDeposits(OAT_FIELD));
+    }
+    BOOST_TEST(most == 6u);
+    BOOST_TEST(mostRye > 0u);
+    BOOST_TEST(mostOat > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(CollectorStopsWithOnlySurplusInReach, SeveralSourcesFixture)
+{
+    // Im Umkreis liegt nur Kupfer. Kupfererz ist Überschuss, Zinnerz fehlt: Er hält an, denn Zinn holt er hier nie
+    init(collectorLua);
+    placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
+    add(COPPER_ORE, civ::MIN_STOCK + 1);
+    const nobUsual& collector = placeShop();
+    civ::updateDistribution(world, 0);
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    BOOST_TEST(!distribution.IsUnwanted(TIN_ORE));
+    BOOST_TEST((distribution.GetState(TIN_ORE) == civ::WareDistState::NotPossible));
+    BOOST_TEST(collector.IsProductionStopped());
+    BOOST_TEST(collector.IsPausedByDistribution());
+    // Kupfer ist kein Überschuss mehr: Er arbeitet weiter
+    BOOST_TEST_REQUIRE(hq().TakeWares(COPPER_ORE, 10, WareUse::Research) == 10u);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!collector.IsProductionStopped());
+    RTTR_EXEC_TILL(8000, countInHQ(COPPER_ORE) == civ::MIN_STOCK + 1u - 10u + 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(EmptyCollectorTellsThePlayer, SeveralSourcesFixture)
+{
+    // Kein Kupfer und kein Zinn mehr im Umkreis: genau eine Nachricht, auch ohne dass der Arbeiter losgeht
+    init(collectorLua);
+    PostBox& postbox = world.GetPostMgr().AddPostBox(0);
+    const MapPoint copper = placeDeposit(Position(2, 0), COPPER_DEPOSIT, 0);
+    const nobUsual& collector = placeShop();
+    postbox.Clear();
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(collector.HasAnySourceHere());
+    BOOST_TEST(postbox.GetNumMsgs() == 0u);
+    world.DestroyNO(copper);
+    civ::updateDistribution(world, 0);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!collector.HasAnySourceHere());
+    BOOST_TEST(!collector.IsProductionStopped());
+    BOOST_TEST(postbox.GetNumMsgs() == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(SourcesAreSaved, SeveralSourcesFixture)
+{
+    init(collectorLua);
+    placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
+    placeShop();
+    civ::updateDistribution(world, 0);
+    SerializedGameData sgd;
+    sgd.MakeSnapshot(*game);
+    MockLocalGameState lgs;
+    em.Clear();
+    world.Unload();
+    sgd.ReadSnapshot(*game, lgs);
+    civ::startGame(world);
+    const nobUsual& loaded = *world.GetSpecObj<nobUsual>(shopPos());
+    BOOST_TEST(loaded.HasSourceForRecipe(0));
+    BOOST_TEST(!loaded.HasSourceForRecipe(1));
+    BOOST_TEST((world.GetPlayer(0).GetWareDistribution().GetState(TIN_ORE) == civ::WareDistState::NotPossible));
+}
+
+BOOST_FIXTURE_TEST_CASE(WindowShowsTheNeedAsAFactor, SeveralSourcesFixture)
+{
+    // Das Fenster „Ware distribution“ zeigt den Wert als Faktor. Waren, die der Spieler hier nicht bekommt, haben
+    // keinen
+    init(collectorLua);
+    placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
+    placeShop();
+    civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(COPPER_ORE);
+    setting.autoValue = false;
+    setting.manualScarcity = 4000;
+    this->SetWareDistribution({{COPPER_ORE, setting}});
+    uiHelper::initGUITests();
+    const GameWorldViewer gwv(0, world);
+    // Text des Balkens und des Knopfs zum Anhalten in der Zeile der Ware, auf allen Seiten gesucht
+    using RowTexts = std::pair<std::string, std::string>;
+    const auto findRow = [&](const GoodType good) -> RowTexts {
+        iwWareDistribution window(gwv, *this);
+        const std::string name = std::string(WARE_NAMES[good]) + " (";
+        const auto buttons = window.GetCtrls<ctrlTextButton>();
+        const auto nextPage = std::find_if(buttons.begin(), buttons.end(),
+                                           [](const ctrlTextButton* button) { return button->GetText() == ">"; });
+        BOOST_TEST_REQUIRE((nextPage != buttons.end()));
+        for(unsigned page = 0; page < 100u; ++page)
+        {
+            for(const ctrlText* text : window.GetCtrls<ctrlText>())
+            {
+                if(!text->IsVisible() || text->GetText().compare(0, name.size(), name) != 0)
+                    continue;
+                RowTexts result;
+                const auto isInRow = [&](const Window& ctrl) {
+                    return ctrl.IsVisible() && std::abs(ctrl.GetPos().y - text->GetPos().y) < 10;
+                };
+                for(const ctrlProgress* bar : window.GetCtrls<ctrlProgress>())
+                {
+                    if(isInRow(*bar))
+                        result.first = bar->GetBarText();
+                }
+                for(const ctrlTextButton* button : buttons)
+                {
+                    if(isInRow(*button) && button->GetText().size() > 1u)
+                        result.second = button->GetText();
+                }
+                // Sonst gälte das Fenster in den Einstellungen als offen, und das nächste Spiel öffnete es wieder
+                window.Close();
+                return result;
+            }
+            static_cast<Window&>(window).Msg_ButtonClick((*nextPage)->GetID());
+        }
+        return {};
+    };
+    BOOST_TEST((findRow(COPPER_ORE) == RowTexts("x4.0", "A: running")));
+    BOOST_TEST((findRow(TIN_ORE) == RowTexts("-", "A: not here")));
+    BOOST_TEST((findRow(GoodType::Coal) == RowTexts("-", "A: no building")));
+    // Wieder automatisch: Nach dem Erz fragt niemand
+    setting.autoValue = true;
+    this->SetWareDistribution({{COPPER_ORE, setting}});
+    BOOST_TEST((findRow(COPPER_ORE) == RowTexts("x0.10", "A: running")));
+}
+
+// ---- Grundlagen der Werte: Prognose und Arbeitszeit der zusammengelegten Gebäude (F-204)
+
+BOOST_FIXTURE_TEST_CASE(ForecastCountsWhatThePlaceOffers, SeveralSourcesFixture)
+{
+    // Ein fertiger Sammler und eine Baustelle, beide an einem Platz mit Kupfer und ohne Zinn: Die Prognose zählt
+    // kommendes Kupfererz und kein Zinnerz
+    init(collectorLua);
+    placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
+    placeShop();
+    civ::updateDistribution(world, 0);
+    const auto compute = [&]() {
+        civ::EconomyForecast forecast(world.GetDistributionData().graph);
+        forecast.Compute(world.GetPlayer(0), em.GetCurrentGF(), takeEconomySnapshot(world.GetPlayer(0)), {});
+        return forecast;
+    };
+    const civ::EconomyForecast one = compute();
+    BOOST_TEST(one.GetWare(COPPER_ORE).production > 0);
+    BOOST_TEST(one.GetWare(TIN_ORE).production == 0);
+    const MapPoint sitePos = world.MakeMapPoint(Position(shopPos()) + Position(0, 3));
+    world.SetBuildingSite(SHOP, sitePos, 0);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
+    const civ::EconomyForecast two = compute();
+    BOOST_TEST(two.GetWare(COPPER_ORE).production > one.GetWare(COPPER_ORE).production);
+    BOOST_TEST(two.GetWare(TIN_ORE).production == 0);
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixture)
+{
+    // Der Grundwert rechnet mit der Zeit, die der Sammler wirklich je Stück braucht (mit Wegen), auch wenn er mehrere
+    // Vorkommen holt
+    init(collectorLua);
+    for(const Position offset : {Position(2, 0), Position(-2, 0), Position(0, 3), Position(3, 2)})
+        placeDeposit(offset, COPPER_DEPOSIT, 7);
+    placeDeposit(Position(-3, 2), TIN_DEPOSIT, 7);
+    placeShop();
+    for(unsigned gf = 0; gf < 12000; ++gf)
+    {
+        em.ExecuteNextGF();
+        civ::runDistributions(world, em.GetCurrentGF());
+    }
+    const GamePlayer& player = world.GetPlayer(0);
+    const EconomyStatistics& stats = player.GetEconomyStatistics();
+    const unsigned gf = em.GetCurrentGF();
+    civ::EconomyForecast forecast(world.GetDistributionData().graph);
+    forecast.Compute(player, gf, takeEconomySnapshot(player), {});
+    const unsigned copper = stats.GetProducedBy(SHOP, COPPER_ORE, civ::BALANCE_MINUTES, gf);
+    const unsigned tin = stats.GetProducedBy(SHOP, TIN_ORE, civ::BALANCE_MINUTES, gf);
+    BOOST_TEST_REQUIRE(copper >= 3u);
+    BOOST_TEST_REQUIRE(tin >= 1u);
+    // 1 Schritt je Stück, Ausbeute 1: so viele Schritte, wie er Stücke brachte
+    BOOST_TEST(forecast.GetMadeSteps(SHOP, 100) == static_cast<civ::Amount>(copper + tin) * civ::AMOUNT_UNIT);
+    // Zu wenig Arbeit: noch keine Messung, hier reicht sie. Der Grundwert folgt der gemessenen Zeit
+    const auto worked = static_cast<civ::Worth>(forecast.GetMeasure(SHOP).workedGFs);
+    BOOST_TEST_REQUIRE(worked >= 3 * static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()));
+    const civ::Worth base = player.GetWareDistribution().GetWorths().GetBase(COPPER_ORE);
+    const civ::Worth perPiece =
+      worked * civ::WORTH_UNIT / (static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()) * (copper + tin));
+    // Dazu kommen kleine Teile für Bau und Platz: Der Grundwert liegt in der Nähe
+    BOOST_TEST(base >= perPiece * 9 / 10);
+    BOOST_TEST(base <= perPiece * 2);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

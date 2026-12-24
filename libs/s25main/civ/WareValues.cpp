@@ -251,15 +251,27 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
         if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
            && recipe.source.kind != civai::SourceKind::Ore)
             return true;
-        if(!placesCounted_
-           || std::binary_search(own_.sources.begin(), own_.sources.end(), makeSourceCode(recipe.source)))
+        const auto isInOwnLand = [&](const civai::Source& source) {
+            return std::binary_search(own_.sources.begin(), own_.sources.end(), makeSourceCode(source));
+        };
+        if(!placesCounted_)
+            return true;
+        // Eine Pflanze braucht mehr als einen Platz, an dem sie wachsen kann: Saatgut, das der Spieler besitzt, oder
+        // ein wildes Vorkommen in seinem Land (F-203). Sonst zählte OldWorldCotton für den Wert von Cotton, obwohl er
+        // nie welche anbauen kann
+        const std::vector<GoodType>& seeds =
+          player.GetGameWorld().GetDistributionData().products[recipe.building].GetOwnSeeds(recipe.group);
+        const bool hasStart =
+          recipe.source.kind != civai::SourceKind::Plantable || seeds.empty()
+          || isInOwnLand({civai::SourceKind::MapObject, recipe.source.index})
+          || helpers::contains_if(seeds, [&](const GoodType seed) { return player.GetInventory()[seed] > 0; });
+        if(hasStart && isInOwnLand(recipe.source))
             return true;
         if(helpers::contains_if(recipe.outputs, [&](const GoodType good) {
                return stats.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf) > 0;
            }))
             return true;
-        // Ein Sammler sieht erst beim Losgehen nach, was es gibt (HasSourceForRecipe ist dort immer wahr)
-        return recipe.source.kind != civai::SourceKind::MapObject && BuildingProperties::IsUsual(recipe.building)
+        return BuildingProperties::IsUsual(recipe.building)
                && helpers::contains_if(buildings.GetBuildings(recipe.building), [&](const nobUsual* building) {
                       return building->HasSourceForRecipe(recipe.group);
                   });
@@ -328,18 +340,22 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
           std::max<Worth>(1, info.numBuildings > 0 ? ratioSum / info.numBuildings : Worth(recipe.outputRatio));
         const Worth nominalSteps = std::max<Amount>(1, forecast.GetNominalSteps(recipe.building));
         const Worth walk = walksToSource(recipe) ? WALK_FACTOR : 1;
-        // Gemessen: Ist-Arbeitszeit ÷ hergestellte Waren. Nur bei einem Produkt oder wenn das Gebäude sein Produkt
-        // nicht wählt (der Holzfäller bringt das Holz des gefällten Baums). Bei mehreren Gruppen verteilt sich die
-        // Arbeitszeit auf ihre Produkte: Dort gilt die Zeit der Spieldaten
-        Worth measured = UNKNOWN;
-        if(recipe.numGroups == 1u && (recipe.outputs.size() == 1u || recipe.source.kind == civai::SourceKind::Trees))
+        // Gemessen: Ist-Arbeitszeit ÷ Arbeitsschritte, die in den hergestellten Waren stecken, also mit Wegen und
+        // Werkzeugen. Auch Gebäude mit mehreren Gruppen oder Produkten (Fehler bis 2026-12-24: Seit die Farmen, Sammler
+        // und Minen zusammengelegt sind, galt für alle ihre Waren die Zeit der Spieldaten. Eine Faser zählte so 3- bis
+        // 4-mal so viel Arbeit, wie wirklich in ihr steckte)
+        Worth measuredStep = UNKNOWN;
         {
-            Worth made = 0;
-            for(const GoodType good : recipe.outputs)
-                made += stats.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf);
+            const Amount madeSteps = forecast.GetMadeSteps(recipe.building, ratio);
+            Amount made = 0;
+            for(const unsigned other : forecast.GetGraph().GetRecipesOf(recipe.building))
+            {
+                for(const GoodType good : recipes[other].outputs)
+                    made += stats.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf);
+            }
             const auto worked = static_cast<Worth>(forecast.GetMeasure(recipe.building).workedGFs);
-            if(made >= 3 && worked >= gfsPerMinute * MIN_MEASURED_MINUTES)
-                measured = worked * WORTH_UNIT / (gfsPerMinute * made);
+            if(made >= 3 && madeSteps > 0 && worked >= gfsPerMinute * MIN_MEASURED_MINUTES)
+                measuredStep = worked * WORTH_UNIT * 100 / (gfsPerMinute * madeSteps);
         }
         for(unsigned k = 0; k < recipe.outputs.size(); ++k)
         {
@@ -348,9 +364,10 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
             const Worth steps = std::max<Worth>(1, outputSteps * 100 / ratio);
             const Worth nominal = std::max<Worth>(1, steps * WORTH_UNIT / nominalSteps);
             info.steps.push_back(steps);
-            info.workTime.push_back(measured == UNKNOWN ? nominal * walk :
-                                                          std::clamp(measured, std::max<Worth>(1, nominal / MAX_FASTER),
-                                                                     nominal * MAX_SLOWER));
+            info.workTime.push_back(
+              measuredStep == UNKNOWN ?
+                nominal * walk :
+                std::clamp(measuredStep * steps / 100, std::max<Worth>(1, nominal / MAX_FASTER), nominal * MAX_SLOWER));
         }
     }
 
@@ -564,6 +581,7 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
     helpers::EnumArray<unsigned, GoodType> scarcities{};
     for(const auto good : getActiveContent().GetGoods())
     {
+        useBase_[good] = wares_[good].base;
         if(good != GoodType::Nothing)
             scarcities[good] = scarcityOf(forecast.GetWare(good));
     }
@@ -573,8 +591,14 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         if(wares.size() < 2u)
             continue;
         const unsigned scarcity = scarcityOf(forecast.GetGroup(wares));
+        const Worth groupBase = GetGroupBase(wares);
         for(const GoodType good : wares)
+        {
+            // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseBase)
+            if(scarcity > scarcities[good] && groupBase > 0 && !getActiveContent().GetTool(good))
+                useBase_[good] = std::min(wares_[good].base, groupBase);
             scarcities[good] = std::max(scarcities[good], scarcity);
+        }
     }
     // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
@@ -689,6 +713,7 @@ void WareValues::Serialize(SerializedGameData& sgd) const
     for(const auto good : helpers::enumRange<GoodType>())
     {
         pushEntry(wares_[good]);
+        sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(useBase_[good], 0, UINT32_MAX)));
         sgd.PushBool(obtainable_[good]);
         sgd.PushBool(isMainProduct_[good]);
     }
@@ -721,6 +746,7 @@ void WareValues::Deserialize(SerializedGameData& sgd)
     for(const auto good : helpers::enumRange<GoodType>())
     {
         popEntry(wares_[good]);
+        useBase_[good] = sgd.PopUnsignedInt();
         obtainable_[good] = sgd.PopBool();
         isMainProduct_[good] = sgd.PopBool();
     }

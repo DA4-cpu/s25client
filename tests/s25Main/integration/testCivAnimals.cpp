@@ -164,7 +164,7 @@ struct AnimalWorldFixture : public WorldWithGCExecution<1, 40, 40>
         civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
         setting.autoPause = false;
         setting.paused = paused;
-        this->SetWareDistribution(false, {{good, setting}});
+        this->SetWareDistribution({{good, setting}});
         civ::updateDistribution(world, 0);
     }
     void saveAndLoad()

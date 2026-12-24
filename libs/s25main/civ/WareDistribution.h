@@ -11,6 +11,7 @@
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -26,14 +27,19 @@ namespace civ {
 
 class InputDistribution;
 
-/// Distribution of all wares (Gesamtverteilung, DESIGN.md): one value per ware, set by itself from the forecast or the
-/// number of wares of the player. The values steer every building that makes the wares: a building with several
-/// products chooses by them, a building stops when all its products are not wanted.
+/// Distribution of all wares (Gesamtverteilung, DESIGN.md): Je Ware, wie viel mehr davon gebraucht wird, als da ist:
+/// die Knappheit der Warenwerte, Bedarf ÷ Angebot der nächsten 10 Minuten (F-204, Nutzer 2026-12-24). 1 heißt
+/// ausgeglichen, 4 viermal so viel Bedarf wie Angebot, 0,1 niemand braucht sie. Sie steuert jedes Gebäude, das die Ware
+/// herstellt: Ein Gebäude mit mehreren Produkten wählt danach, ein Gebäude hält an, wenn keins seiner Produkte
+/// gebraucht wird.
 /// Every player computes it every DISTRIBUTION_INTERVAL GFs, staggered: player p at GF % interval == p * interval / n
 constexpr unsigned DISTRIBUTION_INTERVAL = 200;
-/// Values are computed in 0..DISTRIBUTION_SCALE and shown as 0..DISTRIBUTION_SHOWN
-constexpr uint32_t DISTRIBUTION_SCALE = 1000000;
-constexpr uint16_t DISTRIBUTION_SHOWN = 1000;
+/// Stufen des Reglers im Fenster, in Tausendsteln: Jede ist rund 1,26-mal so hoch wie die davor, in der Mitte steht 1.
+/// Damit liegt „doppelt so viel“ genauso weit rechts von der Mitte wie „halb so viel“ links davon
+constexpr std::array<uint16_t, 21> SCARCITY_STEPS = {100,  125,  160,  200,  250,  315,  400,  500,  630,  800,  1000,
+                                                     1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000};
+/// Die Stufe, die dieser Knappheit am nächsten liegt
+unsigned getScarcityStep(unsigned scarcity);
 /// Most wares a player can order of one ware
 constexpr unsigned MAX_WARE_ORDERS = 999;
 
@@ -42,7 +48,10 @@ enum class WareDistState : uint8_t
 {
     /// No finished building of the player makes it
     NoBuilding,
-    /// Valued: part of the comparison
+    /// Ein Gebäude des Spielers stellt sie her, aber keins kann es an seinem Platz (F-203): Das Vorkommen, der Baum
+    /// oder das Tier fehlt im Umkreis, oder es gibt kein Saatgut. Beispiel: TinOre mit einem OreCollector am Kupfer
+    NotPossible,
+    /// Gebraucht: Sie hat einen Wert, und Gebäude stellen sie her
     Valued,
     /// Surplus (automatic stop): its buildings stop making it
     Surplus,
@@ -57,16 +66,17 @@ constexpr auto maxEnumValue(WareDistState)
 /// What the player sets for a ware
 struct WareSetting
 {
-    /// Value set by itself (true) or by the player (manualValue, 0..DISTRIBUTION_SHOWN)
+    /// Knappheit von selbst (true) oder vom Spieler festgelegt (manualScarcity, in Tausendsteln, MIN_SCARCITY bis
+    /// MAX_SCARCITY)
     bool autoValue = true;
-    uint16_t manualValue = DISTRIBUTION_SHOWN / 2;
+    uint16_t manualScarcity = SCARCITY_UNIT;
     /// Stop by surplus (true) or by the player (paused)
     bool autoPause = true;
     bool paused = false;
 
     bool operator==(const WareSetting& rhs) const
     {
-        return autoValue == rhs.autoValue && manualValue == rhs.manualValue && autoPause == rhs.autoPause
+        return autoValue == rhs.autoValue && manualScarcity == rhs.manualScarcity && autoPause == rhs.autoPause
                && paused == rhs.paused;
     }
 };
@@ -93,9 +103,6 @@ public:
     WareDistribution& operator=(const WareDistribution& other);
     WareDistribution(WareDistribution&&) noexcept;
     WareDistribution& operator=(WareDistribution&&) noexcept;
-    /// Values from the forecast (true) or from the number of wares (false), chosen by the player
-    bool UsesForecast() const { return usesForecast_; }
-    void SetUsesForecast(bool usesForecast) { usesForecast_ = usesForecast; }
     const WareSetting& GetSetting(GoodType good) const { return settings_[good]; }
     void SetSetting(GoodType good, const WareSetting& setting);
     /// Wares ordered by the player (made first, also when the ware is not wanted)
@@ -107,9 +114,12 @@ public:
     const std::vector<PlannedDemand>& GetPlanned() const { return planned_; }
     void SetPlanned(std::vector<PlannedDemand> planned) { planned_ = std::move(planned); }
 
-    /// Computed: value 0..DISTRIBUTION_SCALE (0 for wares not valued), number (forecast or number of wares, in
-    /// hundredths), state
-    uint32_t GetValue(GoodType good) const { return values_[good]; }
+    /// Bedarf ÷ Angebot in Tausendsteln: vom Spieler festgelegt oder die Knappheit der Warenwerte
+    unsigned GetScarcity(GoodType good) const
+    {
+        return settings_[good].autoValue ? worths_.GetScarcity(good) : settings_[good].manualScarcity;
+    }
+    /// Warenzahl in Hundertsteln: im Lager und unterwegs, ohne das, was schon jemand angefragt hat (auch negativ)
     Amount GetNumber(GoodType good) const { return numbers_[good]; }
     WareDistState GetState(GoodType good) const { return states_[good]; }
     /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it. Wissensmedien sind
@@ -117,7 +127,7 @@ public:
     bool IsUnwanted(GoodType good) const { return unwanted_[good]; }
 
     /// Warenwerte: Was eine Einheit jeder Ware gerade wert ist, dazu Bauplatz, Arbeiter und Soldat (DESIGN.md
-    /// „Warenwerte“). Sie werden mit jeder Rechnung neu bestimmt; die Produktwahl nutzt weiter GetValue (F-121)
+    /// „Warenwerte“). Sie werden mit jeder Rechnung neu bestimmt
     const WareValues& GetWorths() const { return worths_; }
     /// Neue Zählung der Bauplätze (countPlaces): im eigenen Land und im Land ohne Besitzer
     void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned)
@@ -138,10 +148,8 @@ public:
 private:
     void UpdateValues(const GameWorldBase& world, unsigned playerId, const EconomyForecast& forecast);
 
-    bool usesForecast_ = true;
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};
-    helpers::EnumArray<uint32_t, GoodType> values_{};
     helpers::EnumArray<Amount, GoodType> numbers_{};
     helpers::EnumArray<WareDistState, GoodType> states_{};
     helpers::EnumArray<bool, GoodType> unwanted_{};
@@ -171,6 +179,15 @@ struct BuildingProducts
     /// 2026-12-22)
     bool IsOnlyReturned(GoodType good) const { return helpers::contains(onlyReturned, good); }
     std::vector<GoodType> onlyReturned;
+    /// Eigenes Saatgut je Gruppe: Waren, die sie verbraucht und selbst wieder liefert, z. B. LinSeed beim Lin. Sie
+    /// halten das Gebäude nicht am Laufen (F-203, Nutzer 2026-12-24): Sie dienen nur dazu, dieselbe Pflanze wieder zu
+    /// bekommen. Beispiel: 400 Lin und 3 LinSeed im Lager: Es wird kein Lin mehr angebaut
+    std::vector<std::vector<GoodType>> ownSeeds;
+    const std::vector<GoodType>& GetOwnSeeds(unsigned group) const;
+    bool IsOwnSeed(unsigned group, GoodType good) const { return helpers::contains(GetOwnSeeds(group), good); }
+    /// Jede Gruppe, die die Ware bringt, braucht sie selbst als Saatgut
+    bool IsOnlyOwnSeed(GoodType good) const { return helpers::contains(onlyOwnSeeds, good); }
+    std::vector<GoodType> onlyOwnSeeds;
     /// Hat der Spieler die Technologie des Produkts mit diesem Index (oder braucht es keine)?
     bool IsUnlocked(const GamePlayer& player, unsigned idx) const;
 };
@@ -218,6 +235,7 @@ struct DistributionData
 private:
     void FindCollectorsOfTrees(const GameWorldBase& world);
     void FindReplacingTools(const GameWorldBase& world);
+    void FindOwnSeeds();
     void FindManagedInputs(const GameWorldBase& world);
     void FindPlants(const GameWorldBase& world);
     unsigned plantStride_ = 1, plantFieldsX_ = 0;
@@ -249,7 +267,7 @@ void startedWorkStep(GameWorld& world, const nobUsual& building);
 /// The work step of a building makes `numMade` of the ware: as many of its orders are processed
 void processOrders(GameWorld& world, unsigned playerId, GoodType good, unsigned numMade);
 /// Choose the product of a work step of a building with several products: the ordered ones first (as many orders are
-/// processed as the step makes of the chosen one: `numMadeOf`), otherwise weighted by the values of the wanted
+/// processed as the step makes of the chosen one: `numMadeOf`), otherwise weighted by the scarcity of the wanted
 /// products, converted for the building (highest 100 %, lowest 0 %). `objId`: object id for the random number
 GoodType chooseProduct(GameWorld& world, unsigned playerId, const std::vector<GoodType>& products, unsigned objId,
                        const std::function<unsigned(GoodType)>& numMadeOf);

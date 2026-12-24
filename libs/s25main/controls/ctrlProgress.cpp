@@ -48,6 +48,12 @@ void ctrlProgress::SetPosition(unsigned short position)
     this->position = std::min(position, maximum);
 }
 
+void ctrlProgress::SetBarText(const std::string& text, const unsigned color)
+{
+    barText_ = text;
+    force_color = color;
+}
+
 /**
  *  Zeichenmethode.
  *
@@ -89,7 +95,8 @@ void ctrlProgress::Draw_()
     DrawRectangle(Rect(barPos + innerPadding, progress, GetSize().y - 2 * (innerPadding.y + padding_.y)), color);
 
     // Prozentzahlen zeichnen
-    SmallFont->Draw(GetDrawPos() + DrawPoint(GetSize()) / 2, std::to_string(percentage) + "%",
+    SmallFont->Draw(GetDrawPos() + DrawPoint(GetSize()) / 2,
+                    barText_.empty() ? std::to_string(percentage) + "%" : barText_,
                     FontStyle::CENTER | FontStyle::VCENTER, COLOR_YELLOW);
 }
 

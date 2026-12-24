@@ -100,6 +100,9 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         // Built-in mines (any of their inputs): one demand for all of them
         std::vector<GoodType> anyOf;
         unsigned anyOfMissing = 0;
+        // Saatgut einer Plantage mit mehreren Pflanzen: ein gemeinsamer Vorrat, jedes Saatgut der Pflanzen, die sie
+        // anbauen will, deckt ihn (F-203)
+        std::vector<GoodType> seeds;
         for(unsigned i = 0; i < workDesc.inputs.size(); ++i)
         {
             const InputSlot& slot = workDesc.inputs[i];
@@ -110,6 +113,11 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             // Mit mehreren Gruppen (recipes): nur Eingänge von Gruppen, die gerade etwas Gewolltes herstellen
             if(!building.IsInputNeeded(i))
                 continue;
+            if(building.IsSharedSeedInput(i))
+            {
+                seeds.insert(seeds.end(), slot.wares.begin(), slot.wares.end());
+                continue;
+            }
             const unsigned have = building.GetNumWares(i) + building.GetNumOrderedWares(i);
             const unsigned missing = slot.storage > have ? slot.storage - have : 0u;
             if(missing == 0)
@@ -123,6 +131,7 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
             }
         }
         addDemand(snapshot, anyOf, anyOfMissing, WareUse::Production);
+        addDemand(snapshot, seeds, seeds.empty() ? 0u : building.GetNumMissingSeeds(), WareUse::Production);
     }
 
     // Tool reform: tools for empty slots and replacements that are due

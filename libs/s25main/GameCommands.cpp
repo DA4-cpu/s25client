@@ -299,7 +299,6 @@ void SetWareDistribution::Execute(GameWorld& world, uint8_t playerId)
     if(!civ::isDistributionActive(world))
         return;
     civ::WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
-    distribution.SetUsesForecast(usesForecast);
     for(const auto& [good, setting] : settings)
     {
         if(civ::isInDistribution(good))

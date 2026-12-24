@@ -48,13 +48,23 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, const 
         if(slot.surplusOnly && slot.IsUsedBy(recipe))
             return true;
     }
-    const GamePlayer& owner = getOwner(world, building);
+    return areRecipeProductsWanted(world, building.GetPlayer(), building.GetBuildingType(), recipe);
+}
+
+bool areRecipeProductsWanted(const GameWorldBase& world, const unsigned playerId, const BuildingType bld,
+                             const unsigned recipe)
+{
+    const Products* products = getActiveContent().GetProducts(bld);
+    if(!products || recipe >= products->recipes.size())
+        return true;
+    const GamePlayer& owner = world.GetPlayer(playerId);
     const WareDistribution& distribution = owner.GetWareDistribution();
-    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
-    return helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
+    const BuildingProducts& all = getBuildingProducts(world, bld);
+    return helpers::contains_if(products->recipes[recipe].products, [&](const RecipeProduct& product) {
         return isProductUnlocked(owner, product.technology) && !all.IsReturned(recipe, product.ware)
                && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
-                      return !distribution.IsUnwanted(good) || distribution.GetOrders(good) > 0;
+                      return (!distribution.IsUnwanted(good) && !all.IsOwnSeed(recipe, good))
+                             || distribution.GetOrders(good) > 0;
                   });
     });
 }
@@ -64,9 +74,8 @@ Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)
     const WareValues& worths = distribution.GetWorths();
     const WareSetting& setting = distribution.GetSetting(good);
     if(setting.autoValue)
-        return worths.GetWorth(good);
-    return worths.GetBase(good) * static_cast<Worth>(setting.manualValue) * (MAX_SCARCITY / DISTRIBUTION_SHOWN)
-           / SCARCITY_UNIT;
+        return worths.GetUseWorth(good);
+    return worths.GetBase(good) * static_cast<Worth>(setting.manualScarcity) / SCARCITY_UNIT;
 }
 
 Worth getInputPrice(const WareDistribution& distribution, const GoodType good)

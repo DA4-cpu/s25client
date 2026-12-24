@@ -56,8 +56,7 @@ enum RowCtrl : unsigned
 };
 enum WindowCtrl : unsigned
 {
-    ModeButton = 1,
-    HelpButton,
+    HelpButton = 1,
     PageText,
     PrevPage,
     NextPage,
@@ -81,6 +80,24 @@ std::string worthText(const civ::Worth worth)
     out.precision(worth < civ::WORTH_UNIT ? 2 : 1);
     out << static_cast<double>(worth) / civ::WORTH_UNIT;
     return out.str();
+}
+
+/// Bedarf ÷ Angebot als Faktor, z. B. "x4.0" oder "x0.13"
+std::string scarcityText(const unsigned scarcity)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(scarcity < civ::SCARCITY_UNIT ? 2 : 1);
+    out << "x" << static_cast<double>(scarcity) / civ::SCARCITY_UNIT;
+    return out.str();
+}
+
+/// Rot: Es fehlt viel davon. Gelb: ungefähr ausgeglichen. Grün: genug da
+unsigned scarcityColor(const unsigned scarcity)
+{
+    if(scarcity >= 2 * civ::SCARCITY_UNIT)
+        return 0xFFD70000;
+    return scarcity > civ::SCARCITY_UNIT / 2 ? 0xFFFFBF33 : 0xFF71B63C;
 }
 
 } // namespace
@@ -138,21 +155,22 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
             rows_.push_back({false, wareTitle(good), good});
     }
 
-    AddTextButton(ModeButton, DrawPoint(20, 24), Extent(260, 22), TextureColor::Grey, "", NormalFont,
-                  _("Values from the forecast or from the number of wares (stock + on the way - requested)"));
-    AddText(HeaderText, DrawPoint(300, 28), _("Worth / Value / Ordered / Stop"), COLOR_YELLOW, FontStyle::LEFT,
-            NormalFont);
+    AddText(HeaderText, DrawPoint(20, 28), _("Ware (free) / Worth / Needed / Ordered / Stop"), COLOR_YELLOW,
+            FontStyle::LEFT, NormalFont);
     for(unsigned line = 0; line < ROWS_PER_PAGE; ++line)
     {
         const unsigned y = FIRST_ROW_Y + line * ROW_HEIGHT;
         AddText(rowId(line, NameText), DrawPoint(20, y + 6), "", COLOR_YELLOW, FontStyle::LEFT, NormalFont);
         AddText(rowId(line, WorthText), DrawPoint(212, y + 6), "", COLOR_YELLOW, FontStyle::RIGHT, NormalFont);
-        ctrlProgress* bar = AddProgress(rowId(line, ValueBar), DrawPoint(220, y), Extent(170, 24), TextureColor::Grey,
-                                        139, 138, civ::DISTRIBUTION_SHOWN, _("Value (move it: manual)"));
+        ctrlProgress* bar =
+          AddProgress(rowId(line, ValueBar), DrawPoint(220, y), Extent(170, 24), TextureColor::Grey, 139, 138,
+                      static_cast<unsigned short>(civ::SCARCITY_STEPS.size() - 1u),
+                      _("Needed compared to available in the next 10 minutes. x1: balanced, x4: four times as much is "
+                        "needed, x0.10: nobody needs it (move it: manual)"));
         if(isReplay_)
             bar->ActivateControls(false);
         AddTextButton(rowId(line, ValueMode), DrawPoint(394, y + 1), Extent(28, 22), TextureColor::Grey, "", NormalFont,
-                      _("Value automatic (A) or manual (M)"));
+                      _("Need automatic (A) or manual (M)"));
         auto* orders = static_cast<ctrlTextDeepening*>(AddTextDeepening(rowId(line, OrdersText), DrawPoint(426, y + 3),
                                                                         Extent(34, 18), TextureColor::Grey, "",
                                                                         NormalFont, COLOR_YELLOW));
@@ -189,8 +207,6 @@ GoodType iwWareDistribution::GetWareAt(const unsigned line) const
 void iwWareDistribution::UpdateRows()
 {
     const civ::WareDistribution& distribution = gwv.GetPlayer().GetWareDistribution();
-    GetCtrl<ctrlTextButton>(ModeButton)
-      ->SetText(distribution.UsesForecast() ? _("Values from: forecast") : _("Values from: number of wares"));
     GetCtrl<ctrlText>(PageText)->SetText(helpers::toString(page_ + 1) + "/" + helpers::toString(GetNumPages()));
     for(unsigned line = 0; line < ROWS_PER_PAGE; ++line)
     {
@@ -214,10 +230,14 @@ void iwWareDistribution::UpdateRows()
             continue;
         GetCtrl<ctrlText>(rowId(line, WorthText))->SetText(worthText(distribution.GetWorths().GetWorth(good)));
         const civ::WareSetting& setting = distribution.GetSetting(good);
-        const unsigned value = setting.autoValue ?
-                                 distribution.GetValue(good) / (civ::DISTRIBUTION_SCALE / civ::DISTRIBUTION_SHOWN) :
-                                 setting.manualValue;
-        GetCtrl<ctrlProgress>(rowId(line, ValueBar))->SetPosition(static_cast<unsigned short>(value));
+        // Eine Ware, die kein Gebäude des Spielers herstellen kann, hat keinen Wert
+        const unsigned scarcity = distribution.GetScarcity(good);
+        const bool isPossible = distribution.GetState(good) != civ::WareDistState::NoBuilding
+                                && distribution.GetState(good) != civ::WareDistState::NotPossible;
+        auto* bar = GetCtrl<ctrlProgress>(rowId(line, ValueBar));
+        const bool showsValue = isPossible || !setting.autoValue;
+        bar->SetPosition(static_cast<unsigned short>(showsValue ? civ::getScarcityStep(scarcity) : 0u));
+        bar->SetBarText(showsValue ? scarcityText(scarcity) : "-", scarcityColor(scarcity));
         GetCtrl<ctrlTextButton>(rowId(line, ValueMode))->SetText(setting.autoValue ? "A" : "M");
         GetCtrl<ctrlTextDeepening>(rowId(line, OrdersText))->SetText(helpers::toString(distribution.GetOrders(good)));
         std::string pause;
@@ -229,11 +249,12 @@ void iwWareDistribution::UpdateRows()
             {
                 case civ::WareDistState::Surplus: pause = _("A: surplus"); break;
                 case civ::WareDistState::NoBuilding: pause = _("A: no building"); break;
+                case civ::WareDistState::NotPossible: pause = _("A: not here"); break;
                 default: pause = _("A: running"); break;
             }
         }
         GetCtrl<ctrlTextButton>(rowId(line, PauseMode))->SetText(pause);
-        // The number behind the value: shown as tooltip of the name
+        // Im Lager und auf dem Weg dorthin, ohne das, was schon jemand angefragt hat
         const civ::Amount number = distribution.GetNumber(good);
         GetCtrl<ctrlText>(rowId(line, NameText))
           ->SetText(rows_[idx].title + " (" + helpers::toString(number / civ::AMOUNT_UNIT) + ")");
@@ -271,17 +292,17 @@ void iwWareDistribution::ShowSpecialRow(const unsigned line, const Row& row)
     GetCtrl<ctrlText>(rowId(line, WorthText))->SetText(worthText(worth));
 }
 
-void iwWareDistribution::SendSetting(const GoodType good, const bool autoValue, const uint16_t manualValue,
+void iwWareDistribution::SendSetting(const GoodType good, const bool autoValue, const uint16_t manualScarcity,
                                      const bool autoPause, const bool paused)
 {
     if(isReplay_)
         return;
     civ::WareSetting setting;
     setting.autoValue = autoValue;
-    setting.manualValue = manualValue;
+    setting.manualScarcity = manualScarcity;
     setting.autoPause = autoPause;
     setting.paused = paused;
-    gcFactory.SetWareDistribution(gwv.GetPlayer().GetWareDistribution().UsesForecast(), {{good, setting}});
+    gcFactory.SetWareDistribution({{good, setting}});
 }
 
 void iwWareDistribution::Msg_ProgressChange(const unsigned ctrl_id, const unsigned short position)
@@ -292,35 +313,32 @@ void iwWareDistribution::Msg_ProgressChange(const unsigned ctrl_id, const unsign
     const GoodType good = GetWareAt(line);
     if(good == GoodType::Nothing)
         return;
-    // Moving the bar sets the value by the player
+    // Moving the bar sets the need by the player
     const civ::WareSetting& setting = gwv.GetPlayer().GetWareDistribution().GetSetting(good);
-    SendSetting(good, false, position, setting.autoPause, setting.paused);
+    const unsigned step = std::min<unsigned>(position, static_cast<unsigned>(civ::SCARCITY_STEPS.size() - 1u));
+    SendSetting(good, false, civ::SCARCITY_STEPS[step], setting.autoPause, setting.paused);
 }
 
 void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)
     {
-        case ModeButton:
-            if(!isReplay_)
-                gcFactory.SetWareDistribution(!gwv.GetPlayer().GetWareDistribution().UsesForecast(), {});
-            return;
         case HelpButton:
             WINDOWMANAGER.ReplaceWindow(std::make_unique<iwHelp>(_(
-              "The values set themselves. The ware with the lowest number (largest shortage) gets 1000, the one with "
-              "the "
-              "highest number 0. Buildings with several products choose by them, ordered wares first. Buildings stop "
-              "when all their wares are in surplus (more than ten times the consumption per minute, at least 16; wares "
-              "that replace each other count together). A/M: value automatic or manual. The right button: stop "
-              "automatically or by the player.\n\nWorth: what one unit is worth now, in minutes of work of one "
-              "building. "
-              "It is the work in the ware (raw material, own work, wear of the tools) times its scarcity (demand "
-              "divided "
-              "by supply, 0.1 to 10). Building places, workers and soldiers are valued on the same scale: a place by "
-              "the "
-              "cost of the military building that gets new land, a worker by his part of a storehouse, a soldier by "
-              "his "
-              "weapons and beer. The number in brackets: free places, helpers and soldiers.")));
+              "The bar shows how much of a ware is needed compared to what is available in the next 10 minutes. x1: "
+              "balanced. x4: four times as much is needed as there is. x0.10: nobody needs it. Buildings with several "
+              "products choose by it, ordered wares first. Buildings stop when all their wares are in surplus (more "
+              "than ten times the consumption per minute, at least 16; wares that replace each other count together). "
+              "Seed never keeps a farm running. \"not here\": you have a building for this ware, but none can make it "
+              "at its place, for example an Ore Collector without tin in range. A/M: need automatic or manual. The "
+              "right button: stop automatically or by the player.\n\n"
+              "The number in brackets behind a ware: in the warehouses and on the way to them, minus what is already "
+              "requested. Behind places, workers and soldiers: how many are free.\n\n"
+              "Worth: what one unit is worth now, in minutes of work of one building. It is the work in the ware (raw "
+              "material, own work, wear of the tools) times its need (demand divided by supply, 0.1 to 10). Building "
+              "places, workers and soldiers are valued on the same scale: a place by the cost of the military "
+              "building that gets new land, a worker by his part of a storehouse, a soldier by his weapons and "
+              "beer.")));
             return;
         case PrevPage:
             if(page_ > 0)
@@ -347,21 +365,20 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
     {
         case ValueMode:
         {
-            // To manual: the value shown now stays
-            const auto shown =
-              static_cast<uint16_t>(distribution.GetValue(good) / (civ::DISTRIBUTION_SCALE / civ::DISTRIBUTION_SHOWN));
-            SendSetting(good, !setting.autoValue, setting.autoValue ? shown : setting.manualValue, setting.autoPause,
+            // To manual: the need shown now stays
+            const uint16_t shown = civ::SCARCITY_STEPS[civ::getScarcityStep(distribution.GetScarcity(good))];
+            SendSetting(good, !setting.autoValue, setting.autoValue ? shown : setting.manualScarcity, setting.autoPause,
                         setting.paused);
             break;
         }
         case PauseMode:
             // Automatic -> by the player, running -> by the player, stopped -> automatic
             if(setting.autoPause)
-                SendSetting(good, setting.autoValue, setting.manualValue, false, false);
+                SendSetting(good, setting.autoValue, setting.manualScarcity, false, false);
             else if(!setting.paused)
-                SendSetting(good, setting.autoValue, setting.manualValue, false, true);
+                SendSetting(good, setting.autoValue, setting.manualScarcity, false, true);
             else
-                SendSetting(good, setting.autoValue, setting.manualValue, true, false);
+                SendSetting(good, setting.autoValue, setting.manualScarcity, true, false);
             break;
         case OrderPlus: gcFactory.ChangeWareOrders(good, 1); break;
         case OrderMinus:

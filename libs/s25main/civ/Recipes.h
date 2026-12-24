@@ -6,6 +6,7 @@
 
 #include "civ/Knowledge.h"
 #include "civ/WareValues.h"
+#include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include <functional>
 #include <optional>
@@ -29,13 +30,16 @@ bool isProductUnlocked(const GamePlayer& player, int technology);
 /// Ein erforschtes Produkt der Gruppe ist gewollt (kein Überschuss, nicht vom Spieler angehalten) oder bestellt. Ein
 /// Wissensmedium ist Überschuss, wenn seine Punkte für keine Technologie mehr fehlen (F-152). Gruppen mit einem Eingang
 /// „nur Überschuss“ (surplusOnly): immer. Waren, die nur zurückkommen (BuildingProducts::IsReturned, z. B. der
-/// WoodenBucket des Wassers), zählen nicht
-/// Nehmen die Gruppen Verschiedenes (OreCollector, Mine, GrainFarm), zählt nur, was es an diesem Platz geben kann
+/// WoodenBucket des Wassers), zählen nicht, eigenes Saatgut auch nicht (BuildingProducts::IsOwnSeed, F-203, Nutzer
+/// 2026-12-24): Eine Plantage baut Lin nur an, wenn Lin gebraucht wird, nicht wegen LinSeed. Bestelltes Saatgut zählt
+/// Nehmen die Gruppen Verschiedenes (OreCollector, Mine, GrainFarm), zählt nur, was es an diesem Platz gibt
 /// (nobUsual::HasSourceForRecipe)
 bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
+/// Dasselbe nur nach den Produkten der Gruppe, ohne den Platz und ohne Eingänge „nur Überschuss“
+bool areRecipeProductsWanted(const GameWorldBase& world, unsigned playerId, BuildingType bld, unsigned recipe);
 
-/// Wert einer Ware für die Wahl der Gruppe: der Warenwert (Grundwert mal Knappheit). Hat der Spieler im Fenster
-/// „Gesamtverteilung“ einen Wert eingestellt, ersetzt er die Knappheit (0 = 0, 500 = 5, 1000 = die höchste, 10)
+/// Wert einer Ware für die Wahl der Gruppe: der Warenwert (Grundwert mal Knappheit). Hat der Spieler die Knappheit im
+/// Fenster „Ware distribution“ festgelegt, gilt seine
 Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 
 /// Was eine Ware als Eingang kostet (W4, Nutzer 2026-12-24): der Verdrängungswert der Inputverteilung, also was

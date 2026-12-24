@@ -61,8 +61,10 @@ std::vector<const civ::RecipeProduct*> getShownProducts(const nobUsual& building
     return result;
 }
 
-/// Eingänge, die das Fenster zeigt: alle, außer denen von Gruppen, deren Pflanze hier nicht wachsen kann. Beispiel:
-/// Eine GrainFarm im kalten Gebiet zeigt den Platz für RyeSeed, aber nicht den für RiceSeed
+/// Eingänge, die das Fenster zeigt: alle, außer denen von Pflanzen, die es hier nicht gibt (F-203): Sie können im
+/// Umkreis nicht wachsen, oder der Spieler hat kein Saatgut davon und keine steht dort. Beispiel: Eine GrainFarm im
+/// kalten Gebiet zeigt den Platz für RyeSeed, aber nicht den für RiceSeed. Gibt es hier gar keine Pflanze, zeigt es das
+/// Saatgut derer, die hier wachsen könnten: Das fehlt ihr
 std::vector<unsigned> getShownInputs(const nobUsual& building)
 {
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
@@ -76,6 +78,17 @@ std::vector<unsigned> getShownInputs(const nobUsual& building)
             isPossible = slots[i].IsUsedBy(recipe) && building.HasSourceForRecipe(recipe);
         if(isPossible)
             result.push_back(i);
+    }
+    for(unsigned i = 0; result.empty() && canHide && i < slots.size(); ++i)
+    {
+        for(unsigned recipe = 0; recipe < building.GetNumRecipes(); ++recipe)
+        {
+            if(slots[i].IsUsedBy(recipe) && building.CanPlantGrowHere(recipe))
+            {
+                result.push_back(i);
+                break;
+            }
+        }
     }
     return result;
 }

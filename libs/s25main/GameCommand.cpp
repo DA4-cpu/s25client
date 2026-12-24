@@ -18,7 +18,9 @@ unsigned Deserializer::getCurrentVersion()
     // 3: Civilization mode: slots for wares/buildings/jobs defined in lua (build order, setAllInventory settings)
     // 4: Civilization mode: 512 slots for wares (wares with 2 bytes), 128 slots for buildings and jobs. Older game
     //    commands cannot be read anymore (see Replay::LoadHeader)
-    return 4;
+    // 5: Gesamtverteilung (SetWareDistribution): vom Spieler festgelegte Knappheit statt eines Werts von 0 bis 1000,
+    //    ohne die Wahl zwischen Prognose und Warenzahl
+    return 5;
 }
 
 GameCommandPtr GameCommand::Deserialize(Deserializer& ser)

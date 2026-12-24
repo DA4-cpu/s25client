@@ -15,9 +15,9 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
-#include "figures/nofCustomPlanter.h"
 #include "figures/nofPigbreeder.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
@@ -59,6 +59,7 @@ nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation
     GamePlayer& owner = world->GetPlayer(player);
     // New building gets half the average productivity from all buildings of the same type (until it is measured)
     productivity = owner.GetBuildingRegister().CalcAverageProductivity(type) / 2u;
+    UpdateSources();
 }
 
 nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
@@ -156,6 +157,9 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
         finishedGF_ = sgd.PopUnsignedInt();
         workerSinceGF_ = sgd.PopUnsignedInt();
     }
+    sourcesHere_.resize(sgd.PopUnsignedChar());
+    for(unsigned i = 0; i < sourcesHere_.size(); ++i)
+        sourcesHere_[i] = sgd.PopBool();
     // The lua files may have changed (and older savegames have no tools): Buildings start without the new tools
     const std::size_t numSlots = GetToolsDesc().slots.size();
     for(std::size_t i = numSlots; i < toolSlots_.size(); ++i)
@@ -239,6 +243,9 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedChar(static_cast<uint8_t>(*chosenRecipe_));
     sgd.PushUnsignedInt(finishedGF_);
     sgd.PushUnsignedInt(workerSinceGF_);
+    sgd.PushUnsignedChar(static_cast<uint8_t>(sourcesHere_.size()));
+    for(const bool isHere : sourcesHere_)
+        sgd.PushBool(isHere);
 }
 
 nobUsual::~nobUsual() = default;
@@ -468,8 +475,10 @@ void nobUsual::HandleEvent(const unsigned id)
             const BldWorkDescription& workDesc = BLD_WORK_DESC[bldType_];
             RTTR_Assert(lastOrderedWare < workDesc.inputs.size());
             // One ware for the next input, if it has space left
-            if(GetNumStoredAndOrdered(lastOrderedWare) < workDesc.inputs[lastOrderedWare].storage
-               && IsInputNeeded(lastOrderedWare) && civ::ordersItself(*world, *this, lastOrderedWare))
+            if(IsSharedSeedInput(lastOrderedWare))
+                OrderSeed();
+            else if(HasSpaceInInput(lastOrderedWare) && IsInputNeeded(lastOrderedWare)
+                    && civ::ordersItself(*world, *this, lastOrderedWare))
                 OrderInput(lastOrderedWare);
 
             ++lastOrderedWare;
@@ -833,19 +842,59 @@ bool nobUsual::HasSourceForRecipe(const unsigned recipe) const
         return world->CheckPointsInRadius(
           pos, MINER_RADIUS, [&](const MapPoint pt, unsigned) { return world->GetNode(pt).resources.has(ore); }, true);
     }
-    if(!work->IsPlanter())
-        return true;
-    if(canGrowHere_.size() <= recipe)
-        canGrowHere_.resize(recipe + 1u);
-    std::optional<bool>& canGrow = canGrowHere_[recipe];
-    if(!canGrow)
+    return IsSourceHere(recipe);
+}
+
+bool nobUsual::CanPlantGrowHere(const unsigned recipe) const
+{
+    return civ::canPlantGrowAt(*world, bldType_, pos, recipe);
+}
+
+void nobUsual::UpdateSources()
+{
+    if(civ::isDistributionActive(*world))
+        sourcesHere_ = civ::findSourcesAt(*world, player, bldType_, pos);
+}
+
+bool nobUsual::HasAnySourceHere() const
+{
+    return sourcesHere_.empty() || helpers::contains(sourcesHere_, true);
+}
+
+bool nobUsual::IsSharedSeedInput(const unsigned input) const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->IsPlanter() || !work->HasSeveralSources() || !civ::isDistributionActive(*world))
+        return false;
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    const civ::BuildingProducts& products = civ::getBuildingProducts(*world, bldType_);
+    for(unsigned r = 0; r < GetNumRecipes(); ++r)
     {
-        const unsigned plant = work->GetPlantObject(recipe);
-        canGrow = world->CheckPointsInRadius(
-          pos, work->plantRadius,
-          [&](const MapPoint pt, unsigned) { return nofCustomPlanter::GrowsNaturallyAt(*world, pt, plant); }, false);
+        if(slot.IsUsedBy(r)
+           && helpers::contains_if(slot.wares, [&](const GoodType good) { return products.IsOwnSeed(r, good); }))
+            return true;
     }
-    return *canGrow;
+    return false;
+}
+
+unsigned nobUsual::GetNumMissingSeeds() const
+{
+    unsigned storage = 0, there = 0;
+    for(unsigned i = 0; i < inputs_.size(); ++i)
+    {
+        // Saatgut einer Pflanze, die gerade nicht gebraucht wird, liegt nur da
+        if(!IsSharedSeedInput(i) || !IsInputNeeded(i))
+            continue;
+        storage = std::max<unsigned>(storage, BLD_WORK_DESC[bldType_].inputs[i].storage);
+        there += GetNumStoredAndOrdered(i);
+    }
+    return storage > there ? storage - there : 0u;
+}
+
+bool nobUsual::HasSpaceInInput(const unsigned input) const
+{
+    return GetNumStoredAndOrdered(input) < BLD_WORK_DESC[bldType_].inputs[input].storage
+           && (!IsSharedSeedInput(input) || GetNumMissingSeeds() > 0);
 }
 
 bool nobUsual::HasWaresForRecipe(const unsigned recipe, const bool inStep) const
@@ -937,6 +986,11 @@ std::vector<GoodType> nobUsual::ConsumeWares(bool* fertilized)
     // Try to get wares from the warehouses: below the wares of one more step (at least 2 wares), as many as a step
     // takes. Mit amounts: so viele, wie ein Schritt mit der Ware mit der höchsten Menge nimmt
     const auto refill = [&](const unsigned i) {
+        if(IsSharedSeedInput(i))
+        {
+            OrderSeed();
+            return;
+        }
         // Die Inputverteilung liefert nach
         if(!civ::ordersItself(*world, *this, i))
             return;
@@ -1030,6 +1084,36 @@ Ware* nobUsual::OrderInput(const unsigned input)
     return ware;
 }
 
+Ware* nobUsual::OrderSeed()
+{
+    if(GetNumMissingSeeds() == 0)
+        return nullptr;
+    // Felder und Saatgut zählen zusammen: Sonst bestellte sie nur Saatgut der wertvollsten Pflanze
+    std::vector<unsigned> counts = civ::countFieldsOfRecipes(*world, *this);
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(!IsSharedSeedInput(i))
+            continue;
+        for(unsigned r = 0; r < counts.size(); ++r)
+        {
+            if(slots[i].IsUsedBy(r))
+                counts[r] += GetNumStoredAndOrdered(i);
+        }
+    }
+    for(const unsigned recipe : civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any, counts))
+    {
+        for(unsigned i = 0; i < slots.size(); ++i)
+        {
+            if(!slots[i].IsUsedBy(recipe) || !IsSharedSeedInput(i) || !HasSpaceInInput(i))
+                continue;
+            if(Ware* ware = OrderInput(i))
+                return ware;
+        }
+    }
+    return nullptr;
+}
+
 uint32_t nobUsual::GetSourcesMask() const
 {
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
@@ -1069,7 +1153,7 @@ unsigned nobUsual::GetStepsInStock(const unsigned input) const
 bool nobUsual::CanTakeInput(const unsigned input, const GoodType good) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
-    return GetNumStoredAndOrdered(input) < slot.storage && !IsProductionStopped() && helpers::contains(slot.wares, good)
+    return HasSpaceInInput(input) && !IsProductionStopped() && helpers::contains(slot.wares, good)
            && AcceptsWare(input, good);
 }
 
@@ -1091,8 +1175,8 @@ int nobUsual::FindInputFor(const GoodType good) const
         int best = -1;
         for(unsigned i = 0; distribution.IsActive() && i < slots.size(); ++i)
         {
-            if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage
-               && AcceptsWare(i, good) && distribution.HasShare(*this, i, good)
+            if(helpers::contains(slots[i].wares, good) && HasSpaceInInput(i) && AcceptsWare(i, good)
+               && distribution.HasShare(*this, i, good)
                && (best < 0 || GetStepsInStock(i) < GetStepsInStock(static_cast<unsigned>(best))))
                 best = static_cast<int>(i);
         }
@@ -1101,8 +1185,7 @@ int nobUsual::FindInputFor(const GoodType good) const
     }
     for(unsigned i = 0; i < slots.size(); ++i)
     {
-        if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage
-           && AcceptsWare(i, good))
+        if(helpers::contains(slots[i].wares, good) && HasSpaceInInput(i) && AcceptsWare(i, good))
             return static_cast<int>(i);
     }
     return -1;

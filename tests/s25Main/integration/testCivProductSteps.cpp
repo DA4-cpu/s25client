@@ -129,30 +129,29 @@ struct StepsFixture : public WorldWithGCExecution1P
         ggs.setSelection(AddonId::CIVILIZATION, 1);
         world.SetTechTree(std::make_unique<civ::TechTree>(desc));
         civ::startGame(world);
-        // Values from the number of wares, nothing stops the shop
-        this->SetWareDistribution(false, {});
+        // Beide Waren gleich viel wert, nichts hält die Werkstatt an
         for(const GoodType good : {PIKE, SABER})
         {
             civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
             setting.autoPause = false;
             setting.paused = false;
             setting.autoValue = false;
-            setting.manualValue = 500;
-            this->SetWareDistribution(false, {{good, setting}});
+            setting.manualScarcity = civ::SCARCITY_UNIT;
+            this->SetWareDistribution({{good, setting}});
         }
     }
 
     nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
     unsigned inInventory(GoodType good) { return world.GetPlayer(0).GetInventory()[good]; }
 
-    /// Only this product is chosen (value 1000, the other one 0)
+    /// Only this product is chosen (the highest value, the other one the lowest)
     void onlyChoose(GoodType good)
     {
         for(const GoodType other : {PIKE, SABER})
         {
             civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(other);
-            setting.manualValue = other == good ? 1000 : 0;
-            this->SetWareDistribution(false, {{other, setting}});
+            setting.manualScarcity = other == good ? civ::MAX_SCARCITY : civ::MIN_SCARCITY;
+            this->SetWareDistribution({{other, setting}});
         }
         RTTR_SKIP_GFS(1);
     }

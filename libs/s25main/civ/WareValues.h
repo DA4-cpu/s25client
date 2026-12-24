@@ -119,6 +119,14 @@ public:
     /// Knappheit in Tausendsteln (SCARCITY_UNIT = ausgeglichen)
     unsigned GetScarcity(GoodType good) const { return wares_[good].scarcity.Get(); }
     Worth GetWorth(GoodType good) const { return wares_[good].GetWorth(); }
+    /// Grundwert für den, der sie braucht: Nimmt der Abnehmer, dem sie am meisten fehlt, auch andere Waren, ist sie ihm
+    /// nur so viel wert wie die billigste davon (GetGroupBase), höchstens ihr eigener Grundwert. Beispiel: 1 Reed
+    /// kostet 1,9 und 1 Cotton 0,9 Arbeitsminuten. Der SpinningMill ist es gleich, was sie bekommt: Beide sind ihr 0,9
+    /// wert. Mit ihren eigenen Grundwerten wählte eine Farm die teurere Pflanze. Werkzeuge: ihr eigener, denn eine
+    /// Eisenaxt ist besser als eine Kupferaxt
+    Worth GetUseBase(GoodType good) const { return useBase_[good]; }
+    /// Dasselbe mal Knappheit
+    Worth GetUseWorth(GoodType good) const { return useBase_[good] * GetScarcity(good) / SCARCITY_UNIT; }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
     bool IsObtainable(GoodType good) const { return obtainable_[good]; }
     /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler gezielt
@@ -168,6 +176,7 @@ private:
     void UpdatePlacesAndPeople(const GamePlayer& player, const EconomySnapshot& snapshot, unsigned gf);
 
     helpers::EnumArray<ValueEntry, GoodType> wares_;
+    helpers::EnumArray<Worth, GoodType> useBase_{};
     helpers::EnumArray<bool, GoodType> obtainable_{};
     /// Ein Gebäude stellt die Ware als erstes Produkt her (nicht nur nebenbei)
     helpers::EnumArray<bool, GoodType> isMainProduct_{};

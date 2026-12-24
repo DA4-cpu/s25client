@@ -117,9 +117,6 @@ struct OutputChoiceFixture : public WorldWithGCExecution1P
         ggs.setSelection(AddonId::CIVILIZATION, 1);
         world.SetTechTree(std::make_unique<civ::TechTree>(makeDesc()));
         civ::startGame(world);
-        // Values from the number of wares (stock + on the way - open): the forecast counts what a new building would
-        // make by its work time, the tests check the choice
-        this->SetWareDistribution(false, {});
     }
     nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
     unsigned countInHQ(GoodType good) { return hq().GetNumRealWares(good); }
@@ -133,20 +130,20 @@ struct OutputChoiceFixture : public WorldWithGCExecution1P
         this->BuildRoadForBlds(pos, hqPos);
         return pos;
     }
-    /// Set the value of the ware by the player (0..1000)
-    void setValue(GoodType good, uint16_t value)
+    /// Bedarf ÷ Angebot der Ware vom Spieler festgelegt, in Tausendsteln (civ::MIN_SCARCITY bis MAX_SCARCITY)
+    void setScarcity(GoodType good, uint16_t scarcity)
     {
         civ::WareSetting setting = distribution().GetSetting(good);
         setting.autoValue = false;
-        setting.manualValue = value;
-        this->SetWareDistribution(distribution().UsesForecast(), {{good, setting}});
+        setting.manualScarcity = scarcity;
+        this->SetWareDistribution({{good, setting}});
     }
     void setPaused(GoodType good, bool autoPause, bool paused)
     {
         civ::WareSetting setting = distribution().GetSetting(good);
         setting.autoPause = autoPause;
         setting.paused = paused;
-        this->SetWareDistribution(distribution().UsesForecast(), {{good, setting}});
+        this->SetWareDistribution({{good, setting}});
     }
 };
 } // namespace
@@ -215,49 +212,74 @@ BOOST_AUTO_TEST_CASE(ShippedDistributionLuaIsValid)
     BOOST_TEST((shippedContent.GetBuilding(*copperworks)->productChoice == civ::ProductChoice::Distribution));
 }
 
-BOOST_FIXTURE_TEST_CASE(ValuesFromTheNumbers, OutputChoiceFixture)
+BOOST_AUTO_TEST_CASE(ScarcitySteps)
 {
-    // Number of wares: the ware with the lowest number gets the highest value, the highest number 0
-    BOOST_TEST(!distribution().UsesForecast());
+    // Die Stufen des Balkens im Fenster: vom kleinsten bis zum größten Wert, x1 (ausgeglichen) genau in der Mitte
+    BOOST_TEST(civ::SCARCITY_STEPS.front() == civ::MIN_SCARCITY);
+    BOOST_TEST(civ::SCARCITY_STEPS.back() == civ::MAX_SCARCITY);
+    BOOST_TEST(civ::SCARCITY_STEPS[civ::SCARCITY_STEPS.size() / 2u] == civ::SCARCITY_UNIT);
+    for(unsigned i = 0; i < civ::SCARCITY_STEPS.size(); ++i)
+    {
+        BOOST_TEST_INFO(i);
+        BOOST_TEST(civ::getScarcityStep(civ::SCARCITY_STEPS[i]) == i);
+        if(i > 0)
+            BOOST_TEST(civ::SCARCITY_STEPS[i - 1] < civ::SCARCITY_STEPS[i]);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(ValueIsDemandComparedToSupply, OutputChoiceFixture)
+{
+    // Wert einer Ware: Bedarf ÷ Angebot in den nächsten 10 Minuten (F-204). Er vergleicht nicht mehr die Stückzahl
+    // zweier Waren. Nach Jug fragt niemand, von Pot sind 600 eingeplant, mehr als der Töpfer in 10 Minuten schafft
     hq().AddToInventory(GoodCounts::make(JUG, 6), true);
     hq().AddToInventory(GoodCounts::make(POT, 2), true);
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = {POT};
+    planned[0].amount = 600;
+    this->SetPlannedDemand(planned);
     placeConnectedBuilding(POTTERY);
     civ::updateDistribution(world, 0);
     BOOST_TEST((distribution().GetState(JUG) == civ::WareDistState::Valued));
     BOOST_TEST((distribution().GetState(POT) == civ::WareDistState::Valued));
     BOOST_TEST(distribution().GetNumber(JUG) == 6 * civ::AMOUNT_UNIT);
     BOOST_TEST(distribution().GetNumber(POT) == 2 * civ::AMOUNT_UNIT);
-    BOOST_TEST(distribution().GetValue(POT) == civ::DISTRIBUTION_SCALE);
-    BOOST_TEST(distribution().GetValue(JUG) == 0u);
+    BOOST_TEST(distribution().GetScarcity(POT) > civ::SCARCITY_UNIT);
+    BOOST_TEST(distribution().GetScarcity(JUG) == civ::MIN_SCARCITY);
+    BOOST_TEST(distribution().GetScarcity(POT) == distribution().GetWorths().GetScarcity(POT));
     // No building makes it: not valued
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::NoBuilding));
-    // More than MIN_STOCK (no consumption): surplus, not valued any more. Alone in the comparison: the highest value
+    // Ein Wert des Spielers gilt statt des gerechneten
+    setScarcity(JUG, 4000);
+    BOOST_TEST(distribution().GetScarcity(JUG) == 4000u);
+    setScarcity(JUG, 50);
+    BOOST_TEST(distribution().GetScarcity(JUG) == civ::MIN_SCARCITY);
+    // More than MIN_STOCK (no consumption): surplus
     hq().AddToInventory(GoodCounts::make(JUG, civ::MIN_STOCK - 5), true);
     civ::updateDistribution(world, 0);
     BOOST_TEST((distribution().GetState(JUG) == civ::WareDistState::Surplus));
     BOOST_TEST(distribution().IsUnwanted(JUG));
-    BOOST_TEST(distribution().GetValue(POT) == civ::DISTRIBUTION_SCALE);
+    BOOST_TEST(!distribution().IsUnwanted(POT));
 }
 
 BOOST_FIXTURE_TEST_CASE(BuildingChoosesByTheValues, OutputChoiceFixture)
 {
     // Valued only once a finished building makes them
     placeConnectedBuilding(POTTERY);
-    setValue(JUG, 1000);
-    setValue(POT, 0);
+    setScarcity(JUG, 10000);
+    setScarcity(POT, 100);
     // 1 Stein mehr: Der letzte bleibt für Baustellen im Lager (Baumaterial, Spielregel)
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 5), true);
     // Highest value 100 %, lowest 0 %
     RTTR_EXEC_TILL(8000, countInHQ(JUG) == 4u);
     BOOST_TEST(countInHQ(POT) == 0u);
-    setValue(JUG, 200);
-    setValue(POT, 900);
+    setScarcity(JUG, 2000);
+    setScarcity(POT, 9000);
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 3), true);
     RTTR_EXEC_TILL(8000, countInHQ(POT) == 3u);
     BOOST_TEST(countInHQ(JUG) == 4u);
     // All equal: equally distributed
-    setValue(JUG, 500);
-    setValue(POT, 500);
+    setScarcity(JUG, 5000);
+    setScarcity(POT, 5000);
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 12), true);
     RTTR_EXEC_TILL(20000, countInHQ(JUG) + countInHQ(POT) == 4u + 3u + 12u);
     BOOST_TEST(countInHQ(JUG) > 4u);
@@ -267,8 +289,8 @@ BOOST_FIXTURE_TEST_CASE(BuildingChoosesByTheValues, OutputChoiceFixture)
 BOOST_FIXTURE_TEST_CASE(OrdersFirst, OutputChoiceFixture)
 {
     placeConnectedBuilding(POTTERY);
-    setValue(JUG, 1000);
-    setValue(POT, 0);
+    setScarcity(JUG, 10000);
+    setScarcity(POT, 100);
     PostBox& postbox = world.GetPostMgr().AddPostBox(0);
     postbox.Clear();
     this->ChangeWareOrders(POT, 2);
@@ -317,18 +339,33 @@ BOOST_FIXTURE_TEST_CASE(SurplusStopsTheBuilding, OutputChoiceFixture)
     RTTR_EXEC_TILL(4000, countInHQ(BRICK) == enough + 2);
 }
 
+BOOST_FIXTURE_TEST_CASE(BuildingChoosesByTheDemand, OutputChoiceFixture)
+{
+    // Ohne Werte des Spielers: Die KI plant 30 Pot ein, nach Jug fragt niemand. Der Töpfer macht nur Pot, obwohl es
+    // von beiden gleich viele gibt (F-204)
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = {POT};
+    planned[0].amount = 30;
+    this->SetPlannedDemand(planned);
+    placeConnectedBuilding(POTTERY);
+    // 1 Stein mehr: Der letzte bleibt für Baustellen im Lager (Baumaterial, Spielregel)
+    hq().AddToInventory(GoodCounts::make(GoodType::Stones, 7), true);
+    civ::updateDistribution(world, 0);
+    RTTR_EXEC_TILL(12000, countInHQ(POT) + countInHQ(JUG) == 6u);
+    BOOST_TEST(countInHQ(POT) == 6u);
+}
+
 BOOST_FIXTURE_TEST_CASE(SurplusByTheNumberOfWares, OutputChoiceFixture)
 {
-    // Forecast mode: the values come from the forecast, the surplus from the number of wares (Nutzer, 2026-11-21). The
-    // new kiln counts with what it will make: 13 bricks and its production are more than MIN_STOCK, it still works
-    this->SetWareDistribution(true, {});
+    // The values come from the forecast, the surplus from the number of wares (Nutzer, 2026-11-21). The new kiln counts
+    // in the forecast with what it will make: 13 bricks and its production are more than MIN_STOCK, it still works
     hq().AddToInventory(GoodCounts::make(GoodType::Stones, 10), true);
     hq().AddToInventory(GoodCounts::make(BRICK, civ::MIN_STOCK - 3), true);
     const MapPoint pos = placeConnectedBuilding(KILN);
     const nobUsual& kiln = *world.GetSpecObj<nobUsual>(pos);
     RTTR_EXEC_TILL(2000, kiln.HasWorker());
     civ::updateDistribution(world, 0);
-    BOOST_TEST(distribution().GetNumber(BRICK) > int(civ::MIN_STOCK) * civ::AMOUNT_UNIT);
+    BOOST_TEST(distribution().GetNumber(BRICK) == int(civ::MIN_STOCK - 3) * civ::AMOUNT_UNIT);
     BOOST_TEST((distribution().GetState(BRICK) == civ::WareDistState::Valued));
     BOOST_TEST(!kiln.IsProductionStopped());
     // More than MIN_STOCK bricks: surplus, the kiln stops
@@ -356,7 +393,6 @@ BOOST_FIXTURE_TEST_CASE(InterchangeableWaresAreSurplusTogether, WorldWithGCExecu
     ggs.setSelection(AddonId::CIVILIZATION, 1);
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);
-    this->SetWareDistribution(false, {});
     const GoodType pine = GoodType::Custom0;
     const GoodType cherry = getCustomGood(1);
     const GoodType yew = getCustomGood(2);
@@ -444,43 +480,46 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixt
 
 BOOST_FIXTURE_TEST_CASE(PlannedDemandCountsInTheForecast, OutputChoiceFixture)
 {
-    // The planned demand of the AI ("geplant") counts in the forecast, not in the number of wares. Entries without an
+    // The planned demand of the AI ("geplant") counts for the value, not in the number of wares. Entries without an
     // amount are dropped
+    placeConnectedBuilding(KILN);
     hq().AddToInventory(GoodCounts::make(BRICK, 6), true);
     std::vector<civ::PlannedDemand> planned(2);
     planned[0].wares = {BRICK};
-    planned[0].amount = 4;
+    planned[0].amount = 40;
     planned[1].wares = {POT};
     planned[1].amount = 0;
     this->SetPlannedDemand(planned);
     BOOST_TEST_REQUIRE(distribution().GetPlanned().size() == 1u);
     civ::updateDistribution(world, 0);
     BOOST_TEST(distribution().GetNumber(BRICK) == 6 * civ::AMOUNT_UNIT);
-    this->SetWareDistribution(true, {});
-    BOOST_TEST(distribution().GetNumber(BRICK) == 2 * civ::AMOUNT_UNIT);
+    const unsigned withPlan = distribution().GetScarcity(BRICK);
     this->SetPlannedDemand({});
-    civ::updateDistribution(world, 0);
+    // Der Wert gleitet über 5 Minuten zum neuen
+    for(unsigned i = 0; i < 20; ++i)
+        civ::updateDistribution(world, 0);
     BOOST_TEST(distribution().GetNumber(BRICK) == 6 * civ::AMOUNT_UNIT);
+    BOOST_TEST(distribution().GetScarcity(BRICK) < withPlan);
 }
 
 BOOST_FIXTURE_TEST_CASE(NotWithoutCivMode, OutputChoiceFixture)
 {
     ggs.setSelection(AddonId::CIVILIZATION, 0);
-    this->SetWareDistribution(true, {});
+    setPaused(JUG, false, true);
     this->ChangeWareOrders(JUG, 3);
     std::vector<civ::PlannedDemand> planned(1);
     planned[0].wares = {JUG};
     planned[0].amount = 2;
     this->SetPlannedDemand(planned);
     ggs.setSelection(AddonId::CIVILIZATION, 1);
-    BOOST_TEST(!distribution().UsesForecast());
+    BOOST_TEST(distribution().GetSetting(JUG).autoPause);
     BOOST_TEST(distribution().GetOrders(JUG) == 0u);
     BOOST_TEST(distribution().GetPlanned().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(SerializeTheDistribution, OutputChoiceFixture)
 {
-    setValue(POT, 700);
+    setScarcity(POT, 7000);
     setPaused(JUG, false, true);
     this->ChangeWareOrders(POT, 3);
     std::vector<civ::PlannedDemand> planned(1);
@@ -500,9 +539,8 @@ BOOST_FIXTURE_TEST_CASE(SerializeTheDistribution, OutputChoiceFixture)
     sgd.ReadSnapshot(*game, lgs);
     civ::startGame(world);
 
-    BOOST_TEST(!distribution().UsesForecast());
     BOOST_TEST(!distribution().GetSetting(POT).autoValue);
-    BOOST_TEST(distribution().GetSetting(POT).manualValue == 700u);
+    BOOST_TEST(distribution().GetSetting(POT).manualScarcity == 7000u);
     BOOST_TEST(!distribution().GetSetting(JUG).autoPause);
     BOOST_TEST(distribution().GetSetting(JUG).paused);
     BOOST_TEST(distribution().GetOrders(POT) == 2u);
