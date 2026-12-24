@@ -2824,8 +2824,8 @@ nächster Abschnitt.
 #### Kein Bauplatz an der Grenze (F-124, Stand 2026-12-24)
 
 **Fehler bis dahin:** Einzelne KI wuchsen ab einem Zeitpunkt nie wieder, der Bericht nannte `kein Bauplatz an der Grenze`.
-In 8 Testpartien (32 KI, 3 Stunden) waren es 6 KI. Zusammen standen alle KI 1024 Spielminuten lang mit dieser Meldung, und in
-jeder dieser Minuten gab es nach den Spielregeln erlaubte Plätze. Beispiel Seed 9, Spieler 1: letzte Suche in Minute 32,
+In 8 Testpartien (32 KI, 3 Stunden) waren es 6 KI. Zusammen standen alle KI 1024 Spielminuten lang mit dieser Meldung, und bei
+jeder Stichprobe (alle 10 Minuten) gab es nach den Spielregeln erlaubte Plätze. Beispiel Seed 9, Spieler 1: letzte Suche in Minute 32,
 danach 148 Minuten Stillstand bei 52 erlaubten Plätzen. Fünf Ursachen, die sich gegenseitig verstärkten:
 
 | Ursache | jetzt |
@@ -2881,7 +2881,8 @@ Bauplatz.
   Holzfäller haben keine Bäume in Reichweite, die Förster keine Setzlinge, und jeder neue Erzeuger kostet selbst Baumaterial.
   **Offen (F-206):** Soll Claude die Ursache untersuchen?
 
-Tests: `MilitaryPlacesSuite` (5 Fälle, jeder schlägt mit dem alten Verhalten fehl).
+Tests: `MilitaryPlacesSuite` (5 Fälle). 4 davon schlagen mit dem alten Verhalten fehl, der fünfte prüft den Straßenanschluss vor dem
+Bauauftrag.
 
 #### Förster
 
