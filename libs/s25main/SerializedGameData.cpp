@@ -154,9 +154,11 @@
 /// 45: Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo gepflanzter Kartenobjekte
 /// 46: Tierarten aus rttr:AddAnimal (Nummer der Art im Tier), Züchter (nofBreeder) und Zuchttiere als Eingang
 /// 47: Nachwachsende Vorkommen (regrow in rttr:AddMapObject): gepflanzt oder natürlich, leer, Event der nächsten Ware
-static const unsigned currentGameDataVersion = 47;
-/// Oldest game data that can still be loaded (ab 47 speichern Kartenobjekte, ob sie leer sind und nachwachsen)
-static const unsigned minGameDataVersion = 47;
+/// 48: Inputverteilung je Spieler (Anteile, Guthaben, Gebote, vom Spieler festgelegte Anteile), Warenwerte mit den
+///     Vorkommen im eigenen Land
+static const unsigned currentGameDataVersion = 48;
+/// Oldest game data that can still be loaded (ab 48 speichern die Spieler ihre Inputverteilung)
+static const unsigned minGameDataVersion = 48;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

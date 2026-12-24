@@ -7,6 +7,7 @@
 #include "GamePlayer.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
 #include "civ/WareDistribution.h"
 #include "helpers/containerUtils.h"
@@ -66,6 +67,13 @@ Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)
         return worths.GetWorth(good);
     return worths.GetBase(good) * static_cast<Worth>(setting.manualValue) * (MAX_SCARCITY / DISTRIBUTION_SHOWN)
            / SCARCITY_UNIT;
+}
+
+Worth getInputPrice(const WareDistribution& distribution, const GoodType good)
+{
+    if(const std::optional<Worth> cost = distribution.GetInputs().GetCost(good))
+        return *cost;
+    return std::min(distribution.GetWorths().GetBase(good), getChoiceWorth(distribution, good));
 }
 
 std::vector<unsigned> getMediaWeights(const GameWorldBase& world, const unsigned playerId,
@@ -137,7 +145,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         for(unsigned w = 0; w < slot.wares.size(); ++w)
         {
             const Worth worth =
-              static_cast<Worth>(slot.GetAmount(w, recipe)) * getChoiceWorth(distribution, slot.wares[w]);
+              static_cast<Worth>(slot.GetAmount(w, recipe)) * getInputPrice(distribution, slot.wares[w]);
             if(!cheapestOfAll || worth < *cheapestOfAll)
                 cheapestOfAll = worth;
             if(distribution.GetWorths().IsObtainable(slot.wares[w]) && (!cheapest || worth < *cheapest))

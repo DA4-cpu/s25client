@@ -13,6 +13,7 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobTemple.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "enum_cast.hpp"
@@ -332,6 +333,15 @@ void SetPlannedDemand::Execute(GameWorld& world, uint8_t playerId)
             result.push_back(std::move(demand));
     }
     world.GetPlayer(playerId).GetWareDistribution().SetPlanned(std::move(result));
+}
+
+void SetInputShare::Execute(GameWorld& world, uint8_t playerId)
+{
+    if(!civ::isDistributionActive(world))
+        return;
+    // Gilt ab der nächsten Rechnung der Inputverteilung
+    world.GetPlayer(playerId).GetWareDistribution().GetInputs().SetManualPercent(
+      good, building, percent == AUTOMATIC ? std::nullopt : std::make_optional(percent));
 }
 
 void SetClearingWoodcutter::Execute(GameWorld& world, uint8_t playerId)

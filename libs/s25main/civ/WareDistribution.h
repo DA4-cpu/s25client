@@ -10,8 +10,10 @@
 #include "helpers/containerUtils.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
+#include "gameTypes/MapCoordinates.h"
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 class GamePlayer;
@@ -21,6 +23,8 @@ class SerializedGameData;
 class nobUsual;
 
 namespace civ {
+
+class InputDistribution;
 
 /// Distribution of all wares (Gesamtverteilung, DESIGN.md): one value per ware, set by itself from the forecast or the
 /// number of wares of the player. The values steer every building that makes the wares: a building with several
@@ -83,6 +87,12 @@ struct PlannedDemand
 class WareDistribution
 {
 public:
+    WareDistribution();
+    ~WareDistribution();
+    WareDistribution(const WareDistribution& other);
+    WareDistribution& operator=(const WareDistribution& other);
+    WareDistribution(WareDistribution&&) noexcept;
+    WareDistribution& operator=(WareDistribution&&) noexcept;
     /// Values from the forecast (true) or from the number of wares (false), chosen by the player
     bool UsesForecast() const { return usesForecast_; }
     void SetUsesForecast(bool usesForecast) { usesForecast_ = usesForecast; }
@@ -115,13 +125,19 @@ public:
         worths_.SetPlaces(player, own, unowned);
     }
 
-    /// Compute the values of the player (rule of the game)
-    void Update(const GameWorldBase& world, unsigned playerId, unsigned gf);
+    /// Inputverteilung: welches Gebäude und welche Baustelle wie viel von jeder Ware bekommt
+    const InputDistribution& GetInputs() const { return *inputs_; }
+    InputDistribution& GetInputs() { return *inputs_; }
+
+    /// Compute the values of the player (rule of the game). planInputs: danach auch die Inputverteilung neu rechnen
+    void Update(const GameWorldBase& world, unsigned playerId, unsigned gf, bool planInputs = false);
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);
 
 private:
+    void UpdateValues(const GameWorldBase& world, unsigned playerId, const EconomyForecast& forecast);
+
     bool usesForecast_ = true;
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};
@@ -131,6 +147,7 @@ private:
     helpers::EnumArray<bool, GoodType> unwanted_{};
     std::vector<PlannedDemand> planned_;
     WareValues worths_;
+    std::unique_ptr<InputDistribution> inputs_;
 };
 
 /// Is the ware part of the distribution? All wares but the knowledge media (regulator "Wissen"). Ob ein Wissensmedium
@@ -180,9 +197,31 @@ struct DistributionData
     /// der Gruppe. Beispiel: CrabAppleTree: FruitPicker mit der Gruppe der Äpfel
     std::vector<std::vector<std::pair<BuildingType, unsigned>>> collectorsOfTree;
 
+    /// Die Baukosten-Einträge unter den Abnehmern (Nummern in consumers)
+    std::vector<unsigned> costEntries;
+    /// Je Gebäudetyp und Eingang: Die Inputverteilung verteilt seine Waren (isManagedInput)
+    helpers::EnumArray<std::vector<bool>, BuildingType> managedInputs;
+    /// Je Ware die Eingänge, die sie nehmen (Gebäudetyp und Nummer des Eingangs): verteilte und solche, für die Gebäude
+    /// selbst bestellen
+    using Takers = std::vector<std::pair<BuildingType, unsigned>>;
+    helpers::EnumArray<Takers, GoodType> managedTakers, unmanagedTakers;
+    /// Die Kartenobjekte, die Plantagen pflanzen, und welche davon in einem Feld der Karte wachsen (Bit = Nummer in
+    /// plants). Klima und Gelände ändern sich nicht. Große Karten: je 4 × 4 Knoten ein Feld, geprüft an seinem ersten
+    std::vector<unsigned> plants;
+    uint64_t GetPlantsAt(MapPoint pt) const
+    {
+        return pt.x % plantStride_ == 0 && pt.y % plantStride_ == 0 ?
+                 plantsAt_[pt.y / plantStride_ * plantFieldsX_ + pt.x / plantStride_] :
+                 uint64_t(0);
+    }
+
 private:
     void FindCollectorsOfTrees(const GameWorldBase& world);
     void FindReplacingTools(const GameWorldBase& world);
+    void FindManagedInputs(const GameWorldBase& world);
+    void FindPlants(const GameWorldBase& world);
+    unsigned plantStride_ = 1, plantFieldsX_ = 0;
+    std::vector<uint64_t> plantsAt_;
 };
 
 /// Compute the distributions of the players whose turn it is (Game::RunGF). Before: the buildings stopped in the
@@ -192,8 +231,9 @@ void runDistributions(GameWorld& world, unsigned gf);
 /// last computation of the distribution: the state now, for DISTRIBUTION_INTERVAL GFs. For the measured values per
 /// building (EconomyForecast: the stopped minutes do not count)
 void recordStoppedBuildings(GameWorld& world, unsigned playerId, unsigned gf);
-/// Compute the distribution of the player now and wake or stop its buildings
-void updateDistribution(GameWorld& world, unsigned playerId);
+/// Compute the distribution of the player now and wake or stop its buildings. planInputs: auch die Inputverteilung neu
+/// rechnen (InputDistribution::Update)
+void updateDistribution(GameWorld& world, unsigned playerId, bool planInputs = false);
 /// Wake the buildings of the player making the ware (an order was placed)
 void wakeBuildingsFor(GameWorld& world, unsigned playerId, GoodType good);
 /// Is the building stopped by the distribution? All its products are not wanted and none is ordered. Produkte, deren

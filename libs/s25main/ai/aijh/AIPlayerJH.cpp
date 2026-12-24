@@ -2758,6 +2758,9 @@ const nobMilitary* AIPlayerJH::UpdateUpgradeBuilding()
 // set default start values for the ai for distribution & military settings
 void AIPlayerJH::InitDistribution()
 {
+    // Zivilisationsmodus: Dort verteilt die Inputverteilung (civ::InputDistribution), für alle Spieler gleich
+    if(civ::isEnabled(gwb))
+        return;
     // set good distribution settings
     Distributions goodSettings;
     goodSettings[0] = 10; // food granite

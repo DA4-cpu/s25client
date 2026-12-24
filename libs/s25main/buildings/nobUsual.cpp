@@ -11,6 +11,7 @@
 #include "Ware.h"
 #include "addons/const_addons.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
@@ -468,7 +469,7 @@ void nobUsual::HandleEvent(const unsigned id)
             RTTR_Assert(lastOrderedWare < workDesc.inputs.size());
             // One ware for the next input, if it has space left
             if(GetNumStoredAndOrdered(lastOrderedWare) < workDesc.inputs[lastOrderedWare].storage
-               && IsInputNeeded(lastOrderedWare))
+               && IsInputNeeded(lastOrderedWare) && civ::ordersItself(*world, *this, lastOrderedWare))
                 OrderInput(lastOrderedWare);
 
             ++lastOrderedWare;
@@ -936,6 +937,9 @@ std::vector<GoodType> nobUsual::ConsumeWares(bool* fertilized)
     // Try to get wares from the warehouses: below the wares of one more step (at least 2 wares), as many as a step
     // takes. Mit amounts: so viele, wie ein Schritt mit der Ware mit der höchsten Menge nimmt
     const auto refill = [&](const unsigned i) {
+        // Die Inputverteilung liefert nach
+        if(!civ::ordersItself(*world, *this, i))
+            return;
         const std::vector<GoodType> tools = GetToolsInUse();
         unsigned highest = 0;
         for(unsigned w = 0; w < workDesc.inputs[i].wares.size(); ++w)
@@ -1026,9 +1030,75 @@ Ware* nobUsual::OrderInput(const unsigned input)
     return ware;
 }
 
+uint32_t nobUsual::GetSourcesMask() const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->HasSeveralSources())
+        return 0;
+    uint32_t result = 0;
+    for(unsigned recipe = 0; recipe < GetNumRecipes(); ++recipe)
+    {
+        if(HasSourceForRecipe(recipe))
+            result |= uint32_t(1) << recipe;
+    }
+    return result;
+}
+
+unsigned nobUsual::GetWareAmount(const unsigned input, const unsigned wareIdx, const unsigned recipe) const
+{
+    return CalcWareAmount(input, wareIdx, GetToolsInUse(), recipe);
+}
+
+unsigned nobUsual::GetStepsInStock(const unsigned input) const
+{
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    unsigned recipe = 0;
+    while(recipe + 1u < GetNumRecipes() && !slot.IsUsedBy(recipe))
+        ++recipe;
+    unsigned steps = 0;
+    for(unsigned w = 0; w < slot.wares.size(); ++w)
+    {
+        const auto onTheWay = std::count_if(inputs_[input].ordered.begin(), inputs_[input].ordered.end(),
+                                            [&](const Ware* ware) { return ware->type == slot.wares[w]; });
+        const unsigned num = inputs_[input].counts[w] + static_cast<unsigned>(onTheWay);
+        steps += num * 10000u / std::max(1u, slot.GetAmount(w, recipe));
+    }
+    return steps;
+}
+
+bool nobUsual::CanTakeInput(const unsigned input, const GoodType good) const
+{
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    return GetNumStoredAndOrdered(input) < slot.storage && !IsProductionStopped() && helpers::contains(slot.wares, good)
+           && AcceptsWare(input, good);
+}
+
+Ware* nobUsual::OrderInputWare(const unsigned input, const GoodType good)
+{
+    orderingInput_ = static_cast<int>(input);
+    Ware* ware = world->GetPlayer(player).OrderWare(good, *this);
+    orderingInput_ = -1;
+    RTTR_Assert(!ware || helpers::contains(inputs_[input].ordered, ware));
+    return ware;
+}
+
 int nobUsual::FindInputFor(const GoodType good) const
 {
     const auto& slots = BLD_WORK_DESC[bldType_].inputs;
+    if(civ::isDistributionActive(*world))
+    {
+        const civ::InputDistribution& distribution = world->GetPlayer(player).GetWareDistribution().GetInputs();
+        int best = -1;
+        for(unsigned i = 0; distribution.IsActive() && i < slots.size(); ++i)
+        {
+            if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage
+               && AcceptsWare(i, good) && distribution.HasShare(*this, i, good)
+               && (best < 0 || GetStepsInStock(i) < GetStepsInStock(static_cast<unsigned>(best))))
+                best = static_cast<int>(i);
+        }
+        if(best >= 0)
+            return best;
+    }
     for(unsigned i = 0; i < slots.size(); ++i)
     {
         if(helpers::contains(slots[i].wares, good) && GetNumStoredAndOrdered(i) < slots[i].storage
@@ -1104,7 +1174,11 @@ void nobUsual::TakeWare(Ware* ware)
     }
 
     // Ware in die Bestellliste aufnehmen: the input ordering it, otherwise the input taking it
-    const int id = orderingInput_ >= 0 ? orderingInput_ : FindInputFor(ware->type);
+    // Inputverteilung: der Eingang, für den sie die Ware bestimmt hat (ExpectInput)
+    const bool isExpected = orderingInput_ < 0 && expectedInput_.second >= 0 && expectedInput_.first == ware->type
+                            && CanTakeInput(static_cast<unsigned>(expectedInput_.second), ware->type);
+    const int id = orderingInput_ >= 0 ? orderingInput_ : isExpected ? expectedInput_.second : FindInputFor(ware->type);
+    expectedInput_ = {GoodType::Nothing, -1};
     RTTR_Assert(id >= 0);
     if(id >= 0)
     {

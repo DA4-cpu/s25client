@@ -170,6 +170,8 @@ public:
     /// Wissenspunktefaktor, der noch Platz hat (Bibliothek oder Lager), bei gleichem Faktor in das nächste Gebäude.
     /// Beispiel: Ein Quipu zählt in Lagern 1 und in Bibliotheken 0, es geht in das nächste Lager
     noBaseBuilding* FindClientForMedium(const Ware& ware) const;
+    /// Der nächste Hafen, der die Ware (Bretter, Steine) für eine Expedition braucht, sonst nullptr
+    noBaseBuilding* FindExpeditionForWare(const Ware& ware);
 
     /// Sucht einen Abnehmer (sprich Militärgebäude), wenn es keinen findet, wird ein Warenhaus zurückgegeben bzw. 0
     nobBaseMilitary* FindClientForCoin(const Ware& ware) const;

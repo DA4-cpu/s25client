@@ -84,6 +84,8 @@ protected:
     std::vector<InputStock> inputs_;
     /// Input a ware is ordered for right now (not serialized), -1: none
     int orderingInput_ = -1;
+    /// Eingang, für den die nächste Ware dieser Art bestimmt ist (ExpectInput, not serialized)
+    std::pair<GoodType, int> expectedInput_{GoodType::Nothing, -1};
     /// Bestell-Ware-Event
     const GameEvent* orderware_ev;
     /// Rechne-Produktivität-aus-Event
@@ -221,6 +223,21 @@ public:
     std::vector<GoodType> ConsumeWares(bool* fertilized = nullptr);
     /// Ware consumed last from the first input (built-in mines: the ware consumed last), nothing if none yet
     helpers::OptionalEnum<GoodType> GetLastConsumedWare() const { return lastConsumedWare_; }
+
+    /// Inputverteilung: Die Gruppen, die an diesem Platz möglich sind (HasSourceForRecipe), je Gruppe ein Bit. Gebäude,
+    /// deren Gruppen alle dasselbe nehmen: 0
+    uint32_t GetSourcesMask() const;
+    /// Waren je Arbeitsschritt der Gruppe in Hundertsteln für die Ware des Eingangs (Index in InputSlot::wares) mit den
+    /// Werkzeugen in Gebrauch
+    unsigned GetWareAmount(unsigned input, unsigned wareIdx, unsigned recipe) const;
+    /// Für so viele Arbeitsschritte (Hundertstel) reichen die Waren im Eingang und unterwegs
+    unsigned GetStepsInStock(unsigned input) const;
+    /// Der Eingang hat Platz für diese Ware und nimmt sie gerade
+    bool CanTakeInput(unsigned input, GoodType good) const;
+    /// Bestellt 1 Stück dieser Ware für den Eingang aus einem Lager
+    Ware* OrderInputWare(unsigned input, GoodType good);
+    /// Die nächste Ware dieser Art, die das Gebäude als Ziel bekommt, gehört in diesen Eingang (TakeWare)
+    void ExpectInput(unsigned input, GoodType good) { expectedInput_ = {good, static_cast<int>(input)}; }
 
     /// Berechnet Punktewertung für Ware type
     unsigned CalcDistributionPoints(GoodType type);
@@ -365,7 +382,8 @@ private:
     void StartToolOrderEvent();
     /// Order one ware for the input from the next warehouse having any of its wares
     Ware* OrderInput(unsigned input);
-    /// Input a ware of this type goes to: the first one taking it with space left, -1 if none
+    /// Input a ware of this type goes to: the first one taking it with space left, -1 if none. Inputverteilung: zuerst
+    /// Eingänge mit einem Anteil an der Ware, der leerste davon
     int FindInputFor(GoodType good) const;
     /// Nimmt der Eingang diese Ware? Ein Platz „nur Überschuss“ (InputSlot::surplusOnly) nur Waren, die die
     /// Gesamtverteilung des Spielers gerade nicht will, und nie ein Produkt dieses Gebäudes

@@ -12,11 +12,13 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "figures/nofBuildingWorker.h"
+#include "figures/nofCustomPlanter.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "helpers/serializeEnums.h"
@@ -94,8 +96,85 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         for(const GoodType good : consumers[i])
             consumersOf[good].push_back(i);
     }
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld))
+            continue;
+        for(const CostEntry& entry : BUILDING_COSTS[bld])
+        {
+            std::vector<GoodType> wares(entry.wares.begin(), entry.wares.end());
+            helpers::erase(wares, GoodType::Nothing);
+            std::sort(wares.begin(), wares.end());
+            wares.erase(std::unique(wares.begin(), wares.end()), wares.end());
+            const auto it = std::find(consumers.begin(), consumers.end(), wares);
+            const auto idx = static_cast<unsigned>(it - consumers.begin());
+            if(it != consumers.end() && !helpers::contains(costEntries, idx))
+                costEntries.push_back(idx);
+        }
+    }
     FindReplacingTools(world);
     FindCollectorsOfTrees(world);
+    FindManagedInputs(world);
+    FindPlants(world);
+}
+
+void DistributionData::FindManagedInputs(const GameWorldBase& world)
+{
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld) || !BuildingProperties::IsUsual(bld))
+            continue;
+        const BldWorkDescription& workDesc = BLD_WORK_DESC[bld];
+        for(unsigned i = 0; i < workDesc.inputs.size(); ++i)
+        {
+            const InputSlot& slot = workDesc.inputs[i];
+            // Das eigene Saatgut einer Plantage: Jede Ware des Eingangs stellt das Gebäude selbst her
+            const bool makesItself = std::all_of(slot.wares.begin(), slot.wares.end(), [&](const GoodType good) {
+                return helpers::contains(products[bld].products, good) && !products[bld].IsOnlyReturned(good);
+            });
+            const bool managed = workDesc.useOneWareEach && !slot.surplusOnly && !slot.fertilizer && !slot.breeding
+                                 && bld != BuildingType::Forester && !makesItself;
+            managedInputs[bld].push_back(managed);
+            for(const GoodType good : slot.wares)
+            {
+                if(good != GoodType::Nothing)
+                    (managed ? managedTakers : unmanagedTakers)[good].emplace_back(bld, i);
+            }
+        }
+    }
+}
+
+void DistributionData::FindPlants(const GameWorldBase& world)
+{
+    constexpr unsigned MAX_PLANTS = 64;
+    for(const civai::Recipe& recipe : graph.GetRecipes())
+    {
+        if(recipe.source.kind == civai::SourceKind::Plantable && !helpers::contains(plants, recipe.source.index)
+           && plants.size() < MAX_PLANTS)
+            plants.push_back(recipe.source.index);
+    }
+    const MapExtent size = world.GetSize();
+    constexpr unsigned MAX_NODES_ALL_CHECKED = 65536;
+    plantStride_ = static_cast<unsigned>(size.x) * size.y <= MAX_NODES_ALL_CHECKED ? 1u : 4u;
+    plantFieldsX_ = (size.x + plantStride_ - 1u) / plantStride_;
+    std::vector<std::vector<const MapResourceDesc*>> rules;
+    for(const unsigned plant : plants)
+        rules.push_back(nofCustomPlanter::GetGrowRules(world, plant));
+    for(unsigned y = 0; y < size.y; y += plantStride_)
+    {
+        for(unsigned x = 0; x < size.x; x += plantStride_)
+        {
+            const MapPoint pt(static_cast<MapCoord>(x), static_cast<MapCoord>(y));
+            uint64_t growing = 0;
+            for(unsigned i = 0; i < plants.size(); ++i)
+            {
+                if(nofCustomPlanter::GrowsNaturallyAt(world, pt, rules[i]))
+                    growing |= uint64_t(1) << i;
+            }
+            plantsAt_.push_back(growing);
+        }
+    }
 }
 
 void DistributionData::FindCollectorsOfTrees(const GameWorldBase& world)
@@ -197,6 +276,22 @@ const civ::DistributionData& GameWorldBase::GetDistributionData() const
 
 namespace civ {
 
+WareDistribution::WareDistribution() : inputs_(std::make_unique<InputDistribution>()) {}
+WareDistribution::~WareDistribution() = default;
+WareDistribution::WareDistribution(const WareDistribution& other)
+    : usesForecast_(other.usesForecast_), settings_(other.settings_), orders_(other.orders_), values_(other.values_),
+      numbers_(other.numbers_), states_(other.states_), unwanted_(other.unwanted_), planned_(other.planned_),
+      worths_(other.worths_), inputs_(std::make_unique<InputDistribution>(*other.inputs_))
+{}
+WareDistribution& WareDistribution::operator=(const WareDistribution& other)
+{
+    if(this != &other)
+        *this = WareDistribution(other);
+    return *this;
+}
+WareDistribution::WareDistribution(WareDistribution&&) noexcept = default;
+WareDistribution& WareDistribution::operator=(WareDistribution&&) noexcept = default;
+
 void WareDistribution::SetSetting(const GoodType good, const WareSetting& setting)
 {
     WareSetting& own = settings_[good];
@@ -217,7 +312,8 @@ bool WareDistribution::OrderProcessed(const GoodType good)
     return std::all_of(orders_.begin(), orders_.end(), [](const uint16_t orders) { return orders == 0; });
 }
 
-void WareDistribution::Update(const GameWorldBase& world, const unsigned playerId, const unsigned gf)
+void WareDistribution::Update(const GameWorldBase& world, const unsigned playerId, const unsigned gf,
+                              const bool planInputs)
 {
     const GamePlayer& player = world.GetPlayer(playerId);
     const DistributionData& data = world.GetDistributionData();
@@ -231,7 +327,16 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
         extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
     forecast.Compute(player, gf, snapshot, extra);
     worths_.Update(player, forecast, snapshot, gf);
+    UpdateValues(world, playerId, forecast);
+    if(planInputs)
+        inputs_->Update(world, playerId, forecast, snapshot);
+}
 
+void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned playerId,
+                                    const EconomyForecast& forecast)
+{
+    const GamePlayer& player = world.GetPlayer(playerId);
+    const DistributionData& data = world.GetDistributionData();
     // Made by a finished building of the player: jedes Produkt, dessen Technologie erforscht ist (E5, Nutzer
     // 2026-12-22: Saatgut, Setzlinge und Knochen galten als „kein Gebäude“, obwohl sie hergestellt werden)
     helpers::EnumArray<bool, GoodType> made{};
@@ -389,6 +494,7 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedShort(demand.amount);
     }
     worths_.Serialize(sgd);
+    inputs_->Serialize(sgd);
 }
 
 void WareDistribution::Deserialize(SerializedGameData& sgd)
@@ -416,6 +522,7 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
         demand.amount = sgd.PopUnsignedShort();
     }
     worths_.Deserialize(sgd);
+    inputs_->Deserialize(sgd);
 }
 
 bool isInDistribution(const GoodType good)
@@ -544,13 +651,14 @@ namespace {
     }
 } // namespace
 
-void updateDistribution(GameWorld& world, const unsigned playerId)
+void updateDistribution(GameWorld& world, const unsigned playerId, const bool planInputs)
 {
     // Beim ersten Mal: die Bauplätze zählen (Warenwerte), danach alle PLACES_INTERVAL GFs (runDistributions)
     if(!world.GetPlayer(playerId).GetWareDistribution().GetWorths().ArePlacesCounted())
         countPlaces(world);
     const auto before = getPauseStates(world, playerId);
-    world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF());
+    world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
+                                                           planInputs);
     notifyChanged(before);
 }
 
@@ -588,7 +696,12 @@ void runDistributions(GameWorld& world, const unsigned gf)
         {
             // The stopped buildings of the interval before, then the new values (they may stop or wake buildings)
             recordStoppedBuildings(world, i, gf);
-            updateDistribution(world, i);
+            // Die Inputverteilung rechnet jedes 3. Mal neu und verteilt jedes Mal die Waren der Lager
+            constexpr unsigned PLAN_EVERY = INPUT_PLAN_INTERVAL / DISTRIBUTION_INTERVAL;
+            InputDistribution& inputs = world.GetPlayer(i).GetWareDistribution().GetInputs();
+            const bool planInputs = !inputs.IsActive() || gf / DISTRIBUTION_INTERVAL % PLAN_EVERY == i % PLAN_EVERY;
+            updateDistribution(world, i, planInputs);
+            inputs.Deliver(world, i);
         }
     }
 }

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "ai/civ/EconomyGraph.h"
 #include "civ/Knowledge.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingQuality.h"
@@ -30,7 +31,9 @@ class EconomyForecast;
 ///   Warenwert = Grundwert × Knappheit
 ///
 /// Grundwert: die Arbeitszeit, die in einer Einheit steckt. Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück.
-/// Hergestellte Ware: die Grundwerte der Eingänge, die eigene Arbeitszeit und der Verschleiß der Werkzeuge.
+/// Hergestellte Ware: die Grundwerte der Eingänge, die eigene Arbeitszeit und der Verschleiß der Werkzeuge. Bringt ein
+/// Arbeitsschritt mehrere Produkte, verteilen sich seine Kosten gleich auf alle Stücke (F-176, Nutzer 2026-12-24).
+/// Beispiel SheepFarm: 1 Schritt kostet 1,15 und bringt ein halbes Sheep und eine halbe SheepWool: beide sind 1,15 wert
 /// Knappheit: Bedarf ÷ Angebot in der Bilanzlänge. 1 heißt ausgeglichen, 2 doppelt so viel Bedarf wie Angebot.
 /// In Tausendstel Arbeitsminuten: 1900 heißt, ein Gebäude arbeitet 1,9 Minuten für 1 Stück
 using Worth = int64_t;
@@ -102,21 +105,26 @@ struct PlaceNodes
 {
     helpers::EnumArray<uint32_t, PlaceSize> free{};
     uint32_t land = 0;
+    /// Nur im eigenen Land: Vorkommen, Erze und Plätze für Pflanzen, die es dort gibt (makeSourceCode), sortiert
+    std::vector<uint32_t> sources;
 };
 
 /// Die Warenwerte eines Spielers
 class WareValues
 {
 public:
-    /// Grundwert, 0: Es gibt kein Rezept (oder die Ware entsteht nur als Nebenprodukt, also ohne eigene Arbeit)
+    /// Grundwert, 0: Es gibt kein Rezept. Auch Saatgut und Setzlinge haben 0: Sie dienen nur dazu, dieselbe Pflanze
+    /// wieder zu bekommen
     Worth GetBase(GoodType good) const { return wares_[good].base; }
     /// Knappheit in Tausendsteln (SCARCITY_UNIT = ausgeglichen)
     unsigned GetScarcity(GoodType good) const { return wares_[good].scarcity.Get(); }
     Worth GetWorth(GoodType good) const { return wares_[good].GetWorth(); }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
     bool IsObtainable(GoodType good) const { return obtainable_[good]; }
-    /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler bekommen kann.
-    /// Beispiel: Auf der Baustelle ist 1 Brett so viel wert wie 1 Stamm. Bekommt er keine: die billigste aller
+    /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler gezielt
+    /// herstellen kann. Beispiel: Auf der Baustelle ist 1 Brett so viel wert wie 1 Stamm. Waren, die nur nebenbei
+    /// entstehen (Thatch beim Weizen), zählen erst, wenn es keine andere gibt: Von ihnen kommt nicht mehr, wenn mehr
+    /// gebraucht werden. Bekommt er keine: die billigste aller
     Worth GetGroupWorth(const std::vector<GoodType>& wares) const;
     /// Dasselbe ohne Knappheit
     Worth GetGroupBase(const std::vector<GoodType>& wares) const;
@@ -151,6 +159,9 @@ public:
     void Deserialize(SerializedGameData& sgd);
 
 private:
+    /// Die billigste Ware nach GetGroupWorth
+    template<class T_GetValue>
+    Worth GetCheapestOf(const std::vector<GoodType>& wares, const T_GetValue& getValue) const;
     void UpdateBases(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
                      unsigned gf);
     void UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
@@ -158,6 +169,8 @@ private:
 
     helpers::EnumArray<ValueEntry, GoodType> wares_;
     helpers::EnumArray<bool, GoodType> obtainable_{};
+    /// Ein Gebäude stellt die Ware als erstes Produkt her (nicht nur nebenbei)
+    helpers::EnumArray<bool, GoodType> isMainProduct_{};
     helpers::EnumArray<ValueEntry, PlaceSize> places_;
     ValueEntry worker_, soldier_;
 
@@ -175,7 +188,10 @@ private:
 helpers::EnumArray<unsigned, KnowledgeType>
 calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
 
-/// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Auf großen Karten jeden 4. Knoten
+/// Nummer einer Quelle auf der Karte (Vorkommen, Erz oder Pflanze) für PlaceNodes::sources
+uint32_t makeSourceCode(const civai::Source& source);
+/// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Auf großen Karten jeden 4. Knoten.
+/// Dazu, welche Vorkommen, Erze und Pflanzen es im Land jedes Spielers gibt
 void countPlaces(GameWorldBase& world);
 /// Das billigste Militärgebäude, das der Spieler bauen darf (nach Warenwerten)
 std::optional<BuildingType> getCheapestMilitaryBuilding(const GamePlayer& player, const WareValues& values);

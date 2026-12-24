@@ -97,6 +97,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Pflanzen und Tiere der Zonen** (Nutzer: „Füge die neuen Pflanzen und Tiere aus den letzten Chats im Code hinzu“): 20 Feldpflanzen, 27 Baumarten, 47 Tierarten, eigene Waldpakete und Tierpakete je Zone. Regeln des Nutzers: Eine Art steht nur in Zonen, in denen sie oder ihre wilde Stammform schon vor 12 000 Jahren lebte; Zonen dürfen Lücken haben; ausgestorbene Tiere sind erlaubt. Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-23 | **Zuchten fangen ihre ersten Tiere** (Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen, um sie dann züchten zu können“): `capture` an PigFarm, CowFarm, SheepFarm und den neuen Höfen. Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-24 | **Nachwachsende Vorkommen und Fischgründe** (T11, F-56, F-164, Nutzer: „Leere Ressourcenvorkommen versperren nichts und können überbaut werden und andere Plantagen/Förster/etc. pflanzen bevorzugt auf anderen Feldern“): `regrow` in `rttr:AddMapObject`, `rttr:SetFishGrounds`. Abschnitt „Nachwachsende Vorkommen“. |
+| 2026-12-24 | **Inputverteilung** (T60, F-175 bis F-177, Nutzer: „Ja, Konkurrenz“, „Ja“, „Ja“): Eine Spielregel verteilt alle Eingangswaren so auf Gebäude und Baustellen, dass alle zusammen den höchsten Wert erzeugen. Sie ersetzt im Zivilisationsmodus die alte Warenverteilung. Baustellen konkurrieren mit Werkstätten um Material, die Kosten eines Arbeitsschritts verteilen sich gleich auf alle seine Produkte, und der Spieler kann Anteile von Hand festlegen (A/M). Siehe „Inputverteilung“ und „Warenwerte“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -3985,11 +3986,11 @@ Entscheidungen des Nutzers: F-16, F-17 (Schreibweise und Regeln) und F-130 vom 2
 Code: `Content::GetRecruitmentWares`, `nobBaseWarehouse::HandleRecrutingEvent`, `EconomyForecast` (Gruppen),
 `EconomyPlanner::PlanGoals`. Tests: `CivRecruitmentSuite`.
 
-### Warenwerte (Stand 2026-12-22)
+### Warenwerte (Stand 2026-12-24)
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
 Werte. Code: `civ/WareValues.*`, Test-Suite `CivWareValuesSuite`. Spielregel: nur ganze Zahlen, auf jedem Rechner gleich, im
-Spielstand gespeichert (Version 42; ältere Spielstände laden nicht). Die Produktwahl der Gebäude (Regeln 5 und 6) nutzt
+Spielstand gespeichert (seit Version 48 mit den Regeln W1 bis W4; ältere Spielstände laden nicht). Die Produktwahl der Gebäude (Regeln 5 und 6) nutzt
 weiter ihre eigenen Werte 0–1000 (F-121).
 
 **Warenwert = Grundwert × Knappheit**, in Arbeitsminuten (gespeichert in Tausendsteln).
@@ -3997,9 +3998,25 @@ weiter ihre eigenen Werte 0–1000 (F-121).
 - **Grundwert** (F-118, Variante A): die Arbeitszeit, die in 1 Stück steckt.
   - Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück (gemessen, sonst aus den Spieldaten).
   - Hergestellte Ware: Grundwerte der Eingänge + eigene Arbeitszeit + Verschleiß der Werkzeuge.
-  - Mehrere Wege: der billigste, den der Spieler bauen darf. Nur als weiteres Produkt einer Gruppe (Knochen beim Jäger): 0
-    (keine eigene Arbeit), die Arbeitszeit steckt im Hauptprodukt.
+  - **Mehrere Produkte in einem Arbeitsschritt** (W1, F-176 „Nebenprodukte“, Nutzer 2026-12-24): Die Kosten verteilen sich
+    gleich auf alle Stücke, die der Schritt bringt. Beispiel SheepFarm: 1 Schritt kostet 0,70 Minuten Arbeit und 1 Wheat
+    (0,45), zusammen 1,15. Er bringt ½ Sheep und ½ SheepWool, also 1 Stück. Beide sind 1,15 wert (vorher 3,20 und 0).
+    Saatgut und Setzlinge tragen keine Kosten: Sie dienen nur dazu, dieselbe Pflanze wieder zu bekommen. Waren, die nur
+    zurückkommen (WoodenBucket des Wassers), senken die Kosten der Eingänge. Was nur bei einzelnen Baum- oder Tierarten
+    entsteht, zählt mit dem Anteil dieser Arten.
+  - **Mehrere Wege:** der billigste, den der Spieler gehen kann (W2). Er muss das Gebäude bauen dürfen. Braucht das Rezept
+    eine Pflanze, ein Vorkommen oder ein Erz, muss es eins davon im eigenen Land geben, oder ein Gebäude des Spielers hat
+    in den letzten 10 Minuten so gearbeitet. Beispiel: In Europa wächst kein Cotton. Yarn ist dort nicht so billig, wie es
+    mit Cotton wäre. Alle anderen Wege zählen nur für Waren, die sonst gar keinen Wert hätten.
+  - **Mehrere mögliche Waren in einem Eingang** (W3): Es zählt die Mischung, die der Gebäudetyp in den letzten 10 Minuten
+    wirklich verbraucht hat, ohne Verbrauch die billigste Ware. Beispiel: Die SpinningMill hat 6 Reed und 1 SheepWool
+    verbraucht. Yarn kostet das Mittel davon. Höchstens das Dreifache des billigsten Wegs, damit sich Werte in Kreisläufen
+    nicht hochschaukeln (`MAX_MIXTURE_FACTOR`).
   - Auch noch nicht hergestellte Waren haben einen Grundwert.
+- **Eingangspreis** (W4, `getInputPrice` in `civ/Recipes.cpp`): Was ein Eingang kostet, wenn ein Gebäude zwischen seinen
+  Gruppen wählt. Mit einem Plan der Inputverteilung ist es der Verdrängungswert der Ware, sonst das Kleinere aus Grundwert und
+  Warenwert. Vorher zählte der volle Warenwert mit Knappheit. Dann schien ein Gebäude Wert zu vernichten, dessen Eingang nur
+  deshalb knapp ist, weil es ihn selbst braucht.
 - **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
   (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +
   Herstellung. Gehört die Ware zu einer Gruppe, die ein Abnehmer genau so anfragt, gilt die größere Knappheit.
@@ -4012,8 +4029,9 @@ weiter ihre eigenen Werte 0–1000 (F-121).
   Arbeitsschritt macht, bestimmt weiter der Regler „Wissen“; der Wert der Gruppe ist das Mittel der Medien nach diesen
   Gewichten (`getMediaWeights`). Tests: `MediaAreWorthMoreWhileKnowledgeIsMissing`, `ScarcityOfKnowledgePoints`,
   `WorthOfAMediumFollowsTheRegulator`.
-- **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe. Auf der Baustelle ist 1 Brett so viel wert wie 1
-  Stamm.
+- **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe, die der Spieler bekommen kann. Auf der Baustelle ist
+  1 Brett so viel wert wie 1 Stamm. Waren, die ein Gebäude als Hauptprodukt herstellt, gehen vor Waren, die nur nebenbei
+  entstehen (Thatch): Von diesen gibt es nicht mehr, nur weil jemand sie braucht (`GetCheapestOf`).
 - **Bauplatz** (F-120, klein, mittel, groß, Mine), `WareValues::UpdatePlacesAndPeople`: Mehr Bauplätze gibt es nur durch
   Ausdehnung.
   - **Grundwert** = (Baukosten des billigsten erlaubten Militärgebäudes + volle Besatzung × Wert eines Soldaten) ÷ Bauplätze
@@ -4054,6 +4072,145 @@ Spielstand 30), abgerissene Gebäude der Bilanzlänge (`GamePlayer::GetGoneBuild
   statt 222–355, Militärstärke wächst bei Spieler 0 und 2 ab 2:50 (alt Spieler 3 ab 3:00). Etwa gleichauf mit dem alten
   Stand.
 
+## Inputverteilung (Stand 2026-12-24, T60)
+
+Idee des Nutzers (24.12.): „Das soll nicht nur für knappe Waren gelten, sondern für alle Waren. Die Inputwaren sollen sinnvoll
+auf die Gebäude aufgeteilt werden.“ Die Gesamtverteilung bestimmt, **was** Gebäude herstellen. Die Inputverteilung bestimmt,
+**woraus**: welches Gebäude wie viel von welcher Ware bekommt. Sie gilt im Zivilisationsmodus für alle Spieler und ersetzt dort die
+alte Warenverteilung (Regler „Distribution of goods“). Im Originalmodus bleibt alles wie bisher.
+
+Code: `civ/InputPlan.*` (die Rechnung, kennt nur Nummern), `civ/InputDistribution.*` (Spielregel: Lage des Spielers, Guthaben,
+Lieferung), `ingameWindows/iwDistribution.*` (Fenster), Befehl `gc::SetInputShare`. Tests: `CivInputPlanSuite`,
+`CivInputDistributionSuite`, `DistributionWindowSetsInputShares`. Nur ganze Zahlen, nur aus dem Spielzustand, im Spielstand
+gespeichert (Version 48).
+
+### Entscheidungen des Nutzers (24.12.)
+
+- **F-175 „Baustellen“:** Baustellen bekommen ihr Material im selben Wettbewerb wie Werkstätten, ohne festen Vorrang. Beispiel: Ein
+  Stamm kann erst ins Sägewerk gehen und als 2 Bretter zur Baustelle.
+- **F-176 „Nebenprodukte“:** Die Kosten eines Arbeitsschritts verteilen sich gleich auf alle seine Produkte (Abschnitt „Warenwerte“).
+- **F-177 „Handeinstellung“:** Der Spieler kann Anteile von Hand festlegen (Knopf A/M). Standard ist automatisch.
+
+### Das Beispiel des Nutzers
+
+Werte: Lin 0,5, Reed 0,4, SheepWool 0,7, Yarn 0,9, Leather 1,6, Kleidung 1,9. Die SpinningMill braucht je Schritt 1 Lin, 1 Reed oder
+0,5 SheepWool, der Schneider 1 SheepWool oder 1 Leather. Die Frage ist immer: Was erspart 1 SheepWool dem Gebäude? Der SpinningMill 2
+Reed (0,8), dem Schneider 1 Leather (1,6). Also bekommt der Schneider SheepWool, bis er voll ist, dann die SpinningMill. Beide schaffen
+10 Schritte (Test `ExampleOfTheUser`):
+
+| SheepWool | Schneider | SpinningMill | Verdrängungswert von SheepWool |
+|---|---|---|---|
+| 4 | 4 SheepWool, 6 Leather | 10 Reed | 1,6 |
+| 10 | 10 SheepWool | 10 Reed | 1,6 |
+| 14 | 10 SheepWool | 4 SheepWool, 2 Reed | 0,8 |
+| 20 | 10 SheepWool | 5 SheepWool (5 bleiben übrig) | 0,7 |
+
+### Begriffe
+
+- **Abnehmer:** wer eine Ware verbraucht: jede Gruppe (`recipes`) oder jedes Produkt (`outputs`) eines Gebäudetyps, die Baustellen je
+  Baukosten-Eintrag, und der übrige Bedarf (Forschung, Werkzeugplätze, geplanter Bedarf der KI) an Waren, die auch Eingang sind.
+- **Restwert:** was 1 Stück wert ist, wenn es im Lager bleibt: das Kleinere aus Grundwert und Warenwert.
+- **Verdrängungswert:** was verloren geht, wenn 1 Stück woanders fehlt. Ist noch welche übrig, der Restwert. Sonst das Kleinste aus
+  *Tausch* (ein Abnehmer nimmt eine andere Ware seines Platzes) und *Verzicht* (ein Abnehmer macht einen Schritt weniger).
+- **Gebot:** so viel ist 1 Stück einer Ware einem Abnehmer wert. Gebote der letzten Rechnung bestimmen den Wert der
+  Zwischenprodukte in der nächsten. So zählt die ganze Kette: Die Minen bieten für Meal so viel wie für Corn. Aus 2 Corn werden 3
+  Meal, also geht Corn zuerst in die Kitchen (Test `TheWholeChainCounts`).
+
+### Der Plan (alle 600 Spieltakte = 30 Sekunden, für die nächsten 10 Minuten)
+
+1. **Angebot je Ware** = Lager + unterwegs ohne Ziel + Herstellung nach der Prognose, ohne angehaltene Gebäude. Was schon in den
+   Gebäuden liegt, zählt nicht.
+2. **Arbeitszeit je Gebäudetyp** = Schritte, die seine Gebäude in 10 Minuten schaffen, mit dem Tempo ihrer Werkzeuge. Es zählen nur
+   Gebäude mit Straße und Arbeiter, die nicht angehalten sind. Eine niedrige Produktivität senkt sie nicht: Wer wegen fehlender
+   Eingänge wenig arbeitet, bekäme sonst auch künftig wenig. Die Arbeitszeit wird behandelt wie eine Ware. Gebäude eines Typs, die
+   Verschiedenes können (Mine auf Gold, Mine auf Kohle), sind getrennte Gruppen (`nobUsual::GetSourcesMask`).
+3. **Wert der Produkte:** Endprodukte = Grundwert × Bedarf ÷ Vorhandenes, zwischen 0,1 und 10; er sinkt mit jedem Stück. Beispiel:
+   Bedarf 20 Beer. Das 10. Stück zählt doppelt, das 20. einfach, das 40. halb. Zwischenprodukte: die Gebote. Wissensmedien: ihr
+   Warenwert. Stellt der Spieler den Wert einer Ware in der Gesamtverteilung von Hand ein, gilt dieser. Bestellte Stücke zählen
+   zehnfach. Höhere Ausbeute durch Werkzeuge erhöht den Wert eines Schritts. Gebäude ohne Ware als Produkt (Eselzucht, Katapult,
+   Werft beim Schiffbau): ein Schritt ist doppelt so viel wert wie seine Eingänge.
+4. **Vergabe in Portionen:** Immer der Abnehmer mit dem größten Gewinn (Wert seiner Produkte minus Verdrängungswert seiner Eingänge)
+   bekommt eine Portion, dreimal mit halbierter Portion. Danach geht Übriges ohne Preis an Abnehmer mit freier Arbeitszeit, und
+   zuletzt werden Waren getauscht, solange das den Gesamtwert erhöht.
+5. **Baustellen und übriger Bedarf** zählen dreifach dringend (`URGENCY`): Auch das letzte fehlende Stück ist noch das Dreifache des
+   Grundwerts wert. Der geplante Bedarf der KI zählt einfach.
+6. **Glättung:** neue Menge = (5 × alte + frisch gerechnete) ÷ 6. Ändert sich die Arbeitszeit des Typs, ändert sich die alte Menge im
+   selben Verhältnis mit (Beispiel: Eine zweite Mine wird fertig, die alte Menge verdoppelt sich sofort).
+
+Die Inputverteilung hält nie ein Gebäude an, das bleibt Sache der Gesamtverteilung.
+
+### Die Lieferung (alle 200 Spieltakte = 10 Sekunden)
+
+1. Jeder Anteil hat ein **Guthaben**. Es wächst mit der Planmenge (60-mal in 10 Minuten), höchstens auf die Menge einer Minute,
+   mindestens auf 1 Stück. Jedes losgeschickte Stück kostet 1. Baustellen haben ihr ganzes Guthaben sofort.
+2. **Aus den Lagern:** zuerst die Baustellen, dann das höchste Guthaben. Gebäude bestellen ihre Eingänge nicht mehr selbst.
+3. **Fast leere Gebäude** (weniger als 2 Schritte Vorrat) bekommen bis zur Menge einer Minute im Voraus. Was der Plan übrig lässt, füllt
+   die Plätze, die billigste Ware zuerst.
+4. **Neue Ware an einer Fahne** geht nach denselben Guthaben direkt zum Abnehmer (`FindClient`), sonst ins Lager.
+5. **Welches Gebäude des Typs:** fast leere vor anderen, darunter das mit der höchsten Ausbeute durch Werkzeuge, dann das leerste,
+   dann das nächste. Beispiel: Bei knappem Iron kommt die Armory mit Hammer vor der ohne Hammer dran.
+6. **Getrennte Straßennetze:** Jedes Lager versorgt nur Gebäude, die es erreichen kann (Häfen mit Schiffsverbindung gehören
+   zusammen). Hat ein Netz keinen eingeplanten Abnehmer, bekommt der beste andere die Ware.
+7. **Bis zum ersten Plan** (höchstens 30 Sekunden nach Spielstart) bestellen Gebäude selbst wie im Original.
+
+### Was die Inputverteilung nicht verteilt
+
+- Eingänge mit `surplusOnly` (Composter), Dünger, Zuchttiere, Setzlinge des Försters, das eigene Saatgut der Plantagen und die
+  eingebauten Minen des Originalspiels: Sie bestellen selbst wie bisher (`isManagedInput`).
+- Forschung, Werkzeugplätze und Rekrutierung nehmen ihre Waren weiter selbst aus dem Lager. Der Plan hält für sie Waren frei.
+- Bibliotheken, Coins und Armor haben eigene Regeln.
+
+### Das Fenster „Input distribution“
+
+Es ersetzt im Zivilisationsmodus „Distribution of goods“. Links steht jede Ware mit mindestens zwei Abnehmern, rechts je Abnehmer der
+Anteil in Prozent als Balken, die Stück in 10 Minuten und der Wert eines Stücks für ihn. Die Baustellen heißen „Construction sites“.
+Verschiebt der Spieler einen Balken, gilt der Anteil von Hand (M). Der Knopf A/M schaltet zurück auf automatisch, der Knopf „Default“
+alle Anteile. Ein Anteil von Hand ist der Teil des Angebots, den der Gebäudetyp bekommt. Kann er nicht so viel verbrauchen, geht der
+Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Die Reiter für Wissen und Werkzeuge bleiben.
+
+### Behobene Fehler
+
+- **T62 „Lua-Werkstätten fallen aus der direkten Belieferung“:** Sobald ein Mensch einen Regler verschob, und bei jeder KI schon zu
+  Spielbeginn, wurden alle Lua-Werkstätten aus der Liste der direkten Abnehmer gelöscht. Ein Fisch ging nie direkt zur Mine, sondern
+  erst ins Lager. Die alten Regler wirken im Zivilisationsmodus jetzt nicht mehr (`GamePlayer::ChangeDistribution`,
+  `AIPlayerJH::InitDistribution`).
+- **Feste Reihenfolge statt Wert:** Ein Gebäude nahm von mehreren möglichen Waren immer die, die in `wares.lua` zuerst steht. SpinningMill,
+  AdobeProducer und Charburner verbrauchten deshalb zuerst PapyrusPlant, obwohl nur die PapyrusPress daraus Schriftrollen macht (Test
+  `TheScarceFiberGoesToThePress`).
+
+### Tests und Ergebnisse
+
+- **Speichern und Laden:** Eine Partie wurde bei Spielminute 75 gespeichert, geladen und dann 6 000 Spieltakte (5 Minuten) neben
+  dem Original weitergespielt. Zufallszahlen, Lagerbestände und Guthaben aller 4 Spieler waren an allen 31 Vergleichspunkten
+  gleich. Zwei Läufe derselben Partie über 3 Stunden trafen dieselben 1 285 Entscheidungen.
+- **Originalmodus** (ohne Zivilisation): Dieselbe Partie mit 2 KI (128 × 128, 150 000 Spieltakte) endet mit der alten und der neuen
+  Version gleich (Land, Gebäude und Militärstärke beider Spieler).
+- **Rechenzeit** (Release-Version, 4 KI, Spielstunde 3): Der Plan kostet im Mittel 1,5 ms je Rechnung zusätzlich, die ganze Rechnung
+  höchstens 15 ms, eine Lieferung im Mittel 1,2 ms, höchstens 7 ms. Ein Verteilen auf mehrere Spieltakte ist nicht nötig.
+- **Testpartien** (512 × 512, 4 KI, 3 Stunden, 8 Karten, also 32 Computerspieler je Spalte; Mittel je Spieler):
+
+| | vorher (`289b49d`) | nur Warenwerte W1 bis W4 | Warenwerte und Inputverteilung |
+|---|---|---|---|
+| Land | 10 456 | 10 364 | 9 692 |
+| Gebäude | 176 | 183 | 164 |
+| Militärstärke | 158 | 150 | 156 |
+| Technologien | 30,0 | 30,8 | 29,3 |
+| Spieler, die unter 5 000 Land bleiben | 2 | 2 | 4 |
+| Land der übrigen Spieler | 11 010 ± 520 | 10 930 ± 560 | 10 730 ± 440 |
+
+  Die KI wächst also **nicht schneller**. Ohne die stecken gebliebenen Spieler liegen die drei Spalten innerhalb der Schwankung. Die
+  meisten stecken gebliebenen finden keinen Bauplatz für ein Militärgebäude an ihrer Grenze („blockiert: kein Bauplatz an der
+  Grenze“), auch schon vorher. Ob die Inputverteilung das häufiger macht (4 statt 2 von 32), lässt sich mit so wenigen Fällen nicht
+  sagen. Gestiegen ist die Auslastung einzelner Verarbeiter: Copperworks 52 → 59 %, WoodWorkshop 70 → 74 %, Sawmill 80 → 92 %.
+  Gesunken ist sie bei SpinningMill (88 → 79 %), Brewery (77 → 70 %) und BronzeArmory (56 → 49 %).
+- **Simulation** (30 zufällige Wirtschaften mit den echten Rezepten): Dort war der Vorteil deutlich (gedeckter Bedarf in 25
+  Wirtschaften besser, in 4 schlechter als vorher). Im Spiel baut die KI ständig um und hat weite Wege, das fehlt der Simulation.
+
+### Offen
+
+- Der Bauplaner der KI fragt den Plan noch nicht, ob die Eingänge für ein neues Gebäude reichen und was sie kosten. Das wäre genauer
+  als sein heutiger Eingangspreis.
+- Welches Gebäude ein **Werkzeug** bekommt, bestimmt weiter die alte Regel. Dieselbe Rechnung passt später auch dafür.
 ## Lagerkapazität (Stand 2026-11-14)
 
 Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellungen in

@@ -13,6 +13,10 @@
 class GameCommandFactory;
 class GameWorldViewer;
 
+/// Überschrift einer Ware in den Fenstern der Gesamtverteilung und der Inputverteilung: ihre Werkzeugart, sonst ihre
+/// Warenart aus Lua, sonst "Other"
+std::string getWareHeading(GoodType good);
+
 /// Civilization mode: window of the distribution of all wares (Gesamtverteilung). Like the tool window, for all wares:
 /// one row per ware under headings by kind. Per row: the worth of one unit (civ::WareValues), the value 0..1000 (set by
 /// itself, or by the player: moving the bar makes it manual), value automatic or manual, orders, stop automatic

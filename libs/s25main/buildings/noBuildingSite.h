@@ -17,6 +17,7 @@ class nofPlaner;
 class FOWObject;
 class SerializedGameData;
 class Ware;
+class GamePlayer;
 class noFigure;
 class noRoadNode;
 
@@ -58,14 +59,18 @@ private:
     /// Entry of the costs material is ordered for right now (see TakeWare), -1: none
     int orderingEntry_ = -1;
 
-    /// Number of wares of the entry still to order (not used, lying here or ordered)
-    unsigned GetNumMissing(unsigned entry) const;
+    /// Bestellt eine Ware dieses Baukosten-Eintrags. Zivilisationsmodus: nach der Inputverteilung
+    Ware* OrderMaterial(GamePlayer& owner, const std::vector<GoodType>& wares);
     /// Entry the ware belongs to: the one it was ordered for, otherwise the first that needs it. -1: none
     int FindEntryForWare(const Ware& ware) const;
 
 public:
     /// Material per entry of the costs (same order as BUILDING_COSTS)
     const std::vector<Material>& GetMaterials() const { return materials_; }
+    /// Number of wares of the entry still to order (not used, lying here or ordered)
+    unsigned GetNumMissing(unsigned entry) const;
+    /// Fehlt noch etwas für den Baukosten-Eintrag mit genau diesen Waren (sortiert)?
+    bool NeedsWareOf(const std::vector<GoodType>& wares) const;
     /// Number of wares used, lying at the site and ordered of all entries whose wares contain the ware type
     /// (counts each entry only once)
     unsigned GetNumUsed(GoodType good) const;

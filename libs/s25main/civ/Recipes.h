@@ -38,6 +38,12 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsign
 /// „Gesamtverteilung“ einen Wert eingestellt, ersetzt er die Knappheit (0 = 0, 500 = 5, 1000 = die höchste, 10)
 Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 
+/// Was eine Ware als Eingang kostet (W4, Nutzer 2026-12-24): der Verdrängungswert der Inputverteilung, also was
+/// verloren geht, wenn sie woanders fehlt. Ohne Plan höchstens ihr Grundwert. Nicht der Warenwert: Seine Knappheit käme
+/// doppelt vor. Beispiel: Reed ist nur knapp, weil die SpinningMill es für Yarn braucht. Mit dem Warenwert schiene sie
+/// Wert zu vernichten
+Worth getInputPrice(const WareDistribution& distribution, GoodType good);
+
 /// Wissensmedien, von denen ein Arbeitsschritt eins macht (outputChoice = "knowledge"): Gewicht je Medium nach dem
 /// Regler „Wissen“ des Spielers. Medien, deren Punkte für keine Technologie mehr fehlen (F-152) oder die er nicht
 /// machen kann (canMake), haben 0. Sind alle Gewichte 0, zählen die möglichen gleich
@@ -45,7 +51,8 @@ std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playe
                                       const std::vector<KnowledgeType>& types,
                                       const std::function<bool(GoodType)>& canMake);
 
-/// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht.
+/// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht
+/// (getInputPrice).
 /// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: das Mittel nach ihren
 /// Gewichten (getMediaWeights). Beispiel: Der Regler steht auf 5 LWP, 5 IWP, 0 MWP: die Hälfte des Werts der
 /// LWP-Tafel und die Hälfte des Werts der IWP-Tafel

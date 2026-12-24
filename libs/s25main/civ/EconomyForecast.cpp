@@ -66,6 +66,25 @@ namespace {
     }
 } // namespace
 
+bool walksToSource(const civai::Recipe& recipe)
+{
+    switch(recipe.source.kind)
+    {
+        case civai::SourceKind::None:
+        case civai::SourceKind::Ore:
+        case civai::SourceKind::Water: return false;
+        case civai::SourceKind::Trees:
+        case civai::SourceKind::StonePiles:
+        case civai::SourceKind::Fish:
+        case civai::SourceKind::Animals:
+        case civai::SourceKind::Land:
+        case civai::SourceKind::MapObject:
+        case civai::SourceKind::Plantable:
+        case civai::SourceKind::Breeders: return true;
+    }
+    return false;
+}
+
 bool needsFields(const BuildingType bld)
 {
     // Plantagen aus Lua (Werkstätten und eingebaute Gebäude mit plant = { object = ... }), sonst der Bauernhof in der
@@ -303,6 +322,30 @@ Amount EconomyForecast::GetNominalSteps(const BuildingType bld) const
     return 0;
 }
 
+Amount EconomyForecast::GetStepsPerWorkingMinute(const BuildingType bld) const
+{
+    const Amount nominal = GetNominalSteps(bld);
+    const civai::Recipe* recipe = FindRecipe(bld);
+    if(!recipe)
+    {
+        // Es stellt keine Ware her (Eselzucht, Katapult): nach den Arbeitszeiten
+        const WorkTimes times = getActiveContent().GetWorkTimes(bld);
+        const unsigned cycle = times.wait + times.work + times.waitAfter;
+        // Das Katapult hat keine: 1 Schuss je Minute
+        return cycle <= 1u ? AMOUNT_UNIT :
+                             static_cast<Amount>(EconomyStatistics::GetGFsPerMinute()) * AMOUNT_UNIT / cycle;
+    }
+    if(!walksToSource(*recipe))
+        return nominal;
+    const Amount products = nominalProducts_[static_cast<size_t>(recipe - graph_.GetBuildingRecipes().data())];
+    const Amount measured = OutputPerWorkingMinute(bld);
+    // Noch nichts gemessen: die Zahl der Spieldaten
+    if(products <= 0 || measured == products)
+        return nominal / WALK_FACTOR;
+    return std::clamp<Amount>(nominal * measured / products, std::max<Amount>(1, nominal / MAX_SLOWER),
+                              std::max<Amount>(1, nominal * MAX_FASTER));
+}
+
 void EconomyForecast::Compute(const GamePlayer& player, const unsigned gf, const EconomySnapshot& snapshot,
                               const Extra& extra)
 {
@@ -477,6 +520,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         consumption_[good] = perLength(stats.GetUsed(good, WareUse::Production, BALANCE_MINUTES, gf_));
     }
     groupConsumption_.clear();
+    stoppedProduction_ = {};
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
     // work not in the statistic yet), by the measured value per building of their type. Standing: buildings with a
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
@@ -524,7 +568,9 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         if(stoppedGFs > 0)
         {
             const auto addStopped = [&](const GoodType good) {
-                production_[good] += stoppedGFs * ProducedPerBuilding(recipe.building, good) * length / measuredGFs_;
+                const Amount amount = stoppedGFs * ProducedPerBuilding(recipe.building, good) * length / measuredGFs_;
+                production_[good] += amount;
+                stoppedProduction_[good] += amount;
             };
             for(unsigned i = 0; i < recipe.outputs.size(); ++i)
             {

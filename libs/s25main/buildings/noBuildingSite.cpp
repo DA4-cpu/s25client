@@ -9,6 +9,8 @@
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
+#include "civ/WareDistribution.h"
 #include "figures/nofBuilder.h"
 #include "figures/nofPlaner.h"
 #include "helpers/containerUtils.h"
@@ -264,13 +266,49 @@ void noBuildingSite::OrderConstructionMaterial()
         orderingEntry_ = static_cast<int>(entry);
         for(unsigned i = GetNumMissing(entry); i > 0; --i)
         {
-            Ware* w = owner.OrderWare(costs[entry].wares, *this);
+            Ware* w = OrderMaterial(owner, costs[entry].wares);
             if(!w)
                 break;
             RTTR_Assert(helpers::contains(materials_[entry].ordered, w));
         }
     }
     orderingEntry_ = -1;
+}
+
+Ware* noBuildingSite::OrderMaterial(GamePlayer& owner, const std::vector<GoodType>& wares)
+{
+    civ::InputDistribution& distribution = owner.GetWareDistribution().GetInputs();
+    if(!civ::isDistributionActive(*world) || !distribution.IsActive())
+        return owner.OrderWare(wares, *this);
+    // Inputverteilung: nur Waren, die sie für Baustellen vorsieht, und was übrig ist
+    for(const GoodType good : distribution.GetWaresForSite(owner, wares))
+    {
+        if(Ware* ware = owner.OrderWare(good, *this))
+        {
+            distribution.CountSentToSite(owner, wares, good);
+            return ware;
+        }
+    }
+    return nullptr;
+}
+
+bool noBuildingSite::NeedsWareOf(const std::vector<GoodType>& wares) const
+{
+    if(state == BuildingSiteState::Planing)
+        return false;
+    const BuildingCosts& costs = BUILDING_COSTS[bldType_];
+    for(unsigned entry = 0; entry < costs.size(); ++entry)
+    {
+        if(GetNumMissing(entry) == 0)
+            continue;
+        std::vector<GoodType> own(costs[entry].wares.begin(), costs[entry].wares.end());
+        helpers::erase(own, GoodType::Nothing);
+        std::sort(own.begin(), own.end());
+        own.erase(std::unique(own.begin(), own.end()), own.end());
+        if(own == wares)
+            return true;
+    }
+    return false;
 }
 
 unsigned noBuildingSite::GetMilitaryRadius() const

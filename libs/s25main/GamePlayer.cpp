@@ -22,6 +22,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/InputDistribution.h"
 #include "civ/Research.h"
 #include "figures/nofCarrier.h"
 #include "figures/nofFlagWorker.h"
@@ -1240,6 +1241,16 @@ noBaseBuilding* GamePlayer::FindClientForWare(const Ware& ware)
     if(helpers::contains(civ::getActiveContent().GetKnowledgeMedia(), ware.type))
         return FindClientForMedium(ware);
 
+    // Zivilisationsmodus: nach der Inputverteilung
+    if(civ::isDistributionActive(world) && wareDistribution_.GetInputs().IsActive())
+    {
+        if(noBaseBuilding* client = FindExpeditionForWare(ware))
+            return client;
+        if(noBaseBuilding* client = wareDistribution_.GetInputs().FindClient(world, *this, ware))
+            return client;
+        return FindWarehouseForWare(ware);
+    }
+
     // Warentyp herausfinden
     GoodType gt = ware.type;
     // All food is considered fish in the distribution table
@@ -1391,6 +1402,27 @@ noBaseBuilding* GamePlayer::FindClientForWare(const Ware& ware)
         bestBld = FindWarehouseForWare(ware);
 
     return bestBld;
+}
+
+noBaseBuilding* GamePlayer::FindExpeditionForWare(const Ware& ware)
+{
+    if(ware.type != GoodType::Stones && ware.type != GoodType::Boards)
+        return nullptr;
+    noBaseBuilding* best = nullptr;
+    unsigned bestLength = std::numeric_limits<unsigned>::max();
+    for(nobHarborBuilding* harbor : buildings.GetHarbors())
+    {
+        unsigned length;
+        if(harbor->CalcDistributionPoints(ware.type) > 0
+           && world.FindPathForWareOnRoads(*ware.GetLocation(), *harbor, &length, nullptr, bestLength)
+                != RoadPathDirection::None
+           && (!best || length < bestLength))
+        {
+            best = harbor;
+            bestLength = length;
+        }
+    }
+    return best;
 }
 
 nobBaseWarehouse* GamePlayer::FindWarehouseForWare(const Ware& ware) const
@@ -1752,6 +1784,10 @@ void GamePlayer::ChangeToolsSettings(const ToolSettings& tools_settings,
 
 void GamePlayer::ChangeDistribution(const Distributions& distribution_settings)
 {
+    // Im Zivilisationsmodus verteilt die Inputverteilung. Die Abnehmer der alten Verteilung (AddWareClient) gelten dort
+    // nur, bis es den ersten Plan gibt, und dürfen nicht verloren gehen
+    if(civ::isDistributionActive(world))
+        return;
     unsigned idx = 0;
     for(const DistributionMapping& mapping : distributionMap)
     {

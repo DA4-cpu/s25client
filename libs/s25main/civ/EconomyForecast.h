@@ -67,6 +67,15 @@ enum class Diagnosis : uint8_t
     BadTool
 };
 
+/// Der Arbeiter geht zu seiner Quelle (nicht: Mine und Brunnen, sie liegen unter dem Gebäude)
+bool walksToSource(const civai::Recipe& recipe);
+/// Arbeiter, die zu ihrer Quelle gehen, brauchen im Mittel doppelt so lange wie die Arbeitszeit der Spieldaten (der Weg
+/// steht nicht darin). Gilt, solange der Spieler keine Messung hat
+constexpr unsigned WALK_FACTOR = 2;
+/// Grenzen der gemessenen Arbeitszeit gegenüber den Spieldaten: höchstens doppelt so schnell, höchstens 10-mal so
+/// langsam (Wüste mit weiten Wegen)
+constexpr unsigned MAX_FASTER = 2, MAX_SLOWER = 10;
+
 /// Farms and plantations need this many field nodes in their reach
 constexpr unsigned MIN_FIELD_NODES = 4;
 
@@ -205,6 +214,12 @@ public:
     const TypeMeasure& GetMeasure(BuildingType bld) const { return measures_[bld]; }
     /// Work steps per minute of a building of the type by the work times of the game data, in hundredths
     Amount GetNominalSteps(BuildingType bld) const;
+    /// Arbeitsschritte je Minute, solange der Arbeiter arbeiten kann, in Hundertsteln. Arbeiter im Gebäude: nach den
+    /// Spieldaten. Arbeiter, die hinausgehen: gemessen, mit ihren Wegen
+    Amount GetStepsPerWorkingMinute(BuildingType bld) const;
+    /// Herstellung der Ware in der nächsten Bilanzlänge ohne das, was angehaltene Gebäude herstellen würden
+    /// (ForecastStatus::production zählt es mit)
+    Amount GetRunningProduction(GoodType good) const { return production_[good] - stoppedProduction_[good]; }
     const civai::Recipe* FindRecipe(BuildingType bld) const;
     /// Minutes of the balance length measured so far (at least one), in GFs
     unsigned GetMeasuredGFs() const { return measuredGFs_; }
@@ -225,6 +240,8 @@ private:
     helpers::EnumArray<TypeMeasure, BuildingType> measures_;
     /// Production and consumption in the balance length (as input of buildings), alone and "any of"
     helpers::EnumArray<Amount, GoodType> production_{}, consumption_{};
+    /// Der Teil von production_, den angehaltene Gebäude hergestellt hätten
+    helpers::EnumArray<Amount, GoodType> stoppedProduction_{};
     std::vector<std::pair<std::vector<GoodType>, Amount>> groupConsumption_;
 
     struct Shares

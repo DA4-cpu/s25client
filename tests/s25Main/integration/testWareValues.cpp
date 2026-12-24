@@ -5,6 +5,7 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
+#include "RttrConfig.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/civ/EconomyGraph.h"
@@ -20,7 +21,14 @@
 #include "civ/WareValues.h"
 #include "civRecipeHelpers.h"
 #include "factories/BuildingFactory.h"
+#include "files.h"
+#include "helpers/EnumRange.h"
+#include "helpers/containerUtils.h"
+#include "lua/GameDataLoader.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "nodeObjs/noDeposit.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/GoodConsts.h"
 #include "gameData/WorldDescription.h"
 #include <boost/test/unit_test.hpp>
 #include <memory>
@@ -151,23 +159,139 @@ BOOST_FIXTURE_TEST_CASE(BaseIsTheWorkInTheWare, WareValuesFixture)
     BOOST_TEST(!worths().IsComputed());
     update();
     BOOST_TEST(worths().IsComputed());
-    // Raw: 1 Arbeitsminute. Part: 2 Raw und eine halbe Minute eigene Arbeit (die Prognose rechnet die Schritte je
-    // Minute in Hundertsteln, deshalb kleine Rundungen)
+    // Raw: 1 Arbeitsminute. Ein Schritt des Makers: 2 Raw und eine halbe Minute eigene Arbeit, zusammen 2,5. Er bringt
+    // 1 Part und 1 Ash, die Kosten verteilen sich gleich auf beide Stücke (F-176, Nutzer 2026-12-24): je 1,25
     BOOST_TEST(worths().GetBase(RAW) == 1000);
-    BOOST_TEST(worths().GetBase(PART) == 2500);
-    // Eine Ware, die es nur als Nebenprodukt gibt, entsteht ohne eigene Arbeit
-    BOOST_TEST(worths().GetBase(ASH) == 0);
+    BOOST_TEST(worths().GetBase(PART) == 1250);
+    BOOST_TEST(worths().GetBase(ASH) == 1250);
     // Auch was noch niemand herstellt oder herstellen darf, hat einen Wert (E3)
-    BOOST_TEST(worths().GetBase(LOCKED) == 3500);
+    BOOST_TEST(worths().GetBase(LOCKED) == 2250);
     BOOST_TEST(worths().GetWorth(LOCKED) > 0);
     BOOST_TEST(!worths().IsObtainable(LOCKED));
     BOOST_TEST(worths().IsObtainable(PART));
     // Ein Abnehmer, der jede von beiden nimmt: die billigste, die der Spieler bekommen kann
     BOOST_TEST(worths().GetGroupBase({RAW, PART}) == 1000);
-    BOOST_TEST(worths().GetGroupBase({PART, LOCKED}) == 2500);
-    BOOST_TEST(worths().GetGroupBase({LOCKED}) == 3500);
+    BOOST_TEST(worths().GetGroupBase({PART, LOCKED}) == 1250);
+    BOOST_TEST(worths().GetGroupBase({LOCKED}) == 2250);
     // Baukosten: Menge × Wert
     BOOST_TEST(worths().GetCostWorth(MAKER) == 2 * worths().GetWorth(GoodType::Boards));
+}
+
+namespace {
+/// Fiber sammelt Gatherer in 600 GFs aus einem Vorkommen, Wool macht Shepherd ohne Eingang in 2400 GFs. Weaver macht
+/// aus einem von beiden in 1200 GFs Thread
+WorldDescription makeFiberDesc()
+{
+    WorldDescription desc;
+    desc.wares.push_back(makeWare("Fiber2", "TestFibers"));
+    desc.wares.push_back(makeWare("Wool2", "TestFibers"));
+    desc.wares.push_back(makeWare("Thread2"));
+    MapObjectDesc deposit;
+    deposit.name = "FiberDeposit";
+    deposit.title = "FiberDepositTitle";
+    deposit.sizes = 2;
+    deposit.look = "Granite1";
+    desc.mapObjects.push_back(deposit);
+    WorkshopDesc gatherer = makeWorkshop("Gatherer", {}, "Fiber2", 600);
+    gatherer.collectObject = "FiberDeposit";
+    gatherer.collectRadius = 6;
+    desc.workshops.push_back(gatherer);
+    desc.workshops.push_back(makeWorkshop("Shepherd", {}, "Wool2", 2400));
+    desc.workshops.push_back(makeWorkshop("Weaver", {InputDesc{{"TestFibers"}}}, "Thread2", 1200));
+    return desc;
+}
+const GoodType FIBER = getCustomGood(0), WOOL = getCustomGood(1), THREAD = getCustomGood(2);
+const BuildingType WEAVER = getCustomBuilding(2);
+
+struct FiberFixture : public WorldWithGCExecution1P
+{
+    FiberFixture()
+    {
+        ggs.setSelection(AddonId::CIVILIZATION, 1);
+        world.SetTechTree(std::make_unique<civ::TechTree>(makeFiberDesc()));
+        civ::startGame(world);
+    }
+    const civ::WareValues& worths() { return world.GetPlayer(0).GetWareDistribution().GetWorths(); }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OnlyWaysThePlayerCanGoCount, FiberFixture)
+{
+    // W2 (Nutzer 2026-12-24): Im Land gibt es kein Vorkommen. Thread wird aus Wool gemacht: 2 + 1 = 3 Arbeitsminuten,
+    // obwohl Fiber billiger wäre. Fiber hat trotzdem einen Wert
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(worths().GetBase(WOOL) == 2000);
+    BOOST_TEST(worths().GetBase(THREAD) == 3000);
+    BOOST_TEST(!worths().IsObtainable(FIBER));
+    BOOST_TEST(worths().GetBase(FIBER) > 0);
+    BOOST_TEST(worths().GetBase(FIBER) < 2000);
+    // Mit einem Vorkommen im eigenen Land zählt der billigere Weg
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(3, 3));
+    BOOST_TEST_REQUIRE(world.GetNode(pt).owner == 1u);
+    world.DestroyNO(pt, false);
+    world.SetNO(pt, new noDeposit(pt, 0, 1));
+    civ::countPlaces(world);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(worths().IsObtainable(FIBER));
+    BOOST_TEST(worths().GetBase(THREAD) == worths().GetBase(FIBER) + 1000);
+}
+
+BOOST_FIXTURE_TEST_CASE(TheWaresReallyUsedCount, FiberFixture)
+{
+    // W3 (Nutzer 2026-12-24): Der Weaver hat 3 Wool und 1 Fiber verbraucht: Thread kostet das Mittel, nicht die
+    // billigste
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(3, 3));
+    world.DestroyNO(pt, false);
+    world.SetNO(pt, new noDeposit(pt, 0, 1));
+    civ::updateDistribution(world, 0);
+    const civ::Worth fiber = worths().GetBase(FIBER), cheapest = worths().GetBase(THREAD);
+    BOOST_TEST(cheapest == fiber + 1000);
+    for(const GoodType good : {WOOL, WOOL, WOOL, FIBER})
+        world.GetPlayer(0).CountUsedBy(WEAVER, good);
+    civ::updateDistribution(world, 0);
+    const civ::Worth mean = (3 * 2000 + fiber) / 4 + 1000;
+    BOOST_TEST(worths().GetBase(THREAD) >= std::min(mean, 3 * cheapest) - 2);
+    BOOST_TEST(worths().GetBase(THREAD) <= std::min(mean, 3 * cheapest) + 2);
+}
+
+BOOST_FIXTURE_TEST_CASE(EveryWareOfTheGameHasABase, WorldWithGCExecution1P)
+{
+    // Die Daten des Spiels: Jede Ware, die ein Gebäude herstellt, hat einen Grundwert, auch wenn sie nur nebenbei
+    // entsteht (SheepWool, Bones). Nur Saatgut und Setzlinge tragen keine Kosten
+    WorldDescription shipped;
+    GameDataLoader loader(shipped, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+    BOOST_TEST_REQUIRE(loader.Load());
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    ggs.setSelection(AddonId::LEATHER, 1); // Ohne Tannery gibt es kein Leather und damit keine Bellows
+    world.SetTechTree(std::make_unique<civ::TechTree>(shipped));
+    civ::startGame(world);
+    civ::updateDistribution(world, 0);
+    const civ::WareValues& worths = world.GetPlayer(0).GetWareDistribution().GetWorths();
+    const civ::Content& content = world.GetTechTree().GetContent();
+    unsigned numChecked = 0;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        for(const GoodType good : civ::getBuildingProducts(world, bld).products)
+        {
+            const bool isOwnSeed = helpers::contains_if(
+              BLD_WORK_DESC[bld].inputs, [good](const InputSlot& slot) { return helpers::contains(slot.wares, good); });
+            if(good == GoodType::Nothing || isOwnSeed || content.GetTreeOfSapling(good))
+                continue;
+            BOOST_TEST_INFO(WARE_NAMES[good]);
+            BOOST_TEST(worths.GetBase(good) > 0);
+            ++numChecked;
+        }
+    }
+    BOOST_TEST(numChecked > 100u);
+    const auto baseOf = [&](const std::string& name) {
+        const auto good = content.FindGood(name);
+        BOOST_TEST_REQUIRE(good.has_value());
+        return worths.GetBase(*good);
+    };
+    // Sheep und SheepWool entstehen gleich oft im selben Schritt: gleich viel wert
+    BOOST_TEST(baseOf("Sheep") == baseOf("SheepWool"));
+    BOOST_TEST(baseOf("Bones") > 0);
+    BOOST_TEST(baseOf("Thatch") > 0);
 }
 
 BOOST_FIXTURE_TEST_CASE(ScarcityFollowsTheDemand, WareValuesFixture)
@@ -176,7 +300,7 @@ BOOST_FIXTURE_TEST_CASE(ScarcityFollowsTheDemand, WareValuesFixture)
     hq().AddToInventory(GoodCounts::make(PART, 20), true);
     update();
     BOOST_TEST(worths().GetScarcity(PART) == civ::MIN_SCARCITY);
-    BOOST_TEST(worths().GetWorth(PART) == 250);
+    BOOST_TEST(worths().GetWorth(PART) == 125);
     // Die KI verplant 40 Part, 20 sind da und niemand stellt welche her: Bedarf ÷ Angebot = 2
     std::vector<civ::PlannedDemand> planned(1);
     planned[0].wares = {PART};
@@ -184,7 +308,7 @@ BOOST_FIXTURE_TEST_CASE(ScarcityFollowsTheDemand, WareValuesFixture)
     this->SetPlannedDemand(planned);
     update();
     BOOST_TEST(worths().GetScarcity(PART) == 2u * civ::SCARCITY_UNIT);
-    BOOST_TEST(worths().GetWorth(PART) == 5000);
+    BOOST_TEST(worths().GetWorth(PART) == 2500);
     // Eine Gruppe, die ein Abnehmer genau so anfragt: Jede ihrer Waren ist so knapp wie die Gruppe
     planned[0].wares = {FOOD_A, FOOD_B};
     planned[0].amount = 30;

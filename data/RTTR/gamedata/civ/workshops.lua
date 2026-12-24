@@ -192,8 +192,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               lang: cost = { { tags = "Boards", amount = 2 }, { tags = { "Bretter", "Nadelholz" }, amount = 1 } }:
                     verbaut wird in dieser Reihenfolge. tags ist eine Tag-Abfrage wie bei den Eingängen.
               Jede Ware, die alle Tags eines Eintrags hat, kann dafür geliefert werden, auch gemischt (z.B. Laub- und
-              Nadelholzbretter für "Bretter"). Die Baustelle bestellt aus dem nächsten Lager, das irgendeine passende
-              Ware hat. Höchstens 4 Einträge und höchstens 31 Waren insgesamt je Gebäude.
+              Nadelholzbretter für "Bretter"). Welche passende Ware die Baustelle bekommt, bestimmt die
+              Inputverteilung (doc/humankind/DESIGN.md). Höchstens 4 Einträge und höchstens 31 Waren insgesamt je Gebäude.
               Der Bauarbeiter verbaut die Einträge nacheinander. Die erste Hälfte des Baufortschritts zeigt das Gerüst,
               die zweite die Mauern.
               "Boards" ist der Bezeichner der eingebauten Bretter (zugleich ihr Tag). "Stones" ist ein Tag der
@@ -238,8 +238,9 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               was eine Ware über den Schritt hinaus deckt, zählt für die nächsten Schritte, egal welche Ware dann
               genommen wird. Beispiel (Wolle 0.5, Flachs 1), im Platz 1 Flachs und 1 Wolle: Schritt 1 nimmt den Flachs
               (gleich viele, Flachs zuerst definiert), Schritt 2 die Wolle, Schritt 3 braucht nichts (Rest der Wolle).
-              Bestellt wird jede passende Ware aus dem nächsten Lager, das eine davon hat. Eine Ware, die zu mehreren
-              Eingängen passt, kommt in den ersten, der noch Platz hat.
+              Welche der passenden Waren das Gebäude bekommt und wie viel davon, bestimmt die Inputverteilung
+              (doc/humankind/DESIGN.md): Jede Ware geht dorthin, wo ohne sie am meisten verloren ginge. Beispiel:
+              Papyrus geht zur Papyruspresse, solange die Spinnerei andere Fasern bekommen kann.
   outputs     Liste der Produkte. Jeder Eintrag ist eine Tag-Abfrage (ein Text = ein Tag, eine Liste = alle diese
               Tags), jede Ware, die sie trifft, ist ein Produkt:
               outputs = { "CopperAxe", { "Hammer", "Copper" } }: die Kupferaxt und der Hammer mit dem Tag Copper.

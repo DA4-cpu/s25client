@@ -83,8 +83,9 @@ std::string worthText(const civ::Worth worth)
     return out.str();
 }
 
-/// Heading of a ware: its tool kind, otherwise its kind (lua), otherwise "Other"
-std::string headingOf(const GoodType good)
+} // namespace
+
+std::string getWareHeading(const GoodType good)
 {
     if(const auto kind = civ::getToolKindOf(good))
         return _(WARE_NAMES[TOOL_TO_GOOD[*kind]]);
@@ -98,7 +99,6 @@ std::string headingOf(const GoodType good)
     }
     return _("Other");
 }
-} // namespace
 
 iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFactory& gcFactory)
     : IngameWindow(CGI_TOOLS, IngameWindow::posLastOrCenter, Extent(590, FIRST_ROW_Y + ROWS_PER_PAGE * ROW_HEIGHT + 60),
@@ -126,7 +126,7 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
             if(!civ::isInDistribution(good) || helpers::contains(seen, good))
                 continue;
             seen.push_back(good);
-            byHeading[headingOf(good)].push_back(good);
+            byHeading[getWareHeading(good)].push_back(good);
         }
     }
     for(auto& [heading, wares] : byHeading)

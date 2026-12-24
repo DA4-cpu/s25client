@@ -70,10 +70,11 @@ enum class GCType : uint8_t
     SetClearingWoodcutter,
     ChangeWareOrders,
     SetPlannedDemand,
+    SetInputShare,
 };
 constexpr auto maxEnumValue(GCType)
 {
-    return GCType::SetPlannedDemand;
+    return GCType::SetInputShare;
 }
 
 class GameCommand

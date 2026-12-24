@@ -87,6 +87,9 @@ public:
     bool ChangeWareOrders(GoodType good, int change);
     /// Civilization mode: the planned demand of the AI for the distribution of all wares
     bool SetPlannedDemand(const std::vector<civ::PlannedDemand>& planned);
+    /// Zivilisationsmodus: Anteil eines Gebäudetyps (Headquarters: der Baustellen) an einer Ware in Prozent (0..100).
+    /// Nichts: automatisch
+    bool SetInputShare(GoodType good, BuildingType building, std::optional<uint8_t> percent);
     /// AI: mark the woodcutter at the point as clearing the land (or as a woodcutter for good)
     bool SetClearingWoodcutter(MapPoint pt, bool clearing);
     /// Starts Preparation of an sea expedition in a habor

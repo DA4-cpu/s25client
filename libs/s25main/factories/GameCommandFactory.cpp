@@ -190,6 +190,12 @@ bool GameCommandFactory::SetPlannedDemand(const std::vector<civ::PlannedDemand>&
     return AddGC(new gc::SetPlannedDemand(planned));
 }
 
+bool GameCommandFactory::SetInputShare(const GoodType good, const BuildingType building,
+                                       const std::optional<uint8_t> percent)
+{
+    return AddGC(new gc::SetInputShare(good, building, percent.value_or(gc::SetInputShare::AUTOMATIC)));
+}
+
 bool GameCommandFactory::SetResearch(std::optional<unsigned> techIdx)
 {
     RTTR_Assert(!techIdx || *techIdx < gc::SetResearch::STOP_RESEARCH);

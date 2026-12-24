@@ -784,6 +784,38 @@ private:
     }
 };
 
+/// Zivilisationsmodus: Anteil eines Gebäudetyps (Headquarters: der Baustellen) an einer Ware in der Inputverteilung in
+/// Prozent (F-177). AUTOMATIC: Die Inputverteilung bestimmt ihn wieder selbst
+class SetInputShare : public GameCommand
+{
+    GC_FRIEND_DECL;
+    const GoodType good;
+    const BuildingType building;
+    const uint8_t percent;
+
+public:
+    static constexpr uint8_t AUTOMATIC = 0xFF;
+
+protected:
+    SetInputShare(GoodType good, BuildingType building, uint8_t percent)
+        : GameCommand(GCType::SetInputShare), good(good), building(building), percent(percent)
+    {}
+    SetInputShare(Serializer& ser)
+        : GameCommand(GCType::SetInputShare), good(helpers::popEnum<GoodType>(ser)),
+          building(helpers::popEnum<BuildingType>(ser)), percent(ser.PopUnsignedChar())
+    {}
+
+public:
+    void Execute(GameWorld& world, uint8_t playerId) override;
+    void Serialize(Serializer& ser) const override
+    {
+        GameCommand::Serialize(ser);
+        helpers::pushEnum<uint16_t>(ser, good);
+        helpers::pushEnum<uint8_t>(ser, building);
+        ser.PushUnsignedChar(percent);
+    }
+};
+
 /// Civilization mode: Set the regulator "Wissen" (weight 0..10 for LWP, IWP, MWP)
 class SetKnowledgeDistribution : public GameCommand
 {
