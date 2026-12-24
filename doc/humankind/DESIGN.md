@@ -98,6 +98,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-23 | **Zuchten fangen ihre ersten Tiere** (Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen, um sie dann züchten zu können“): `capture` an PigFarm, CowFarm, SheepFarm und den neuen Höfen. Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-24 | **Nachwachsende Vorkommen und Fischgründe** (T11, F-56, F-164, Nutzer: „Leere Ressourcenvorkommen versperren nichts und können überbaut werden und andere Plantagen/Förster/etc. pflanzen bevorzugt auf anderen Feldern“): `regrow` in `rttr:AddMapObject`, `rttr:SetFishGrounds`. Abschnitt „Nachwachsende Vorkommen“. |
 | 2026-12-24 | **Inputverteilung** (T60, F-175 bis F-177, Nutzer: „Ja, Konkurrenz“, „Ja“, „Ja“): Eine Spielregel verteilt alle Eingangswaren so auf Gebäude und Baustellen, dass alle zusammen den höchsten Wert erzeugen. Sie ersetzt im Zivilisationsmodus die alte Warenverteilung. Baustellen konkurrieren mit Werkstätten um Material, die Kosten eines Arbeitsschritts verteilen sich gleich auf alle seine Produkte, und der Spieler kann Anteile von Hand festlegen (A/M). Siehe „Inputverteilung“ und „Warenwerte“. |
+| 2026-12-24 | **KI findet jeden erlaubten Militärplatz** (F-124, Nutzer: „Untersuche und korrigiere bitte als nächstes F-124“): Findet die Suche zu den besten Regionen nichts, prüft die KI alle Plätze ihres Landes, sucht jede Minute wieder und schließt Straßen auch an der Fahne eines Militärgebäudes an. Siehe „Kein Bauplatz an der Grenze“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -2623,7 +2624,8 @@ die Walddichte entscheidet (siehe „Walddichte, Eingänge vor dem Bau, Übersch
   fehl, und derselbe Platz wurde immer wieder gewählt.
 - Der Bauplatz zu einer Zielregion wird an bis zu 5 Ankerpunkten gesucht: die eigenen Felder nächst der Region, je
   mindestens 5 Felder auseinander, der nächste zuerst. Am nächsten Feld ist oft kein Platz (Berg, Wasser, ein anderes
-  Militärgebäude in 4 Feldern), ein paar Felder daneben schon.
+  Militärgebäude in 4 Feldern), ein paar Felder daneben schon. Findet sich zu den 4 besten Regionen nichts, werden seit
+  2026-12-24 alle Plätze des Landes geprüft (siehe „Kein Bauplatz an der Grenze“).
 - Rekrutiert wird nur, solange mehr als 30 Gehilfen im Lager sind oder weniger als 5 Soldaten frei sind. Die Gehilfen
   bleiben so für die Werkstätten.
 
@@ -2816,8 +2818,70 @@ gesperrten Erzeuger vor, dessen Quelle im Gebiet liegt (`AddResearchForInputs`).
 | Abgerissene Sammler / davon mit weniger als 10 Minuten Arbeit | 1917 / 708 (37 %) | 2156 / 629 (29 %) |
 | KI mit weniger als 5000 Land am Ende | 2 | 5 |
 
-Offen: Die 5 KI mit wenig Land finden kein Militärgebäude mit Bauplatz an der Grenze mehr (F-124, nicht Teil dieser
-Änderungen). Das kommt jetzt öfter vor als vorher.
+Die 5 KI mit wenig Land fanden kein Militärgebäude mit Bauplatz an der Grenze mehr (F-124). Behoben am 2026-12-24, siehe
+nächster Abschnitt.
+
+#### Kein Bauplatz an der Grenze (F-124, Stand 2026-12-24)
+
+**Fehler bis dahin:** Einzelne KI wuchsen ab einem Zeitpunkt nie wieder, der Bericht nannte `kein Bauplatz an der Grenze`.
+In 8 Testpartien (32 KI, 3 Stunden) waren es 6 KI. Zusammen standen alle KI 1024 Spielminuten lang mit dieser Meldung, und in
+jeder dieser Minuten gab es nach den Spielregeln erlaubte Plätze. Beispiel Seed 9, Spieler 1: letzte Suche in Minute 32,
+danach 148 Minuten Stillstand bei 52 erlaubten Plätzen. Fünf Ursachen, die sich gegenseitig verstärkten:
+
+| Ursache | jetzt |
+|---|---|
+| Gesucht wurde nur zu den 4 besten Zielregionen (Quadrate von 8 × 8 Knoten). Lag dort nichts, kamen die anderen (oft über 60) nie dran | Danach werden alle Plätze des eigenen Landes geprüft (`SearchAllMilitaryPlaces`) |
+| Nach einem Fehlschlag wurde erst wieder gesucht, wenn sich die Landfläche änderte oder ein Gebäude wegfiel. Neues Land bringt aber nur ein Militärgebäude: Die KI blieb für immer stehen | Auch nach 1 Minute (`MILITARY_RETRY_GFS` = 1200 GF) |
+| Je Suchpunkt wurden höchstens 8 Plätze angesehen, die zu nah (4 Knoten) an einem anderen Militärgebäude lagen, dann gab die Suche auf | Alle Plätze im Umkreis zählen (`AIPlayerJH::FindMilitaryPosition`) |
+| War der beste Platz einer Umgebung gesperrt (Baustelle ohne Straßenanschluss, 10 Minuten), wurde kein anderer in dieser Umgebung genommen | Der nächstbeste ist dran |
+| Eine neue Straße durfte nie an der Fahne eines Militärgebäudes enden. An der Grenze ist das oft die einzige erreichbare Fahne: Die Baustelle wurde wieder abgerissen und ihre Umgebung gesperrt | Zuerst andere Fahnen, dann auch die der Militärgebäude, für Militärbaustellen im Umkreis von 24 statt 14 Knoten (`ConnectFlagToRoadSytem`) |
+
+**Suche über alle Plätze** (`EconomyPlanner::SearchAllMilitaryPlaces`), nur wenn die Suche zu den 4 besten Regionen nichts fand:
+
+1. Alle eigenen Knoten, auf denen das Spiel ein Militärgebäude erlaubt: Bauplatz groß genug, kein anderes Militärgebäude in
+   4 Knoten, nicht gesperrt, kein Feld eines Bauernhofs, kein freier Hafenplatz in 2 Knoten.
+2. Zuerst für das Gebäude mit dem kleinsten Radius, danach für die größeren, wenn ihr Baumaterial da ist. *Beispiel:* Ein
+   Platz liegt 11 Knoten vor der Grenze. Barracks (Radius 10) bringt dort kein Land, Guardhouse (Radius 12) schon.
+3. Ein Platz zählt, wenn das Gebäude mindestens 20 neue Knoten Land bringt, die von dort aus zu Fuß erreichbar sind
+   (`MIN_NEW_LAND`, 7 Knoten sind 1 Bauplatz). Land hinter einem Fluss zählt nicht.
+4. Die Regionen kommen in ihrer Rangfolge dran (knappe Waren, Land, Entfernung, Gefahr). Je Region gewinnt der Platz, der ihr
+   am nächsten liegt, wenn das Gebäude dort Land bringt oder das Gebiet näher an sie heranrückt. Passt keine Region, gewinnt
+   der Platz mit dem meisten neuen Land.
+5. Vor dem Bauauftrag prüft die KI den Straßenanschluss (`AIConstruction::CanConnectBuilding`). Ohne Anschluss kommt der
+   nächste Platz dran, dieser hier wird nach 5 Minuten wieder geprüft. Höchstens 20 Prüfungen je Suche, der Rest folgt im
+   nächsten Planungsschritt.
+
+`kein Bauplatz an der Grenze` heißt damit: Im ganzen Land gibt es keinen erlaubten Platz, der neues Land bringt und sich
+anschließen lässt. Die Regeln für Straßen und die Plätze im Umkreis gelten auch für die KI im Originalmodus.
+
+Gibt es im ganzen Land keinen Platz, suchen auch die anderen Militäraufträge erst nach 1 Minute wieder (`noMilitaryPlace_`).
+Eine Suche kostet im Mittel 17 ms, in 3 Stunden mit 4 KI waren es 236 (Release-Version, Seed 21).
+
+**Ergebnis** (Karte 512 × 512, 4 KI, 3 Stunden, `--wares alot`, Seeds 3, 5, 9, 11, 13, 17, 21, 23, Summe aller 32 KI):
+
+| | vorher (`5271dec`) | nachher |
+|---|---|---|
+| Land | 302 936 | 350 071 |
+| KI unter 5 000 Land | 6 | 1 |
+| Land der übrigen KI im Mittel | 10 933 | 11 176 |
+| Gebäude | 5 239 | 5 965 |
+| Militärstärke | 5 134 | 5 531 |
+| Technologien je KI | 29,4 | 31,5 |
+| Spielminuten mit „kein Bauplatz an der Grenze“ | 1 024 | 186 |
+
+8 weitere Karten nur mit dem neuen Stand (Seeds 1, 2, 4, 6, 7, 8, 10, 12): Land 376 017, 1 KI unter 5 000 Land, 7 Spielminuten ohne
+Bauplatz.
+
+**Was übrig bleibt (3 von 64 KI):**
+
+- **Wald versperrt die Grenze** (Seed 21, Spieler 3, und Seed 23, Spieler 0; fast alle der 186 Minuten): Die KI sitzt auf einer
+  Halbinsel. Der einzige Weg zum freien Land führt durch dichten Wald, Bäume verhindern dort Gebäude und Straßen. Es gibt also
+  wirklich keinen Platz. **Offen (F-199):** Soll die KI dann einen rodenden Holzfäller an die Grenze setzen?
+- **Baumaterial ganz aufgebraucht** (Seed 6, Spieler 1, ab Minute 64): andere Ursache. Alle Steinhaufen sind abgebaut, die
+  Holzfäller haben keine Bäume in Reichweite, die Förster keine Setzlinge, und jeder neue Erzeuger kostet selbst Baumaterial.
+  **Offen (F-200).**
+
+Tests: `MilitaryPlacesSuite` (5 Fälle, jeder schlägt mit dem alten Verhalten fehl).
 
 #### Förster
 
@@ -2867,8 +2931,6 @@ Seed 9 fror vorher in Minute 12 ein. Jetzt läuft die Partie 3 Stunden, alle 4 K
 
 #### Offen
 
-- **Kein Bauplatz an der Grenze:** Einzelne KI finden irgendwann keinen Platz mehr für ein Militärgebäude und wachsen
-  nicht weiter, obwohl Hunderte Baumaterial im Lager liegen (Seed 3, Spieler 1, ab Minute 95; gab es auch vorher).
 - **Sägewerke kommen selten:** Sie brauchen einen mittleren Bauplatz. Der ist in den Warenwerten oft so teuer, dass
   Holzfäller in freiem Wald sich schneller bezahlt machen (Beispiel Seed 9: 15 gegen 28 Minuten).
 - **Lange Amortisationszeiten:** Der Bedarf wird immer gedeckt, auch wenn sich das Gebäude erst nach Hunderten Minuten
@@ -3027,7 +3089,7 @@ Die KI plant weiter alle 20 GF (Stufe „schwer“).
 #### Baustelle ohne Anschluss an das Straßennetz
 
 Fehler (bestand schon vor dieser Änderung): Findet eine Baustelle des Planers keinen Anschluss an das Straßennetz
-(`AIConstruction::ConnectFlagToRoadSytem`: keine angeschlossene Fahne in 14 Feldern, oder der Weg führt über mehr als 2
+(`AIConstruction::ConnectFlagToRoadSytem`: keine angeschlossene Fahne in 14 Feldern, seit 2026-12-24 für Militär 24, oder der Weg führt über mehr als 2
 Felder hintereinander, auf denen keine Fahne stehen kann, z. B. zwischen Kartenobjekten wie PeatDeposit), reißt
 `BuildJob::BuildMainRoad` sie ab und sperrte nur genau diesen Knoten (`failed_penalty`). Dann suchte die alte KI für
 denselben Gebäudetyp selbst einen neuen Platz (`AddBuildJob`), und der Planer setzte im nächsten Schritt dieselbe

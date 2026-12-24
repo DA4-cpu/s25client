@@ -238,7 +238,8 @@ struct Situation
     unsigned land = 0, researched = 0, buildings = 0;
 };
 
-/// When a blocked order is tried again (cheap to check every step, no timer)
+/// When a blocked order is tried again (cheap to check every step). Nur Militärgebäude ohne Bauplatz haben zusätzlich
+/// eine Zeit (EconomyPlanner::MILITARY_RETRY_GFS)
 struct RetryCondition
 {
     enum class Kind : uint8_t
@@ -268,6 +269,8 @@ struct RetryCondition
     Kind kind = Kind::Now;
     /// Situation when the order was blocked
     Situation situation;
+    /// GF, in dem der Auftrag blockiert wurde
+    unsigned gf = 0;
 };
 
 /// One entry of the priority list: one building to place
@@ -380,6 +383,14 @@ public:
     /// Zielplanung: Für eine Quelle, die die Zielwirtschaft braucht und die nur außerhalb liegt, auch Regionen bis zu so
     /// weit weg (das Land wächst Schritt für Schritt dorthin)
     static constexpr unsigned MAX_SOURCE_DISTANCE = 60;
+    /// Ein Militärgebäude ohne Bauplatz wird nach so vielen GF wieder gesucht (1 Minute), auch wenn sich das Land nicht
+    /// geändert hat: Plätze werden auch frei, wenn Bäume gefällt oder Vorkommen abgebaut werden, eine Straße wegfällt
+    /// oder eine Sperre endet (NO_ROAD_GFS). Ohne diese Zeit suchte die KI nie wieder: Neues Land bringt nur ein neues
+    /// Militärgebäude (F-124)
+    static constexpr unsigned MILITARY_RETRY_GFS = 1200;
+    /// So viele neue Knoten Land, die von dort aus zu Fuß erreichbar sind, muss ein Militärgebäude bei der Suche über
+    /// alle Plätze bringen (etwa 3 Bauplätze, 7 Knoten sind 1 Bauplatz)
+    static constexpr unsigned MIN_NEW_LAND = 20;
 
     EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI);
 
@@ -909,6 +920,16 @@ private:
     std::vector<unsigned> RankTargetRegions(const Order& order, std::vector<GoodType>* wares) const;
     /// Place of a military building toward the target region (type by the rules of the old AI at that place)
     MapPoint SearchMilitaryPlace(Order& order, bool& searchedAll);
+    /// Militärplatz, wenn SearchMilitaryPlace an den besten Regionen keinen fand: Geprüft werden alle Plätze des
+    /// eigenen Landes, auf denen das Spiel ein Militärgebäude erlaubt, zuerst für das kleinste, dann für größere mit
+    /// größerem Radius. `regions`: die Regionen in ihrer Rangfolge. `condition`: weitere Bedingung an den Platz
+    MapPoint SearchAllMilitaryPlaces(Order& order, const std::vector<unsigned>& regions,
+                                     const std::function<bool(MapPoint)>& condition, bool& searchedAll);
+    /// Der Platz lässt sich nicht an das Straßennetz anschließen (CanConnect hat es vor höchstens UNCONNECTED_GFS
+    /// geprüft)
+    bool IsKnownUnconnected(MapPoint pt) const;
+    /// Ein Gebäude auf dem Platz lässt sich an das Straßennetz anschließen. Wenn nicht, merkt es sich der Planer
+    bool CanConnect(MapPoint pt);
     /// Place near the anchor: the nearest place meeting all rules, among those up to PLACE_BAND further the best by the
     /// preferences of the user (more of the source, fewer of the same type nearby, near the partners)
     MapPoint FindPlaceNear(const Order& order, const Recipe* recipe, MapPoint anchor, unsigned radius,
@@ -1215,6 +1236,11 @@ private:
     std::vector<std::string> tornDown_;
     /// Gesperrte Plätze: Mitte und GF, bis zu dem die Sperre gilt (OnSiteNotConnected)
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
+    /// Plätze ohne Anschluss an das Straßennetz (CanConnect) und der GF, ab dem sie wieder geprüft werden
+    std::map<MapPoint, unsigned, MapPointLess> unconnectedPlaces_;
+    /// Im ganzen Land war kein Platz für ein Militärgebäude (SearchAllMilitaryPlaces). Solange das gilt (höchstens
+    /// MILITARY_RETRY_GFS), suchen auch die anderen Militäraufträge nicht: Die Suche kostet Rechenzeit
+    std::optional<RetryCondition> noMilitaryPlace_;
     /// L2: je Quelle (Art, Index) und Sammler, was ein weiterer davon bekäme (je Planungsschritt neu)
     mutable std::map<std::tuple<SourceKind, unsigned, BuildingType>, FreeSourceInfo> freeSourceCache_;
     /// GetUnitsToPayOff je Sammler in diesem Schritt

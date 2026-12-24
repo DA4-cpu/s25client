@@ -9,6 +9,7 @@
 #include "world/NodeMapBase.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
+#include <functional>
 
 class AIInterface;
 namespace AIJH {
@@ -27,8 +28,10 @@ public:
     /// Finds the best position for a specific resource in an area using the resource maps,
     /// satisfying the minimum value, returns false if no such position is found.
     /// borderReserve > 0: No land border within this distance (see AIInterface::IsNearLandBorder)
+    /// condition: Nur Plätze, die sie erfüllen (leer: alle). Geprüft erst, wenn alles andere passt
     MapPoint findBestPosition(const MapPoint& pt, BuildingQuality size, unsigned radius, int minimum,
-                              unsigned borderReserve = 0) const;
+                              unsigned borderReserve = 0,
+                              const std::function<bool(MapPoint)>& condition = nullptr) const;
 
     /// Marks a position to be avoided.
     /// Only has an effect on diminishable resources where this blocks this point forever

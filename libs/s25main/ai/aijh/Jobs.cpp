@@ -244,7 +244,11 @@ void BuildJob::BuildMainRoad()
     if(!aiConstruction.IsConnectedToRoadSystem(houseFlag))
     {
         // Bau unmöglich?
-        if(!aiConstruction.ConnectFlagToRoadSytem(houseFlag, route))
+        // Militär an der Grenze: Reicht der übliche Umkreis nicht, gilt der größere. Das neue Land liegt oft weiter von
+        // der nächsten Straße weg
+        if(!aiConstruction.ConnectFlagToRoadSytem(houseFlag, route)
+           && !(BuildingProperties::IsMilitary(type)
+                && aiConstruction.ConnectFlagToRoadSytem(houseFlag, route, AIConstruction::MAX_CONNECT_RADIUS)))
         {
             state = JobState::Failed;
 #ifdef DEBUG_AI

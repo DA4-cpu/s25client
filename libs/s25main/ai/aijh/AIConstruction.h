@@ -57,12 +57,19 @@ public:
 
     bool BuildJobAvailable() const { return !buildJobs.empty(); }
     /// Finds flags in the area around pt
-    std::vector<const noFlag*> FindFlags(MapPoint pt, unsigned short radius);
+    std::vector<const noFlag*> FindFlags(MapPoint pt, unsigned short radius) const;
     /// returns true if the military building should be connected to the roadsystem
     bool MilitaryBuildingWantsRoad(const nobMilitary& milbld);
     /// Connects a specific flag to a roadsystem nearby and returns true if succesful. Also returns the route of the
     /// future road.
+    /// Die Straße endet an einer Fahne, die mit einem Lager verbunden ist. Zuerst an einer ohne Militärgebäude, geht
+    /// das nicht, auch an der Fahne eines Militärgebäudes (an der Grenze ist sie oft die einzige)
     bool ConnectFlagToRoadSytem(const noFlag* flag, std::vector<Direction>& route, unsigned maxSearchRadius = 14);
+    /// So weit weg darf die Fahne liegen, an der eine Militärbaustelle an das Straßennetz angeschlossen wird
+    static constexpr unsigned MAX_CONNECT_RADIUS = 24;
+    /// Ein neues Gebäude an diesem Punkt lässt sich an das Straßennetz anschließen (dieselben Regeln wie
+    /// ConnectFlagToRoadSytem mit MAX_CONNECT_RADIUS)
+    bool CanConnectBuilding(MapPoint bldPos) const;
     /// Builds a street between two roadnodes and sets flags on it, if route is empty, it will be calculated
     bool BuildRoad(const noRoadNode* start, const noRoadNode* target, std::vector<Direction>& route);
     /// whenever a given route contains 2 segment alternatives these get tested for their buildquality and the one with
@@ -153,6 +160,11 @@ public:
     unsigned GetNumPendingSites(BuildingType type) const;
 
 private:
+    /// Längste Strecke der Straße (in Knoten), auf der keine Fahne stehen kann
+    unsigned GetLongestPartWithoutFlag(MapPoint start, const std::vector<Direction>& route) const;
+    /// Die Fahne gehört zu einem Militärgebäude (nicht Hauptquartier und Hafen)
+    bool IsFlagOfMilitaryBuilding(const noFlag& flag) const;
+
     AIPlayerJH& aijh;
     AIInterface& aii;
     const BuildingPlanner& bldPlanner;

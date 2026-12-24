@@ -326,6 +326,12 @@ public:
     template<class T_Condition>
     MapPoint FindBestPositionWhere(const MapPoint& pt, AIResource res, BuildingQuality size, unsigned radius,
                                    unsigned borderReserve, const T_Condition& condition, unsigned maxTries = 8);
+    /// Bester Platz für ein Militärgebäude im Umkreis von 15 um den Punkt: der mit dem meisten fremden Land in 5
+    /// Feldern (Borderland). Nie im Umkreis von 4 um ein anderes Militärgebäude (Regel des Spiels: Der Bauauftrag
+    /// schlüge fehl). `condition`: weitere Bedingung an den Platz (leer: keine). Erfüllt der beste Platz sie nicht,
+    /// zählt der nächste
+    MapPoint FindMilitaryPosition(BuildingType type, const MapPoint& around,
+                                  const std::function<bool(MapPoint)>& condition = nullptr);
     /// Civilization mode: place for a forester in reach of the woodcutter at the point, not within the distance of the
     /// points to avoid (clearing woodcutters and charburners: their radius plus the radius of the forester). radius >
     /// 0: within this radius of the point instead (a forester for a woodcutter which has no place yet)

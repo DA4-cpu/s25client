@@ -20,6 +20,7 @@
 #include "civ/Content.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "pathfinding/PathConditionRoad.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noRoadNode.h"
 #include "gameTypes/BuildingQuality.h"
@@ -33,11 +34,11 @@
 #include "s25util/warningSuppression.h"
 #include <boost/range/adaptor/reversed.hpp>
 #include <algorithm>
-#include <optional>
 #include <array>
 #include <cstdlib>
 #include <limits>
 #include <list>
+#include <optional>
 
 namespace AIJH {
 
@@ -56,6 +57,8 @@ namespace {
     /// civilization mode: aiNearBorder in workshops.lua), so the space stays free for the next military buildings. A
     /// border counts only if there is land behind it within the same distance (see AIInterface::IsLandBorder)
     constexpr unsigned BORDER_RESERVE_RADIUS = 4;
+    /// Eine neue Straße darf höchstens so viele Knoten hintereinander haben, auf denen keine Fahne stehen kann
+    constexpr unsigned MAX_PART_WITHOUT_FLAG = 2;
 } // namespace
 
 AIConstruction::AIConstruction(AIPlayerJH& aijh)
@@ -444,7 +447,7 @@ namespace {
     };
 } // namespace
 
-std::vector<const noFlag*> AIConstruction::FindFlags(const MapPoint pt, unsigned short radius)
+std::vector<const noFlag*> AIConstruction::FindFlags(const MapPoint pt, unsigned short radius) const
 {
     std::vector<const noFlag*> flags =
       aii.gwb.GetPointsInRadius<30>(pt, radius, Point2FlagAI(aii.gwb), IsValidFlag(aii.GetPlayerId()));
@@ -531,61 +534,54 @@ bool AIConstruction::ConnectFlagToRoadSytem(const noFlag* flag, std::vector<Dire
     unsigned shortestLength = 99999;
     std::vector<Direction> tmpRoute;
 
-    // Jede Flagge testen...
-    for(const noFlag* curFlag : flags)
+    // Zuerst nur Fahnen ohne Militärgebäude. Erst wenn es dort keinen Anschluss gibt, auch die der Militärgebäude: An
+    // der Grenze ist das oft die letzte Fahne der Straße, dahinter liegt nur neues Land. Vorher waren sie immer
+    // ausgeschlossen, und die Baustelle wurde wieder abgerissen (F-124). Straßen zu einem Militärgebäude baut die KI
+    // nicht ab, solange es steht (AIPlayerJH::RemoveUnusedRoad)
+    for(const bool atMilitary : {false, true})
     {
-        tmpRoute.clear();
-        unsigned length;
-        // the flag should not be at a military building!
-        if(aii.gwb.IsMilitaryBuildingOnNode(aii.gwb.GetNeighbour(curFlag->GetPos(), Direction::NorthWest), true))
-            continue;
-        // Gibts überhaupt einen Pfad zu dieser Flagge
-        if(!aii.FindFreePathForNewRoad(flag->GetPos(), curFlag->GetPos(), &tmpRoute, &length))
-            continue;
-
-        // Wenn ja, dann gucken ob dieser Pfad möglichst kurz zum "höheren" Ziel (allgemeines Lager im Moment) ist
-        unsigned maxNonFlagPts = 0;
-        // check for non-flag points on planned route: more than 2 nonflaggable spaces on the route -> not really valid
-        // path
-        unsigned curNonFlagPts = 0;
-        MapPoint tmpPos = flag->GetPos();
-        for(auto j : tmpRoute)
+        // Jede Flagge testen...
+        for(const noFlag* curFlag : flags)
         {
-            tmpPos = aii.gwb.GetNeighbour(tmpPos, j);
-            RTTR_Assert(aii.GetBuildingQuality(tmpPos) == aijh.GetAINode(tmpPos).bq);
-            if(aii.GetBuildingQuality(tmpPos) == BuildingQuality::Nothing)
-                curNonFlagPts++;
-            else
+            if(IsFlagOfMilitaryBuilding(*curFlag) != atMilitary)
+                continue;
+            tmpRoute.clear();
+            unsigned length;
+            // Gibts überhaupt einen Pfad zu dieser Flagge
+            if(!aii.FindFreePathForNewRoad(flag->GetPos(), curFlag->GetPos(), &tmpRoute, &length))
+                continue;
+
+            // check for non-flag points on planned route: more than 2 nonflaggable spaces on the route -> not really
+            // valid path
+            const unsigned maxNonFlagPts = GetLongestPartWithoutFlag(flag->GetPos(), tmpRoute);
+            if(maxNonFlagPts > MAX_PART_WITHOUT_FLAG)
+                continue;
+
+            // Wenn ja, dann gucken ob dieser Pfad möglichst kurz zum "höheren" Ziel (allgemeines Lager im Moment) ist
+            // Find path from current flag to target. If the current flag IS the target then we have already a path with
+            // distance=0
+            unsigned distance = 0;
+            bool pathFound = curFlag == targetFlag || aii.FindPathOnRoads(*curFlag, *targetFlag, &distance);
+
+            // Gewählte Fahne hat leider auch kein Anschluß an ein Lager, zu schade!
+            if(!pathFound)
+                continue;
+
+            // Sind wir mit der Fahne schon verbunden? Einmal reicht!
+            if(aii.FindPathOnRoads(*curFlag, *flag))
+                continue;
+
+            // Kürzer als der letzte? Nehmen! Existierende Strecke höher gewichten (2), damit möglichst kurze
+            // Baustrecken bevorzugt werden bei ähnlich langen Wegmöglichkeiten
+            if(2 * length + distance + 10 * maxNonFlagPts < shortestLength)
             {
-                if(maxNonFlagPts < curNonFlagPts)
-                    maxNonFlagPts = curNonFlagPts;
-                curNonFlagPts = 0;
+                shortest = curFlag;
+                shortestLength = 2 * length + distance + 10 * maxNonFlagPts;
+                route = tmpRoute;
             }
         }
-        if(maxNonFlagPts > 2)
-            continue;
-
-        // Find path from current flag to target. If the current flag IS the target then we have already a path with
-        // distance=0
-        unsigned distance = 0;
-        bool pathFound = curFlag == targetFlag || aii.FindPathOnRoads(*curFlag, *targetFlag, &distance);
-
-        // Gewählte Fahne hat leider auch kein Anschluß an ein Lager, zu schade!
-        if(!pathFound)
-            continue;
-
-        // Sind wir mit der Fahne schon verbunden? Einmal reicht!
-        if(aii.FindPathOnRoads(*curFlag, *flag))
-            continue;
-
-        // Kürzer als der letzte? Nehmen! Existierende Strecke höher gewichten (2), damit möglichst kurze Baustrecken
-        // bevorzugt werden bei ähnlich langen Wegmöglichkeiten
-        if(2 * length + distance + 10 * maxNonFlagPts < shortestLength)
-        {
-            shortest = curFlag;
-            shortestLength = 2 * length + distance + 10 * maxNonFlagPts;
-            route = tmpRoute;
-        }
+        if(shortest)
+            break;
     }
 
     if(shortest)
@@ -598,6 +594,78 @@ bool AIConstruction::ConnectFlagToRoadSytem(const noFlag* flag, std::vector<Dire
         constructionlocations.push_back(flag->GetPos());
         constructionlocations.push_back(shortest->GetPos());
         return true;
+    }
+    return false;
+}
+
+bool AIConstruction::IsFlagOfMilitaryBuilding(const noFlag& flag) const
+{
+    return aii.gwb.IsMilitaryBuildingOnNode(aii.gwb.GetNeighbour(flag.GetPos(), Direction::NorthWest), true);
+}
+
+unsigned AIConstruction::GetLongestPartWithoutFlag(const MapPoint start, const std::vector<Direction>& route) const
+{
+    unsigned result = 0, current = 0;
+    MapPoint pos = start;
+    for(const Direction dir : route)
+    {
+        pos = aii.gwb.GetNeighbour(pos, dir);
+        if(aii.GetBuildingQuality(pos) == BuildingQuality::Nothing)
+            ++current;
+        else
+        {
+            result = std::max(result, current);
+            current = 0;
+        }
+    }
+    return result;
+}
+
+bool AIConstruction::CanConnectBuilding(const MapPoint bldPos) const
+{
+    const GameWorldBase& world = aii.gwb;
+    const MapPoint flagPos = world.GetNeighbour(bldPos, Direction::SouthEast);
+    if(const auto* flag = world.GetSpecObj<noFlag>(flagPos))
+    {
+        if(flag->GetPlayer() == aii.GetPlayerId() && IsConnectedToRoadSystem(flag))
+            return true;
+    } else if(world.IsOnRoad(flagPos))
+        return true; // Die Fahne des Gebäudes teilt die Straße
+    const noFlag* targetFlag = FindTargetStoreHouseFlag(flagPos);
+    if(!targetFlag)
+        return false;
+    // Alle Punkte, die eine Straße von hier aus erreichen kann, ohne eine andere zu kreuzen. Nur Fahnen daneben kommen
+    // in Frage: Das erspart die Wegsuche zu allen anderen
+    const PathConditionRoad<GameWorldBase> roadCondition(world, false);
+    std::vector<bool> visited(prodOfComponents(world.GetSize()));
+    visited[world.GetIdx(flagPos)] = true;
+    std::vector<MapPoint> todo{flagPos};
+    while(!todo.empty())
+    {
+        const MapPoint pt = todo.back();
+        todo.pop_back();
+        for(const MapPoint nb : world.GetNeighbours(pt))
+        {
+            if(nb == bldPos || visited[world.GetIdx(nb)] || world.CalcDistance(nb, flagPos) > MAX_CONNECT_RADIUS)
+                continue;
+            const bool isFlag = world.GetSpecObj<noFlag>(nb) != nullptr;
+            if(!isFlag && !roadCondition.IsNodeOk(nb))
+                continue;
+            visited[world.GetIdx(nb)] = true;
+            if(!isFlag)
+                todo.push_back(nb);
+        }
+    }
+    std::vector<Direction> route;
+    for(const noFlag* flag : FindFlags(flagPos, MAX_CONNECT_RADIUS))
+    {
+        if(!visited[world.GetIdx(flag->GetPos())])
+            continue;
+        route.clear();
+        if(aii.FindFreePathForNewRoad(flagPos, flag->GetPos(), &route)
+           && GetLongestPartWithoutFlag(flagPos, route) <= MAX_PART_WITHOUT_FLAG
+           && (flag == targetFlag || aii.FindPathOnRoads(*flag, *targetFlag)))
+            return true;
     }
     return false;
 }

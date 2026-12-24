@@ -1201,14 +1201,7 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
         case BuildingType::Barracks:
         case BuildingType::Guardhouse:
         case BuildingType::Watchtower:
-        case BuildingType::Fortress:
-            // Nicht im Umkreis von 4 um ein anderes Militärgebäude (Regel des Spiels: der Bauauftrag schlüge fehl, und
-            // derselbe Platz würde immer wieder gewählt)
-            foundPos = FindBestPositionWhere(around, AIResource::Borderland, BUILDING_SIZE[type], searchRadius,
-                                             borderReserve, [&](const MapPoint pos) {
-                                                 return !gwb.IsMilitaryBuildingNearNode(pos, playerId);
-                                             });
-            break;
+        case BuildingType::Fortress: foundPos = FindMilitaryPosition(type, around); break;
         case BuildingType::GoldMine:
         case BuildingType::CoalMine:
         case BuildingType::IronMine:
@@ -1292,8 +1285,7 @@ MapPoint AIPlayerJH::FindPositionForBuildingAround(BuildingType type, const MapP
             // Military buildings defined in lua: in the border land like the built-in ones
             if(const civ::CustomBuilding* custom = civ::getActiveContent().GetBuilding(type);
                custom && custom->IsMilitary())
-                foundPos =
-                  FindBestPosition(around, AIResource::Borderland, BUILDING_SIZE[type], searchRadius, 1, borderReserve);
+                foundPos = FindMilitaryPosition(type, around);
             else if(custom)
                 foundPos = FindLuaWorkPosition(around, type, *custom, searchRadius, borderReserve);
             else
@@ -3336,6 +3328,20 @@ MapPoint AIPlayerJH::FindBestPositionWhere(const MapPoint& pt, const AIResource 
         resourceMaps[res].avoidPosition(pos);
     }
     return MapPoint::Invalid();
+}
+
+MapPoint AIPlayerJH::FindMilitaryPosition(const BuildingType type, const MapPoint& around,
+                                          const std::function<bool(MapPoint)>& condition)
+{
+    // Alle Plätze im Umkreis werden geprüft. Vorher gab die Suche nach 8 Plätzen auf, die zu nah an einem anderen
+    // Militärgebäude lagen, auch wenn es weiter weg freie gab (F-124)
+    constexpr unsigned searchRadius = 15;
+    AIResourceMap& borderland = resourceMaps[AIResource::Borderland];
+    borderland.updateAround(around, searchRadius);
+    return borderland.findBestPosition(
+      around, BUILDING_SIZE[type], searchRadius, 1, AIConstruction::GetBorderReserve(type), [&](const MapPoint pos) {
+          return !gwb.IsMilitaryBuildingNearNode(pos, playerId) && (!condition || condition(pos));
+      });
 }
 
 MapPoint AIPlayerJH::FindHarvesterPositionBeside(const BuildingType type, const MapPoint& renewerPos,

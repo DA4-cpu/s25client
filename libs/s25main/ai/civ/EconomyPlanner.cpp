@@ -7,6 +7,7 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "RttrForeachPt.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "ai/aijh/AIConstruction.h"
@@ -32,6 +33,7 @@
 #include "figures/nofHunter.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "pathfinding/PathConditionHuman.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
@@ -5523,7 +5525,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         order->reason = "suche Bauplatz";
         return;
     }
-    const RetryCondition noPlace{RetryCondition::Kind::NoPlace, GetSituation()};
+    const RetryCondition noPlace{RetryCondition::Kind::NoPlace, GetSituation(), currentGF_};
     const Recipe* noPlaceRecipe = FindRecipe(order->Type());
     const Source noPlaceSource = noPlaceRecipe && noPlaceRecipe->reach > 0 ? noPlaceRecipe->source : Source{};
     if(order->cause == OrderCause::Territory)
@@ -6234,6 +6236,9 @@ bool EconomyPlanner::IsRetryMet(const RetryCondition& retry, const Order& order)
         case RetryCondition::Kind::Input: return CheckInputs(order).empty();
         case RetryCondition::Kind::Soldiers: return aijh_.GetConstruction().HasSoldiersForMilitarySite();
         case RetryCondition::Kind::NoPlace:
+            // Militärgebäude: auch nach einer Minute
+            if(order.cause == OrderCause::Territory && currentGF_ >= retry.gf + MILITARY_RETRY_GFS)
+                return true;
             // More land, or buildings removed (their places are free)
             return situation.land != retry.situation.land || situation.buildings < retry.situation.buildings;
     }
@@ -7272,6 +7277,9 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
     // the old AI chooses there (or the smallest one) at the border nearest to the region
     constexpr unsigned MAX_REGIONS_PER_SEARCH = 4;
     searchedAll = true;
+    if(noMilitaryPlace_ && !IsRetryMet(*noMilitaryPlace_, order))
+        return MapPoint::Invalid();
+    noMilitaryPlace_.reset();
     const GameWorldBase& world = player_.GetGameWorld();
     const std::vector<unsigned> regions = RankTargetRegions(order, nullptr);
     AIJH::AIConstruction& construction = aijh_.GetConstruction();
@@ -7295,6 +7303,11 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
     const auto isNearOtherSite = [&](const MapPoint pt) {
         return helpers::contains_if(
           otherSites, [&](const MapPoint other) { return world.CalcDistance(pt, other) < GROWTH_SITE_DISTANCE; });
+    };
+    // Bedingungen des Planers an den Platz. Erfüllt der beste sie nicht, kommt der nächstbeste dran (F-124: vorher war
+    // damit die ganze Umgebung erledigt)
+    const auto isAllowed = [&](const MapPoint pt) {
+        return !IsNoRoadPlace(pt) && !isNearOtherSite(pt) && !IsKnownUnconnected(pt);
     };
     unsigned tried = 0;
     for(const unsigned region : regions)
@@ -7357,9 +7370,14 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
             {
                 if(type != order.building && !HasMaterial(type))
                     continue;
-                const MapPoint pos = aijh_.FindPositionForBuildingAround(type, start);
-                if(pos.isValid() && !IsNoRoadPlace(pos) && !isNearOtherSite(pos))
+                constexpr unsigned MAX_CONNECT_TRIES = 3;
+                for(unsigned i = 0; i < MAX_CONNECT_TRIES; ++i)
                 {
+                    const MapPoint pos = aijh_.FindMilitaryPosition(type, start, isAllowed);
+                    if(!pos.isValid())
+                        break;
+                    if(!CanConnect(pos))
+                        continue;
                     order.building = type;
                     order.near = target;
                     return pos;
@@ -7367,6 +7385,231 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
             }
         }
     }
+    const MapPoint result = SearchAllMilitaryPlaces(order, regions, isAllowed, searchedAll);
+    // Gab es nur abseits der anderen Militärbaustellen keinen Platz, gilt das nicht für die übrigen Aufträge
+    if(!otherSites.empty())
+        noMilitaryPlace_.reset();
+    return result;
+}
+
+bool EconomyPlanner::IsKnownUnconnected(const MapPoint pt) const
+{
+    const auto it = unconnectedPlaces_.find(pt);
+    return it != unconnectedPlaces_.end() && it->second > currentGF_;
+}
+
+bool EconomyPlanner::CanConnect(const MapPoint pt)
+{
+    if(aijh_.GetConstruction().CanConnectBuilding(pt))
+        return true;
+    // Beim nächsten Mal kommt ein anderer Platz dran. Straßen und Bäume ändern sich, deshalb nicht für immer
+    constexpr unsigned UNCONNECTED_GFS = 6000;
+    unconnectedPlaces_[pt] = currentGF_ + UNCONNECTED_GFS;
+    return false;
+}
+
+MapPoint EconomyPlanner::SearchAllMilitaryPlaces(Order& order, const std::vector<unsigned>& regions,
+                                                 const std::function<bool(MapPoint)>& condition, bool& searchedAll)
+{
+    // „Kein Bauplatz an der Grenze“ heißt damit: Im ganzen Land gibt es keinen erlaubten Platz, der neues Land bringt
+    // und sich anschließen lässt. Vorher endete die Suche nach den 4 besten Regionen, und weil sich ohne neues Land an
+    // der Rangfolge nichts ändert, waren es immer dieselben (F-124: 6 von 32 KI blieben so für immer stehen)
+    for(auto it = unconnectedPlaces_.begin(); it != unconnectedPlaces_.end();)
+        it = it->second <= currentGF_ ? unconnectedPlaces_.erase(it) : std::next(it);
+    // Höchstens so viele Plätze je Suche auf Straßenanschluss prüfen, der Rest folgt im nächsten Schritt
+    constexpr unsigned MAX_CONNECT_CHECKS = 20;
+    const GameWorldBase& world = player_.GetGameWorld();
+    const AIInterface& aii = aijh_.GetInterface();
+    const AIJH::AIConstruction& construction = aijh_.GetConstruction();
+    const MapProfile& map = civAI_.GetMap();
+    const uint8_t owner = player_.GetPlayerId() + 1u;
+
+    std::vector<BuildingType> types;
+    unsigned maxRadius = 0;
+    for(const BuildingType type : BuildingProperties::GetMilitaryBuildings())
+    {
+        if(type != order.building && (!aii.CanBuildBuildingtype(type) || !HasMaterial(type)))
+            continue;
+        types.push_back(type);
+        maxRadius = std::max(maxRadius, civ::getActiveContent().GetMilitaryValues(type).radius);
+    }
+    std::stable_sort(types.begin(), types.end(), [](const BuildingType lhs, const BuildingType rhs) {
+        return civ::getActiveContent().GetMilitaryValues(lhs).radius
+               < civ::getActiveContent().GetMilitaryValues(rhs).radius;
+    });
+
+    // Abstand jedes eigenen Knotens zum Land ohne Besitzer (0: weiter als der größte Radius)
+    std::vector<uint16_t> toFreeLand(prodOfComponents(world.GetSize()), 0u);
+    std::vector<MapPoint> border, ring;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(world.GetNode(pt).owner != owner)
+            continue;
+        const auto neighbours = world.GetNeighbours(pt);
+        if(std::any_of(neighbours.begin(), neighbours.end(),
+                       [&](const MapPoint nb) { return world.GetNode(nb).owner == 0; }))
+        {
+            toFreeLand[world.GetIdx(pt)] = 1;
+            border.push_back(pt);
+        }
+    }
+    ring = border;
+    for(unsigned distance = 2; distance <= maxRadius && !ring.empty(); ++distance)
+    {
+        std::vector<MapPoint> next;
+        for(const MapPoint pt : ring)
+        {
+            for(const MapPoint nb : world.GetNeighbours(pt))
+            {
+                uint16_t& value = toFreeLand[world.GetIdx(nb)];
+                if(value != 0 || world.GetNode(nb).owner != owner)
+                    continue;
+                value = static_cast<uint16_t>(distance);
+                next.push_back(nb);
+            }
+        }
+        ring = std::move(next);
+    }
+
+    // Alle Plätze, auf denen das Spiel ein Militärgebäude erlaubt
+    const std::vector<MapPoint> pendingSites = construction.GetPendingSitePositions();
+    std::vector<MapPoint> places;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(toFreeLand[world.GetIdx(pt)] == 0 || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
+           || world.IsMilitaryBuildingNearNode(pt, player_.GetPlayerId()) || world.IsInsideComputerBarrier(pt)
+           || aijh_.GetAINode(pt).farmed || aii.isHarborPosClose(pt, 2, true)
+           || helpers::contains_if(pendingSites, [&](const MapPoint site) { return world.CalcDistance(site, pt) <= 4; })
+           || !condition(pt))
+            continue;
+        places.push_back(pt);
+    }
+
+    struct Candidate
+    {
+        MapPoint pos;
+        /// Neue Knoten Land, zu Fuß erreichbar
+        unsigned newLand;
+        /// Regionen, in denen sie liegen
+        std::vector<unsigned> regions;
+    };
+    unsigned connectChecks = 0;
+    std::vector<unsigned> visited(prodOfComponents(world.GetSize()), 0u);
+    unsigned visit = 0;
+    const PathConditionHuman walkable(world);
+    bool placesLeft = false;
+    for(const BuildingType type : types)
+    {
+        const unsigned radius = civ::getActiveContent().GetMilitaryValues(type).radius;
+        std::vector<Candidate> candidates;
+        for(const MapPoint pt : places)
+        {
+            if(toFreeLand[world.GetIdx(pt)] > radius || !canUseBq(aii.GetBuildingQuality(pt), BUILDING_SIZE[type]))
+                continue;
+            Candidate candidate{pt, 0u, {}};
+            ++visit;
+            visited[world.GetIdx(pt)] = visit;
+            std::vector<MapPoint> todo{pt};
+            while(!todo.empty())
+            {
+                const MapPoint cur = todo.back();
+                todo.pop_back();
+                for(const auto dir : helpers::EnumRange<Direction>{})
+                {
+                    const MapPoint nb = world.GetNeighbour(cur, dir);
+                    unsigned& lastVisit = visited[world.GetIdx(nb)];
+                    if(lastVisit == visit || world.CalcDistance(nb, pt) > radius || !walkable.IsEdgeOk(cur, dir)
+                       || !walkable.IsNodeOk(nb))
+                        continue;
+                    lastVisit = visit;
+                    todo.push_back(nb);
+                    if(world.GetNode(nb).owner != 0)
+                        continue;
+                    ++candidate.newLand;
+                    const unsigned region = map.GetRegionIdx(nb);
+                    if(!helpers::contains(candidate.regions, region))
+                        candidate.regions.push_back(region);
+                }
+            }
+            if(candidate.newLand >= MIN_NEW_LAND)
+                candidates.push_back(std::move(candidate));
+        }
+        // Der Platz mit Anschluss an das Straßennetz, sonst der nächste. false: Grenze der Prüfungen erreicht
+        const auto useCandidate = [&](const std::vector<Candidate>::iterator it, MapPoint& result) {
+            if(connectChecks++ >= MAX_CONNECT_CHECKS)
+                return false;
+            if(CanConnect(it->pos))
+                result = it->pos;
+            else
+                candidates.erase(it);
+            return true;
+        };
+        // Die Regionen in ihrer Rangfolge: der Platz, der ihr am nächsten liegt, unter denen, die dort Land bringen
+        // oder das Gebiet näher an sie heranbringen
+        for(const unsigned region : regions)
+        {
+            const MapPoint center = map.GetRegionCenter(region);
+            unsigned borderDistance = std::numeric_limits<unsigned>::max();
+            for(const MapPoint pt : border)
+                borderDistance = std::min(borderDistance, world.CalcDistance(pt, center));
+            while(true)
+            {
+                auto best = candidates.end();
+                std::pair<unsigned, unsigned> bestValue;
+                for(auto it = candidates.begin(); it != candidates.end(); ++it)
+                {
+                    const unsigned distance = world.CalcDistance(it->pos, center);
+                    if(!helpers::contains(it->regions, region) && distance >= borderDistance + radius)
+                        continue;
+                    // Bei gleichem Abstand der Platz mit mehr neuem Land
+                    const std::pair<unsigned, unsigned> value{distance,
+                                                              std::numeric_limits<unsigned>::max() - it->newLand};
+                    if(best == candidates.end() || value < bestValue)
+                    {
+                        best = it;
+                        bestValue = value;
+                    }
+                }
+                if(best == candidates.end())
+                    break;
+                MapPoint result = MapPoint::Invalid();
+                if(!useCandidate(best, result))
+                {
+                    searchedAll = false;
+                    return MapPoint::Invalid();
+                }
+                if(result.isValid())
+                {
+                    order.building = type;
+                    order.near = center;
+                    return result;
+                }
+            }
+        }
+        // Keine Region passt (z. B. nur Gebirge hinter der Grenze): der Platz mit dem meisten neuen Land. Nicht, wenn
+        // das Gebäude eine bestimmte Quelle holen soll
+        while(order.territorySource.kind == SourceKind::None && !candidates.empty())
+        {
+            const auto best =
+              std::max_element(candidates.begin(), candidates.end(),
+                               [](const Candidate& lhs, const Candidate& rhs) { return lhs.newLand < rhs.newLand; });
+            MapPoint result = MapPoint::Invalid();
+            if(!useCandidate(best, result))
+            {
+                searchedAll = false;
+                return MapPoint::Invalid();
+            }
+            if(result.isValid())
+            {
+                order.building = type;
+                order.near = result;
+                return result;
+            }
+        }
+        placesLeft |= !candidates.empty();
+    }
+    if(!placesLeft)
+        noMilitaryPlace_ = RetryCondition{RetryCondition::Kind::NoPlace, GetSituation(), currentGF_};
     return MapPoint::Invalid();
 }
 

@@ -75,7 +75,7 @@ void AIResourceMap::updateAround(const MapPoint& pt, int radius)
 }
 
 MapPoint AIResourceMap::findBestPosition(const MapPoint& pt, BuildingQuality size, unsigned radius, int minimum,
-                                         unsigned borderReserve) const
+                                         unsigned borderReserve, const std::function<bool(MapPoint)>& condition) const
 {
     MapPoint best = MapPoint::Invalid();
     int best_value = (minimum == std::numeric_limits<int>::min()) ? minimum : minimum - 1;
@@ -104,6 +104,8 @@ MapPoint AIResourceMap::findBestPosition(const MapPoint& pt, BuildingQuality siz
                 continue;
             // keep the space next to the border free for military buildings
             if(borderReserve > 0 && aii.IsNearLandBorder(curPt, borderReserve))
+                continue;
+            if(condition && !condition(curPt))
                 continue;
             best = curPt;
             best_value = map[idx];
