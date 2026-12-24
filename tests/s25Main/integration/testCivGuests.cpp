@@ -14,8 +14,10 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/Guests.h"
+#include "civ/MapCodes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "factories/BuildingFactory.h"
@@ -30,6 +32,8 @@
 #include "nodeObjs/noTree.h"
 #include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "libsiedler2/ArchivItem_Map_Header.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
@@ -104,6 +108,17 @@ BOOST_AUTO_TEST_CASE(GuestsFromLua)
     BOOST_TEST(content.GetSpare(getCustomBuilding(0)).empty());
     BOOST_TEST(content.GetSpare(BuildingType::Quarry).empty());
 
+    // Mit zones nur auf Wirten in diesen Zonen (GuestsOnlyInTheirZones)
+    WorldDescription zoneDesc;
+    BOOST_TEST_REQUIRE(loadLua(R"(
+rttr:AddMapZone{ name = "East", packages = { { trees = { Oak = 1 } } } }
+rttr:AddMapObject{ name = "Beehive", sizes = 3, look = "Granite2", guest = true, refill = 600 }
+rttr:AddMapResource{ name = "Bienen", object = "Beehive", host = "Oak", amount = 100, zones = { "East" } }
+)",
+                               zoneDesc));
+    BOOST_TEST_REQUIRE(zoneDesc.mapGen.resources.size() == 1u);
+    BOOST_TEST(zoneDesc.mapGen.resources[0].zones == std::vector<std::string>{"East"});
+
     // Fehler beim Lesen der Lua-Dateien
     const std::string obj = R"(rttr:AddMapObject{ name = "ResinDeposit", sizes = 2, look = "Granite1", )";
     const std::string rule =
@@ -113,7 +128,7 @@ BOOST_AUTO_TEST_CASE(GuestsFromLua)
           obj + "guest = true, refill = 3601 }",              // refill zu lang
           obj + "refill = 10 }",                              // refill ohne Gast
           obj + "guest = true, refill = 10, growTime = 20 }", // Gäste werden nicht gepflanzt
-          rule + "zones = { \"A\" } }",
+          rule + "zones = { \"A\" } }",                       // unbekannte Zone
           rule + "cluster = 3 }",
           rule + "density = 50 }",
           rule + "hqDistance = {0, 10} }",
@@ -285,6 +300,65 @@ BOOST_FIXTURE_TEST_CASE(GuestsSitOnTheirHosts, GuestWorldFixture)
     BOOST_TEST(world.GetSpecObj<noDeposit>(loamPt)->GetGuests().Has(RESIN));
     RTTR_SKIP_GFS(200);
     BOOST_TEST(world.GetSpecObj<noTree>(pinePt)->GetGuests().GetAmount(RESIN, currentGF()) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(GuestsOnlyInTheirZones, GuestWorldFixture)
+{
+    // Bienen nur in der ersten Zone. Harz (ohne zones) überall
+    auto& mapGen = world.GetDescriptionWriteable().mapGen;
+    BOOST_TEST_REQUIRE(mapGen.zones.size() > 1u);
+    BOOST_TEST_REQUIRE(mapGen.resources[1].object == "Beehive");
+    mapGen.resources[1].zones = {mapGen.zones[0].name};
+
+    // Je eine Eiche und eine Kiefer links (erste Zone) und rechts (zweite Zone) des Hauptquartiers
+    const auto placeTrees = [&](const int x) {
+        const MapPoint oakPt = world.MakeMapPoint(hqPos + Position(x, 4));
+        const MapPoint pinePt = world.MakeMapPoint(hqPos + Position(x, 6));
+        placeTree(oakPt, OAK);
+        placeTree(pinePt, PINE);
+        return std::make_pair(oakPt, pinePt);
+    };
+    const auto has = [&](const MapPoint pt, const unsigned guest) {
+        return world.GetSpecObj<noTree>(pt)->GetGuests().Has(guest);
+    };
+
+    // Karte ohne Zonen (nicht erzeugt): Die Zonen der Regel zählen nicht
+    auto left = placeTrees(-6), right = placeTrees(6);
+    civ::addGuestsOnMap(world);
+    BOOST_TEST(has(left.first, BEEHIVE));
+    BOOST_TEST(has(right.first, BEEHIVE));
+
+    // Erzeugte Karte mit zwei Zonen
+    libsiedler2::ArchivItem_Map map;
+    auto header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+    header->setWidth(world.GetWidth());
+    header->setHeight(world.GetHeight());
+    map.init(std::move(header));
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown7, pt.x, pt.y, civ::CLIMATE_MARKER | 50);
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown9, pt.x, pt.y, 50);
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown10, pt.x, pt.y, civ::encodeZone(pt.x < hqPos.x ? 0 : 1));
+    }
+    auto climate = std::make_unique<civ::ClimateMap>();
+    climate->Init(world, &map);
+    world.SetClimate(std::move(climate));
+    left = placeTrees(-6);
+    right = placeTrees(6);
+    BOOST_TEST_REQUIRE(world.GetClimate().GetZone(left.first) == 0);
+    BOOST_TEST_REQUIRE(world.GetClimate().GetZone(right.first) == 1);
+    civ::addGuestsOnMap(world);
+    BOOST_TEST(has(left.first, BEEHIVE));
+    BOOST_TEST(!has(right.first, BEEHIVE));
+    BOOST_TEST(has(left.second, RESIN));
+    BOOST_TEST(has(right.second, RESIN));
+
+    // Auch auf einer später gepflanzten Eiche nur in der Zone der Bienen
+    noTree& youngLeft = placeTree(left.first, OAK, 0);
+    noTree& youngRight = placeTree(right.first, OAK, 0);
+    RTTR_EXEC_TILL(4000, youngLeft.IsStanding() && youngRight.IsStanding());
+    BOOST_TEST(youngLeft.GetGuests().Has(BEEHIVE));
+    BOOST_TEST(youngRight.GetGuests().empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(TapperCollectsWithoutTakingTheHost, GuestWorldFixture)

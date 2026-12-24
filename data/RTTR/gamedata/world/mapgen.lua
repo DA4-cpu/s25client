@@ -353,7 +353,8 @@ rttr:AddMapZone{
 --   amount = 100                 -- Prozent der passenden Wirte, die den Gast bekommen (eine Zahl, kein Regler)
 --   terrain                      -- optional (Standard: jedes Gelände)
 --   temperature, humidity, height, weights   -- wie oben; Klima kennt das Spiel nur auf erzeugten Karten
---   zones, cluster, density, hqDistance gibt es hier nicht.
+--   zones = { "Europa" }         -- nur auf Wirten in diesen Zonen, optional; auf Karten ohne Zonen überall
+--   cluster, density, hqDistance gibt es hier nicht.
 -- Nicht der Generator verteilt diese Gäste, sondern das Spiel: beim Start eines neuen Spiels auf jeder Karte (auch auf
 -- Karten, die nicht erzeugt sind) und immer, wenn ein Wirt neu entsteht (ein Baum ist ausgewachsen, ein gepflanztes
 -- Kartenobjekt ist gewachsen). Auf einem Wirt sitzt von jeder Art höchstens ein Gast. Fällt der Holzfäller den Baum oder
@@ -510,7 +511,7 @@ rttr:AddMapResource{
 	amount = 3, 
 	terrain = { "land" },
 	height = {0, 50},
-	zones = { "Africa", "Asia", "Orient" },
+	zones = { "Africa", "Asia" }, -- wild in Afrika und Südasien; in den Orient brachten sie erst Menschen
 	cluster = 5, 
 	density = 80, 
 	weights = {
@@ -885,8 +886,10 @@ rttr:AddMapResource{
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Harz an jeder Kiefer und Tanne (Fichte und Pinie gibt es nicht)
 rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "Fir" }, amount = 20 }
--- Wilde Bienenstöcke in Laubbäumen, nur in warmem und nicht zu trockenem oder nassem Klima
+-- Wilde Bienenstöcke in Laubbäumen, nur in warmem und nicht zu trockenem oder nassem Klima. Honigbienen gibt es von Natur aus nur
+-- in diesen vier Zonen, nach Nordamerika brachten sie erst Siedler. Auch auf einer dort gepflanzten Eiche sitzen keine
 rttr:AddMapResource{ name = "Wildbienen", object = "Beehive", host = { "Oak", "Linden", "Cherry" }, amount = 5,
+	zones = { "Europa", "Orient", "Asia", "Africa" },
 	temperature = {40, 100}, humidity = {30, 80} }
 -- Früchte: Jeder Baum der Art trägt sie, der FruitPicker sammelt sie (workshops.lua)
 rttr:AddMapResource{ name = "Haselnuesse", object = "HazelnutCrop", host = { "HazelTree" }, amount = 100 }

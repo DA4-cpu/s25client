@@ -239,9 +239,9 @@ MapResourceDesc::MapResourceDesc(const kaguya::LuaTable& luaTable)
         hosts = parseTagQuery(*hostValue, context + ", host");
         if(helpers::contains(getMapGenObjectNames(), object))
             throw GameDataError(context + ": a rule with host needs a guest as object (rttr:AddMapObject with guest)");
-        // Das Spiel verteilt die Gäste beim Start auf jeder Karte: Zonen und die Lage der Hauptquartiere kennt es
-        // nicht, die Wirte stehen schon (keine Haufen)
-        for(const char* field : {"zones", "cluster", "density", "hqDistance"})
+        // Das Spiel verteilt die Gäste beim Start auf jeder Karte: Die Lage der Hauptquartiere kennt es dabei nicht,
+        // die Wirte stehen schon (keine Haufen). zones geht, die Zonen stehen in der erzeugten Karte
+        for(const char* field : {"cluster", "density", "hqDistance"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(field))
                 throw GameDataError(context + ": " + field + " is not possible with host");

@@ -150,6 +150,17 @@ namespace {
         unsigned guest;
         /// Baumarten und Kartenobjekte, die Wirte sind
         std::vector<unsigned> trees, objects;
+        /// Nummern der Zonen, in denen der Gast vorkommt (zones). Leer: in allen
+        std::vector<int> zones;
+
+        /// Kommt der Gast an diesem Knoten vor? Auf Karten ohne Zonen (nicht erzeugt) überall
+        bool IsInZone(const ClimateMap& climate, const MapPoint pt) const
+        {
+            if(zones.empty() || !climate.HasClimate())
+                return true;
+            const int zone = climate.GetZone(pt);
+            return zone < 0 || helpers::contains(zones, zone);
+        }
     };
 
     /// Die Regeln mit host aus world/mapgen.lua. log: unbekannte Gäste und Wirte melden
@@ -171,7 +182,10 @@ namespace {
                 }
                 continue;
             }
-            GuestRule resolved{&rule, *guest, {}, {}};
+            GuestRule resolved{&rule, *guest, {}, {}, {}};
+            // Unbekannte Zonen meldet schon der Loader (GameDataLoader::CheckMapGen)
+            for(const std::string& zone : rule.zones)
+                resolved.zones.push_back(world.GetDescription().mapGen.getZoneIndex(zone));
             for(const std::string& host : rule.hosts)
             {
                 if(const auto tree = content.FindTreeSpecies(host))
@@ -204,7 +218,7 @@ namespace {
         {
             if(!helpers::contains(isTree ? rule.trees : rule.objects, hostIdx) || guests->Has(rule.guest))
                 continue;
-            if(!climate.AllowsNaturally(pt, *rule.desc))
+            if(!rule.IsInZone(climate, pt) || !climate.AllowsNaturally(pt, *rule.desc))
                 continue;
             double chance = rule.desc->amount;
             if(climate.HasClimate())

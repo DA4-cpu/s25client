@@ -138,7 +138,8 @@ struct MapResourceDesc
     std::string amountSlider;
     /// Hard climate limits
     MapGenClimate climate;
-    /// Zones (identifiers) the rule applies to. Empty: all zones
+    /// Zones (identifiers) the rule applies to. Empty: all zones. Mit Wirten (hosts): Zonen, in denen der Gast auf
+    /// seine Wirte kommt; auf Karten ohne Zonen zählt die Angabe nicht
     std::vector<std::string> zones;
     /// Allowed terrain (bit flags of MapGenTerrain)
     MapGenTerrainFlags terrain = 0;

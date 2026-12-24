@@ -3600,8 +3600,10 @@ Regeln:
   (`civ::getHostGuests`). Gespeichert in `civ::GuestList` am Baum (`noTree`) bzw. am Kartenobjekt (`noDeposit`):
   je Gast Objekt, Menge und der GF, ab dem er wieder voll ist.
 - Verteilen: `rttr:AddMapResource{ name, object = <Gast>, host = { Baumarten, Kartenobjekte }, amount = Prozent,
-  terrain (optional, Standard alles), temperature, humidity, height, weights }`. `zones`, `cluster`, `density`,
-  `hqDistance` und ein Regler als `amount` sind mit `host` ein Ladefehler. Das Spiel verteilt (`civ::addGuests`), nicht
+  terrain (optional, Standard alles), temperature, humidity, height, weights, zones }`. `cluster`, `density`,
+  `hqDistance` und ein Regler als `amount` sind mit `host` ein Ladefehler. `zones` (seit 2026-12-24): Der Gast kommt nur in
+  diesen Zonen vor, auch auf Wirten, die später entstehen; auf Karten ohne Zonen (nicht erzeugt) zählt die Angabe nicht.
+  Das Spiel verteilt (`civ::addGuests`), nicht
   der Generator: beim Start eines neuen Spiels auf jeder Karte (`civ::startNewGame`) und wenn ein Wirt neu entsteht
   (Baum ausgewachsen in `noTree::HandleEvent`, gepflanztes Objekt gewachsen in `noDeposit::HandleEvent`).
   Wahrscheinlichkeit = `amount` % mal Gewicht des Klimas (auf Karten ohne Klima nur das Gelände). Höchstens ein Gast
@@ -4093,6 +4095,17 @@ Umsetzung des Konzepts `claude/konzept-2026-12-23-pflanzen-tiere.md` im Projekt 
 5. Gleichartige Gebäude werden zusammengelegt: ein FruitPicker für alle Früchte, ein ResinTapper für alle Säfte und Harze.
 
 Die Zone gilt nur für die erste Verteilung. Sobald ein Spieler Saatgut hat, wächst die Pflanze überall, wo das Klima passt.
+
+**Zweite Prüfung (2026-12-24, Auftrag des Nutzers: „alle Tiere und Pflanzen im Code ausbessern, die zu Unrecht in bestimmten Zonen
+vorkommen“):** Alle Arten der Zonenpakete und alle Regeln in `mapgen.lua` einzeln geprüft. Zwei standen noch falsch:
+
+- **OldWorldCotton im Orient:** Die beiden Arten sind wild in Afrika und Südasien, in den Orient kamen sie durch den Handel. Jetzt nur
+  Africa und Asia.
+- **Honigbienen (Beehive) in Northamerica:** Sie saßen auf jeder passenden Oak, Linden und Cherry, also auch dort. Nach Amerika
+  brachten sie erst europäische Siedler. Jetzt nur Europa, Orient, Asia und Africa. Dafür gibt es `zones` nun auch bei Gästen.
+
+Der Test `ShippedSpeciesFitTogether` enthält eine Tabelle mit allen Zonen, in denen jede Art stehen darf. Er meldet eine Art in einer
+falschen Zone und eine neue Art ohne Eintrag.
 
 ### Pflanzen
 

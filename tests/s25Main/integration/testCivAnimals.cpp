@@ -575,24 +575,179 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
         BOOST_TEST_INFO(content.GetAnimalKinds()[i].name);
         BOOST_TEST(usedAnimals.count(i) == 1u);
     }
-    // Regel des Nutzers (12 000 Jahre): Stichproben der Arten, die vorher in falschen Zonen standen
-    const auto isOnlyIn = [&](const std::string& species, const std::set<std::string>& zones) {
-        BOOST_TEST_INFO(species);
-        for(const std::string& zone : zonesOf[species])
-        {
-            BOOST_TEST_INFO(zone);
-            BOOST_TEST(zones.count(zone) == 1u);
-        }
-    };
+    // Regel des Nutzers (12 000 Jahre): Jede Art steht nur in Zonen, in denen sie oder ihre wilde Stammform schon vor
+    // 12 000 Jahren lebte. Die Tabelle nennt alle Zonen, in denen eine Art stehen darf, nicht alle, in denen sie steht
+    // (Lücken sind gewollt). Eine neue Art braucht hier einen Eintrag
     const std::set<std::string> north = {"Europa", "Orient", "Asia", "Northamerica"};
-    for(const char* tree : {"Oak", "Pine", "Fir", "Birch", "Linden", "Cherry"})
-        isOnlyIn(tree, north);
-    isOnlyIn("Pineapple", {"Southamerica"});
-    isOnlyIn("Sheep", {"Orient", "Asia", "Northamerica"});
-    isOnlyIn("Deer", {"Europa", "Orient", "Asia", "Northamerica", "Southamerica"});
-    isOnlyIn("Stag", north);
-    isOnlyIn("Rabbit", {"Europa", "Orient", "Asia", "Northamerica", "Africa"});
-    isOnlyIn("Fox", {"Europa", "Orient", "Asia", "Northamerica", "Africa"});
+    const std::set<std::string> africa = {"Africa"}, asia = {"Asia"}, australia = {"Australia"}, europe = {"Europa"},
+                                northAmerica = {"Northamerica"}, oceania = {"Ozeanien"}, orient = {"Orient"},
+                                southAmerica = {"Southamerica"}, everywhere;
+    const std::map<std::string, std::set<std::string>> homes = {
+      // Bäume
+      {"Oak", north},
+      {"Pine", north},
+      {"Fir", north},
+      {"Birch", north},
+      {"Linden", north},
+      {"Cherry", north},
+      {"Cypress", {"Europa", "Orient", "Asia", "Northamerica", "Africa"}},
+      {"Palm1", everywhere},
+      {"Palm2", everywhere},
+      {"Pineapple", southAmerica},
+      {"HazelTree", north},
+      {"CrabAppleTree", north},
+      {"DatePalm", {"Orient", "Africa"}},
+      {"OliveTree", {"Orient", "Europa", "Africa"}},
+      {"BaobabTree", {"Africa", "Australia"}},
+      {"KolaTree", africa},
+      {"PeachTree", asia},
+      {"MulberryTree", asia},
+      {"SugarMaple", northAmerica},
+      {"PecanTree", northAmerica},
+      {"BrazilNutTree", southAmerica},
+      {"CacaoTree", southAmerica},
+      {"BreadfruitTree", oceania},
+      {"CoconutPalm", {"Ozeanien", "Asia"}},
+      {"MacadamiaTree", australia},
+      {"WattleTree", australia},
+      {"MahoganyTree", africa},
+      {"AcaciaTree", {"Africa", "Orient"}},
+      {"RubberTree", {"Africa", "Southamerica", "Northamerica"}},
+      {"AraucariaTree", {"Southamerica", "Ozeanien", "Australia"}},
+      {"SouthernBeech", {"Southamerica", "Ozeanien", "Australia"}},
+      {"SagoPalm", oceania},
+      {"KauriTree", {"Ozeanien", "Australia"}},
+      {"EucalyptusTree", {"Australia", "Ozeanien"}},
+      {"CiderGum", australia},
+      {"CypressPine", {"Australia", "Ozeanien"}},
+      {"GrassTree", australia},
+      // Tiere
+      {"Duck", everywhere},
+      {"Deer", {"Europa", "Orient", "Asia", "Northamerica", "Southamerica"}},
+      {"Stag", north},
+      {"Rabbit", {"Europa", "Orient", "Asia", "Northamerica", "Africa"}},
+      {"Fox", {"Europa", "Orient", "Asia", "Northamerica", "Africa"}},
+      {"Sheep", {"Orient", "Asia", "Northamerica"}},
+      {"WildBoar", {"Europa", "Orient", "Asia", "Africa"}},
+      {"Aurochs", {"Europa", "Orient", "Asia", "Africa"}},
+      {"Wolf", north},
+      {"Bear", north},
+      {"Beaver", north},
+      {"Reindeer", {"Europa", "Asia", "Northamerica"}},
+      {"GiantDeer", {"Europa", "Asia"}},
+      {"Gazelle", {"Orient", "Africa", "Asia"}},
+      {"WildGoat", orient},
+      {"Lion", {"Orient", "Africa", "Asia"}},
+      {"Elephant", {"Africa", "Asia"}},
+      {"Rhino", {"Africa", "Asia"}},
+      {"Leopard", {"Africa", "Asia", "Orient"}},
+      {"Antelope", {"Africa", "Asia"}},
+      {"Ostrich", {"Africa", "Orient", "Asia"}},
+      {"GiantBuffalo", africa},
+      {"ElephantBird", africa},
+      {"GiantLemur", africa},
+      {"GuineaFowl", africa},
+      {"Chimpanzee", africa},
+      {"Tiger", {"Asia", "Orient"}},
+      {"WaterBuffalo", asia},
+      {"Junglefowl", asia},
+      {"Bison", northAmerica},
+      {"Turkey", northAmerica},
+      {"Mammoth", {"Northamerica", "Asia"}},
+      {"WildHorse", {"Northamerica", "Europa", "Asia", "Orient"}},
+      {"Mastodon", northAmerica},
+      {"GroundSloth", {"Northamerica", "Southamerica"}},
+      {"Camelops", northAmerica},
+      {"Guanaco", southAmerica},
+      {"Jaguar", {"Southamerica", "Northamerica"}},
+      {"Capybara", southAmerica},
+      {"GuineaPig", southAmerica},
+      {"Megatherium", southAmerica},
+      {"Glyptodon", southAmerica},
+      {"Toxodon", southAmerica},
+      {"Cassowary", {"Ozeanien", "Australia"}},
+      {"Cuscus", {"Ozeanien", "Australia"}},
+      {"TreeKangaroo", {"Ozeanien", "Australia"}},
+      {"Moa", oceania},
+      {"HornedTurtle", {"Ozeanien", "Australia"}},
+      {"Kangaroo", australia},
+      {"Emu", australia},
+      {"Possum", australia},
+      {"Crocodile", {"Australia", "Ozeanien", "Asia", "Africa"}},
+      {"Thylacine", australia},
+      // Feldpflanzen und andere Vorkommen, die leben
+      {"PapyrusDeposit", {"Africa", "Orient"}},
+      {"HempDeposit", asia},
+      {"LinDeposit", {"Europa", "Orient"}},
+      {"OldWorldCottonDeposit", {"Africa", "Asia"}},
+      {"NewWorldCottonDeposit", {"Northamerica", "Southamerica"}},
+      {"ReedDeposit", everywhere},
+      {"WheatDeposit", orient},
+      {"BarleyDeposit", orient},
+      {"RyeDeposit", orient},
+      {"ChickpeaDeposit", orient},
+      {"CabbageDeposit", europe},
+      {"WarrigalGreensDeposit", {"Australia", "Ozeanien", "Asia"}},
+      {"KangarooGrassDeposit", {"Australia", "Ozeanien", "Asia", "Africa"}},
+      {"SorghumDeposit", africa},
+      {"PearlMilletDeposit", africa},
+      {"YamDeposit", africa},
+      {"RiceDeposit", asia},
+      {"FoxtailMilletDeposit", asia},
+      {"SoybeanDeposit", asia},
+      {"BambooDeposit", asia},
+      {"TeaDeposit", asia},
+      {"CornDeposit", northAmerica},
+      {"SquashDeposit", northAmerica},
+      {"BeanDeposit", {"Northamerica", "Southamerica"}},
+      {"AgaveDeposit", northAmerica},
+      {"TomatoDeposit", southAmerica},
+      {"PotatoDeposit", southAmerica},
+      {"QuinoaDeposit", southAmerica},
+      {"CassavaDeposit", southAmerica},
+      {"CocaDeposit", southAmerica},
+      {"TaroDeposit", {"Ozeanien", "Asia"}},
+      {"BananaDeposit", {"Ozeanien", "Asia"}},
+      {"YamDaisyDeposit", australia},
+      {"SealColony", everywhere},
+      {"SeaTurtleColony", everywhere},
+      // Honigbienen: Amerika, Ozeanien und Australia bekamen sie erst durch Siedler
+      {"Beehive", {"Europa", "Orient", "Asia", "Africa"}}};
+    // Vorkommen, die nicht leben: überall möglich
+    const std::set<std::string> lifeless = {"LoamDeposit",   "LimeDeposit", "PeatDeposit", "ObsidianDeposit",
+                                            "CopperDeposit", "IronDeposit", "TinDeposit",  "AsphaltLake"};
+    for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
+    {
+        const auto idx = content.FindMapObject(rule.object);
+        if(!idx || lifeless.count(rule.object) == 1u)
+            continue;
+        // Früchte und Harze gehören zu ihrem Baum, sie stehen überall, wo er steht. Bienen nicht
+        if(!rule.hosts.empty() && rule.object != "Beehive")
+            continue;
+        std::set<std::string>& zones = zonesOf[rule.object];
+        if(!rule.zones.empty())
+            zones.insert(rule.zones.begin(), rule.zones.end());
+        else
+        {
+            for(const MapZoneDesc& zone : worldDesc.mapGen.zones)
+                zones.insert(zone.name);
+        }
+    }
+    BOOST_TEST(zonesOf["Beehive"].count("Northamerica") == 0u);
+    BOOST_TEST(zonesOf["OldWorldCottonDeposit"].count("Orient") == 0u);
+    for(const auto& entry : zonesOf)
+    {
+        BOOST_TEST_CONTEXT(entry.first)
+        {
+            const auto home = homes.find(entry.first);
+            BOOST_TEST_REQUIRE((home != homes.end()));
+            for(const std::string& zone : entry.second)
+            {
+                BOOST_TEST_INFO(zone);
+                BOOST_TEST((home->second.empty() || home->second.count(zone) == 1u));
+            }
+        }
+    }
 
     // Kartenobjekte: Jede Regel nennt ein bekanntes Objekt, jeder Gast sitzt auf einem Wirt und hat einen Sammler, jede
     // Pflanze mit growTime außer der SealColony gehört zu einer Plantage
