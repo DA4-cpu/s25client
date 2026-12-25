@@ -52,6 +52,24 @@ bool NWFInfo::addPlayerCmds(unsigned playerId, const PlayerGameCommands& cmds)
     return true;
 }
 
+std::vector<gc::GameCommandPtr> NWFInfo::takePlayerCmds(unsigned playerId)
+{
+    auto it = helpers::find_if(playerInfos_, [playerId](const auto& info) { return info.id == playerId; });
+    if(it == playerInfos_.end())
+        throw std::runtime_error("Player with given player id does not exist");
+    std::vector<gc::GameCommandPtr> result;
+    // Einmal durch die ganze Warteschlange: vorne herausnehmen, geleert hinten wieder anstellen
+    for(auto numLeft = it->commands.size(); numLeft > 0; --numLeft)
+    {
+        PlayerGameCommands cmds = std::move(it->commands.front());
+        it->commands.pop();
+        result.insert(result.end(), cmds.gcs.begin(), cmds.gcs.end());
+        cmds.gcs.clear();
+        it->commands.push(std::move(cmds));
+    }
+    return result;
+}
+
 bool NWFInfo::addServerInfo(const NWFServerInfo& info)
 {
     // Next NWF must be in the future

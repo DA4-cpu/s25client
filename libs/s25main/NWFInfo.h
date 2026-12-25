@@ -52,6 +52,9 @@ public:
     void removePlayer(unsigned playerId);
     /// Add cmds for this player
     bool addPlayerCmds(unsigned playerId, const PlayerGameCommands& cmds);
+    /// Nimmt alle Befehle des Spielers heraus, die auf ihren Netzwerkschritt warten, in ihrer Reihenfolge. Seine Pakete
+    /// bleiben leer stehen, damit die nächsten Netzwerkschritte wie geplant laufen. Throws if player id is invalid
+    std::vector<gc::GameCommandPtr> takePlayerCmds(unsigned playerId);
     /// Add the server info
     bool addServerInfo(const NWFServerInfo& info);
     /// Checks if we can execute a NWF and set the isLagging state

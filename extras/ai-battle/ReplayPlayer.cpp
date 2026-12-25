@@ -126,12 +126,15 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
             bnw::cerr << "Replay out of order: command for GF " << *nextGF << " at GF " << curGF << std::endl;
             return 1;
         }
-        const AsyncChecksum checksum = (nextGF && *nextGF == curGF) ? AsyncChecksum::create(game) : AsyncChecksum();
+        AsyncChecksum checksum = (nextGF && *nextGF == curGF) ? AsyncChecksum::create(game) : AsyncChecksum();
         while(nextGF && *nextGF == curGF)
         {
             const auto cmd = replay.ReadCommand();
             if(const auto* gameCmd = boost::variant2::get_if<Replay::GameCommand>(&cmd))
             {
+                // Befehle in der Pause: Die Prüfsumme gilt direkt davor
+                if(gameCmd->inPause)
+                    checksum = AsyncChecksum::create(game);
                 if(gameCmd->cmds.checksum.randChecksum != 0 && !(checksum == gameCmd->cmds.checksum))
                 {
                     bnw::cerr << "Asynchronous at GF " << curGF << " (player " << unsigned(gameCmd->player)
@@ -140,8 +143,15 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
                               << "  recorded: " << gameCmd->cmds.checksum << std::endl;
                     return 2;
                 }
-                for(const gc::GameCommandPtr& gc : gameCmd->cmds.gcs)
-                    gc->Execute(world, gameCmd->player);
+                if(gameCmd->inPause)
+                {
+                    game.ExecuteCommandsInPause(gameCmd->player, gameCmd->cmds.gcs);
+                    checksum = AsyncChecksum::create(game);
+                } else
+                {
+                    for(const gc::GameCommandPtr& gc : gameCmd->cmds.gcs)
+                        gc->Execute(world, gameCmd->player);
+                }
                 ++numCommands;
             }
             nextGF = replay.ReadGF();

@@ -1044,6 +1044,12 @@ void GameClient::OnError(ClientError error)
     Stop();
 }
 
+void GameClient::OnLuaError(const LuaExecutionError& error)
+{
+    SystemChat((boost::format(_("Error during execution of lua script: %1\nGame stopped!")) % error.what()).str());
+    OnError(ClientError::InvalidMap);
+}
+
 void GameClient::AdvanceState(ConnectState newState)
 {
     connectState = newState;
@@ -1284,7 +1290,16 @@ bool GameClient::OnGameMessage(const GameMessage_GetAsyncLog& /*msg*/)
 void GameClient::ExecuteGameFrame()
 {
     if(framesinfo.isPaused)
+    {
+        try
+        {
+            ExecuteCommandsInPause();
+        } catch(const LuaExecutionError& e)
+        {
+            OnLuaError(e);
+        }
         return; // Pause
+    }
 
     FramesInfo::UsedClock::time_point currentTime = FramesInfo::UsedClock::now();
 
@@ -1361,8 +1376,7 @@ void GameClient::ExecuteGameFrame()
 
         } catch(const LuaExecutionError& e)
         {
-            SystemChat((boost::format(_("Error during execution of lua script: %1\nGame stopped!")) % e.what()).str());
-            OnError(ClientError::InvalidMap);
+            OnLuaError(e);
         }
         if(skiptogf == GetGFNumber())
             skiptogf = 0;
@@ -1772,6 +1786,11 @@ void GameClient::SetPause(bool pause)
     }
 }
 
+bool GameClient::AreCommandsExecutedInPause() const
+{
+    return state == ClientState::Game && !replayMode && game->IsStarted() && game->world_.IsSinglePlayer();
+}
+
 void GameClient::SetReplayFOW(const bool hideFOW)
 {
     if(replayinfo)
@@ -1790,8 +1809,9 @@ unsigned GameClient::GetLastReplayGF() const
 
 bool GameClient::AddGC(gc::GameCommandPtr gc)
 {
-    // Nicht in der Pause oder wenn er besiegt wurde
-    if(framesinfo.isPaused || GetPlayer(GetPlayerId()).IsDefeated() || IsReplayModeOn())
+    // Nicht im Replay oder wenn er besiegt wurde. Nach einem Verbindungsabbruch sind die Fenster noch offen, aber es
+    // gibt keine Partie mehr
+    if(state != ClientState::Game || IsReplayModeOn() || GetPlayer(GetPlayerId()).IsDefeated())
         return false;
 
     gameCommands_.push_back(gc);

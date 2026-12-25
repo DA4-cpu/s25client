@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include "GameCommand.h"
 #include "GlobalGameSettings.h"
 #include "world/GameWorld.h"
 #include <boost/ptr_container/ptr_vector.hpp>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 class AIPlayer;
 
@@ -27,6 +30,10 @@ public:
     /// Does the remaining initializations for starting the game
     void Start(bool startFromSave);
     void RunGF();
+    /// Führt Befehle eines Spielers in der Pause aus, also zwischen zwei Spielschritten. Danach ist der Zustand der
+    /// Partie vollständig: Man kann speichern. Eine Aufzeichnung muss genau so abgespielt werden (Replay::GameCommand,
+    /// inPause)
+    void ExecuteCommandsInPause(uint8_t playerId, const std::vector<gc::GameCommandPtr>& gcs);
     bool IsStarted() const { return started_; }
     bool IsGameFinished() const { return finished_; }
     AIPlayer* GetAIPlayer(unsigned id);

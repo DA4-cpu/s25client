@@ -182,4 +182,6 @@ protected:
     bool showNodeInfo_ = false;
     /// Zeichnet den Tooltip neben den Mauszeiger (nur über der Karte, nicht über einem Fenster)
     void DrawNodeInfo();
+    /// "Paused" oben in der Mitte. Der Bildschirm bleibt in der Pause hell, damit man weiterspielen kann
+    void DrawPauseSign();
 };

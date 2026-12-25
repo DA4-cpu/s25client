@@ -30,6 +30,7 @@ public:
     {
         Chat,
         Game,
+        GameInPause,
     };
     struct ChatCommand
     {
@@ -40,9 +41,12 @@ public:
     };
     struct GameCommand
     {
-        GameCommand(BinaryFile& file, unsigned version);
+        GameCommand(BinaryFile& file, unsigned version, bool inPause);
         uint8_t player;
         PlayerGameCommands cmds;
+        /// In der Pause gegeben: Beim Abspielen mit Game::ExecuteCommandsInPause ausführen. Die Prüfsumme gilt direkt
+        /// vor diesen Befehlen, nicht für den Anfang des Spielschritts
+        bool inPause;
     };
 
     Replay();
@@ -73,7 +77,8 @@ public:
     /// Record a chat message
     void AddChatCommand(unsigned gf, uint8_t player, ChatDestination dest, const std::string& str);
     /// Record game commands (player actions)
-    void AddGameCommand(unsigned gf, uint8_t player, const PlayerGameCommands& cmds);
+    /// @param inPause The commands were executed in a pause before this GF
+    void AddGameCommand(unsigned gf, uint8_t player, const PlayerGameCommands& cmds, bool inPause = false);
 
     /// Read the next GameFrame to which the following replay command applies if there are any left
     std::optional<unsigned> ReadGF();

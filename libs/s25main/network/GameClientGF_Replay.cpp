@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "Game.h"
 #include "GameManager.h"
 #include "PlayerGameCommands.h"
 #include "ReplayInfo.h"
@@ -33,7 +34,13 @@ void GameClient::ExecuteGameFrame_Replay()
             [this, &cmdsExecuted, &checksum, curGF](const Replay::GameCommand& cmd) {
                 cmdsExecuted = true;
 
-                ExecuteAllGCs(cmd.player, cmd.cmds);
+                if(cmd.inPause)
+                {
+                    // Befehle in der Pause liefen einzeln nacheinander, jeder mit der Prüfsumme direkt davor
+                    checksum = AsyncChecksum::create(*game);
+                    game->ExecuteCommandsInPause(cmd.player, cmd.cmds.gcs);
+                } else
+                    ExecuteAllGCs(cmd.player, cmd.cmds);
                 const AsyncChecksum& msgChecksum = cmd.cmds.checksum;
 
                 // Check for async if checksum data is valid
@@ -60,6 +67,9 @@ void GameClient::ExecuteGameFrame_Replay()
 
                     replayinfo->async++;
                 }
+                // Der Netzwerkschritt nach der Pause beginnt mit dem Stand nach diesen Befehlen
+                if(cmd.inPause)
+                    checksum = AsyncChecksum::create(*game);
             }),
           cmd);
         // Read GF of next command

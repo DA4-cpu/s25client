@@ -40,6 +40,9 @@ public:
     /// Add an object to be destroyed after current GF
     void AddToKillList(GameObject* obj);
     void AddToKillList(std::unique_ptr<GameObject> obj);
+    /// Destroy all objects in the kill list. Läuft am Ende jedes Spielschritts und nach Befehlen in der Pause
+    /// (Game::ExecuteCommandsInPause)
+    void DestroyCurrentObjects();
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);
@@ -73,8 +76,6 @@ protected:
     void ExecuteCurrentEvents();
     /// Execute the events from the given iterator
     void ExecuteEvents(const EventMap::iterator& itEvents);
-    /// Destroy all objects in the kill list
-    void DestroyCurrentObjects();
     /// Get all events in the order they will be processed
     std::vector<const GameEvent*> GetEvents() const;
 };

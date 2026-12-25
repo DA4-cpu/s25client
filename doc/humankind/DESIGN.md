@@ -113,6 +113,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Sago hält Holzfäller am Laufen** (T73, F-213, Nutzer: „Nein, das kann so bleiben.“): Ein Holzfäller fällt eine Baumart weiter, solange ein Nebenprodukt nur dieser Art (Sago, BirchBark, LindenBast) gebraucht wird, auch wenn ihr Holz Überschuss ist. |
 | 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-25 | **Schmale Fenster zum Spielen, alles auf einmal sehen** (Nutzer: „Mach bitte für die Fenster zusätzlich schmale Versionen (so hoch wie das Fenster, sodass man die obere Warenleiste noch erkennen kann)“, „Generell gilt für jedes UI-Fenster: Alles auf einmal sehen können (oder halt so viel wie möglich) und beim Draufklicken oder Hovern genaue Infos bekommen“): Jede Übersicht hat eine breite und eine schmale Fassung. Warenleiste mit Sortierung und „All wares“, Baumenü ohne Blättern, neues Forschungsfenster mit Technologiebaum. Abschnitt „Oberfläche“. |
+| 2026-12-25 | **Befehle in der Pause, Bildschirm bleibt hell** (T74, Nutzer: „Ich will während Pause (P) auch alle Aktionen machen können“, „Der Screen soll bei Pause nicht dunkler werden“): Spielt nur ein Mensch, wirkt jeder Befehl in der Pause sofort. Mit mehreren Menschen (F-216, Nutzer: „Sammeln“) werden sie gemerkt und wirken in ihrer Reihenfolge, sobald das Spiel weiterläuft. Gilt für alle Spiele, nicht nur im Zivilisationsmodus. Abschnitt „Pause“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -4663,6 +4664,43 @@ Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht 
 - **Unsichtbare Gebäude:** Gebäude aus Lua, die wie die der Leder- oder Weinerweiterung aussehen (z. B. AdobeProducer, Brickworks),
   waren ohne diese Erweiterungen auf der Karte und im Baumenü unsichtbar. Der Zivilisationsmodus lädt ihre Bilder jetzt immer
   (`GameLoader::loadTextures`).
+
+## Pause (Stand 2026-12-25, T74)
+
+Wunsch des Nutzers (2026-12-25): „Ich will während Pause (P) auch alle Aktionen machen können. Aktuell ist bei Pause alles blockiert.
+Der Screen soll bei Pause nicht dunkler werden.“ Vorher verwarf das Spiel in der Pause jeden Befehl ohne Meldung. Gilt für alle Spiele,
+nicht nur im Zivilisationsmodus.
+
+**Regeln:**
+
+1. **Der Bildschirm bleibt hell.** Dass Pause ist, steht oben in der Mitte in einem kleinen Kasten: „Paused“.
+2. **Ein Mensch im Spiel (allein gegen die KI):** Jeder Befehl wirkt sofort. *Beispiel:* P drücken, Woodcutter setzen, Straße ziehen:
+   Baustelle und Straße stehen gleich da. Nur was Zeit braucht, wartet auf das Ende der Pause: Träger und Bauarbeiter laufen dann los.
+3. **Mehrere Menschen im Spiel** (F-216, Nutzer: „Sammeln“): Alle Rechner müssen einen Befehl im selben Spielschritt ausführen. Die
+   Befehle werden deshalb gemerkt und wirken in ihrer Reihenfolge, sobald das Spiel weiterläuft. Unter „Paused“ steht dann „Your
+   commands take effect when the game continues“.
+4. **Zuerst die älteren Befehle.** Zwischen Klick und Wirkung vergehen im laufenden Spiel drei bis vier Netzwerkschritte. Was der
+   Spieler kurz vor der Pause befohlen hat, wird deshalb am Anfang der Pause ausgeführt. *Beispiel:* Regler auf 1, P, Regler auf 4: Er
+   steht danach auf 4. Ohne die Regel käme die 1 nach der Pause noch an.
+5. **Speichern in der Pause** enthält alles, was in der Pause befohlen wurde (bei Regel 2).
+6. **Die KI wartet**, sie plant und befiehlt erst wieder nach der Pause.
+7. Ein besiegter Spieler gibt weiter keine Befehle, ein Replay nimmt keine an.
+
+**Grenze:** Zahlen, die aus dem Spielverlauf gerechnet werden (Needed, Prognose, die Anteile der Inputverteilung), ändern sich erst nach
+der Pause, weil dafür Spielzeit vergehen muss. Eingestellte Werte stehen sofort in den Fenstern.
+
+**Technik:**
+
+- `GameClient::AddGC` nimmt Befehle auch in der Pause an. `GameClient::ExecuteCommandsInPause` läuft in der Pause in jedem Bild: Es nimmt
+  die wartenden Befehle aus der Warteschlange des Netzwerks (`NWFInfo::takePlayerCmds`, die leeren Pakete bleiben stehen, damit die
+  Netzwerkschritte weiter aufgehen), hängt die neuen an und führt sie aus. `AreCommandsExecutedInPause` sagt, ob Regel 2 oder 3 gilt.
+- `Game::ExecuteCommandsInPause` vernichtet danach die Objekte, die sonst am Ende des Spielschritts vernichtet würden (z. B. den
+  Bauarbeiter, der noch im Lager bereitsteht, wenn seine Baustelle abgerissen wird). Vorgemerkte Objekte lassen sich nicht speichern.
+- **Aufzeichnung (Replay):** Befehle der Pause haben eine eigene Art (`Replay::CommandType::GameInPause`, Version 2 der Replay-Daten),
+  damit das Abspielen sie genauso ausführt. Ihre Prüfsumme gilt direkt vor ihnen, die des nächsten Netzwerkschritts nach ihnen.
+  Ältere Replays lassen sich weiter abspielen, das Format der Spielstände ist unverändert.
+- Tests: `PauseSuite` (`testPause.cpp`). Sie spielen eine echte Partie mit Server und Client: bauen, abreißen, Regler, speichern, laden,
+  Replay ohne Abweichung.
 
 ## Lagerkapazität (Stand 2026-11-14)
 

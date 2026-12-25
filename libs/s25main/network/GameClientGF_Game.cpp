@@ -50,3 +50,27 @@ void GameClient::ExecuteNWF()
     mainPlayer.sendMsgAsync(new GameMessage_GameCommand(0xFF, checksum, gameCommands_));
     gameCommands_.clear();
 }
+
+void GameClient::ExecuteCommandsInPause()
+{
+    if(!AreCommandsExecutedInPause())
+        return;
+    const unsigned playerId = GetPlayerId();
+    // Zuerst die Befehle, die der Spieler vor der Pause gegeben hat und die noch auf ihren Netzwerkschritt warten.
+    // Sonst würde ein älterer Befehl nach der Pause einen neueren überschreiben (z. B. zwei Einstellungen desselben
+    // Reglers). Fehlt noch ein Paket, ist es gerade auf dem Weg über den Server und kommt in den nächsten Bildern an
+    if(nwfInfo->getPlayerInfo(playerId).commands.size() < nwfInfo->getCmdDelay())
+        return;
+    std::vector<gc::GameCommandPtr> gcs = nwfInfo->takePlayerCmds(playerId);
+    // Danach die neuen. Ein Befehl kann beim Ausführen selbst einen neuen geben (Addon "Gebäude ohne Rohstoffe
+    // abreißen"), der kommt im nächsten Bild dran
+    gcs.insert(gcs.end(), gameCommands_.begin(), gameCommands_.end());
+    gameCommands_.clear();
+    if(gcs.empty())
+        return;
+
+    const PlayerGameCommands cmds(AsyncChecksum::create(*game), std::move(gcs));
+    if(replayinfo && replayinfo->replay.IsRecording())
+        replayinfo->replay.AddGameCommand(GetGFNumber(), static_cast<uint8_t>(playerId), cmds, true);
+    game->ExecuteCommandsInPause(static_cast<uint8_t>(playerId), cmds.gcs);
+}

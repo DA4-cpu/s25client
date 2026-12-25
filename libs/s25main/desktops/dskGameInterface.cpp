@@ -544,8 +544,39 @@ void dskGameInterface::Msg_PaintAfter()
         iconPos -= DrawPoint(magnifierImg->getWidth() + 4, 0);
     }
 
+    if(GAMECLIENT.IsPaused())
+        DrawPauseSign();
     if(showNodeInfo_)
         DrawNodeInfo();
+}
+
+void dskGameInterface::DrawPauseSign()
+{
+    std::vector<std::string> lines = {_("Paused")};
+    // Mit mehreren Menschen wirken Befehle erst nach der Pause. Ohne Hinweis sähe es aus, als gingen sie verloren
+    if(!GAMECLIENT.IsReplayModeOn() && !GAMECLIENT.AreCommandsExecutedInPause())
+        lines.push_back(_("Your commands take effect when the game continues"));
+
+    constexpr int paddingX = 8;
+    constexpr int paddingY = 2;
+    int width = 0;
+    for(const std::string& line : lines)
+        width = std::max(width, static_cast<int>(NormalFont->getWidth(line)));
+    width += paddingX * 2;
+    const int lineHeight = static_cast<int>(NormalFont->getHeight());
+    const int height = static_cast<int>(lines.size()) * lineHeight + paddingY * 2;
+
+    // In der Mitte unter dem oberen Rahmen
+    const int centerX = static_cast<int>(VIDEODRIVER.GetRenderSize().x) / 2;
+    DrawPoint pos(centerX, GetTopBarHeight() + 16);
+    DrawRectangle(Rect(pos - DrawPoint(width / 2, 0), static_cast<unsigned>(width), static_cast<unsigned>(height)),
+                  0xE6101418);
+    pos.y += paddingY;
+    for(const std::string& line : lines)
+    {
+        NormalFont->Draw(pos, line, FontStyle::CENTER | FontStyle::TOP, COLOR_YELLOW);
+        pos.y += lineHeight;
+    }
 }
 
 void dskGameInterface::DrawNodeInfo()
@@ -1128,12 +1159,9 @@ void dskGameInterface::Run()
     gwv.Draw(road, actionwindow != nullptr ? actionwindow->GetSelectedPt() : MapPoint::Invalid(), drawMouse,
              &water_percent);
 
-    // Indicate that the game is paused by darkening the screen (dark semi-transparent overlay)
-    if(GAMECLIENT.IsPaused())
-        DrawRectangle(Rect(DrawPoint(0, 0), VIDEODRIVER.GetRenderSize()), COLOR_SHADOW);
-    else
+    // Play ambient sounds if game is not paused. Dass Pause ist, steht oben in der Mitte (DrawPauseSign)
+    if(!GAMECLIENT.IsPaused())
     {
-        // Play ambient sounds if game is not paused
         worldViewer.GetSoundMgr().playOceanBrawling(water_percent);
         worldViewer.GetSoundMgr().playBirdSounds(noTree::QueryDrawCounter());
     }

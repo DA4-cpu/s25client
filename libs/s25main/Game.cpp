@@ -121,6 +121,16 @@ void Game::RunGF()
         CheckObjective();
 }
 
+void Game::ExecuteCommandsInPause(const uint8_t playerId, const std::vector<gc::GameCommandPtr>& gcs)
+{
+    for(const gc::GameCommandPtr& gc : gcs)
+        gc->Execute(world_, playerId);
+    // Befehle merken Figuren und Waren zum Vernichten vor, z. B. den Bauarbeiter, der noch im Lagerhaus bereitsteht,
+    // wenn seine Baustelle abgerissen wird. Sonst geschieht das am Ende des Spielschritts, in dem der Befehl ausgeführt
+    // wurde. In der Pause kommt kein Spielschritt, und vorgemerkte Objekte lassen sich nicht speichern
+    em_->DestroyCurrentObjects();
+}
+
 void Game::StatisticStep()
 {
     for(unsigned i = 0; i < world_.GetNumPlayers(); ++i)

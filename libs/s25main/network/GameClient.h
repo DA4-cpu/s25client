@@ -34,6 +34,7 @@ class GameEvent;
 class GameLobby;
 class GamePlayer;
 class GameWorldView;
+class LuaExecutionError;
 class NWFInfo;
 class Replay;
 class SavedFile;
@@ -170,6 +171,9 @@ public:
 
     /// Spiel pausiert?
     bool IsPaused() const { return framesinfo.isPaused; }
+    /// Wirken Befehle des Spielers in der Pause sofort? Nur, wenn ein einziger Mensch mitspielt. Bei mehreren müssen
+    /// alle Rechner denselben Befehl im selben Spielschritt ausführen, deshalb wirkt er erst nach der Pause
+    bool AreCommandsExecutedInPause() const;
     /// Schreibt Header der Save-Datei
     bool SaveToFile(const boost::filesystem::path& filepath);
     /// Visuelle Einstellungen aus den richtigen ableiten
@@ -186,7 +190,8 @@ private:
     /// Create an AI player for the current world
     std::unique_ptr<AIPlayer> CreateAIPlayer(unsigned playerId, const AI::Info& aiInfo);
 
-    /// Add the gamecommand. Return true in success, false otherwise (paused, or defeated)
+    /// Add the gamecommand. Return true in success, false otherwise (no running game, replay, or defeated).
+    /// Auch in der Pause möglich: siehe AreCommandsExecutedInPause
     bool AddGC(gc::GameCommandPtr gc) override;
 
     unsigned GetNumPlayers() const;
@@ -197,6 +202,8 @@ private:
     void ExecuteGameFrame();
     void ExecuteGameFrame_Replay();
     void ExecuteNWF();
+    /// Führt in der Pause alle Befehle des Spielers aus, die noch nicht ausgeführt sind, und zeichnet sie auf
+    void ExecuteCommandsInPause();
     /// Filtert aus einem Network-Command-Paket alle Commands aus und führt sie aus, falls ein Spielerwechsel-Command
     /// dabei ist, füllt er die übergebenen IDs entsprechend aus
     void ExecuteAllGCs(uint8_t playerId, const PlayerGameCommands& gcs);
@@ -252,6 +259,7 @@ private:
 
     /// Report the error and stop
     void OnError(ClientError error);
+    void OnLuaError(const LuaExecutionError& error);
     /// Advance to new connect state
     void AdvanceState(ConnectState newState);
     /// Verifies that the current connect state matches the expected one

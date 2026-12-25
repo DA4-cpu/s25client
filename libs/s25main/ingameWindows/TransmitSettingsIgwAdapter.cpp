@@ -28,8 +28,9 @@ void TransmitSettingsIgwAdapter::Close()
     } else
     {
         WINDOWMANAGER.Show(std::make_unique<iwMsgbox>(GetTitle(),
-                                                      _("The changes could not be applied and will be discarded. A "
-                                                        "potential reason for this is that the game is paused."),
+                                                      _("The changes cannot be applied and will be discarded. This "
+                                                        "happens in a replay, after a defeat and after the end of the "
+                                                        "game."),
                                                       this, MsgboxButton::OkCancel, MsgboxIcon::ExclamationRed,
                                                       firstCtrlID));
     }

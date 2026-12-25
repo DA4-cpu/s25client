@@ -31,7 +31,8 @@ std::string Replay::GetSignature() const
 ///
 /// Changelog:
 /// 1: Unused first CommandType (End) removed, GameCommand version added
-static const uint8_t currentReplayDataVersion = 1;
+/// 2: CommandType GameInPause added (commands given while the game was paused)
+static const uint8_t currentReplayDataVersion = 2;
 // clang-format on
 
 /// Format version of replay files
@@ -336,7 +337,7 @@ void Replay::AddChatCommand(unsigned gf, uint8_t player, ChatDestination dest, c
     file_.Flush();
 }
 
-void Replay::AddGameCommand(unsigned gf, uint8_t player, const PlayerGameCommands& cmds)
+void Replay::AddGameCommand(unsigned gf, uint8_t player, const PlayerGameCommands& cmds, const bool inPause)
 {
     RTTR_Assert(IsRecording());
     if(!file_.IsOpen())
@@ -344,7 +345,7 @@ void Replay::AddGameCommand(unsigned gf, uint8_t player, const PlayerGameCommand
 
     file_.WriteUnsignedInt(gf);
 
-    file_.WriteUnsignedChar(rttr::enum_cast(CommandType::Game));
+    file_.WriteUnsignedChar(rttr::enum_cast(inPause ? CommandType::GameInPause : CommandType::Game));
     Serializer ser;
     ser.PushUnsignedChar(player);
     cmds.Serialize(ser);
@@ -375,7 +376,8 @@ boost_variant2<Replay::ChatCommand, Replay::GameCommand> Replay::ReadCommand()
     switch(type)
     {
         case CommandType::Chat: return ChatCommand(file_);
-        case CommandType::Game: return GameCommand(file_, gcVersion_);
+        case CommandType::Game: return GameCommand(file_, gcVersion_, false);
+        case CommandType::GameInPause: return GameCommand(file_, gcVersion_, true);
         default: throw std::invalid_argument("Invalid command type: " + std::to_string(rttr::enum_cast(type)));
     }
 }
@@ -397,7 +399,7 @@ Replay::ChatCommand::ChatCommand(BinaryFile& file)
       msg(file.ReadLongString())
 {}
 
-Replay::GameCommand::GameCommand(BinaryFile& file, const unsigned version)
+Replay::GameCommand::GameCommand(BinaryFile& file, const unsigned version, const bool inPause) : inPause(inPause)
 {
     gc::Deserializer ser{version};
     ser.ReadFromFile(file);
