@@ -721,37 +721,50 @@ std::string WareGuide::DescribeShort(const BuildingType bld) const
     return inputs.empty() ? "> " + join(outputs) : join(inputs) + " > " + join(outputs);
 }
 
+namespace {
+    /// Bedarf und Angebot jeder Gruppe des Spielers, ohne Titel. Dieselbe Rechnung wie die Gesamtverteilung
+    /// (WareDistribution::Update), nur zum Anzeigen
+    std::vector<WareNeed> findDemands(const GamePlayer& player)
+    {
+        const GameWorldBase& world = player.GetGameWorld();
+        const auto forecast = std::make_unique<EconomyForecast>(world.GetDistributionData().graph);
+        forecast->Compute(player, world.GetEvMgr().GetCurrentGF(), takeEconomySnapshot(player),
+                          getForecastExtra(player));
+        std::vector<WareNeed> result;
+        for(const DemandGroup& group : calcDemandGroups(player, *forecast))
+        {
+            const ForecastStatus status = forecast->GetGroup(group.wares);
+            WareNeed need;
+            need.wares = group.wares;
+            need.demand = group.demand;
+            need.supply = group.supply;
+            need.waiting = status.countMissing;
+            need.scarcity = group.GetScarcity();
+            need.stock = status.stock;
+            result.push_back(std::move(need));
+        }
+        return result;
+    }
+} // namespace
+
+std::vector<WareNeed> WareGuide::FindDemandsOf(const GamePlayer& player, const GoodType good) const
+{
+    std::vector<WareNeed> result = findDemands(player);
+    helpers::erase_if(result, [good](const WareNeed& need) { return !helpers::contains(need.wares, good); });
+    for(WareNeed& need : result)
+        need.title = GetGroupTitle(need.wares);
+    std::stable_sort(result.begin(), result.end(),
+                     [](const WareNeed& lhs, const WareNeed& rhs) { return lhs.scarcity > rhs.scarcity; });
+    return result;
+}
+
 std::vector<WareNeed> WareGuide::FindNeeds(const GamePlayer& player) const
 {
-    const GameWorldBase& world = player.GetGameWorld();
-    // Dieselbe Rechnung wie die Gesamtverteilung (WareDistribution::Update), nur zum Anzeigen
-    const auto forecast = std::make_unique<EconomyForecast>(world.GetDistributionData().graph);
-    EconomyForecast::Extra extra;
-    for(const PlannedDemand& demand : player.GetWareDistribution().GetPlanned())
-        extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
-    forecast->Compute(player, world.GetEvMgr().GetCurrentGF(), takeEconomySnapshot(player), extra);
-
-    std::vector<WareNeed> result;
-    for(const std::vector<GoodType>& wares : forecast->GetEntrySets())
-    {
-        if(wares.empty() || wares == std::vector<GoodType>{GoodType::Nothing})
-            continue;
-        const ForecastStatus status = forecast->GetGroup(wares);
-        WareNeed need;
-        need.demand =
-          status.openDemand + status.planned
-          + std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-        need.supply = static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay + status.production;
-        need.waiting = status.countMissing;
-        // Wartet jetzt jemand, fehlt die Ware auch dann, wenn in den nächsten 10 Minuten genug hergestellt wird
-        if(need.demand <= need.supply && need.waiting <= 0)
-            continue;
-        need.wares = wares;
-        need.title = GetGroupTitle(wares);
-        need.scarcity = calcScarcity(need.demand, need.supply);
-        need.stock = status.stock;
-        result.push_back(std::move(need));
-    }
+    std::vector<WareNeed> result = findDemands(player);
+    // Wartet jetzt jemand, fehlt die Ware auch dann, wenn in den nächsten 10 Minuten genug hergestellt wird
+    helpers::erase_if(result, [](const WareNeed& need) { return need.demand <= need.supply && need.waiting <= 0; });
+    for(WareNeed& need : result)
+        need.title = GetGroupTitle(need.wares);
     std::sort(result.begin(), result.end(), [](const WareNeed& lhs, const WareNeed& rhs) {
         const bool lhsWaits = lhs.waiting > 0, rhsWaits = rhs.waiting > 0;
         if(lhsWaits != rhsWaits)

@@ -468,6 +468,32 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixt
     const civ::Amount coming = civ::AMOUNT_UNIT - civ::AMOUNT_UNIT * age / windowGFs;
     BOOST_TEST(forecast.GetWare(BRICK).production
                == measured + stopped + coming * perBuilding * civ::BALANCE_MINUTES / civ::AMOUNT_UNIT);
+    BOOST_TEST(forecast.GetRunningProduction(BRICK) == measured);
+    // Das gilt für eine KI. Für einen Menschen zählen angehaltene Gebäude nicht (Nutzer, 2026-12-25): Es kommt nur, was
+    // gemessen ist, denn der einzige Ofen steht. Eine Baustelle zählt auch bei ihm
+    BOOST_TEST_REQUIRE(player.HasStartedAsHuman());
+    BOOST_TEST(!civ::countsStoppedBuildings(player));
+    const auto computeForGame = [&]() {
+        civ::EconomyForecast result(world.GetDistributionData().graph);
+        result.Compute(player, gf, takeEconomySnapshot(player), civ::getForecastExtra(player));
+        return result.GetWare(BRICK).production;
+    };
+    BOOST_TEST(computeForGame() == measured);
+    const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(-4, 2));
+    world.SetBuildingSite(KILN, sitePos, 0);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
+    BOOST_TEST(computeForGame() == measured + perBuilding * civ::BALANCE_MINUTES);
+    world.DestroyNO(sitePos);
+    BOOST_TEST(computeForGame() == measured);
+    PlayerInfo aiInfo;
+    aiInfo.ps = PlayerState::AI;
+    BOOST_TEST(civ::countsStoppedBuildings(GamePlayer(0, aiInfo, world)));
+    // Verlässt der Mensch die Partie, übernimmt eine KI. Die Rechner erfahren das zu verschiedenen Spielschritten, die
+    // Rechnung bleibt deshalb dieselbe
+    world.GetPlayer(0).ps = PlayerState::AI;
+    BOOST_TEST(!civ::countsStoppedBuildings(player));
+    BOOST_TEST(computeForGame() == measured);
+    world.GetPlayer(0).ps = PlayerState::Occupied;
     // Running again: no more stopped GFs are counted
     this->SetProductionEnabled(pos, true);
     for(unsigned i = 0; i < 1000; ++i)

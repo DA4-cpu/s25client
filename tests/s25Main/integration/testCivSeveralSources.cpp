@@ -26,6 +26,7 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "civ/WareGuide.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
@@ -617,6 +618,16 @@ BOOST_FIXTURE_TEST_CASE(WindowShowsTheNeedAsAFactor, SeveralSourcesFixture)
     setting.autoValue = true;
     this->SetWareDistribution({{COPPER_ORE, setting}});
     BOOST_TEST((findRow(COPPER_ORE) == RowTexts("x0.10", "A: running")));
+    // Der Tooltip von „Needed“ nennt, wofür die Ware fehlt: 500 Kupfererz verplant, der Sammler bringt nur wenig
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = {COPPER_ORE};
+    planned[0].amount = 500;
+    this->SetPlannedDemand(planned);
+    iwWareDistribution window(gwv, *this);
+    const std::string tooltip = window.GetNeedTooltip(COPPER_ORE);
+    BOOST_TEST(tooltip.find(civ::getWareTitle(COPPER_ORE) + " x") == 0u);
+    BOOST_TEST(tooltip.find("set the need yourself") != std::string::npos);
+    window.Close();
 }
 
 // ---- Grundlagen der Werte: Prognose und Arbeitszeit der zusammengelegten Gebäude (F-204)

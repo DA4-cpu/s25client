@@ -191,6 +191,25 @@ private:
     uint32_t newLand_ = 0;
 };
 
+/// Waren, nach deren Bedarf und Angebot in der Bilanzlänge sich die Knappheit richtet, in Hundertsteln
+struct DemandGroup
+{
+    std::vector<GoodType> wares;
+    int64_t demand = 0, supply = 0;
+    unsigned GetScarcity() const { return calcScarcity(demand, supply); }
+};
+/// Bedarf und Angebot nach Abnehmern, zuerst Waren allein, dann Gruppen. Eine Ware ist so knapp wie die knappste davon,
+/// zu der sie gehört:
+/// - Waren, die ein Abnehmer gleich gern nimmt und gerade anfragt, sind eine Gruppe. Fragt niemand eine Ware an, die in
+///   der letzten Bilanzlänge verbraucht wurde, zählt die Gruppe dessen, der sie verbraucht hat.
+/// - Eine Ware allein zählt nur mit dem Bedarf der Abnehmer, die genau sie nehmen (Nutzer, 2026-12-25). Beispiel:
+///   Baustellen haben 29 Cobblestones verbaut, 2 liegen noch da, dazu 43 Limestone. Die Baustellen hätten auch
+///   Limestone genommen: Cobblestones fehlt nicht. Vorher zählten die 29 für Cobblestones allein, der Wert stand auf
+///   x1.7
+/// - Werkzeuge und Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Eine Eisenaxt ist
+///   besser als eine Kupferaxt und fehlt auch dann, wenn genug Kupferäxte daliegen
+std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const EconomyForecast& forecast);
+
 /// Knappheit der Wissensmedien je Art der Wissenspunkte in Tausendsteln (F-157, Nutzer 2026-12-23): Punkte, die der
 /// laufenden Forschung fehlen ÷ Punkte, die in der Bilanzlänge dazukommen (neue und beförderte Medien, Baustellen).
 /// Beispiel: 12 LWP fehlen, 4 kommen in 10 Minuten: 3000. Nichts fehlt oder keine Forschung: MIN_SCARCITY

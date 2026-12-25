@@ -208,6 +208,9 @@ public:
     /// Was dem Spieler fehlt, das Dringendste zuerst: Worauf schon jemand wartet, steht vorn, danach zählt Bedarf ÷
     /// Angebot. Nur Einträge, auf die jemand wartet oder deren Bedarf höher ist als das Angebot
     std::vector<WareNeed> FindNeeds(const GamePlayer& player) const;
+    /// Wonach sich der Wert der Ware richtet: Bedarf und Angebot jeder Gruppe, zu der sie gehört, die knappste zuerst.
+    /// Beispiel Cobblestones: Basic Building Material x1.9, Stones x0.56
+    std::vector<WareNeed> FindDemandsOf(const GamePlayer& player, GoodType good) const;
 
 private:
     void FindCategories(const GameWorldBase& world);

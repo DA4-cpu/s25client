@@ -161,6 +161,11 @@ struct TypeMeasure
 /// Construction costs are counted with a share in 1/CONSTRUCTION_SHARE_FULL (EconomyForecast::Extra::constructionShare)
 constexpr uint32_t CONSTRUCTION_SHARE_FULL = 10000;
 
+/// Zählen angehaltene Gebäude in der Prognose dieses Spielers mit dem, was sie herstellen könnten (Nutzer, 2026-12-25)?
+/// Bei einer KI ja, sonst baute sie neue, während vorhandene nur angehalten sind (Nutzer, 2026-11-22). Bei einem
+/// Menschen nein: Er will sehen, was wirklich kommt
+bool countsStoppedBuildings(const GamePlayer& player);
+
 /// Computes forecast and number of wares of a player (DESIGN.md "Prognose", "Gesamtverteilung"). The same calculation
 /// for the distribution of all wares (rule of the game, every computer for every player) and for the economy planner
 /// of the AI (which adds its building sites ordered and the orders of its list)
@@ -186,6 +191,9 @@ public:
         std::function<Diagnosis(const nobUsual&, const civai::Recipe&)> diagnose;
         /// Building types whose coming and standing buildings count. Empty: all
         std::function<bool(BuildingType)> counts;
+        /// Angehaltene Gebäude zählen mit dem, was sie herstellen könnten (countsStoppedBuildings). Baustellen zählen
+        /// immer
+        bool countStopped = true;
         /// Share of all construction costs (open and planned) counted, in 1/CONSTRUCTION_SHARE_FULL. The game counts
         /// them fully; the AI evaluates its shortages with less (EconomyPlanner::BUILDING_MATERIAL_FACTOR)
         uint32_t constructionShare = CONSTRUCTION_SHARE_FULL;
@@ -206,6 +214,13 @@ public:
     ForecastStatus GetGroup(const std::vector<GoodType>& wares) const;
     /// The ware sets of all entries (what a consumer asks for exactly)
     const std::vector<std::vector<GoodType>>& GetEntrySets() const { return entrySets_; }
+    /// Bedarf der Abnehmer, die genau diese Ware nehmen und keine andere: angefragt, geplant und in der Bilanzlänge
+    /// verbraucht (mindestens so viel wie in der letzten). Beispiel: Der Schmelzer nimmt nur Coal. Wer auch andere
+    /// Waren nimmt, zählt nicht: Eine Baustelle, die Cobblestones verbaut hat, hätte auch Limestone genommen
+    Amount GetDemandAlone(GoodType good) const { return requestedAlone_[good] + consumptionAlone_[good]; }
+    /// Die Waren je Eingang, von dem ein Gebäudetyp in der letzten Bilanzlänge etwas verbraucht hat (nur Eingänge, die
+    /// mehrere Waren nehmen), sortiert
+    const std::vector<std::vector<GoodType>>& GetUsedGroups() const { return usedGroups_; }
 
     /// Measured: made in the balance length per building of the type and minute, in hundredths. By the work time if no
     /// building of the type worked yet
@@ -233,6 +248,11 @@ private:
     void ComputeMeasures(const GamePlayer& player);
     void ComputeFlows(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra);
     void ComputeStatuses(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra);
+    /// Verbrauch der letzten Bilanzlänge, aufgeteilt: Abnehmer, die nur die eine Ware nehmen (consumptionAlone_), und
+    /// Eingänge, die mehrere nehmen (usedGroups_)
+    void ComputeUsedAlone(const GamePlayer& player);
+    /// Verbrauch eines Eingangs kommender und stehender Gebäude
+    void AddConsumption(const std::vector<GoodType>& wares, Amount amount);
     /// ComputeFlows für einen Gebäudetyp, dessen Gruppen Verschiedenes von der Karte nehmen (Index seines Rezepts in
     /// GetBuildingRecipes): Es zählt je Gebäude und Baustelle, was es an ihrem Platz gibt. Beispiel: Eine Baustelle
     /// eines OreCollector am Kupfer bringt CopperOre, kein TinOre
@@ -253,9 +273,13 @@ private:
     helpers::EnumArray<TypeMeasure, BuildingType> measures_;
     /// Production and consumption in the balance length (as input of buildings), alone and "any of"
     helpers::EnumArray<Amount, GoodType> production_{}, consumption_{};
-    /// Der Teil von production_, den angehaltene Gebäude hergestellt hätten
+    /// Der Teil von production_, den angehaltene Gebäude und Baustellen, an deren Platz nichts gebraucht wird,
+    /// herstellen könnten
     helpers::EnumArray<Amount, GoodType> stoppedProduction_{};
     std::vector<std::pair<std::vector<GoodType>, Amount>> groupConsumption_;
+    /// Der Teil des Bedarfs von Abnehmern, die nur diese Ware nehmen (GetDemandAlone)
+    helpers::EnumArray<Amount, GoodType> consumptionAlone_{}, requestedAlone_{};
+    std::vector<std::vector<GoodType>> usedGroups_;
 
     struct Shares
     {

@@ -67,6 +67,8 @@ public:
         unsigned stateColor = 0;
     };
     RowTexts GetRowTexts(GoodType good) const;
+    /// Tooltip der Spalte „Needed“: wofür die Ware gebraucht wird, je Zeile eine Gruppe mit ihrem Bedarf
+    std::string GetNeedTooltip(GoodType good) const;
 
 private:
     /// Zeile ohne Ware: Bauplatz, Arbeiter, Soldat
@@ -112,5 +114,13 @@ private:
     bool sortDescending_ = false;
     std::vector<Row> rows_;
     unsigned lastUpdate_ = 0;
+    /// Der letzte Tooltip der Spalte „Needed“, damit er nicht bei jeder Mausbewegung neu gerechnet wird
+    struct NeedTooltip
+    {
+        GoodType good = GoodType::Nothing;
+        unsigned player = 0, gf = 0;
+        std::string text;
+    };
+    mutable NeedTooltip needTooltip_;
     bool isReplay_;
 };

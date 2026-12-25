@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomySnapshot.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
@@ -98,7 +99,8 @@ WorldDescription makeDesc()
 
 const GoodType RAW = getCustomGood(0), PART = getCustomGood(1), ASH = getCustomGood(2), FOOD_A = getCustomGood(3),
                FOOD_B = getCustomGood(4), LOCKED = getCustomGood(6);
-const BuildingType MAKER = getCustomBuilding(1), COOK_A = getCustomBuilding(2), EATER = getCustomBuilding(4);
+const BuildingType MAKER = getCustomBuilding(1), COOK_A = getCustomBuilding(2), EATER = getCustomBuilding(4),
+                   LOCKED_SHOP = getCustomBuilding(5);
 
 struct WareValuesFixture : public WorldWithGCExecution1P
 {
@@ -317,6 +319,59 @@ BOOST_FIXTURE_TEST_CASE(ScarcityFollowsTheDemand, WareValuesFixture)
     update();
     BOOST_TEST(worths().GetScarcity(FOOD_A) == 3u * civ::SCARCITY_UNIT);
     BOOST_TEST(worths().GetScarcity(FOOD_B) == 3u * civ::SCARCITY_UNIT);
+}
+
+BOOST_FIXTURE_TEST_CASE(ASubstituteInStockMeansNoNeed, WareValuesFixture)
+{
+    // Beobachtung des Nutzers (2026-12-25): Cobblestones stand hoch, obwohl LoamBrick und Limestone dalagen, denn auf
+    // den Baustellen waren zuletzt Cobblestones verbaut worden. Hier: 20 FoodB wurden gerade verbraucht, keins ist mehr
+    // da, aber 40 FoodA. Wer FoodB nimmt, nimmt auch FoodA: Bedarf 20 ÷ Angebot 40 = 0,5 für beide (vorher FoodB x10)
+    GamePlayer& player = world.GetPlayer(0);
+    hq().AddToInventory(GoodCounts::make(FOOD_A, 40), true);
+    player.IncreaseInventoryWare(FOOD_B, 20, WareSource::Added);
+    player.DecreaseInventoryWare(FOOD_B, 20, WareUse::Construction);
+    update();
+    // In der ersten Spielminute zählt der Verbrauch einer Minute für 10 (EconomyForecast): 200 ÷ 40 = 5
+    const unsigned factor = civ::BALANCE_MINUTES;
+    BOOST_TEST(worths().GetScarcity(FOOD_A) == factor * civ::SCARCITY_UNIT / 2u);
+    BOOST_TEST(worths().GetScarcity(FOOD_B) == worths().GetScarcity(FOOD_A));
+    // Mit genug FoodA fehlt auch kein FoodB
+    hq().AddToInventory(GoodCounts::make(FOOD_A, 360), true);
+    update();
+    BOOST_TEST(worths().GetScarcity(FOOD_A) == civ::SCARCITY_UNIT / 2u);
+    BOOST_TEST(worths().GetScarcity(FOOD_B) == civ::SCARCITY_UNIT / 2u);
+    // Verlangt jemand genau FoodB, fehlt es, auch wenn 400 FoodA daliegen
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = {FOOD_B};
+    planned[0].amount = 5;
+    this->SetPlannedDemand(planned);
+    update();
+    BOOST_TEST(worths().GetScarcity(FOOD_B) == civ::MAX_SCARCITY);
+    BOOST_TEST(worths().GetScarcity(FOOD_A) < civ::SCARCITY_UNIT);
+    // Eine Ware, die niemand gegen andere tauscht, zählt weiter mit allem, was von ihr verbraucht wurde
+    hq().AddToInventory(GoodCounts::make(PART, 100), true);
+    player.IncreaseInventoryWare(PART, 20, WareSource::Added);
+    player.DecreaseInventoryWare(PART, 20, WareUse::Construction);
+    update();
+    BOOST_TEST(worths().GetScarcity(PART) == 2u * civ::SCARCITY_UNIT);
+}
+
+BOOST_FIXTURE_TEST_CASE(ConsumersOfOneWareCountAlone, WareValuesFixture)
+{
+    // Der Eater nimmt FoodA oder FoodB: Was er verbraucht hat, zählt für die Gruppe, nicht für FoodB allein. Der
+    // LockedShop nimmt nur Part: Das zählt für Part allein
+    GamePlayer& player = world.GetPlayer(0);
+    for(unsigned i = 0; i < 6; ++i)
+    {
+        player.CountUsedBy(EATER, FOOD_B);
+        player.CountUsedBy(LOCKED_SHOP, PART);
+    }
+    civ::EconomyForecast forecast(world.GetDistributionData().graph);
+    forecast.Compute(player, em.GetCurrentGF(), takeEconomySnapshot(player), civ::getForecastExtra(player));
+    BOOST_TEST(forecast.GetDemandAlone(FOOD_B) == 0);
+    BOOST_TEST(forecast.GetDemandAlone(PART) == 6 * civ::AMOUNT_UNIT * static_cast<civ::Amount>(civ::BALANCE_MINUTES));
+    BOOST_TEST_REQUIRE(forecast.GetUsedGroups().size() == 1u);
+    BOOST_TEST((forecast.GetUsedGroups().front() == std::vector<GoodType>{FOOD_A, FOOD_B}));
 }
 
 BOOST_FIXTURE_TEST_CASE(ByproductsHaveABuilding, WareValuesFixture)

@@ -16,6 +16,7 @@
 #include "civ/Recipes.h"
 #include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofCustomPlanter.h"
 #include "figures/nofFarmer.h"
@@ -287,6 +288,11 @@ void addToolDemand(const EconomySnapshot& snapshot, std::vector<OpenDemand>& dem
     }
 }
 
+bool countsStoppedBuildings(const GamePlayer& player)
+{
+    return !player.HasStartedAsHuman();
+}
+
 EconomyForecast::EconomyForecast(const civai::EconomyGraph& graph) : graph_(graph)
 {
     for(const civai::Recipe& recipe : graph_.GetBuildingRecipes())
@@ -523,6 +529,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     }
     groupConsumption_.clear();
     stoppedProduction_ = {};
+    ComputeUsedAlone(player);
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
     // work not in the statistic yet), by the measured value per building of their type. Standing: buildings with a
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
@@ -561,8 +568,9 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         // Stopped buildings (by the player or the distribution of all wares, also those gone since) count with their
         // full work (Nutzer, 2026-11-22): in the minutes they stood stopped what one makes per minute, extrapolated
         // like the measured production. Not what they would use: they take their inputs once they work again
+        // Für einen Menschen zählen sie nicht (countsStoppedBuildings)
         const Amount stoppedGFs = measures_[recipe.building].stoppedGFs;
-        if(stoppedGFs > 0 || comingStopped > 0)
+        if(extra.countStopped && (stoppedGFs > 0 || comingStopped > 0))
         {
             const auto addStopped = [&](const GoodType good) {
                 const Amount perBuilding = ProducedPerBuilding(recipe.building, good) * length;
@@ -600,18 +608,11 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
             }
             for(const civai::RecipeInput& input : recipe.inputs)
             {
-                if(input.wares.size() == 1u)
-                {
-                    const GoodType good = input.wares.front();
-                    consumption_[good] += coming * UsedPerBuilding(recipe.building, good) * length / AMOUNT_UNIT;
-                } else
-                {
-                    // Any of the wares of the input
-                    Amount used = 0;
-                    for(const GoodType good : input.wares)
-                        used += UsedPerBuilding(recipe.building, good);
-                    groupConsumption_.emplace_back(sorted(input.wares), coming * used * length / AMOUNT_UNIT);
-                }
+                // Any of the wares of the input
+                Amount used = 0;
+                for(const GoodType good : input.wares)
+                    used += UsedPerBuilding(recipe.building, good);
+                AddConsumption(input.wares, coming * used * length / AMOUNT_UNIT);
             }
         }
         if(standing > 0)
@@ -619,12 +620,92 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
             const Amount steps = nominalSteps_[idx] * standing * length / AMOUNT_UNIT;
             for(const civai::RecipeInput& input : recipe.inputs)
             {
-                if(input.wares.size() == 1u)
-                    consumption_[input.wares.front()] += amountOf(steps, input.AmountOf(input.wares.front()));
-                else
-                    groupConsumption_.emplace_back(sorted(input.wares), amountOf(steps, input.AverageAmount()));
+                AddConsumption(input.wares,
+                               amountOf(steps, input.wares.size() == 1u ? input.AmountOf(input.wares.front()) :
+                                                                          input.AverageAmount()));
             }
         }
+    }
+}
+
+void EconomyForecast::AddConsumption(const std::vector<GoodType>& wares, const Amount amount)
+{
+    if(wares.size() == 1u)
+    {
+        consumption_[wares.front()] += amount;
+        consumptionAlone_[wares.front()] += amount;
+    } else
+        groupConsumption_.emplace_back(sorted(wares), amount);
+}
+
+void EconomyForecast::ComputeUsedAlone(const GamePlayer& player)
+{
+    const EconomyStatistics& stats = player.GetEconomyStatistics();
+    const DistributionData& data = player.GetGameWorld().GetDistributionData();
+    const auto perLength = [&](const Amount count) {
+        return count * AMOUNT_UNIT * static_cast<Amount>(BALANCE_MINUTES) * EconomyStatistics::GetGFsPerMinute()
+               / measuredGFs_;
+    };
+    consumptionAlone_ = {};
+    usedGroups_.clear();
+    // Die Statistik zählt je Gebäudetyp und Ware, nicht je Eingang. Nimmt ein Gebäude die Ware auch in einem Eingang
+    // mit mehreren Waren, zählt sein Verbrauch dort
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        std::vector<std::vector<GoodType>> inputs;
+        for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
+        {
+            // Ein Eingang „nur Überschuss“ macht keine Ware knapp, Zuchttiere braucht ein Gebäude nur einmal
+            if(slot.surplusOnly || slot.breeding)
+                continue;
+            std::vector<GoodType> wares = sorted({slot.wares.begin(), slot.wares.end()});
+            if(!wares.empty() && !helpers::contains(inputs, wares))
+                inputs.push_back(std::move(wares));
+        }
+        const auto getUsed = [&](const GoodType good) { return stats.GetUsedBy(bld, good, BALANCE_MINUTES, gf_); };
+        for(const std::vector<GoodType>& wares : inputs)
+        {
+            if(wares.size() > 1u)
+            {
+                if(!helpers::contains(usedGroups_, wares)
+                   && helpers::contains_if(wares, [&](const GoodType good) { return getUsed(good) > 0; }))
+                    usedGroups_.push_back(wares);
+                continue;
+            }
+            const GoodType good = wares.front();
+            const bool alsoInGroup = helpers::contains_if(inputs, [&](const std::vector<GoodType>& other) {
+                return other.size() > 1u && helpers::contains(other, good);
+            });
+            if(!alsoInGroup)
+                consumptionAlone_[good] += perLength(getUsed(good));
+        }
+    }
+    // Baustellen und Rekrutierung genauso: Was verbraucht wurde, zählt nur, wenn dort jeder, der die Ware nimmt, nur
+    // sie nimmt. Beispiel: Rope in den Baukosten. Was Baustellen gerade anfragen, steht in den offenen Anfragen
+    const auto takeOnly = [](const std::vector<std::vector<GoodType>>& consumers, const GoodType good) {
+        bool alone = false;
+        for(const std::vector<GoodType>& wares : consumers)
+        {
+            if(!helpers::contains(wares, good))
+                continue;
+            if(wares.size() > 1u)
+                return false;
+            alone = true;
+        }
+        return alone;
+    };
+    std::vector<std::vector<GoodType>> costs;
+    for(const unsigned idx : data.costEntries)
+        costs.push_back(data.consumers[idx]);
+    for(const auto good : getActiveContent().GetGoods())
+    {
+        if(good == GoodType::Nothing)
+            continue;
+        if(takeOnly(costs, good))
+            consumptionAlone_[good] += perLength(stats.GetUsed(good, WareUse::Construction, BALANCE_MINUTES, gf_));
+        if(takeOnly(getActiveContent().GetRecruitmentWares(), good))
+            consumptionAlone_[good] += perLength(stats.GetUsed(good, WareUse::Soldiers, BALANCE_MINUTES, gf_));
+        consumptionAlone_[good] += perLength(stats.GetUsed(good, WareUse::Military, BALANCE_MINUTES, gf_));
     }
 }
 
@@ -724,8 +805,9 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
 
     PerGroup coming(numGroups, 0), standing(numGroups, 0), stopped(numGroups, 0), anyState(numGroups, 0);
     // Kommende, die gerade angehalten sind, und Baustellen, an deren Platz nichts gebraucht wird: Sie zählen wie
-    // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen
-    PerGroup comingStopped(numGroups, 0);
+    // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen. Angehaltene zählen für
+    // einen Menschen gar nicht (countsStoppedBuildings), Baustellen schon
+    PerGroup comingStopped(numGroups, 0), unwantedSites(numGroups, 0);
     const auto isAnyWanted = [&](const std::vector<bool>& sources) {
         PerGroup unused(numGroups, 0);
         return addBuilding(unused, sources, 0);
@@ -741,7 +823,7 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
                 continue;
             const std::vector<bool> sources = findSourcesAt(world, player.GetPlayerId(), bld, site->GetPos());
             const bool isWanted = isAnyWanted(sources);
-            addBuilding(isWanted ? coming : comingStopped, sources, BUILDING);
+            addBuilding(isWanted ? coming : unwantedSites, sources, BUILDING);
             if(isWanted)
                 numComing += AMOUNT_UNIT;
         }
@@ -817,12 +899,6 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
                                         [&](const civai::RecipeInput& entry) { return entry.wares == input.wares; });
         });
     };
-    const auto addConsumption = [&](const civai::RecipeInput& input, const Amount amount) {
-        if(input.wares.size() == 1u)
-            consumption_[input.wares.front()] += amount;
-        else
-            groupConsumption_.emplace_back(sorted(input.wares), amount);
-    };
     for(const unsigned recipeIdx : indices)
     {
         const civai::Recipe& recipe = graph_.GetRecipes()[recipeIdx];
@@ -837,14 +913,18 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
         const Amount stoppedShare = numStopped > 0 ? stopped[group] / numStopped :
                                     numAll > 0     ? anyState[group] / numAll :
                                                      0;
-        const Amount stoppedSteps =
-          static_cast<Amount>(measure.stoppedGFs) * steps * length / measuredGFs_ * stoppedShare / BUILDING
-          + comingStopped[group] * steps * length / BUILDING;
-        addProducts(recipe, stoppedSteps, true);
+        if(extra.countStopped)
+        {
+            const Amount stoppedSteps =
+              static_cast<Amount>(measure.stoppedGFs) * steps * length / measuredGFs_ * stoppedShare / BUILDING
+              + comingStopped[group] * steps * length / BUILDING;
+            addProducts(recipe, stoppedSteps, true);
+        }
+        addProducts(recipe, unwantedSites[group] * steps * length / BUILDING, true);
         for(const civai::RecipeInput& input : recipe.inputs)
         {
             if(!isCommonInput(input))
-                addConsumption(input, amountOf(comingSteps + standingSteps, input.AverageAmount()));
+                AddConsumption(input.wares, amountOf(comingSteps + standingSteps, input.AverageAmount()));
         }
     }
     // Eingänge, die alle Gruppen brauchen (die Nahrung und das Holz der Mine): wie bei einem Gebäude mit einer Gruppe
@@ -855,7 +935,7 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
         Amount used = 0;
         for(const GoodType good : input.wares)
             used += UsedPerBuilding(bld, good);
-        addConsumption(input,
+        AddConsumption(input.wares,
                        numComing * used * length / AMOUNT_UNIT
                          + amountOf(nominalSteps_[idx] * numStanding * length / AMOUNT_UNIT, input.AverageAmount()));
     }
@@ -980,6 +1060,12 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
             addEntry(toolKinds[tool], static_cast<Amount>(TOOLS_IN_STOCK) * AMOUNT_UNIT, Part::Planned, false);
             entries.back().reserve = true;
         }
+    }
+    requestedAlone_ = {};
+    for(const Entry& entry : entries)
+    {
+        if(entry.wares.size() == 1u && entry.part != Part::Consumption)
+            requestedAlone_[entry.wares.front()] += entry.amount;
     }
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
         if(lhs.wares.size() != rhs.wares.size())

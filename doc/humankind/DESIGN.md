@@ -107,6 +107,9 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Platz für Meiler** (T66, F-209): Die KI setzt einen Charburner nur dorthin, wo 3 Meiler gleichzeitig Platz haben, und hält seinen Umkreis von 3 Knoten frei. Ein Charburner ohne Platz für einen Meiler meldet das dem Spieler. |
 | 2026-12-25 | **Werkzeugvorrat nur aus übrigen Eingängen** (T67, F-210): Ein Werkzeug, das gerade kein Gebäude braucht, entsteht nur, wenn seine Eingänge (z. B. Coal) keinem anderen fehlen. |
 | 2026-12-25 | **Sammler nur für Wissen** (T68, F-211): nur an einem Vorkommen, das mindestens 60 Minuten reicht. Keine Fishery nur für Wissen, solange Fish Überschuss ist. |
+| 2026-12-25 | **Austauschbare Waren sind gleich knapp** (T71, Beobachtung des Nutzers: Cobblestones hoch, LoamBrick und Limestone bei x0.10): Der Wert einer Ware richtet sich nach den Gruppen, die ein Abnehmer gleich gern nimmt. Allein zählt sie nur für Abnehmer, die genau sie verlangen (Abschnitt „Warenwerte“). |
+| 2026-12-25 | **Angehaltene Gebäude zählen nur für die KI** (T72, F-215, Nutzer: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen schon.“): Abschnitt „Prognose“. |
+| 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -1776,6 +1779,13 @@ Beträge unter 0,005 gelten als 0 (2026-11-18): Rundungsfehler der Anteile und d
   Kupfererz Prognose −2 = frei 10 + Herstellung 0,0 − Verbrauch 12,0 (neuer Bronzeschmelzer) → benötigte Kupfermine.
   Neu: mit angenommen 0,5 Erz/min je Sammler +35, Prognose 33, keine Mine. Eine Sperre „kein weiterer Auftrag eines
   Typs, solange eines angehalten ist“ gibt es nicht (Nutzer: „Overkill“).
+  **Nur bei einer KI** (Nutzer, 2026-12-25: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen
+  schon.“): Bei einem Menschen zählen angehaltene Gebäude in der Prognose der Gesamtverteilung gar nicht, Baustellen wie
+  bei der KI voll (`civ::countsStoppedBuildings`, `EconomyForecast::Extra::countStopped`). Beispiel: 1 Ofen arbeitet und
+  bringt 12 Ziegel in 10 Minuten, 2 sind angehalten, 1 ist im Bau. KI: 12 + 24 + 12 = 48, Mensch: 12 + 12 = 24. Mensch ist,
+  wer es beim Start oder Laden der Partie war (`GamePlayer::HasStartedAsHuman`). Verlässt er eine Mehrspielerpartie,
+  bleibt es dabei: Die Rechner erfahren davon zu verschiedenen Spielschritten und würden sonst verschieden rechnen. Der
+  Bauplaner der KI zählt sie immer mit.
 - Wert je Gebäude (Nutzer, 2026-11-15): was alle Gebäude des Typs in der Bilanzlänge hergestellt bzw. verbraucht haben
   ÷ die Minuten, die sie in dieser Zeit fertig und nicht angehalten standen (Nutzer, 2026-11-22: angehaltene Minuten
   sagen nichts darüber, was ein Gebäude herstellt). Gebäude mit Problemen zählen mit (ein neues trifft
@@ -4329,7 +4339,23 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   deshalb knapp ist, weil es ihn selbst braucht.
 - **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
   (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +
-  Herstellung. Gehört die Ware zu einer Gruppe, die ein Abnehmer genau so anfragt, gilt die größere Knappheit.
+  Herstellung.
+  - **Austauschbare Waren** (T71, Nutzer 2026-12-25, `calcDemandGroups`): Gerechnet wird je Gruppe von Waren, die ein Abnehmer
+    gleich gern nimmt. Eine Ware ist so knapp wie die knappste Gruppe, zu der sie gehört. Für sich allein zählt sie nur mit dem
+    Bedarf der Abnehmer, die genau sie nehmen (`EconomyForecast::GetDemandAlone`).
+    Beispiel (Karte 9, Minute 148): Baustellen haben in 10 Minuten 29 Cobblestones verbaut, 2 liegen noch da, dazu 43
+    Limestone. Alle Stones zusammen stehen bei x0.56, jedes BasicBuildingMaterial bei x0.78: Cobblestones steht auf x0.78. Bis
+    dahin zählten die 29 für Cobblestones allein, und es stand auf x1.7, obwohl nichts fehlte.
+  - Verlangt jemand genau die eine Ware (eine Technologie kostet 1 Cobblestones), ist sie knapp, auch wenn Ersatz daliegt.
+  - Fragt gerade niemand eine Gruppe mit ihr an, wurde sie aber in den letzten 10 Minuten verbraucht, zählt die Gruppe
+    dessen, der sie verbraucht hat. Bei Baustellen ist nicht bekannt, für welchen Eintrag der Baukosten: Dann zählt der
+    Abnehmer, dem am wenigsten fehlt.
+  - Ausnahmen: Werkzeuge und Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Eine Eisenaxt
+    ist besser als eine Kupferaxt.
+  - Dieselben Gruppen gelten für die Liste der fehlenden Waren (Warenleiste, `WareGuide::FindNeeds`) und für den Wert der
+    Endprodukte in der Inputverteilung. Der Tooltip der Spalte „Needed“ nennt sie, z. B. „Basic Building Material x1.9,
+    Stones x0.56“ (`iwWareDistribution::GetNeedTooltip`).
+  - Tests: `ASubstituteInStockMeansNoNeed`, `ConsumersOfOneWareCountAlone`.
 - **Wissensmedien** (F-157, Nutzer 2026-12-23): Niemand verbraucht sie, deshalb hatten sie bis dahin immer die Knappheit
   0,1. Jetzt sind sie so knapp wie die Wissenspunkte ihrer Art (`calcKnowledgeScarcities`): Punkte, die der laufenden
   Forschung fehlen ÷ Punkte, die in den nächsten 10 Minuten dazukommen (Herstellung der Medien und Medien unterwegs, mit
@@ -4730,9 +4756,21 @@ falschen Zone und eine neue Art ohne Eintrag.
   Schweine ohne Getreide halten.
 - **Genussmittel:** KolaNut, Cacao, TeaLeaves und CocaLeaves (Tag `Stimulant`) sind Werkzeuge zum Verbrauchen in der Mine: 10 Arbeitsschritte
   lang 20 Prozentpunkte schneller. Ohne sie arbeitet die Mine wie vorher.
-- **Holz und Bauland überall:** In jedem Klima jeder Zone steht mindestens eine fällbare Baumart. Bäume, die niemand fällt, machen höchstens
-  etwa ein Zehntel eines Waldes aus (Test `ShippedSpeciesFitTogether`). Sie bleiben für immer stehen: Bei einem Drittel (erster
-  Entwurf) ließe sich ein Wald nie roden, um dort zu bauen.
+- **Holz und Bauland überall:** In jedem Klima jeder Zone steht mindestens eine fällbare Baumart. Bäume, die niemand fällt, machen seit
+  2026-12-25 höchstens etwa ein Zwanzigstel eines Waldes aus, vorher ein Zehntel (der Test `ShippedSpeciesFitTogether` erlaubt ein
+  Zehntel). Sie bleiben für immer stehen: Bei einem Drittel (erster Entwurf) ließe sich ein Wald nie roden, um dort zu bauen.
+- **Häufigkeit halbiert** (T78, Nutzer 2026-12-25: „halbieren erstmal die Pflanzen und Obstbäume“), nur in `world/mapgen.lua`:
+  `amount` aller 33 Pflanzen, die eine Plantage anbaut, halbiert, auch Reed und Papyrus am Ufer. Bei den Bäumen haben alle
+  fällbaren Arten das doppelte Gewicht, wo auch unfällbare wachsen. Gezählt beim Spielstart auf 4 Zufallskarten (512 × 512,
+  Kartennummern 3, 5, 9 und 21, zusammen 545 041 Landknoten):
+
+  | | vorher | nachher |
+  |---|---|---|
+  | Pflanzen | 12 171 (2,2 % des Landes) | 6 123 (1,1 %) |
+  | unfällbare Bäume | 3 298 (3,9 % aller Bäume) | 1 700 (2,0 %) |
+  | alle Bäume | 85 524 | 85 502 |
+
+  Alle Arten kommen weiter vor. Seltene haben auf einer Karte manchmal weniger als 10 Pflanzen (z. B. PotatoDeposit 2 bis 9).
 
 ### Tiere
 

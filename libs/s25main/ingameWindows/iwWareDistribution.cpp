@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "iwWareDistribution.h"
+#include "EventManager.h"
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
@@ -424,6 +425,25 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
     flat::drawButton(getColumn(area, COL_STATE, 3), texts.state, isHovered(COL_STATE), texts.stateColor);
 }
 
+std::string iwWareDistribution::GetNeedTooltip(const GoodType good) const
+{
+    // Wofür die Ware gebraucht wird, das Knappste zuerst. Der Wert ist das Mittel der letzten Minute, deshalb kann er
+    // etwas von der ersten Zeile abweichen. Neu gerechnet wird nur, wenn auch die Gesamtverteilung neu rechnet
+    const unsigned gf = gwv_.GetWorld().GetEvMgr().GetCurrentGF();
+    const unsigned player = gwv_.GetPlayerId();
+    if(needTooltip_.good != good || needTooltip_.player != player || gf < needTooltip_.gf
+       || gf - needTooltip_.gf >= civ::DISTRIBUTION_INTERVAL)
+    {
+        constexpr std::size_t MAX_LINES = 5;
+        std::string text;
+        const std::vector<civ::WareNeed> demands = guide_->FindDemandsOf(gwv_.GetPlayer(), good);
+        for(std::size_t i = 0; i < std::min(demands.size(), MAX_LINES); ++i)
+            text += demands[i].title + " " + civ::formatScarcity(demands[i].scarcity) + "\n";
+        needTooltip_ = {good, player, gf, text};
+    }
+    return needTooltip_.text + _("Click or drag: set the need yourself");
+}
+
 std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
 {
     if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
@@ -431,7 +451,7 @@ std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const u
     if(isInColumn(pos, COL_NAME) || isInColumn(pos, COL_ICON))
         return civ::getWareTitle(rows_[row].good) + "\n" + _("Click: who makes and needs it");
     if(isInColumn(pos, COL_NEED))
-        return _("Click or drag: set the need yourself");
+        return GetNeedTooltip(rows_[row].good);
     if(isInColumn(pos, COL_MODE))
         return _("Need automatic (A) or set by you (M)");
     if(isInColumn(pos, COL_ORDER_MINUS) || isInColumn(pos, COL_ORDER_PLUS))

@@ -104,7 +104,7 @@ public:
     {
         std::fill(resourceOf_.begin(), resourceOf_.end(), -1);
         std::fill(productOf_.begin(), productOf_.end(), -1);
-        std::fill(demandOf_.begin(), demandOf_.end(), -1);
+        demandGroups_ = calcDemandGroups(player, forecast);
     }
 
     void Build()
@@ -525,13 +525,6 @@ private:
         }
     }
 
-    /// Bedarf ÷ Vorhandenes einer Ware oder Warengruppe wie bei der Knappheit der Warenwerte
-    static Amount GetDemandOf(const ForecastStatus& status)
-    {
-        return status.openDemand + status.planned
-               + std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-    }
-
     unsigned GetProduct(const GoodType good)
     {
         if(productOf_[good] >= 0)
@@ -554,31 +547,33 @@ private:
                 product.bids.insert(product.bids.begin(), {product.base * MAX_FACTOR, product.have + orders});
         } else
         {
-            if(demandOf_[good] < 0)
+            // Bedarf wie bei der Knappheit der Warenwerte (calcDemandGroups): genau diese Ware, und jede Gruppe, die
+            // sie decken kann (z. B. jede Axt)
+            Amount alone = 0;
+            for(unsigned i = 0; i < demandGroups_.size(); ++i)
             {
-                demandOf_[good] = static_cast<int>(plan.demands.size());
-                plan.demands.push_back({std::max(GetDemandOf(forecast_.GetWare(good)),
-                                                 orders > 0 ? MAX_FACTOR * (product.have + orders) : 0),
-                                        product.have});
-            }
-            product.demands.push_back(static_cast<unsigned>(demandOf_[good]));
-            // Waren, die jemand genau als Gruppe anfragt (z. B. jede Axt), decken denselben Bedarf
-            const std::vector<std::vector<GoodType>>& sets = forecast_.GetEntrySets();
-            for(unsigned i = 0; i < sets.size(); ++i)
-            {
-                if(sets[i].size() < 2u || !helpers::contains(sets[i], good))
+                const DemandGroup& group = demandGroups_[i];
+                if(!helpers::contains(group.wares, good))
                     continue;
-                const auto it = demandOfSet_.find(i);
-                if(it == demandOfSet_.end())
+                if(group.wares.size() < 2u)
+                {
+                    alone = group.demand;
+                    continue;
+                }
+                const auto it = demandOfGroup_.find(i);
+                if(it == demandOfGroup_.end())
                 {
                     Amount have = 0;
-                    for(const GoodType other : sets[i])
+                    for(const GoodType other : group.wares)
                         have += GetPresent(other);
-                    demandOfSet_[i] = static_cast<unsigned>(plan.demands.size());
-                    plan.demands.push_back({GetDemandOf(forecast_.GetGroup(sets[i])), have});
+                    demandOfGroup_[i] = static_cast<unsigned>(plan.demands.size());
+                    plan.demands.push_back({group.demand, have});
                 }
-                product.demands.push_back(demandOfSet_[i]);
+                product.demands.push_back(demandOfGroup_[i]);
             }
+            product.demands.push_back(static_cast<unsigned>(plan.demands.size()));
+            plan.demands.push_back(
+              {std::max(alone, orders > 0 ? MAX_FACTOR * (product.have + orders) : Amount(0)), product.have});
         }
         productOf_[good] = static_cast<int>(plan.products.size());
         plan.products.push_back(std::move(product));
@@ -625,8 +620,10 @@ private:
     std::vector<ConsumerInfo> consumers_;
     std::vector<unsigned> noWareConsumers_;
     helpers::EnumArray<bool, GoodType> isInput_{};
-    helpers::EnumArray<int, GoodType> resourceOf_, productOf_, demandOf_;
-    std::map<unsigned, unsigned> demandOfSet_;
+    helpers::EnumArray<int, GoodType> resourceOf_, productOf_;
+    /// Bedarf und Angebot nach Abnehmern, und je Gruppe ihre Nummer in plan.demands
+    std::vector<DemandGroup> demandGroups_;
+    std::map<unsigned, unsigned> demandOfGroup_;
     std::map<std::pair<GoodType, BuildingType>, unsigned> manual_;
 };
 

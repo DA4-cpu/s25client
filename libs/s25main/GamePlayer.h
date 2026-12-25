@@ -87,6 +87,11 @@ public:
     GamePlayer(unsigned playerId, const PlayerInfo& playerInfo, GameWorld& world);
     ~GamePlayer();
 
+    /// War der Spieler beim Start (oder Laden) dieser Partie ein Mensch? Anders als isHuman() ändert sich das nicht,
+    /// wenn ein Mitspieler die Partie verlässt: Davon erfahren die Rechner zu verschiedenen Spielschritten. Eine
+    /// Spielregel darf deshalb nur hiervon abhängen
+    bool HasStartedAsHuman() const { return startedAsHuman_; }
+
     /// Serialisieren
     void Serialize(SerializedGameData& sgd) const;
     // Deserialisieren
@@ -535,6 +540,7 @@ private:
     std::vector<GoneBuilding> goneBuildings_;
     EconomyStatistics economyStatistics_;
     std::vector<MapPoint> clearingWoodcutters_;
+    const bool startedAsHuman_;
 
     // TODO: Move to viewer. Mutable as a work-around
     mutable helpers::EnumArray<int8_t, Tool> tools_ordered_delta;

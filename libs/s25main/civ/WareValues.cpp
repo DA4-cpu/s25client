@@ -566,33 +566,105 @@ calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecas
     return result;
 }
 
-void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast,
-                                  const EconomySnapshot& snapshot)
+std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const EconomyForecast& forecast)
 {
+    const DistributionData& data = player.GetGameWorld().GetDistributionData();
+    const Content& content = getActiveContent();
     // Bedarf: angefragt, geplant und was in der Bilanzlänge verbraucht wird (mindestens so viel wie in der letzten, für
     // alle Zwecke, auch auf Baustellen). Angebot: im Lager, unterwegs und was in der Bilanzlänge hergestellt wird. Gilt
     // auch für Waren, die noch niemand herstellt
-    const auto scarcityOf = [](const ForecastStatus& status) {
+    const auto getSupply = [](const ForecastStatus& status) {
+        return static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay + status.production;
+    };
+    const auto makeGroup = [&](const std::vector<GoodType>& wares) {
+        const ForecastStatus status = forecast.GetGroup(wares);
         const Amount consumption =
           std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-        return calcScarcity(status.openDemand + status.planned + consumption,
-                            static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay + status.production);
+        return DemandGroup{wares, status.openDemand + status.planned + consumption, getSupply(status)};
     };
+    // Die Gruppen, die ein Abnehmer genau so anfragt
+    std::vector<std::vector<GoodType>> groups;
+    helpers::EnumArray<bool, GoodType> isAsked{};
+    for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
+    {
+        if(wares.size() < 2u)
+            continue;
+        groups.push_back(wares);
+        for(const GoodType good : wares)
+            isAsked[good] = true;
+    }
+    const auto addGroup = [&groups](const std::vector<GoodType>& wares) {
+        if(!helpers::contains(groups, wares))
+            groups.push_back(wares);
+    };
+    std::vector<DemandGroup> result;
+    for(const auto good : content.GetGoods())
+    {
+        if(good == GoodType::Nothing)
+            continue;
+        std::vector<unsigned> takers = data.consumersOf[good];
+        helpers::erase_if(takers, [&](const unsigned i) { return data.consumers[i].size() < 2u; });
+        const ForecastStatus& status = forecast.GetWare(good);
+        if(content.GetTool(good) || takers.empty())
+        {
+            result.push_back(makeGroup({good}));
+            continue;
+        }
+        const Amount demand = forecast.GetDemandAlone(good);
+        if(demand > 0)
+            result.push_back({{good}, demand, getSupply(status)});
+        else if(!isAsked[good] && status.consumptionPerMinute > 0)
+        {
+            // In der letzten Bilanzlänge verbraucht, aber gerade fragt sie niemand an: Es zählt der Eingang, der von
+            // ihr genommen hat. Beispiel: Das Lager der Sawmill ist im Moment voll
+            bool isUsed = false;
+            for(const std::vector<GoodType>& wares : forecast.GetUsedGroups())
+            {
+                if(helpers::contains(wares, good))
+                {
+                    addGroup(wares);
+                    isUsed = true;
+                }
+            }
+            if(isUsed)
+                continue;
+            // Baustellen, die inzwischen fertig sind: Für welchen Eintrag der Baukosten sie verbaut wurde, ist nicht
+            // bekannt. Es zählt der Abnehmer, dem am wenigsten fehlt
+            const std::vector<GoodType>* best = nullptr;
+            unsigned lowest = 0;
+            for(const unsigned i : takers)
+            {
+                const unsigned scarcity = makeGroup(data.consumers[i]).GetScarcity();
+                if(!best || scarcity < lowest)
+                {
+                    best = &data.consumers[i];
+                    lowest = scarcity;
+                }
+            }
+            addGroup(*best);
+        }
+    }
+    for(const std::vector<GoodType>& wares : groups)
+        result.push_back(makeGroup(wares));
+    return result;
+}
+
+void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast,
+                                  const EconomySnapshot& snapshot)
+{
     helpers::EnumArray<unsigned, GoodType> scarcities{};
     for(const auto good : getActiveContent().GetGoods())
     {
         useBase_[good] = wares_[good].base;
         if(good != GoodType::Nothing)
-            scarcities[good] = scarcityOf(forecast.GetWare(good));
+            scarcities[good] = MIN_SCARCITY;
     }
-    // Eine Ware ist so knapp wie die knappste Gruppe, die ein Abnehmer genau so anfragt und die sie decken kann
-    for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
+    // Eine Ware ist so knapp wie die knappste Gruppe, die sie decken kann
+    for(const DemandGroup& group : calcDemandGroups(player, forecast))
     {
-        if(wares.size() < 2u)
-            continue;
-        const unsigned scarcity = scarcityOf(forecast.GetGroup(wares));
-        const Worth groupBase = GetGroupBase(wares);
-        for(const GoodType good : wares)
+        const unsigned scarcity = group.GetScarcity();
+        const Worth groupBase = group.wares.size() > 1u ? GetGroupBase(group.wares) : 0;
+        for(const GoodType good : group.wares)
         {
             // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseBase)
             if(scarcity > scarcities[good] && groupBase > 0 && !getActiveContent().GetTool(good))

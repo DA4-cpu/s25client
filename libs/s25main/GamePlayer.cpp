@@ -58,7 +58,8 @@
 #include <numeric>
 
 GamePlayer::GamePlayer(unsigned playerId, const PlayerInfo& playerInfo, GameWorld& world)
-    : GamePlayerInfo(playerId, playerInfo), world(world), hqPos(MapPoint::Invalid()), emergency(false)
+    : GamePlayerInfo(playerId, playerInfo), world(world), hqPos(MapPoint::Invalid()), emergency(false),
+      startedAsHuman_(playerInfo.isHuman())
 {
     std::fill(building_enabled.begin(), building_enabled.end(), true);
 

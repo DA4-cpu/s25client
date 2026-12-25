@@ -379,11 +379,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     const auto forecastPtr = std::make_unique<EconomyForecast>(data.graph);
     EconomyForecast& forecast = *forecastPtr;
     const EconomySnapshot snapshot = takeEconomySnapshot(player);
-    // What only the AI knows counts fully, as in its planner (Nutzer, 2026-11-21)
-    EconomyForecast::Extra extra;
-    for(const PlannedDemand& demand : planned_)
-        extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
-    forecast.Compute(player, gf, snapshot, extra);
+    forecast.Compute(player, gf, snapshot, getForecastExtra(player));
     worths_.Update(player, forecast, snapshot, gf);
     UpdateValues(world, playerId, forecast);
     if(planInputs)
@@ -608,6 +604,16 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
     }
     worths_.Deserialize(sgd);
     inputs_->Deserialize(sgd);
+}
+
+EconomyForecast::Extra getForecastExtra(const GamePlayer& player)
+{
+    EconomyForecast::Extra extra;
+    // What only the AI knows counts fully, as in its planner (Nutzer, 2026-11-21)
+    for(const PlannedDemand& demand : player.GetWareDistribution().GetPlanned())
+        extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
+    extra.countStopped = countsStoppedBuildings(player);
+    return extra;
 }
 
 bool isInDistribution(const GoodType good)
