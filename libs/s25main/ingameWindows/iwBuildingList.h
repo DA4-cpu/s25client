@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "controls/flatStyle.h"
 #include "iwFlat.h"
 #include "gameTypes/BuildingType.h"
 #include <cstdint>
@@ -16,7 +17,8 @@ class GameWorldView;
 
 /// Übersicht der Gebäude im Zivilisationsmodus (Nutzer 2026-12-25): je Art eine Zeile mit Namen, Zahl der Gebäude und
 /// Baustellen und ihrer Produktivität, mit Suche und Filter. Sie ersetzt die Fenster „Buildings“ und „Productivity“,
-/// die nur Bilder zeigten und mit den Gebäuden aus Lua höher als der Bildschirm waren
+/// die nur Bilder zeigten und mit den Gebäuden aus Lua höher als der Bildschirm waren.
+/// Ein Klick auf „Go to“ (schmal: der Pfeil am Ende der Zeile) springt zum Gebäude, noch einer zum nächsten
 class iwBuildingList final : public iwFlat
 {
 public:
@@ -52,6 +54,14 @@ private:
         std::optional<unsigned> productivity = std::nullopt;
     };
 
+    /// Spalten einer Zeile
+    struct Columns
+    {
+        flat::Column icon, name, number, sites, productivity, go;
+    };
+
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
     void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
@@ -67,6 +77,7 @@ private:
     GameWorldView& gwv_;
     std::shared_ptr<const civ::WareGuide> guide_;
     std::vector<Row> rows_;
+    Columns columns_;
     Filter filter_ = Filter::Built;
     Column sortColumn_ = Column::Name;
     bool sortDescending_ = false;

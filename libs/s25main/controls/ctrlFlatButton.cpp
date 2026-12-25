@@ -24,6 +24,11 @@ void ctrlFlatButton::Draw_()
 
 void ctrlFlatButton::DrawContent() const
 {
+    if(picture_)
+    {
+        picture_(Rect(GetDrawPos() + DrawPoint(2, 2), elMax(GetSize(), Extent(4, 4)) - Extent(4, 4)));
+        return;
+    }
     const unsigned color = isEnabled ? flat::TEXT : flat::TEXT_DIM;
     const int padding = icon_ || !number_.empty() ? 5 : 2;
     const Rect area(GetDrawPos() + DrawPoint(padding, 0),
@@ -40,7 +45,13 @@ void ctrlFlatButton::DrawContent() const
     }
     if(number_.empty())
     {
-        flat::drawText(area, text_, color, font_, FontStyle::AlignH::CENTER);
+        constexpr unsigned arrowWidth = 10;
+        const bool hasRoom = showsArrow_ && area.getSize().x > 3u * arrowWidth;
+        flat::drawText(Rect(area.getOrigin(), Extent(area.getSize().x - (hasRoom ? arrowWidth : 0u), area.getSize().y)),
+                       text_, color, font_, FontStyle::AlignH::CENTER);
+        if(hasRoom)
+            flat::drawTriangle(DrawPoint(area.right - 5, area.top + static_cast<int>(area.getSize().y) / 2),
+                               isDescending_);
         return;
     }
     const unsigned numberWidth = number_ == " " ? 0u : 28u;

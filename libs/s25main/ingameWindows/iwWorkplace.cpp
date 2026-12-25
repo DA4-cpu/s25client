@@ -12,6 +12,7 @@
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/flatStyle.h"
+#include "drivers/VideoDriverWrapper.h"
 #include "factories/GameCommandFactory.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
@@ -28,12 +29,17 @@
 #include <utility>
 
 namespace {
-constexpr unsigned WIDTH = 440;
-constexpr unsigned MARGIN = 8;
-constexpr unsigned HEADER_HEIGHT = 68;
-constexpr unsigned ROW_HEIGHT = 24;
-constexpr unsigned MIN_ROWS = 4, MAX_ROWS = 15;
-constexpr unsigned BUTTON_HEIGHT = 26;
+constexpr unsigned WIDTH = 356;
+/// Mit dem Knopf „Boats/Ships“ der Werft
+constexpr unsigned SHIPYARD_WIDTH = 420;
+constexpr unsigned MARGIN = 6;
+constexpr unsigned HEADER_HEIGHT = 60;
+constexpr unsigned PICTURE_WIDTH = 76;
+constexpr unsigned ROW_HEIGHT = 19;
+constexpr unsigned MIN_ROWS = 4;
+constexpr unsigned BUTTON_HEIGHT = 22;
+/// Titelleiste und unterer Rand, großzügig
+constexpr unsigned FRAME_HEIGHT = 40;
 enum
 {
     ID_List = 1,
@@ -105,7 +111,8 @@ unsigned getFillColor(const unsigned part, const unsigned whole)
 
 iwWorkplace::iwWorkplace(GameWorldView& gwv, GameCommandFactory& gcFactory, nobUsual* const building)
     : iwFlat(CGI_BUILDING + MapBase::CreateGUIID(building->GetPos()), IngameWindow::posAtMouse,
-             Extent(WIDTH, HEADER_HEIGHT + MIN_ROWS * ROW_HEIGHT + BUTTON_HEIGHT + 3u * MARGIN),
+             Extent(building->GetBuildingType() == BuildingType::Shipyard ? SHIPYARD_WIDTH : WIDTH,
+                    HEADER_HEIGHT + MIN_ROWS * ROW_HEIGHT + BUTTON_HEIGHT + 3u * MARGIN),
              civ::getBuildingTitle(building->GetBuildingType())),
       gwv_(gwv), gcFactory_(gcFactory), building_(building), type_(building->GetBuildingType()),
       guide_(getWareGuide(gwv.GetWorld())), shownInputs_(getShownInputs(*building))
@@ -116,9 +123,14 @@ iwWorkplace::iwWorkplace(GameWorldView& gwv, GameCommandFactory& gcFactory, nobU
     unsigned maxProducts = numNow;
     for(unsigned recipe = 0; recipe < building_->GetNumRecipes(); ++recipe)
         maxProducts = std::max(maxProducts, static_cast<unsigned>(getProducts(*building_, recipe).size()));
-    const unsigned numRows = std::clamp(static_cast<unsigned>(rows_.size()) + maxProducts - numNow, MIN_ROWS, MAX_ROWS);
+    // Alles auf einmal, solange der Bildschirm reicht
+    constexpr unsigned otherHeight = HEADER_HEIGHT + BUTTON_HEIGHT + 3u * MARGIN + FRAME_HEIGHT;
+    const unsigned screenHeight = VIDEODRIVER.GetRenderSize().y;
+    const unsigned maxRows = std::max(MIN_ROWS, (screenHeight - std::min(screenHeight, otherHeight)) / ROW_HEIGHT);
+    const unsigned numRows = std::clamp(static_cast<unsigned>(rows_.size()) + maxProducts - numNow, MIN_ROWS, maxRows);
     const unsigned listHeight = numRows * ROW_HEIGHT;
-    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)
+    const unsigned width = GetIwSize().x;
+    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(width - 2u * MARGIN, listHeight), ROW_HEIGHT)
       ->SetNumRows(static_cast<unsigned>(rows_.size()));
 
     const int buttonY = static_cast<int>(HEADER_HEIGHT + listHeight + 2u * MARGIN);
@@ -128,18 +140,18 @@ iwWorkplace::iwWorkplace(GameWorldView& gwv, GameCommandFactory& gcFactory, nobU
         AddFlatButton(id, DrawPoint(x, buttonY), Extent(width, BUTTON_HEIGHT), text, tooltip);
         x += static_cast<int>(width) + 4;
     };
-    addButton(ID_Details, 66, _("Details"), _("Costs, inputs, outputs, tools and duration"));
-    addButton(ID_Production, 58, "", _("Stop or continue the production"));
-    addButton(ID_GoTo, 58, _("Go to"), _("Go to place"));
-    addButton(ID_Next, 50, _("Next"), _("Go to next building of same type"));
+    addButton(ID_Details, 60, _("Details"), _("Costs, inputs, outputs, tools and duration"));
+    addButton(ID_Production, 48, "", _("Stop or continue the production"));
+    addButton(ID_GoTo, 52, _("Go to"), _("Go to place"));
+    addButton(ID_Next, 46, _("Next"), _("Go to next building of same type"));
     if(type_ == BuildingType::Shipyard)
-        addButton(ID_ShipMode, 74, "", _("What it builds: boats or ships"));
-    x = static_cast<int>(WIDTH - MARGIN) - 86;
-    addButton(ID_Demolish, 86, _("Demolish"), _("Demolish house"));
+        addButton(ID_ShipMode, 60, "", _("What it builds: boats or ships"));
+    x = static_cast<int>(width - MARGIN) - 78;
+    addButton(ID_Demolish, 78, _("Demolish"), _("Demolish house"));
     if(type_ == BuildingType::LookoutTower)
         GetCtrl<Window>(ID_Production)->SetVisible(false);
     UpdateButtons();
-    SetIwSize(Extent(WIDTH, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
+    SetIwSize(Extent(width, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
     MoveNextToMouse();
 }
 
@@ -205,8 +217,11 @@ void iwWorkplace::AddInputs()
         else if(slot.surplusOnly)
             row.note = _("surplus only");
         else
-            row.note = civ::formatHundredths(building_->GetInputAmount(input)) + " " + _("per step");
-        row.tooltip = title + content;
+            row.note = civ::formatHundredths(building_->GetInputAmount(input)) + _("/step");
+        row.tooltip =
+          title + content + "\n" + civ::formatHundredths(building_->GetInputAmount(input)) + " " + _("per work step");
+        if(slot.breeding || slot.fertilizer || slot.surplusOnly)
+            row.tooltip = title + content + "\n" + row.note;
         if(!isUsedNow)
             row.tooltip += "\n" + std::string(_("Not needed for what it makes now"));
         if(const unsigned ordered = building_->GetNumOrderedWares(input))
@@ -361,7 +376,7 @@ std::vector<std::string> iwWorkplace::GetTexts() const
 
 void iwWorkplace::Msg_PaintBefore()
 {
-    IngameWindow::Msg_PaintBefore();
+    iwFlat::Msg_PaintBefore();
     UpdateRows();
     UpdateButtons();
 }
@@ -369,12 +384,12 @@ void iwWorkplace::Msg_PaintBefore()
 void iwWorkplace::DrawContent()
 {
     const DrawPoint pos = GetContentPos(DrawPoint(MARGIN, MARGIN));
-    const Rect picture(pos, Extent(84, HEADER_HEIGHT - 8u));
+    const Rect picture(pos, Extent(PICTURE_WIDTH, HEADER_HEIGHT - 6u));
     flat::drawBox(picture, flat::PANEL_DARK);
     flat::drawTexture(&building_->GetBuildingImage(), Rect(pos + DrawPoint(3, 3), picture.getSize() - Extent(6, 6)));
 
-    const DrawPoint textPos = pos + DrawPoint(94, 0);
-    constexpr unsigned textWidth = WIDTH - 2u * MARGIN - 94u;
+    const DrawPoint textPos = pos + DrawPoint(PICTURE_WIDTH + 8, 0);
+    const unsigned textWidth = GetIwSize().x - 2u * MARGIN - PICTURE_WIDTH - 8u;
     const auto job = BLD_WORK_DESC[type_].job;
     const bool hasWorker = building_->HasWorker();
     std::string state;
@@ -396,7 +411,7 @@ void iwWorkplace::DrawContent()
     if(!hasProductivity)
         return;
     const unsigned productivity = *building_->GetProductivityPointer();
-    flat::drawBar(Rect(textPos + DrawPoint(0, 20), Extent(textWidth, 18)), productivity, 100,
+    flat::drawBar(Rect(textPos + DrawPoint(0, 19), Extent(textWidth, 17)), productivity, 100,
                   getFillColor(productivity, 100),
                   std::string(_("Productivity")) + " " + helpers::toString(productivity) + "%");
     // Während eines Arbeitsschritts der Ertrag für sein Produkt, sonst für alle
@@ -404,7 +419,7 @@ void iwWorkplace::DrawContent()
     const unsigned output = building_->GetOutputRatio(building_->GetChosenProduct());
     const std::string text = std::string(_("Speed")) + " " + helpers::toString(speed) + "%, " + _("output") + " x"
                              + civ::formatHundredths(output);
-    flat::drawText(Rect(textPos + DrawPoint(0, 42), Extent(textWidth, 18)), text,
+    flat::drawText(Rect(textPos + DrawPoint(0, 38), Extent(textWidth, 17)), text,
                    speed == 0 || output == 0 ? flat::BAD : flat::TEXT_DIM);
 }
 
@@ -428,13 +443,13 @@ void iwWorkplace::DrawRow(const unsigned /*listId*/, const unsigned row, const R
         flat::drawText(Rect(pos + DrawPoint(6, 0), Extent(size.x - 12u, size.y)), entry.text, entry.color);
         return;
     }
-    constexpr int nameX = 32, barX = 196, noteX = 290;
-    flat::drawWare(entry.good, Rect(pos + DrawPoint(5, 1), Extent(22, size.y - 2u)), entry.isDim);
+    constexpr int nameX = 27, barX = 184, noteX = 262;
+    flat::drawWare(entry.good, Rect(pos + DrawPoint(3, 1), Extent(21, size.y - 2u)), entry.isDim);
     const unsigned nameWidth = static_cast<unsigned>((entry.barWhole > 0 ? barX : noteX) - nameX - 4);
     flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(nameWidth, size.y)), entry.text, entry.color);
     if(entry.barWhole > 0)
     {
-        flat::drawBar(Rect(pos + DrawPoint(barX, 3), Extent(noteX - barX - 8, size.y - 6u)), entry.barPart,
+        flat::drawBar(Rect(pos + DrawPoint(barX, 1), Extent(noteX - barX - 6, size.y - 2u)), entry.barPart,
                       entry.barWhole, entry.barColor, entry.barText);
     }
     flat::drawText(Rect(pos + DrawPoint(noteX, 0), Extent(size.x - noteX - 6u, size.y)), entry.note, flat::TEXT_DIM,

@@ -81,6 +81,10 @@ public:
     /// Set the position for the window after adjusting newPos so the window is in the visible area
     void SetPos(DrawPoint newPos, bool saveRestorePos = true);
 
+    /// Höher als bis hierher lässt sich das Fenster nicht schieben, z. B. um die Warenleiste frei zu lassen. Ist das
+    /// Fenster zu hoch, um darunter zu passen, ragt es nach oben darüber
+    void SetMinPosY(int minPosY) { minPosY_ = minPosY; }
+
     /// Queue the window for closing, will be done in next draw cycle
     virtual void Close();
     /// Return if the window will be closes
@@ -144,6 +148,7 @@ private:
     /// Get bounds of given button
     Rect GetButtonBounds(IwButton btn) const;
 
+    int minPosY_ = 0;
     bool isModal_;
     bool closeme;
     bool isPinned_;

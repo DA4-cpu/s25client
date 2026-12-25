@@ -283,25 +283,21 @@ BOOST_FIXTURE_TEST_CASE(ResearchWindowShowsOtherPlayers, TwoPlayerWorldFixture)
     GameWorldViewer gwv(0, world);
     NoGCFactory gcFactory;
     iwResearch wnd(gwv, gcFactory);
-    const auto hasText = [&wnd](const std::string& text) {
-        return helpers::contains_if(wnd.GetCtrls<ctrlText>(),
-                                    [&text](const ctrlText* txt) { return txt->GetText() == text; });
-    };
     const auto cbs = wnd.GetCtrls<ctrlComboBox>();
     BOOST_TEST_REQUIRE(cbs.size() == 1u);
     ctrlComboBox* cb = cbs.front();
     BOOST_TEST(cb->GetNumItems() == 2u);
     BOOST_TEST(!cb->IsVisible()); // No cheat mode without a game interface
-    BOOST_TEST(!hasText("Beta"));
+    BOOST_TEST(wnd.GetCurrentText() != "Beta");
 
     // Switch to player 1: Shows its research, but it can't be changed
     static_cast<Window&>(wnd).Msg_ComboSelectItem(cb->GetID(), 1);
-    BOOST_TEST(hasText("Beta"));
-    for(const ctrlTextButton* bt : wnd.GetCtrls<ctrlTextButton>())
-        BOOST_TEST(!bt->GetEnabled());
+    BOOST_TEST(wnd.GetCurrentText() == "Beta");
+    wnd.Research(0u);
+    BOOST_TEST(gcFactory.numGCs == 0u);
     // Back to the own player
     static_cast<Window&>(wnd).Msg_ComboSelectItem(cb->GetID(), 0);
-    BOOST_TEST(!hasText("Beta"));
+    BOOST_TEST(wnd.GetCurrentText() != "Beta");
     BOOST_TEST(gcFactory.numGCs == 0u);
 }
 

@@ -77,8 +77,8 @@ std::string getCostsTooltip(const BuildingType bld)
     return tooltip.str();
 }
 
-/// Höhe des Fensters mit dem Baumenü des Zivilisationsmodus
-constexpr unsigned short CIV_BUILD_HEIGHT = ctrlBuildMenu::HEIGHT + 20 + 52 + 18;
+/// Höhe des Fensters um das Baumenü des Zivilisationsmodus: Titelleiste, Reiter und unterer Rand
+constexpr unsigned CIV_BUILD_FRAME_HEIGHT = 20 + 52 + 18;
 } // namespace
 
 iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapPoint selectedPt,
@@ -220,10 +220,11 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
                 std::copy_if(building_icons[bt].begin(), building_icons[bt].end(), std::back_inserter(buildings),
                              [&](const BuildingType bld) { return building_available[bld]; });
             }
-            group->AddCtrl(std::make_unique<ctrlBuildMenu>(group, 1, DrawPoint(0, 52), gwv.GetViewer(),
-                                                           std::move(buildings),
-                                                           [this](const BuildingType bld) { Build(bld); }));
-            std::fill(building_tab_heights.begin(), building_tab_heights.end(), CIV_BUILD_HEIGHT);
+            const auto* menu = group->AddCtrl(
+              std::make_unique<ctrlBuildMenu>(group, 1, DrawPoint(0, 52), gwv.GetViewer(), std::move(buildings),
+                                              [this](const BuildingType bld) { Build(bld); }));
+            std::fill(building_tab_heights.begin(), building_tab_heights.end(),
+                      static_cast<unsigned short>(menu->GetHeight() + CIV_BUILD_FRAME_HEIGHT));
         } else
         {
             ctrlTab* build_tab = group->AddTabCtrl(1, DrawPoint(0, 45), 180);

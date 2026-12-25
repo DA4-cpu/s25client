@@ -4,8 +4,11 @@
 
 #pragma once
 
+#include "Rect.h"
 #include "controls/ctrlButton.h"
+#include <functional>
 #include <string>
+#include <utility>
 
 class glFont;
 
@@ -24,6 +27,16 @@ public:
     const std::string& GetNumber() const { return number_; }
     /// Bild links vor dem Text, der dann auch links steht
     void SetIcon(ITexture* icon) { icon_ = icon; }
+    /// Nur ein Bild statt des Textes (schmale Fenster). draw zeichnet es in die Fläche. Der Text steht dann im Tooltip.
+    /// Ohne Bild: wieder der Text
+    void SetPicture(std::function<void(const Rect&)> draw) { picture_ = std::move(draw); }
+    void SetFont(const glFont* font) { font_ = font; }
+    /// Dreieck hinter dem Text: Danach ist sortiert, aufsteigend oder absteigend
+    void SetSortArrow(bool show, bool descending = false)
+    {
+        showsArrow_ = show;
+        isDescending_ = descending;
+    }
 
 protected:
     void Draw_() override;
@@ -32,5 +45,7 @@ protected:
 private:
     std::string text_, number_;
     ITexture* icon_ = nullptr;
+    std::function<void(const Rect&)> picture_;
+    bool showsArrow_ = false, isDescending_ = false;
     const glFont* font_;
 };

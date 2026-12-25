@@ -27,6 +27,9 @@ public:
 class ctrlRowList : public Window, public ctrlBaseTooltip
 {
 public:
+    /// Breite der Bildlaufleiste. Eine Zeile ist um 2 Pixel mehr schmaler als die Liste
+    static constexpr unsigned SCROLL_WIDTH = 10;
+
     /// owner muss so lange leben wie die Liste
     ctrlRowList(Window* parent, unsigned id, const DrawPoint& pos, const Extent& size, unsigned rowHeight,
                 RowListOwner& owner);
@@ -39,6 +42,8 @@ public:
     void SetFirstRow(unsigned row);
     /// Blättert so weit, dass die Zeile zu sehen ist
     void ShowRow(unsigned row);
+    unsigned GetRowHeight() const { return rowHeight_; }
+    void SetRowHeight(unsigned rowHeight);
     /// Breite einer Zeile (ohne Bildlaufleiste)
     unsigned GetRowWidth() const;
 

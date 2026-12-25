@@ -20,14 +20,15 @@ namespace civ {
 class WareGuide;
 }
 
-/// Baumenü des Zivilisationsmodus (Nutzer 2026-12-25): eine Liste mit Bild, Name und dem, was das Gebäude braucht und
-/// herstellt, statt der kleinen Bilder ohne Namen. Dazu eine Suche (Name des Gebäudes, seiner Waren) und Filter.
-/// Ein Klick auf eine Zeile baut das Gebäude
+/// Baumenü des Zivilisationsmodus (Nutzer 2026-12-25): alle Gebäude auf einen Blick, jedes mit Bild und Name, in vier
+/// Spalten von oben nach unten nach dem Alphabet. Was es kostet, braucht und herstellt, zeigt der Tooltip.
+/// Suche (Name des Gebäudes, seiner Waren) und Filter blenden nichts aus, sie heben hervor, was passt: Jedes Gebäude
+/// bleibt an seinem Platz, damit man es beim nächsten Mal wiederfindet. Ein Klick baut das Gebäude
 class ctrlBuildMenu : public ctrlGroup, public RowListOwner
 {
 public:
-    /// Größe des Menüs
-    static constexpr unsigned WIDTH = 440, HEIGHT = 420;
+    static constexpr unsigned WIDTH = 652;
+    static constexpr unsigned NUM_COLUMNS = 4;
 
     /// buildings: was hier gebaut werden kann. onBuild: der Spieler hat eins gewählt
     ctrlBuildMenu(Window* parent, unsigned id, const DrawPoint& pos, const GameWorldViewer& gwv,
@@ -45,7 +46,12 @@ public:
     static constexpr unsigned NUM_FILTERS = 5;
     void SetFilter(Filter filter);
     void SetSearch(const std::string& search);
-    const std::vector<BuildingType>& GetShown() const { return shown_; }
+    /// Alle Gebäude, die zu Suche und Filter passen
+    std::vector<BuildingType> GetShown() const;
+    /// Gebäude in dieser Zeile und Spalte
+    std::optional<BuildingType> GetBuildingAt(unsigned row, unsigned column) const;
+    /// Höhe des ganzen Menüs. Es ist so hoch wie nötig, höchstens so hoch wie der Bildschirm
+    unsigned GetHeight() const { return height_; }
 
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
@@ -54,13 +60,20 @@ public:
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
 private:
-    void UpdateRows();
+    void UpdateMatches();
+    std::optional<unsigned> GetIndexAt(unsigned row, const DrawPoint& pos) const;
     /// Bedarf ÷ Angebot seines Produkts, das am meisten fehlt. Nichts: Es stellt keine Waren her
-    std::optional<unsigned> GetScarcity(BuildingType bld) const;
+    std::optional<unsigned> CalcScarcity(BuildingType bld) const;
 
     const GameWorldViewer& gwv_;
     std::shared_ptr<const civ::WareGuide> guide_;
-    std::vector<BuildingType> buildings_, shown_;
+    std::vector<BuildingType> buildings_;
+    /// Passt zu Suche und Filter, in der Reihenfolge von buildings_
+    std::vector<bool> matches_;
+    /// Bedarf ÷ Angebot beim Öffnen des Menüs (CalcScarcity), in derselben Reihenfolge
+    std::vector<std::optional<unsigned>> scarcities_;
+    unsigned numRows_ = 1;
+    unsigned height_ = 0;
     std::function<void(BuildingType)> onBuild_;
     Filter filter_ = Filter::All;
 };

@@ -12,6 +12,7 @@
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
 #include <string>
+#include <vector>
 
 class glFont;
 class ITexture;
@@ -41,6 +42,17 @@ constexpr unsigned WARN = 0xFFE8B030;
 constexpr unsigned GOOD = 0xFF6BBF59;
 constexpr unsigned MANUAL = 0xFF5FB0E0;
 
+/// Spalte einer Liste: linker Rand und Breite in der Zeile
+struct Column
+{
+    int x = 0;
+    unsigned width = 0;
+};
+/// Fläche der Spalte in der Zeile, oben und unten um padding kleiner
+Rect getColumn(const Rect& row, const Column& column, int padding = 0);
+/// pos: Punkt in der Zeile
+bool isInColumn(const DrawPoint& pos, const Column& column);
+
 /// Farbe zu Bedarf ÷ Angebot (civ::getNeedLevel)
 unsigned getNeedColor(unsigned scarcity);
 
@@ -58,10 +70,20 @@ void drawBuilding(Nation nation, BuildingType bld, const Rect& area, bool dim = 
 void drawText(const Rect& area, const std::string& text, unsigned color = TEXT, const glFont* font = nullptr,
               FontStyle::AlignH align = FontStyle::AlignH::LEFT);
 /// Gefüllter Balken mit Text in der Mitte. part und whole: Anteil der Füllung
-void drawBar(const Rect& area, unsigned part, unsigned whole, unsigned color, const std::string& text = "");
+void drawBar(const Rect& area, unsigned part, unsigned whole, unsigned color, const std::string& text = "",
+             const glFont* font = nullptr);
 /// Kleiner Knopf mit Text (für Knöpfe in Zeilen einer Liste)
 void drawButton(const Rect& area, const std::string& text, bool isHovered, unsigned textColor = TEXT);
 /// Dreieck als Pfeil nach rechts, zwischen Eingängen und Produkten
 void drawArrow(const Rect& area, unsigned color = TEXT_HEAD);
+/// Kleine Dreiecke für die Richtung einer Sortierung oder für eine Auswahl, die aufklappt
+void drawTriangle(const DrawPoint& center, bool down, unsigned color = TEXT_HEAD);
+/// Zeichen für laufende und angehaltene Produktion
+void drawPause(const Rect& area, unsigned color);
+void drawStop(const Rect& area, unsigned color);
+/// Linie, waagerecht oder senkrecht, thickness Pixel breit
+void drawLine(const DrawPoint& from, const DrawPoint& to, unsigned color, unsigned thickness = 1);
+/// Text über mehrere Zeilen, umgebrochen auf diese Breite
+std::vector<std::string> wrapText(const std::string& text, unsigned width, const glFont* font = nullptr);
 
 } // namespace flat

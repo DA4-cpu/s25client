@@ -19,6 +19,7 @@
 #include "helpers/toString.h"
 #include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwWareBarFilter.h"
+#include "ogl/glFont.h"
 #include "world/GameWorldBase.h"
 #include "world/GameWorldViewer.h"
 #include "gameData/ShieldConsts.h"
@@ -29,9 +30,16 @@
 #include <utility>
 
 namespace {
-constexpr unsigned FILTER_WIDTH = 130;
+constexpr unsigned FILTER_WIDTH = 126;
+constexpr unsigned SORT_WIDTH = 104;
+constexpr unsigned REVERSE_WIDTH = 20;
 constexpr unsigned ARROW_WIDTH = 18;
-constexpr unsigned CELL_WIDTH = 148;
+/// Linker Rand der Zellen, davor stehen Filter, Sortierung und der Pfeil zurück
+constexpr unsigned CELLS_X = 4 + FILTER_WIDTH + 4 + SORT_WIDTH + 4 + ARROW_WIDTH + 4;
+/// Breite der Zellen in den drei Größen, mindestens
+constexpr unsigned LARGE_CELL_WIDTH = 148;
+constexpr unsigned SMALL_CELL_WIDTH = 116;
+constexpr unsigned TINY_CELL_WIDTH = 50;
 constexpr unsigned UPDATE_INTERVAL = 1000;
 constexpr unsigned NUM_WARE_CATEGORIES = helpers::NumEnumValues_v<civ::WareCategory>;
 /// Die Filter vor den Kategorien
@@ -41,6 +49,7 @@ enum : unsigned
     FILTER_SURPLUS,
     FILTER_PINNED,
     FILTER_IN_STOCK,
+    FILTER_ALL,
     FILTER_FIRST_CATEGORY
 };
 
@@ -79,7 +88,8 @@ const std::vector<ctrlWareBar::Filter>& ctrlWareBar::GetFilters()
              "as one, for example all logs, boards and stones as Basic Building Material")},
           {"surplus", _("Surplus"), _("Wares of which there is more than enough")},
           {"pinned", _("My selection"), _("Wares you pinned on their page in the window Wares and buildings")},
-          {"stock", _("Most in stock"), _("Everything you have, the biggest stock first")}};
+          {"stock", _("Most in stock"), _("Everything you have, the biggest stock first")},
+          {"all", _("All wares"), _("Every ware of the game, first those you have or that are missing")}};
         const std::array<const char*, NUM_WARE_CATEGORIES> keys = {"building", "food",    "raw",   "processed", "tools",
                                                                    "military", "animals", "seeds", "knowledge"};
         for(unsigned i = 0; i < NUM_WARE_CATEGORIES; ++i)
@@ -101,6 +111,47 @@ void ctrlWareBar::SetFilter(const unsigned filter)
 {
     if(filter < GetFilters().size())
         SETTINGS.wareBar.filter = GetFilters()[filter].key;
+}
+
+const std::vector<ctrlWareBar::Filter>& ctrlWareBar::GetSortings()
+{
+    static const std::vector<Filter> sortings = {
+      {"auto", _("Automatic"), _("The order of the filter, for example what is missing most first")},
+      {"name", _("Name"), _("Sort by name")},
+      {"stock", _("Stock"), _("Sort by how many you have")},
+      {"free", _("Free"), _("Sort by what is left after all requests. Negative: so many are missing right now")},
+      {"worth", _("Worth"), _("Sort by what one piece is worth now")},
+      {"need", _("Needed"), _("Sort by how much is needed compared to what is available in the next 10 minutes")}};
+    return sortings;
+}
+
+ctrlWareBar::Sorting ctrlWareBar::GetSorting()
+{
+    const auto& sortings = GetSortings();
+    const auto it = helpers::find_if(sortings, [](const Filter& cur) { return cur.key == SETTINGS.wareBar.sort; });
+    return it == sortings.end() ? Sorting::Auto : static_cast<Sorting>(it - sortings.begin());
+}
+
+bool ctrlWareBar::IsSortDescending()
+{
+    return SETTINGS.wareBar.sortDescending;
+}
+
+void ctrlWareBar::SortBy(const Sorting sorting)
+{
+    if(sorting == GetSorting())
+    {
+        ReverseSorting();
+        return;
+    }
+    SETTINGS.wareBar.sort = GetSortings()[static_cast<unsigned>(sorting)].key;
+    SETTINGS.wareBar.sortDescending =
+      sorting == Sorting::Stock || sorting == Sorting::Worth || sorting == Sorting::Need;
+}
+
+void ctrlWareBar::ReverseSorting()
+{
+    SETTINGS.wareBar.sortDescending = !SETTINGS.wareBar.sortDescending;
 }
 
 bool ctrlWareBar::IsPinned(const GoodType good)
@@ -140,6 +191,8 @@ void ctrlWareBar::Update()
         cell.stock = player.GetInventory()[good];
         cell.missing = toPieces(-distribution.GetNumber(good));
         cell.scarcity = distribution.GetScarcity(good);
+        cell.free = distribution.GetNumber(good);
+        cell.worth = distribution.GetWorths().GetWorth(good);
         cell.tooltip = cell.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n" + _("Needed:")
                        + " " + civ::formatScarcity(cell.scarcity);
         if(cell.missing > 0)
@@ -155,7 +208,11 @@ void ctrlWareBar::Update()
             cell.wares = need.wares;
             cell.title = need.title;
             for(const GoodType good : need.wares)
+            {
                 cell.stock += player.GetInventory()[good];
+                cell.free += distribution.GetNumber(good);
+                cell.worth = std::max<int64_t>(cell.worth, distribution.GetWorths().GetWorth(good));
+            }
             cell.missing = toPieces(std::max(need.demand - need.supply, need.waiting));
             cell.scarcity = need.scarcity;
             cell.tooltip = need.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n"
@@ -189,30 +246,64 @@ void ctrlWareBar::Update()
         {
             const unsigned stock = player.GetInventory()[good];
             const bool isShown =
-              filter == FILTER_IN_STOCK ?
-                stock > 0 :
+              filter == FILTER_IN_STOCK || filter == FILTER_ALL ?
+                stock > 0 || filter == FILTER_ALL :
                 (filter == FILTER_SURPLUS ?
                    stock > 0 && distribution.GetState(good) == civ::WareDistState::Surplus :
                    guide_->IsIn(good, static_cast<civ::WareCategory>(filter - FILTER_FIRST_CATEGORY)));
             if(isShown)
                 wares.push_back(good);
         }
-        // Eine Kategorie: zuerst, was da ist oder fehlt. Der Rest dahinter, damit er die Leiste nicht füllt
+        // Eine Kategorie oder alle: zuerst, was da ist oder fehlt. Der Rest dahinter, damit er die Leiste nicht füllt
         const auto getRank = [&](const GoodType good) {
             return player.GetInventory()[good] > 0 || distribution.GetNumber(good) < 0 ? 0 : 1;
         };
         std::stable_sort(wares.begin(), wares.end(), [&](const GoodType lhs, const GoodType rhs) {
-            if(filter < FILTER_FIRST_CATEGORY)
+            if(filter < FILTER_ALL)
                 return player.GetInventory()[lhs] > player.GetInventory()[rhs];
             return getRank(lhs) < getRank(rhs);
         });
         for(const GoodType good : wares)
             addWare(good);
     }
+    SortCells();
+    lastSorting_ = SETTINGS.wareBar.sort + (SETTINGS.wareBar.sortDescending ? "-" : "+");
+    ChooseCellSize();
     const unsigned numVisible = GetNumVisibleCells();
     first_ =
       std::min<unsigned>(first_, cells_.size() > numVisible ? static_cast<unsigned>(cells_.size()) - numVisible : 0u);
     lastUpdate_ = VIDEODRIVER.GetTickCount();
+}
+
+void ctrlWareBar::SortCells()
+{
+    const Sorting sorting = GetSorting();
+    const bool isDescending = IsSortDescending();
+    if(sorting == Sorting::Auto)
+    {
+        if(isDescending)
+            std::reverse(cells_.begin(), cells_.end());
+        return;
+    }
+    if(sorting == Sorting::Name)
+    {
+        std::stable_sort(cells_.begin(), cells_.end(), [isDescending](const Cell& lhs, const Cell& rhs) {
+            return isDescending ? lhs.title > rhs.title : lhs.title < rhs.title;
+        });
+        return;
+    }
+    const auto getValue = [sorting](const Cell& cell) -> int64_t {
+        switch(sorting)
+        {
+            case Sorting::Stock: return cell.stock;
+            case Sorting::Free: return cell.free;
+            case Sorting::Worth: return cell.worth;
+            default: return cell.scarcity;
+        }
+    };
+    std::stable_sort(cells_.begin(), cells_.end(), [&](const Cell& lhs, const Cell& rhs) {
+        return isDescending ? getValue(lhs) > getValue(rhs) : getValue(lhs) < getValue(rhs);
+    });
 }
 
 Rect ctrlWareBar::GetFilterRect() const
@@ -220,24 +311,63 @@ Rect ctrlWareBar::GetFilterRect() const
     return Rect(GetDrawPos() + DrawPoint(4, 5), Extent(FILTER_WIDTH, HEIGHT - 10u));
 }
 
+Rect ctrlWareBar::GetSortRect() const
+{
+    return Rect(GetDrawPos() + DrawPoint(8 + static_cast<int>(FILTER_WIDTH), 5), Extent(SORT_WIDTH, HEIGHT - 10u));
+}
+
+Rect ctrlWareBar::GetReverseRect() const
+{
+    const Rect sort = GetSortRect();
+    return Rect(DrawPoint(sort.right - static_cast<int>(REVERSE_WIDTH), sort.top),
+                Extent(REVERSE_WIDTH, sort.getSize().y));
+}
+
 Rect ctrlWareBar::GetArrowRect(const bool right) const
 {
-    const int x = right ? static_cast<int>(GetSize().x - ARROW_WIDTH) - 4 : static_cast<int>(FILTER_WIDTH) + 8;
+    const int x = static_cast<int>(right ? GetSize().x - 4u : CELLS_X - 4u) - static_cast<int>(ARROW_WIDTH);
     return Rect(GetDrawPos() + DrawPoint(x, 5), Extent(ARROW_WIDTH, HEIGHT - 10u));
+}
+
+unsigned ctrlWareBar::GetCellsWidth() const
+{
+    constexpr unsigned others = CELLS_X + ARROW_WIDTH + 8u;
+    return GetSize().x > others ? GetSize().x - others : 0u;
+}
+
+void ctrlWareBar::ChooseCellSize()
+{
+    const unsigned width = std::max(1u, GetCellsWidth());
+    const auto numCells = static_cast<unsigned>(cells_.size());
+    const unsigned numColumns = std::max(1u, (numCells + 1u) / 2u);
+    if(numCells <= width / LARGE_CELL_WIDTH)
+    {
+        cellSize_ = CellSize::Large;
+        cellWidth_ = LARGE_CELL_WIDTH;
+    } else if(numColumns <= width / SMALL_CELL_WIDTH)
+    {
+        cellSize_ = CellSize::Small;
+        cellWidth_ = std::min(LARGE_CELL_WIDTH, width / numColumns);
+    } else
+    {
+        cellSize_ = CellSize::Tiny;
+        cellWidth_ = std::clamp(width / numColumns, TINY_CELL_WIDTH, SMALL_CELL_WIDTH);
+    }
 }
 
 unsigned ctrlWareBar::GetNumVisibleCells() const
 {
-    const int left = static_cast<int>(FILTER_WIDTH + ARROW_WIDTH) + 12;
-    const int width = static_cast<int>(GetSize().x - ARROW_WIDTH) - 8 - left;
-    return width > 0 ? static_cast<unsigned>(width) / CELL_WIDTH : 0u;
+    return GetCellsWidth() / cellWidth_ * GetNumRows();
 }
 
 Rect ctrlWareBar::GetCellRect(const unsigned visibleIdx) const
 {
-    return Rect(GetDrawPos()
-                  + DrawPoint(static_cast<int>(FILTER_WIDTH + ARROW_WIDTH + 12u + visibleIdx * CELL_WIDTH), 2),
-                Extent(CELL_WIDTH - 2u, HEIGHT - 4u));
+    // In zwei Reihen erst nach unten, dann nach rechts: So laufen die sortierten Waren von links nach rechts
+    const unsigned numRows = GetNumRows();
+    const unsigned height = (HEIGHT - 4u) / numRows;
+    const DrawPoint pos(static_cast<int>(CELLS_X + visibleIdx / numRows * cellWidth_),
+                        static_cast<int>(2u + visibleIdx % numRows * height));
+    return Rect(GetDrawPos() + pos, Extent(cellWidth_ - 2u, height));
 }
 
 std::optional<unsigned> ctrlWareBar::GetCellAt(const Position& pos) const
@@ -252,8 +382,11 @@ std::optional<unsigned> ctrlWareBar::GetCellAt(const Position& pos) const
 
 void ctrlWareBar::Scroll(const int cells)
 {
-    const int maxFirst = std::max(0, static_cast<int>(cells_.size()) - static_cast<int>(GetNumVisibleCells()));
-    first_ = static_cast<unsigned>(std::clamp(static_cast<int>(first_) + cells, 0, maxFirst));
+    // In zwei Reihen immer um ganze Spalten
+    const auto numRows = static_cast<int>(GetNumRows());
+    const int hidden = std::max(0, static_cast<int>(cells_.size()) - static_cast<int>(GetNumVisibleCells()));
+    const int maxFirst = (hidden + numRows - 1) / numRows * numRows;
+    first_ = static_cast<unsigned>(std::clamp((static_cast<int>(first_) + cells) / numRows * numRows, 0, maxFirst));
 }
 
 bool ctrlWareBar::Msg_LeftDown(const MouseCoords& mc)
@@ -261,8 +394,11 @@ bool ctrlWareBar::Msg_LeftDown(const MouseCoords& mc)
     if(!IsPointInRect(mc.pos, GetDrawRect()))
         return false;
     if(IsPointInRect(mc.pos, GetFilterRect()))
-        WINDOWMANAGER.ToggleWindow(
-          std::make_unique<iwWareBarFilter>(DrawPoint(GetFilterRect().left, GetDrawRect().bottom)));
+        iwWareBarFilter::Toggle(iwWareBarFilter::Kind::Filter, DrawPoint(GetFilterRect().left, GetDrawRect().bottom));
+    else if(IsPointInRect(mc.pos, GetReverseRect()))
+        ReverseSorting();
+    else if(IsPointInRect(mc.pos, GetSortRect()))
+        iwWareBarFilter::Toggle(iwWareBarFilter::Kind::Sorting, DrawPoint(GetSortRect().left, GetDrawRect().bottom));
     else if(IsPointInRect(mc.pos, GetArrowRect(false)))
         Scroll(-static_cast<int>(GetNumVisibleCells()));
     else if(IsPointInRect(mc.pos, GetArrowRect(true)))
@@ -292,7 +428,7 @@ bool ctrlWareBar::Msg_WheelUp(const MouseCoords& mc)
 {
     if(!IsPointInRect(mc.pos, GetDrawRect()))
         return false;
-    Scroll(-2);
+    Scroll(-2 * static_cast<int>(GetNumRows()));
     return true;
 }
 
@@ -300,13 +436,14 @@ bool ctrlWareBar::Msg_WheelDown(const MouseCoords& mc)
 {
     if(!IsPointInRect(mc.pos, GetDrawRect()))
         return false;
-    Scroll(2);
+    Scroll(2 * static_cast<int>(GetNumRows()));
     return true;
 }
 
 void ctrlWareBar::Draw_()
 {
-    if(!lastUpdate_ || VIDEODRIVER.GetTickCount() - *lastUpdate_ >= UPDATE_INTERVAL || GetFilter() != lastFilter_)
+    if(!lastUpdate_ || VIDEODRIVER.GetTickCount() - *lastUpdate_ >= UPDATE_INTERVAL || GetFilter() != lastFilter_
+       || SETTINGS.wareBar.sort + (SETTINGS.wareBar.sortDescending ? "-" : "+") != lastSorting_)
         Update();
 
     DrawRectangle(GetDrawRect(), flat::PANEL);
@@ -325,12 +462,19 @@ void ctrlWareBar::Draw_()
     flat::drawText(Rect(filterRect.getOrigin() + DrawPoint(6, 0), Extent(FILTER_WIDTH - 24u, filterRect.getSize().y)),
                    filter.title, flat::TEXT_HEAD);
     // Kleines Dreieck nach unten: Hier klappt eine Auswahl auf
-    for(int i = 0; i < 4; ++i)
-    {
-        const DrawPoint pos(filterRect.right - 16 + i,
-                            filterRect.top + static_cast<int>(filterRect.getSize().y) / 2 - 2 + i);
-        DrawRectangle(Rect(pos, Extent(static_cast<unsigned>(8 - 2 * i), 1)), flat::TEXT_HEAD);
-    }
+    flat::drawTriangle(DrawPoint(filterRect.right - 12, filterRect.top + static_cast<int>(filterRect.getSize().y) / 2),
+                       true);
+
+    const Rect sortRect = GetSortRect();
+    const Rect reverseRect = GetReverseRect();
+    const Filter& sorting = GetSortings()[static_cast<unsigned>(GetSorting())];
+    const bool isReverseHovered = isHovered(reverseRect);
+    flat::drawBox(sortRect, isHovered(sortRect) && !isReverseHovered ? flat::HOVER : flat::HEADING);
+    flat::drawText(
+      Rect(sortRect.getOrigin() + DrawPoint(6, 0), Extent(SORT_WIDTH - REVERSE_WIDTH - 8u, sortRect.getSize().y)),
+      sorting.title, flat::TEXT);
+    flat::drawBox(reverseRect, isReverseHovered ? flat::SELECTED : flat::HEADING);
+    flat::drawTriangle(reverseRect.getOrigin() + DrawPoint(reverseRect.getSize()) / 2, IsSortDescending());
 
     const unsigned numVisible = GetNumVisibleCells();
     if(cells_.size() > numVisible)
@@ -350,36 +494,69 @@ void ctrlWareBar::Draw_()
     }
 
     std::string tooltip;
-    const Nation nation = gwv_.GetPlayer().nation;
     for(unsigned i = 0; i < numVisible && first_ + i < cells_.size(); ++i)
     {
         const Cell& cell = cells_[first_ + i];
         const Rect area = GetCellRect(i);
-        const DrawPoint pos = area.getOrigin();
         if(isHovered(area))
         {
             DrawRectangle(area, flat::HOVER);
             tooltip = cell.tooltip;
         }
-        flat::drawWare(convertShieldToNation(cell.wares.front(), nation), Rect(pos + DrawPoint(2, 2), Extent(26, 26)));
-        const unsigned textWidth = area.getSize().x - 34u;
-        flat::drawText(Rect(pos + DrawPoint(32, 1), Extent(textWidth, 14)), cell.title, flat::TEXT);
-        const std::string stock = helpers::toString(cell.stock);
-        flat::drawText(Rect(pos + DrawPoint(32, 16), Extent(textWidth, 14)), stock,
-                       cell.stock > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM);
-        if(cell.missing > 0)
-        {
-            flat::drawText(Rect(pos + DrawPoint(32, 16), Extent(textWidth, 14)), "-" + helpers::toString(cell.missing),
-                           flat::BAD, NormalFont, FontStyle::AlignH::RIGHT);
-        }
-        DrawRectangle(
-          Rect(pos + DrawPoint(2, static_cast<int>(area.getSize().y) - 4), Extent(area.getSize().x - 4u, 3)),
-          flat::getNeedColor(cell.scarcity));
+        DrawCell(cell, area);
     }
     if(isHovered(filterRect))
         tooltip = _("Choose what the bar shows. W: show or hide the bar");
+    else if(isReverseHovered)
+        tooltip = _("Reverse the order");
+    else if(isHovered(sortRect))
+        tooltip = _("Choose the order of the wares");
     if(!tooltip.empty())
         ShowTooltip(tooltip);
     else
         HideTooltip();
+}
+
+void ctrlWareBar::DrawCell(const Cell& cell, const Rect& area) const
+{
+    const DrawPoint pos = area.getOrigin();
+    const Extent size = area.getSize();
+    const GoodType good = convertShieldToNation(cell.wares.front(), gwv_.GetPlayer().nation);
+    const std::string stock = helpers::toString(cell.stock);
+    const std::string missing = cell.missing > 0 ? "-" + helpers::toString(cell.missing) : "";
+    const unsigned stockColor = cell.stock > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM;
+    const unsigned needColor = flat::getNeedColor(cell.scarcity);
+    if(cellSize_ == CellSize::Large)
+    {
+        flat::drawWare(good, Rect(pos + DrawPoint(2, 2), Extent(26, 26)));
+        const unsigned textWidth = size.x - 34u;
+        flat::drawText(Rect(pos + DrawPoint(32, 1), Extent(textWidth, 14)), cell.title, flat::TEXT);
+        const Rect numbers(pos + DrawPoint(32, 16), Extent(textWidth, 14));
+        flat::drawText(numbers, stock, stockColor);
+        flat::drawText(numbers, missing, flat::BAD, NormalFont, FontStyle::AlignH::RIGHT);
+        DrawRectangle(Rect(pos + DrawPoint(2, static_cast<int>(size.y) - 4), Extent(size.x - 4u, 3)), needColor);
+        return;
+    }
+    // Zwei Reihen: Strich links statt unten
+    DrawRectangle(Rect(pos + DrawPoint(0, 2), Extent(2, size.y - 4u)), needColor);
+    flat::drawWare(good, Rect(pos + DrawPoint(4, 0), Extent(18, size.y)));
+    const Rect text(pos + DrawPoint(25, 0), Extent(size.x - 27u, size.y));
+    if(cellSize_ == CellSize::Tiny)
+    {
+        // Nur die Zahl. Rot: Davon fehlt etwas, wie viel, steht im Tooltip
+        flat::drawText(text, stock, missing.empty() ? stockColor : flat::BAD, NormalFont);
+        return;
+    }
+    // Rechts die Zahlen, der Name bekommt den Rest
+    unsigned right = text.getSize().x;
+    const auto drawNumber = [&](const std::string& number, const unsigned color) {
+        if(number.empty())
+            return;
+        flat::drawText(Rect(text.getOrigin(), Extent(right, size.y)), number, color, NormalFont,
+                       FontStyle::AlignH::RIGHT);
+        right -= std::min<unsigned>(right, NormalFont->getWidth(number) + 4u);
+    };
+    drawNumber(missing, flat::BAD);
+    drawNumber(stock, stockColor);
+    flat::drawText(Rect(text.getOrigin(), Extent(right, size.y)), cell.title, flat::TEXT, SmallFont);
 }

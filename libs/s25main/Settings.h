@@ -30,6 +30,9 @@ struct PersistentWindowSettings
     bool isOpen = false;
     bool isPinned = false;
     bool isMinimized = false;
+    /// Schmale Fassung: so hoch wie der Bildschirm unter der Warenleiste (nur Fenster mit zwei Fassungen, siehe
+    /// iwFlat). Standard, damit Fenster beim Spielen offen bleiben können (Nutzer 2026-12-25)
+    bool isNarrow = true;
 };
 
 enum class MapScrollMode
@@ -137,6 +140,8 @@ public:
         bool show = true;
         std::string filter = "needed"; /// Schlüssel des Filters, siehe ctrlWareBar::GetFilters
         std::string pinned;            /// Angeheftete Waren: ihre Namen aus den Spieldaten, durch Komma getrennt
+        std::string sort = "auto";     /// Schlüssel der Sortierung, siehe ctrlWareBar::GetSortings
+        bool sortDescending = false;
     } wareBar;
 
     struct

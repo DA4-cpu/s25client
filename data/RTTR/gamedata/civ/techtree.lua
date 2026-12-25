@@ -56,10 +56,10 @@ Addons).
 
 rttr:AddTechnology{
     name = "storage",
-    title = "Vorratshaltung",
-    description = "Überschüsse werden nicht mehr nur im Lager des Stammes gesammelt, sondern in eigenen Vorratshäusern. "
-        .. "Das verkürzt die Wege in entlegene Gebiete.",
-    era = 0, -- Im UI wird der Name der era angezeigt was komplett dumm ist. Viel zu unübersichtlich, bläht das UI auf. Beschreibungen können auch komplett entfernt werden und das Fenster schmaler gemacht werden. . 
+    title = "Storage",
+    description = "Surplus is no longer kept only in the headquarters but in storehouses of its own. That shortens the "
+        .. "ways in remote areas.",
+    era = 0,
     knowledge = { LWP = 6, IWP = 6, MWP = 6 },
     time = 30,
     unlocks = { buildings = { "Storehouse" } },
@@ -68,9 +68,9 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "agriculture",
-    title = "Ackerbau",
-    description = "Statt nur zu jagen und zu sammeln, säen die Menschen Getreide aus und ernten es. "
-        .. "Die Grundlage für Brot, Bier und Viehzucht.",
+    title = "Agriculture",
+    description = "Instead of only hunting and gathering, people sow grain and harvest it. The basis for bread, beer "
+        .. "and livestock.",
     era = 0,
     knowledge = { LWP = 2 },
     time = 60,
@@ -103,7 +103,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "Well",
     title = "Well",
-    description = "Brunnen fördern Grundwasser. Bäcker, Brauereien und Schweinezuchten brauchen Wasser.",
+    description = "Wells bring up ground water. Bakeries, breweries and pig farms need it.",
     era = 0,
     requires = { "agriculture" },  
     knowledge = { LWP = 4 }, 
@@ -115,8 +115,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "milling",
-    title = "Mahlen und Backen",
-    description = "Getreide wird zu Mehl gemahlen und mit Wasser zu Brot gebacken. Brot ernährt die Bergleute.",
+    title = "Milling and Baking",
+    description = "Grain is ground to flour and baked to bread with water. Bread feeds the miners.",
     era = 0,
     requires = { "agriculture" },
     knowledge = { LWP = 6 },
@@ -127,8 +127,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "animal_husbandry",
-    title = "Viehzucht",
-    description = "Schweine werden mit Getreide und Wasser gemästet und in der Metzgerei zu Fleisch verarbeitet.",
+    title = "Animal Husbandry",
+    description = "Pigs are fattened with grain and water and turned into meat in the slaughterhouse.",
     era = 0,
     requires = { "agriculture" },  
     knowledge = { LWP = 6 },
@@ -140,7 +140,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "Sawmill",
     title = "Sawmill",
-    description = ".",
+    description = "The Sawmill cuts logs into boards.",
     era = 0,
     knowledge = { IWP = 6 },
     time = 1,
@@ -150,8 +150,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "charcoal",
-    title = "Köhlerei",
-    description = "Holz wird in Meilern langsam zu Holzkohle verschwelt.",
+    title = "Charcoal Burning",
+    description = "Wood is slowly charred to charcoal in kilns.",
     era = 0,
     knowledge = { IWP = 6 },
     -- cost = { Wood = 4 },
@@ -163,8 +163,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "stone_walls",
-    title = "Steinmauern",
-    description = "Steinmauern bieten Schutz vor Feinden und verbessern die Verteidigungsfähigkeit des Dorfes.",
+    title = "Stone Walls",
+    description = "Stone walls protect from enemies and make the village easier to defend.",
     era = 0,
     knowledge = { MWP = 8 },
     time = 60,
@@ -174,8 +174,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "bone_carving",
-    title = "Knochenschnitzerei",
-    description = "Jäger und Metzger heben die Knochen auf. In Knochen geritzte Zeichen bewahren Wissen.",
+    title = "Bone Carving",
+    description = "Hunters and butchers keep the bones. Signs carved into bones preserve knowledge.",
     era = 0,
     knowledge = { LWP = 7, IWP = 7 }, 
     requires = { "storage" },
@@ -200,7 +200,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "Brickworks",
     title = "Brickworks",
-    description = ". ",
+    description = "The Brickworks fires bricks from loam and coal.",
     era = 0,
     requires = { {"charcoal", "PeatCollector"} },
     knowledge = { IWP = 6 },
@@ -211,8 +211,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "BronzeAge",
-    title = "BronzeAge", 
-    description = ".", 
+    title = "Bronze Age",
+    description = "The Bronze Smelter makes bronze from copper ore and tin ore.",
     era = 0,
     knowledge = { IWP = 8 }, 
     requires = { "TinCollector" },
@@ -224,8 +224,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "BronzeArmory",
-    title = "BronzeArmory", 
-    description = ".", 
+    title = "Bronze Armory",
+    description = "The Bronze Armory makes weapons and shields of bronze.",
     era = 0,
     knowledge = { IWP = 4, MWP = 4 }, 
     requires = { "BronzeAge" },
@@ -237,8 +237,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "Bronzeworks",
-    title = "Bronzeworks", 
-    description = ".", 
+    title = "Bronzeworks",
+    description = "The Bronzeworks makes tools of bronze.",
     era = 0,
     knowledge = { IWP = 7 }, 
     requires = { "BronzeAge" },
@@ -256,8 +256,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "UndergroundMining",
     title = "Underground Mining",
-    description = "Stollen werden in die Berge getrieben, um Kohle, Eisenerz und Granit abzubauen. "
-        .. "Bergleute brauchen Nahrung.",
+    description = "Tunnels are driven into the mountains to mine coal, ores and stone. Miners need food.",
     era = 1,
     requires = { { "milling", "animal_husbandry" }, "storage", "BronzeAge" },
     knowledge = { IWP = 15 },
@@ -268,8 +267,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "metallurgy",
-    title = "Eisenverhüttung",
-    description = "In der Eisenschmelze wird Erz mit Kohle zu Eisen geschmolzen.",
+    title = "Iron Smelting",
+    description = "The iron smelter makes iron from ore and coal.",
     era = 1,
     requires = { "UndergroundMining" },
     knowledge = { IWP = 12+2 },
@@ -280,9 +279,8 @@ rttr:AddTechnology{
 }
 rttr:AddTechnology{
     name = "toolmaking",
-    title = "Werkzeugbau",
-    description = "Ein Werkzeugmacher stellt Äxte, Sägen, Hämmer und andere Werkzeuge her, "
-        .. "damit neue Berufe ausgebildet werden können.",
+    title = "Toolmaking",
+    description = "The Metalworks makes axes, saws, hammers and other tools.",
     era = 1,
     requires = { "metallurgy", "Bronzeworks", "Sawmill" },
     knowledge = { IWP = 12+2 },
@@ -294,8 +292,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "brewing",
-    title = "Brauwesen",
-    description = "Aus Getreide und Wasser wird Bier gebraut. Ohne Bier lassen sich keine Soldaten ausheben.",
+    title = "Brewing",
+    description = "Beer is brewed from grain and water. Without beer no soldiers can be recruited.",
     era = 1,
     requires = { "agriculture" },
     knowledge = { LWP = 12+2 },
@@ -306,8 +304,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "weaponsmithing",
-    title = "Waffenschmiede",
-    description = "Schmiede fertigen aus Eisen und Kohle Schwerter und Schilde für neue Soldaten.",
+    title = "Weaponsmithing",
+    description = "Smiths make swords and shields for new soldiers from iron and coal.",
     era = 1,
     requires = { "metallurgy", "BronzeArmory"},
     knowledge = { IWP = 8+1, MWP = 8+1 },
@@ -320,7 +318,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "wooden_press",
     title = "Wooden Press",
-    description = "A heavy beam presses strips of papyrus into sheets. The WoodWorkshop makes wooden presses.",
+    description = "A heavy beam presses strips of papyrus into sheets. The Wood Workshop makes wooden presses.",
     era = 1,
     requires = { "PapyrusFarm" },
     knowledge = { IWP = 6 },
@@ -331,8 +329,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "currency",
-    title = "Münzprägung",
-    description = "Gold wird abgebaut und zu Münzen geprägt. Münzen spornen Soldaten zur Ausbildung an.",
+    title = "Coinage",
+    description = "Gold is mined and minted to coins. Coins spur soldiers on to train.",
     era = 1,
     requires = { "UndergroundMining" },
     knowledge = { IWP = 15+2 },
@@ -344,8 +342,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "pack_animals",
-    title = "Lasttiere",
-    description = "Esel werden gezüchtet und tragen auf stark genutzten Straßen zusätzlich Waren.",
+    title = "Pack Animals",
+    description = "Donkeys are bred and carry additional wares on busy roads.",
     era = 1,
     requires = { "animal_husbandry" },
     knowledge = { LWP = 12+2 },
@@ -356,8 +354,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "viticulture",
-    title = "Weinbau",
-    description = "An sonnigen Hängen werden Reben gepflanzt; der Winzer keltert aus den Trauben Wein.",
+    title = "Viticulture",
+    description = "Vines are planted on sunny slopes, and the vintner makes wine from the grapes.",
     era = 1,
     requires = { "agriculture" },
     knowledge = { LWP = 12+2 },
@@ -369,8 +367,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "tanning",
-    title = "Gerberei",
-    description = "Häute aus der Schweinezucht werden gegerbt und zu Leder und Rüstungen verarbeitet.",
+    title = "Tanning",
+    description = "Hides are tanned and made into leather and armor.",
     era = 1,
     requires = { "animal_husbandry" },
     knowledge = { LWP = 8+1, IWP = 8+1 },
@@ -383,8 +381,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "lookout",
-    title = "Spähturm",
-    description = "Durch Späher kann man Feinde schon frühzeitig ausfindig machen.",
+    title = "Lookout",
+    description = "Scouts on a lookout tower spot enemies early.",
     era = 1,
     requires = { "stone_walls" },
     knowledge = { MWP = 12+2 },
@@ -395,8 +393,9 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "libraries",
-    title = "Bibliotheken",
-    description = "Wissensmedien werden in eigenen Häusern gesammelt und gepflegt. Dort zählen sie voll statt nur halb.",
+    title = "Libraries",
+    description = "Knowledge media are collected and cared for in houses of their own. There they count fully instead "
+        .. "of only half.",
     era = 1,
     requires = { "bone_carving" },
     knowledge = { LWP = 10, IWP = 10, MWP = 10 },      
@@ -412,8 +411,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "fortification",
-    title = "Befestigungsbau",
-    description = "Steinerne Wachtürme sichern die Grenzen und beherbergen mehr Soldaten.",
+    title = "Fortification",
+    description = "Watchtowers of stone secure the borders and house more soldiers.",
     era = 2,
     requires = { "metallurgy", "lookout" },
     knowledge = { MWP = 12+4 },
@@ -437,8 +436,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "shipbuilding",
-    title = "Schiffbau",
-    description = "Werften bauen Boote für Wasserstraßen und später hochseetaugliche Schiffe.",
+    title = "Shipbuilding",
+    description = "Shipyards build boats for waterways and later seagoing ships.",
     era = 2,
     requires = { "toolmaking" },
     knowledge = { IWP = 16+4 },
@@ -450,8 +449,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "navigation",
-    title = "Seefahrt",
-    description = "Häfen ermöglichen Expeditionen über das Meer, Handel mit Übersee und Angriffe von See aus.",
+    title = "Seafaring",
+    description = "Harbors allow expeditions across the sea, trade overseas and attacks from the sea.",
     era = 2,
     requires = { "shipbuilding" },
     knowledge = { LWP = 8+2, IWP = 8+2, MWP = 8+2 },
@@ -463,8 +462,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "siege_engines",
-    title = "Belagerungstechnik",
-    description = "Katapulte schleudern Steine auf feindliche Militärgebäude.",
+    title = "Siege Engines",
+    description = "Catapults hurl stones at enemy military buildings.",
     era = 2,
     requires = { "fortification" },
     knowledge = { MWP = 30+4 },
@@ -476,8 +475,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "temple_cult",
-    title = "Tempelkult",
-    description = "Tempel nehmen Opfergaben aus Wein, Fleisch und Brot entgegen und bringen dafür Gold hervor.",
+    title = "Temple Cult",
+    description = "Temples receive offerings of wine, meat and bread and bring forth gold in return.",
     era = 2,
     requires = { "viticulture" },
     knowledge = { LWP = 5+2, IWP = 10+2 },
@@ -494,8 +493,8 @@ rttr:AddTechnology{
 
 rttr:AddTechnology{
     name = "castles",
-    title = "Burgenbau",
-    description = "Mächtige Burgen kontrollieren ein großes Gebiet und bieten Platz für eine ganze Garnison.",
+    title = "Castle Building",
+    description = "Mighty castles control a large area and have room for a whole garrison.",
     era = 3,
     requires = { "fortification", "currency" },
     knowledge = { MWP = 20+6 },
@@ -511,7 +510,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "knotted_records",
     title = "Knotted Records",
-    description = "The CordageShop ties knowledge into bundles of knotted cords.",
+    description = "The Cordage Shop ties knowledge into bundles of knotted cords.",
     era = 0,
     requires = { "storage" },
     knowledge = { LWP = 3, IWP = 3 },
@@ -533,7 +532,7 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "wax_tablets",
     title = "Wax Tablets",
-    description = "The BoneCarver makes writing tablets of wood and beeswax.",
+    description = "The Bone Carver makes writing tablets of wood and beeswax.",
     era = 1,
     requires = { "bone_carving" },
     knowledge = { LWP = 5, IWP = 5 },

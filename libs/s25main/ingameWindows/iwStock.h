@@ -7,7 +7,6 @@
 #include "iwFlat.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
-#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,9 +15,10 @@
 
 class GamePlayer;
 
-/// Inventur des Zivilisationsmodus (Nutzer 2026-12-25): alle Waren mit Symbol, Name und Zahl unter Überschriften, links
-/// die Kategorien, oben Suche und Filter. Der Strich neben der Ware zeigt, wie sehr sie fehlt. Ein Klick auf eine Ware
-/// öffnet ihre Seite im Nachschlagefenster
+/// Inventur des Zivilisationsmodus (Nutzer 2026-12-25): alle Waren mit Symbol, Name und Zahl unter Überschriften, dazu
+/// die Kategorien, Suche und Filter. Der Strich neben der Ware zeigt, wie sehr sie fehlt. Ein Klick auf eine Ware
+/// öffnet ihre Seite im Nachschlagefenster.
+/// Breit: drei Waren nebeneinander, links die Kategorien. Schmal: eine Spalte, die Kategorien als Bilder darüber
 class iwStock final : public iwFlat
 {
 public:
@@ -30,14 +30,12 @@ public:
 
 private:
     using Item = std::variant<GoodType, Job>;
-    /// Einträge nebeneinander in einer Zeile
-    static constexpr unsigned NUM_COLUMNS = 3;
     struct Row
     {
         /// Nicht leer: Überschrift
         std::string heading;
         unsigned sum = 0;
-        std::array<std::optional<Item>, NUM_COLUMNS> items;
+        std::vector<Item> items;
     };
 
     void Msg_ButtonClick(unsigned ctrl_id) override;
@@ -48,6 +46,12 @@ private:
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
+
+    /// Einträge nebeneinander in einer Zeile der Liste
+    unsigned GetNumColumns() const;
+    unsigned GetColumnWidth() const;
     unsigned GetNumber(const Item& item) const;
     const Item* GetItemAt(unsigned row, const DrawPoint& pos) const;
     void UpdateRows();

@@ -12,6 +12,7 @@
 #include "enum_cast.hpp"
 #include "files.h"
 #include "helpers/MaxEnumValue.h"
+#include "helpers/containerUtils.h"
 #include "helpers/strUtils.h"
 #include "languages.h"
 #include "gameData/PortraitConsts.h"
@@ -23,6 +24,7 @@
 #include "s25util/System.h"
 #include "s25util/error.h"
 #include <boost/filesystem/operations.hpp>
+#include <array>
 
 namespace {
 #ifdef __ANDROID__
@@ -58,7 +60,9 @@ const std::map<GUI_ID, std::string> persistentWindows = {{CGI_CHAT, "wnd_chat"},
                                                          {CGI_DIPLOMACY, "wnd_diplomacy"},
                                                          {CGI_SHIP, "wnd_ship"},
                                                          {CGI_MERCHANDISE_STATISTICS, "wnd_merchandise_statistics"},
-                                                         {CGI_GUIDE, "wnd_guide"}};
+                                                         {CGI_GUIDE, "wnd_guide"},
+                                                         {CGI_RESEARCH, "wnd_research"},
+                                                         {CGI_WAREHOUSE, "wnd_warehouse"}};
 
 namespace validate {
 std::optional<uint16_t> checkPort(const std::string& port)
@@ -353,6 +357,8 @@ void Settings::Load()
         wareBar.show = iniInterface->getValue("ware_bar", true);
         wareBar.filter = iniInterface->getValue("ware_bar_filter", std::string("needed"));
         wareBar.pinned = iniInterface->getValue("ware_bar_pinned", std::string());
+        wareBar.sort = iniInterface->getValue("ware_bar_sort", std::string("auto"));
+        wareBar.sortDescending = iniInterface->getValue("ware_bar_sort_descending", false);
         // }
 
         // addons
@@ -412,6 +418,13 @@ void Settings::LoadIngame()
             settings.isOpen = iniWindow->getIntValue("is_open");
             settings.isPinned = iniWindow->getValue("is_pinned", false);
             settings.isMinimized = iniWindow->getValue("is_minimized", false);
+            settings.isNarrow = iniWindow->getValue("is_narrow", true);
+            // Positionen von vor den schmalen Fassungen gelten für andere Größen: Die Fenster stellen sich neu auf
+            const bool hasNarrow = helpers::contains(
+              std::array<GUI_ID, 5>{CGI_DISTRIBUTION, CGI_TOOLS, CGI_INVENTORY, CGI_BUILDINGS, CGI_GUIDE},
+              window.first);
+            if(hasNarrow && !iniWindow->find("is_narrow"))
+                settings.lastPos = settings.restorePos = DrawPoint::Invalid();
         }
     } catch(const std::runtime_error& e)
     {
@@ -523,6 +536,8 @@ void Settings::Save()
     iniInterface->setValue("ware_bar", wareBar.show);
     iniInterface->setValue("ware_bar_filter", wareBar.filter);
     iniInterface->setValue("ware_bar_pinned", wareBar.pinned);
+    iniInterface->setValue("ware_bar_sort", wareBar.sort);
+    iniInterface->setValue("ware_bar_sort_descending", wareBar.sortDescending);
     // }
 
     // addons
@@ -582,6 +597,7 @@ void Settings::SaveIngame()
         iniWindow->setValue("is_open", settings.isOpen);
         iniWindow->setValue("is_pinned", settings.isPinned);
         iniWindow->setValue("is_minimized", settings.isMinimized);
+        iniWindow->setValue("is_narrow", settings.isNarrow);
     }
 
     bfs::path settingsPathIngame = RTTRCONFIG.ExpandPath(s25::resources::ingameOptions);

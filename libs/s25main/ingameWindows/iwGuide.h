@@ -27,7 +27,8 @@ void showBuildingHelp(const GameWorldViewer& gwv, BuildingType bld);
 /// Filter, rechts die Seite des gewählten Eintrags.
 /// Gebäude: nur die reinen Infos, also Baukosten, Eingänge, Produkte, Werkzeugplätze und Arbeitsdauer.
 /// Ware: wer sie herstellt und wer sie braucht. Jeder Name auf einer Seite führt mit einem Klick auf seine Seite.
-/// Es ersetzt die Beschreibung hinter dem Fragezeichen der Gebäudefenster
+/// Es ersetzt die Beschreibung hinter dem Fragezeichen der Gebäudefenster.
+/// Schmale Fassung: die Liste oben, die Seite darunter, so hoch wie nötig
 class iwGuide final : public iwFlat
 {
 public:
@@ -75,6 +76,8 @@ private:
         std::optional<Entry> entry;
     };
 
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
     void Msg_PaintBefore() override;
@@ -87,6 +90,8 @@ private:
     void UpdateList();
     /// Der Eintrag hat sich geändert: Liste und Seite zeigen ihn
     void UpdatePage();
+    /// Schreibt die Zeilen der Seite, umgebrochen auf die Breite der Liste
+    void MakeLines();
     /// Knopf, der die Ware an die Warenleiste anheftet
     void UpdatePinButton();
     void DrawIcon(const Entry& icon, const Rect& area, bool dim = false) const;
@@ -121,5 +126,8 @@ private:
     /// Zahl der eigenen Gebäude je Typ, vor jedem Zeichnen neu
     BuildingCount buildingNums_;
     std::vector<Line> lines_;
+    /// Kopf der Seite im Inhalt des Fensters
+    DrawPoint pageHeadPos_ = DrawPoint(0, 0);
+    unsigned pageWidth_ = 0;
     unsigned lineIndent_ = 0;
 };

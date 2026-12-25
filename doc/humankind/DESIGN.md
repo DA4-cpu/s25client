@@ -112,6 +112,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Baustellen zählen beim Menschen anteilig** (T72, F-223, Nutzer: „Ja, am besten schon.“): nur für die Zeit, in der sie in den nächsten 10 Minuten voraussichtlich fertig sind (Abschnitt „Prognose“). Spielstand-Version 51. |
 | 2026-12-25 | **Sago hält Holzfäller am Laufen** (T73, F-213, Nutzer: „Nein, das kann so bleiben.“): Ein Holzfäller fällt eine Baumart weiter, solange ein Nebenprodukt nur dieser Art (Sago, BirchBark, LindenBast) gebraucht wird, auch wenn ihr Holz Überschuss ist. |
 | 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
+| 2026-12-25 | **Schmale Fenster zum Spielen, alles auf einmal sehen** (Nutzer: „Mach bitte für die Fenster zusätzlich schmale Versionen (so hoch wie das Fenster, sodass man die obere Warenleiste noch erkennen kann)“, „Generell gilt für jedes UI-Fenster: Alles auf einmal sehen können (oder halt so viel wie möglich) und beim Draufklicken oder Hovern genaue Infos bekommen“): Jede Übersicht hat eine breite und eine schmale Fassung. Warenleiste mit Sortierung und „All wares“, Baumenü ohne Blättern, neues Forschungsfenster mit Technologiebaum. Abschnitt „Oberfläche“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -4575,6 +4576,38 @@ Werkzeugplätze, Arbeitsdauer), übersichtliche Fenster für Bestand, Gesamtvert
 Warenleiste am oberen Rand mit einstellbarem Filter. Das Aussehen war freigestellt. Alles gilt nur im Zivilisationsmodus. Ohne ihn
 öffnen sich die Fenster des Originalspiels.
 
+Nach der ersten Partie damit (2026-12-25): „Ich mag den Stil sehr“, aber die Fenster nahmen zu viel Platz ein, um sie beim Spielen offen
+zu lassen, und das Baumenü ließ sich nicht mehr auf einen Blick erfassen. Daraus die **Grundregel für jedes Fenster:** alles auf
+einmal zeigen, oder so viel wie möglich. Einzelheiten kommen beim Darüberfahren mit der Maus oder beim Klick.
+
+### Breite und schmale Fassung
+
+Stock, Ware distribution, Input distribution, Buildings, Wares and buildings, Research und die Fenster der Lager gibt es in zwei
+Fassungen. Ein Knopf rechts in der Titelleiste wechselt. Er zeigt die Form, die das Fenster danach hat.
+
+- **Schmal** (Standard): 206 bis 276 Pixel breit, so hoch wie der Bildschirm unter der Warenleiste. Beim ersten Öffnen stellt sich das
+  Fenster an den linken Rand, das nächste daneben (`iwFlat::MoveToFreeSlot`). Danach bleibt jedes, wo der Spieler es hinzieht. Es lässt
+  sich nur seitlich schieben und nie über die Warenleiste. Lagerfenster stehen neben ihrem Gebäude und sind nur so hoch wie nötig.
+- **Breit:** alle Spalten nebeneinander, so hoch, dass alles auf einmal zu sehen ist, höchstens bis zur Warenleiste.
+- Die Einstellungen merken sich je Fenster die Fassung (`PersistentWindowSettings::isNarrow`) und die Position. Alle Lager teilen sich
+  einen Eintrag (`CGI_WAREHOUSE`).
+- **Tooltips ohne Klick:** Das Spiel schickt Mausbewegungen nur an das aktive Fenster, beim Spielen also an die Karte. Offene Fenster
+  fragen den Mauszeiger deshalb selbst ab (`iwFlat::HoverWhileInactive`).
+
+Technik: Der Konstruktor legt die Steuerelemente an, `Layout(size)` ordnet sie für die aktuelle Fassung an und wird bei jedem Wechsel
+der Fassung, der Bildschirmgröße und der Warenleiste wieder aufgerufen. `GetWideHeight` sagt, wie hoch die breite Fassung sein muss.
+Ein neues Fenster braucht dafür den Konstruktor mit `FlatWidths`, `Layout` und am Ende des Konstruktors `StartLayout()`.
+
+| Fenster | Was die schmale Fassung anders macht |
+|---|---|
+| Stock | eine Spalte, die Kategorien als Bilder |
+| Ware distribution | Spalten Ware, Bestand, Needed und ein Zeichen für die Produktion (Dreieck: läuft, zwei Striche: Überschuss, Quadrat: vom Spieler angehalten, blau: vom Spieler festgelegt). Klick auf eine Ware: unten Free, Worth, Bedarf automatisch oder von Hand, Bestellung und Produktion. |
+| Input distribution | alle Waren mit ihren Abnehmern in einer Liste. Wer nichts bekommt, ist ausgeblendet, „+3“ hinter der Ware sagt, wie viele das sind; ein Klick auf die Ware zeigt sie. |
+| Buildings | der Pfeil am Zeilenende springt zum Gebäude |
+| Wares and buildings | die Liste oben, die Seite darunter |
+| Research | Liste statt Baum |
+| Lager | die Einstellungen als Knöpfe mit einem Buchstaben: C = Collect, S = Send out, N = No entry |
+
 ### Aufbau des Codes
 
 - `civ/WareGuide.*`: die Daten zum Nachschlagen. Je Gebäude Baukosten, Gruppen aus Eingängen und Produkten, Werkzeugplätze mit allen
@@ -4584,7 +4617,7 @@ Warenleiste am oberen Rand mit einstellbarem Filter. Das Aussehen war freigestel
 - `controls/flatStyle.*`: Farben und Zeichenfunktionen (einfarbige Flächen statt der Steintexturen).
 - `controls/ctrlRowList.*`: Liste, deren Zeilen das Fenster selbst zeichnet, mit Bildlaufleiste und Mausrad.
   `controls/ctrlSearch.*`: Suchfeld. `controls/ctrlFlatButton.*`: Knopf.
-- `ingameWindows/iwFlat.*`: Grundlage aller neuen Fenster.
+- `ingameWindows/iwFlat.*`: Grundlage aller neuen Fenster, dazu die breite und die schmale Fassung.
 - Tests: `CivWindowsSuite` (`testCivWindows.cpp`), dazu `DistributionWindowsOfBothModes` und `InputDistributionWindowSetsShares`
   (`testWindows.cpp`). Sie öffnen und zeichnen mit den Daten des Spiels jede Seite des Nachschlagefensters und jedes Gebäudefenster.
 
@@ -4593,7 +4626,8 @@ Warenleiste am oberen Rand mit einstellbarem Filter. Das Aussehen war freigestel
 | Fenster | Öffnen | Inhalt |
 |---|---|---|
 | **Wares and buildings** (`iwGuide`) | Taste G, Hauptmenü, „Details“ in jedem Gebäudefenster, Klick auf eine Ware in jedem neuen Fenster | Links alle Gebäude oder alle Waren mit Suche, rechts die Seite. Gebäude: Baukosten, Eingänge → Produkte je Arbeitsschritt, Werkzeugplätze mit Bonus, Arbeitsdauer in Sekunden, welche Waren zu einer Gruppe wie „Basic Building Material“ gehören. Ware: wer sie herstellt, wer sie braucht. Jeder Name ist ein Link, „Back“ führt zurück. |
-| **Warenleiste** (`ctrlWareBar`, Filter `iwWareBarFilter`) | immer am oberen Rand, Taste W blendet sie aus und ein | Je Ware Symbol, Name, Bestand, rot die fehlenden Stück. Strich: rot = es fehlt viel, gelb = ausgeglichen, grün = genug. |
+| **Research** (`iwResearch`) | Hauptmenü | Oben die Wissenspunkte (frei/gesamt) und die laufende Forschung mit Balken und dem, worauf sie wartet. Breit der ganze Technologiebaum: jede Technologie rechts von ihren Voraussetzungen, mit Linien verbunden, die Farbe zeigt den Zustand. Schmal eine Liste: Available, Points missing, Locked, Researched; der Pfeil am Zeilenende erforscht sofort. Zeitalter, Beschreibung, Voraussetzungen und Kosten stehen im Tooltip und unten bei der gewählten Technologie (F-68 „Spalten und Breite“). Die Suche findet auch, was eine Technologie freischaltet. |
+| **Warenleiste** (`ctrlWareBar`, Auswahl `iwWareBarFilter`) | immer am oberen Rand, Taste W blendet sie aus und ein | Je Ware Symbol, Name, Bestand, rot die fehlenden Stück. Strich: rot = es fehlt viel, gelb = ausgeglichen, grün = genug. |
 | **Stock** (`iwStock`) | Taste I, Hauptmenü | Bestand aller Waren und Leute, nach Kategorien, Suche, „Hide empty“, „Most first“. |
 | **Ware distribution** (`iwWareDistribution`) | Hauptmenü | Gesamtverteilung. Filter: Available (Standard: vorhanden oder herstellbar), All, Needed, Surplus, Set by me, Not made. Sortieren durch Klick auf die Spalte. |
 | **Input distribution** (`iwInputDistribution`) | Hauptmenü | Filter: In use (Standard), All, Set by me. Die Suche trifft auch die Abnehmer. |
@@ -4601,17 +4635,21 @@ Warenleiste am oberen Rand mit einstellbarem Filter. Das Aussehen war freigestel
 | **Gebäude** (`iwWorkplace`) | Klick auf das Gebäude | Arbeiter, Produktivität, Tempo, Ertrag, Eingänge mit Bestand, was es gerade herstellt, Werkzeuge mit Haltbarkeit. Eingänge, die das aktuelle Produkt nicht braucht, sind abgedunkelt. Der Tempel behält `iwTempleBuilding`. |
 | **Baustelle** (`iwConstruction`) | Klick auf die Baustelle | Je Baustoff geliefert/nötig, was unterwegs ist und was fehlt. |
 | **Lager, Hauptquartier, Hafen** (`iwWarehouse`) | Klick auf das Gebäude | Alle Waren mit Zahl und den Knöpfen Collect, Send out, No entry, dazu Reserve der Soldaten und Expeditionen. „All“ stellt alles ein, was gerade in der Liste steht. |
-| **Baumenü** (`ctrlBuildMenu` in `iwAction`) | Klick auf einen Bauplatz | Liste mit Bild, Name und „Eingänge > Produkte“. Suche nach Gebäude oder Ware, Filter: All, Needed (stellt etwas her, das fehlt), Small, Medium, Large. |
+| **Baumenü** (`ctrlBuildMenu` in `iwAction`) | Klick auf einen Bauplatz | Alle Gebäude auf einen Blick, in vier Spalten nach dem Alphabet, mit Bild, Name und Anzahl. Kosten, Eingänge, Produkte und Werkzeuge im Tooltip. Suche nach Gebäude oder Ware und die Filter All, Needed (stellt etwas her, das fehlt), Small, Medium, Large heben hervor, was passt, und dunkeln den Rest ab. Jedes Gebäude bleibt an seinem Platz, damit der Spieler es beim nächsten Mal sofort findet. |
 
 ### Regeln der Warenleiste
 
-- **Filter:** Most needed (Standard), Surplus, My selection, Most in stock und die neun Kategorien. Filter, Auswahl und Sichtbarkeit
-  stehen in den Einstellungen des Spielers (`Settings::wareBar`) und gelten für alle Partien.
+- **Filter:** Most needed (Standard), Surplus, My selection, Most in stock, All wares und die neun Kategorien. Filter, Sortierung,
+  Auswahl und Sichtbarkeit stehen in den Einstellungen des Spielers (`Settings::wareBar`) und gelten für alle Partien.
+- **Sortierung:** Automatic (die Reihenfolge des Filters), Name, Stock, Free, Worth, Needed. Das Dreieck rechts am Knopf dreht die
+  Reihenfolge um. Zahlen fangen mit der höchsten an, Free mit dem, was am meisten fehlt.
+- **Größe der Zellen:** Je mehr Waren, desto kleiner, damit möglichst viele auf einmal zu sehen sind: erst groß, dann zwei Reihen mit
+  Namen, zuletzt zwei Reihen nur mit Symbol und Bestand (rot: davon fehlt etwas). Bei 1900 Pixeln Breite sind das 64 Waren.
 - **Most needed:** zuerst, worauf gerade jemand wartet, danach nach Bedarf ÷ Angebot der nächsten 10 Minuten (dieselbe Prognose wie die
   Gesamtverteilung). Waren, die ein Abnehmer gleich gern nimmt, sind **ein** Eintrag. Beispiel: Eine Baustelle nimmt jedes Basic
   Building Material. Dann steht dort „Basic Building Material“ und nicht PineLog, Boards und Adobe einzeln.
 - **My selection:** Waren, die der Spieler auf ihrer Seite im Nachschlagefenster mit „Pin to bar“ angeheftet hat.
-- Passt nicht alles hinein: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im Nachschlagefenster.
+- Passt auch das nicht hinein: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im Nachschlagefenster.
 
 ### Zwei Fehler, die dabei behoben wurden
 

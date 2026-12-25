@@ -158,8 +158,10 @@ void IngameWindow::SetPos(DrawPoint newPos, bool saveRestorePos)
     }
 
     // Too high or low?
-    if(newPos.y < 0)
-        newRestorePos.y = newPos.y = 0;
+    const int minPosY =
+      std::clamp(static_cast<int>(screenSize.y) - static_cast<int>(GetSize().y), 0, std::max(0, minPosY_));
+    if(newPos.y < minPosY)
+        newRestorePos.y = newPos.y = minPosY;
     else if(newPos.y + GetSize().y >= screenSize.y)
     {
         newPos.y = screenSize.y - GetSize().y;

@@ -9,7 +9,6 @@
 #include <algorithm>
 
 namespace {
-constexpr unsigned SCROLL_WIDTH = 12;
 constexpr unsigned MIN_THUMB_HEIGHT = 20;
 constexpr int ROWS_PER_WHEEL = 3;
 } // namespace
@@ -34,6 +33,12 @@ unsigned ctrlRowList::GetMaxFirstRow() const
 void ctrlRowList::SetFirstRow(const unsigned row)
 {
     first_ = std::min(row, GetMaxFirstRow());
+}
+
+void ctrlRowList::SetRowHeight(const unsigned rowHeight)
+{
+    rowHeight_ = std::max(1u, rowHeight);
+    first_ = std::min(first_, GetMaxFirstRow());
 }
 
 void ctrlRowList::ShowRow(const unsigned row)
@@ -170,7 +175,7 @@ void ctrlRowList::Draw_()
     DrawRectangle(GetDrawRect(), flat::PANEL_DARK);
     const Extent rowSize(GetRowWidth(), rowHeight_);
     std::optional<unsigned> hovered;
-    if(IsActive() && mousePos_)
+    if(mousePos_)
         hovered = GetRowAt(*mousePos_);
     const unsigned end = std::min(numRows_, first_ + GetNumVisibleRows());
     for(unsigned row = first_; row < end; ++row)

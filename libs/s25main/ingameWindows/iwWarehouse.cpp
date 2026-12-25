@@ -34,11 +34,20 @@
 #include <utility>
 
 namespace {
+/// Breite Fassung
 constexpr unsigned MARGIN = 8;
 constexpr unsigned SIDE_WIDTH = 170;
-constexpr unsigned ROW_HEIGHT = 24;
-constexpr unsigned CONTENT_HEIGHT = 470;
+constexpr unsigned LIST_WIDTH = 490 + 12;
+constexpr unsigned WIDE_ROW_HEIGHT = 22;
+constexpr unsigned WIDE_LIST_Y = MARGIN + 48;
 constexpr unsigned BUTTON_HEIGHT = 26;
+/// Schmale Fassung
+constexpr unsigned NARROW_MARGIN = 4;
+constexpr unsigned NARROW_WIDTH = 248;
+constexpr unsigned NARROW_ROW_HEIGHT = 17;
+constexpr unsigned NARROW_LIST_Y = NARROW_MARGIN + 108;
+constexpr unsigned NARROW_BUTTON_HEIGHT = 20;
+constexpr unsigned MIN_ROWS = 12;
 constexpr unsigned UPDATE_INTERVAL = 300;
 constexpr unsigned NUM_WARE_CATEGORIES = helpers::NumEnumValues_v<civ::WareCategory>;
 /// Knöpfe links: alle Waren, die Kategorien, die Leute, die Reserve, die Expeditionen
@@ -47,26 +56,8 @@ constexpr unsigned RESERVE = PEOPLE + 1;
 constexpr unsigned EXPEDITIONS = RESERVE + 1;
 constexpr unsigned NUM_CATEGORIES = EXPEDITIONS + 1;
 
-/// Spalten: linker Rand und Breite in der Zeile
-struct ColumnArea
-{
-    int x;
-    unsigned width;
-};
-constexpr ColumnArea COL_ICON{4, 22};
-constexpr ColumnArea COL_NAME{32, 160};
-constexpr ColumnArea COL_NUMBER{194, 52};
-constexpr unsigned SETTING_WIDTH = 74;
-constexpr std::array<ColumnArea, 3> COL_SETTINGS = {
-  {ColumnArea{256, SETTING_WIDTH}, ColumnArea{334, SETTING_WIDTH}, ColumnArea{412, SETTING_WIDTH}}};
-constexpr unsigned LIST_WIDTH = 490 + 14;
 constexpr std::array<EInventorySetting, 3> SETTINGS_ORDER = {EInventorySetting::Collect, EInventorySetting::Send,
                                                              EInventorySetting::Stop};
-/// Zeilen der Reserve und der Expeditionen
-constexpr ColumnArea COL_MINUS{256, 24};
-constexpr ColumnArea COL_RESERVE{284, 60};
-constexpr ColumnArea COL_PLUS{348, 24};
-constexpr ColumnArea COL_EXPEDITION{334, 152};
 
 enum
 {
@@ -111,23 +102,12 @@ unsigned getSettingColor(const EInventorySetting setting)
         default: return flat::BAD;
     }
 }
-
-Rect getColumn(const Rect& row, const ColumnArea& column, const int padding = 0)
-{
-    return Rect(row.getOrigin() + DrawPoint(column.x, padding),
-                Extent(column.width, row.getSize().y - 2u * static_cast<unsigned>(padding)));
-}
-
-bool isInColumn(const DrawPoint& pos, const ColumnArea& column)
-{
-    return pos.x >= column.x && pos.x < column.x + static_cast<int>(column.width);
-}
 } // namespace
 
 iwWarehouse::iwWarehouse(GameWorldView& gwv, GameCommandFactory& gcFactory, nobBaseWarehouse* const warehouse)
     : iwFlat(CGI_BUILDING + MapBase::CreateGUIID(warehouse->GetPos()), IngameWindow::posAtMouse,
-             Extent(SIDE_WIDTH + LIST_WIDTH + 3u * MARGIN, CONTENT_HEIGHT),
-             civ::getBuildingTitle(warehouse->GetBuildingType())),
+             FlatWidths{SIDE_WIDTH + LIST_WIDTH + 3u * MARGIN, NARROW_WIDTH},
+             civ::getBuildingTitle(warehouse->GetBuildingType()), CGI_WAREHOUSE),
       gwv_(gwv), gcFactory_(gcFactory), warehouse_(warehouse), guide_(getWareGuide(gwv.GetWorld())),
       hasReserve_(warehouse->GetBuildingType() == BuildingType::Headquarters
                   || warehouse->GetBuildingType() == BuildingType::HarborBuilding),
@@ -139,35 +119,152 @@ iwWarehouse::iwWarehouse(GameWorldView& gwv, GameCommandFactory& gcFactory, nobB
     categories.push_back(_("People"));
     categories.push_back(_("Soldiers in reserve"));
     categories.push_back(_("Expeditions"));
-    AddButtonColumn(ID_Category, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, categories);
-    GetCtrl<Window>(ID_Category + RESERVE)->SetVisible(hasReserve_);
-    GetCtrl<Window>(ID_Category + EXPEDITIONS)->SetVisible(hasExpeditions_);
+    AddButtonColumn(ID_Category, DrawPoint(0, 0), SIDE_WIDTH, categories);
 
-    constexpr int listX = SIDE_WIDTH + 2 * MARGIN;
-    AddSearch(ID_Search, DrawPoint(listX, MARGIN), 246);
-    AddFlatButton(ID_HideEmpty, DrawPoint(listX + 256, MARGIN), Extent(113, 22), _("Hide empty"),
+    AddSearch(ID_Search, DrawPoint(0, 0), 246);
+    AddFlatButton(ID_HideEmpty, DrawPoint(0, 0), Extent(113, 22), _("Hide empty"),
                   _("Hide what is not here. A search and a setting always show it"));
-    AddFlatButton(ID_OnlySet, DrawPoint(listX + 373, MARGIN), Extent(113, 22), _("With setting"),
+    AddFlatButton(ID_OnlySet, DrawPoint(0, 0), Extent(113, 22), _("With setting"),
                   _("Only what you set to collect, send out or no entry"));
     // Kopf der Spalten mit den Einstellungen: schaltet sie für alles in der Liste um
     for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
-    {
-        AddFlatButton(ID_AllSettings + i, DrawPoint(listX + COL_SETTINGS[i].x, MARGIN + 26),
-                      Extent(COL_SETTINGS[i].width, 20), _("All"),
+        AddFlatButton(ID_AllSettings + i, DrawPoint(0, 0), Extent(74, 20), _("All"),
                       std::string(_("For everything in the list.")) + "\n" + _(getSettingTooltip(SETTINGS_ORDER[i])));
-    }
-    constexpr int listY = MARGIN + 48;
-    constexpr int buttonY = CONTENT_HEIGHT - MARGIN - BUTTON_HEIGHT;
-    AddRowList(ID_List, DrawPoint(listX, listY), Extent(LIST_WIDTH, buttonY - MARGIN - listY), ROW_HEIGHT);
-    AddFlatButton(ID_Details, DrawPoint(listX, buttonY), Extent(80, BUTTON_HEIGHT), _("Details"),
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(LIST_WIDTH, 100), WIDE_ROW_HEIGHT);
+    AddFlatButton(ID_Details, DrawPoint(0, 0), Extent(80, BUTTON_HEIGHT), _("Details"),
                   _("Costs, inputs, outputs, tools and duration"));
-    AddFlatButton(ID_GoTo, DrawPoint(listX + 84, buttonY), Extent(80, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
-    AddFlatButton(ID_Next, DrawPoint(listX + 168, buttonY), Extent(80, BUTTON_HEIGHT), _("Next"),
-                  _("Go to next warehouse"));
-    AddFlatButton(ID_Demolish, DrawPoint(listX + static_cast<int>(LIST_WIDTH) - 90, buttonY), Extent(90, BUTTON_HEIGHT),
-                  _("Demolish"), _("Demolish house"))
-      ->SetVisible(warehouse->GetBuildingType() != BuildingType::Headquarters);
+    AddFlatButton(ID_GoTo, DrawPoint(0, 0), Extent(80, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
+    AddFlatButton(ID_Next, DrawPoint(0, 0), Extent(80, BUTTON_HEIGHT), _("Next"), _("Go to next warehouse"));
+    AddFlatButton(ID_Demolish, DrawPoint(0, 0), Extent(90, BUTTON_HEIGHT), _("Demolish"), _("Demolish house"));
     UpdateTitle();
+    UpdateRows();
+    StartLayout();
+}
+
+unsigned iwWarehouse::GetNumCategories() const
+{
+    return hasExpeditions_ ? EXPEDITIONS + 1u : (hasReserve_ ? RESERVE + 1u : PEOPLE + 1u);
+}
+
+unsigned iwWarehouse::GetWideHeight() const
+{
+    // Zwei Zeilen mehr für Waren, die dazukommen
+    return WIDE_LIST_Y + (static_cast<unsigned>(rows_.size()) + 2u) * WIDE_ROW_HEIGHT + BUTTON_HEIGHT + 2u * MARGIN;
+}
+
+std::optional<unsigned> iwWarehouse::GetNarrowHeight() const
+{
+    const unsigned numRows = std::max(MIN_ROWS, static_cast<unsigned>(rows_.size()) + 2u);
+    return NARROW_LIST_Y + numRows * NARROW_ROW_HEIGHT + 4u + NARROW_BUTTON_HEIGHT + NARROW_MARGIN;
+}
+
+void iwWarehouse::Layout(const Extent& size)
+{
+    std::vector<std::string> tooltips{_("All wares")};
+    for(const auto category : helpers::enumRange<civ::WareCategory>())
+        tooltips.push_back(_(civ::getCategoryTitle(category)));
+    tooltips.push_back(_("People"));
+    tooltips.push_back(_("Soldiers in reserve"));
+    tooltips.push_back(_("Expeditions"));
+    const bool hasDemolish = warehouse_->GetBuildingType() != BuildingType::Headquarters;
+    auto* list = GetCtrl<ctrlRowList>(ID_List);
+    int listX, headerY;
+    unsigned headerHeight;
+    if(IsNarrow())
+    {
+        constexpr int x = NARROW_MARGIN;
+        const unsigned width = size.x - 2u * NARROW_MARGIN;
+        int y = NARROW_MARGIN;
+        Place(ID_Search, DrawPoint(x, y), Extent(width, 20));
+        y += 22;
+        PlaceRow(ID_HideEmpty, 2, DrawPoint(x, y), width, 18);
+        y += 20;
+        const unsigned firstRow = (GetNumCategories() + 1u) / 2u;
+        PlaceCategories(ID_Category, firstRow, DrawPoint(x, y), width, tooltips);
+        y += 24;
+        PlaceCategories(ID_Category + firstRow, GetNumCategories() - firstRow, DrawPoint(x, y), width,
+                        std::vector<std::string>(tooltips.begin() + firstRow, tooltips.end()));
+        y += 24;
+        for(const auto category : helpers::enumRange<civ::WareCategory>())
+        {
+            GetCtrl<ctrlFlatButton>(ID_Category + static_cast<unsigned>(category) + 1u)
+              ->SetPicture([this, category](const Rect& area) { DrawCategoryPicture(*guide_, category, area); });
+        }
+        GetCtrl<ctrlFlatButton>(ID_Category)->SetPicture([](const Rect& area) {
+            flat::drawText(area, _("All"), flat::TEXT, NormalFont, FontStyle::AlignH::CENTER);
+        });
+        const auto setJobPicture = [this](const unsigned category, const Job job) {
+            GetCtrl<ctrlFlatButton>(ID_Category + category)->SetPicture([job](const Rect& area) {
+                flat::drawJob(job, area);
+            });
+        };
+        setJobPicture(PEOPLE, Job::Helper);
+        setJobPicture(RESERVE, Job::Private);
+        GetCtrl<ctrlFlatButton>(ID_Category + EXPEDITIONS)->SetPicture([](const Rect& area) {
+            flat::drawWare(GoodType::Boat, area);
+        });
+        listX = x;
+        headerY = y;
+        headerHeight = 16;
+        const int buttonY = static_cast<int>(size.y) - static_cast<int>(NARROW_MARGIN + NARROW_BUTTON_HEIGHT);
+        // Details, Go to, Next, Demolish
+        const unsigned demolishWidth = hasDemolish ? 76u : 0u;
+        PlaceRow(ID_Details, 3, DrawPoint(x, buttonY), width - demolishWidth, NARROW_BUTTON_HEIGHT);
+        Place(ID_Demolish, DrawPoint(x + static_cast<int>(width - demolishWidth) + 2, buttonY),
+              Extent(std::max(2u, demolishWidth) - 2u, NARROW_BUTTON_HEIGHT));
+        constexpr int listY = NARROW_LIST_Y;
+        list->SetRowHeight(NARROW_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(x, listY), Extent(width, static_cast<unsigned>(std::max(0, buttonY - 4 - listY))));
+        const auto right = static_cast<int>(list->GetRowWidth());
+        for(unsigned i = 0; i < columns_.settings.size(); ++i)
+            columns_.settings[i] = {right - static_cast<int>(columns_.settings.size() - i) * 18, 17};
+        columns_.number = {columns_.settings.front().x - 40, 36};
+        columns_.icon = {2, 18};
+        columns_.name = {23, static_cast<unsigned>(columns_.number.x - 25)};
+        columns_.plus = {right - 20, 18};
+        columns_.reserve = {right - 72, 50};
+        columns_.minus = {right - 92, 18};
+        columns_.expedition = {right - 56, 54};
+        columns_.expeditionState = {0, 0};
+    } else
+    {
+        listX = SIDE_WIDTH + 2 * MARGIN;
+        PlaceCategories(ID_Category, NUM_CATEGORIES, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, tooltips);
+        Place(ID_Search, DrawPoint(listX, MARGIN), Extent(246, 22));
+        Place(ID_HideEmpty, DrawPoint(listX + 256, MARGIN), Extent(113, 22));
+        Place(ID_OnlySet, DrawPoint(listX + 373, MARGIN), Extent(113, 22));
+        headerY = MARGIN + 26;
+        headerHeight = 20;
+        const int buttonY = static_cast<int>(size.y - MARGIN - BUTTON_HEIGHT);
+        list->SetRowHeight(WIDE_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(listX, WIDE_LIST_Y),
+              Extent(LIST_WIDTH, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN + WIDE_LIST_Y)))));
+        const Extent buttonSize(80, BUTTON_HEIGHT);
+        Place(ID_Details, DrawPoint(listX, buttonY), buttonSize);
+        Place(ID_GoTo, DrawPoint(listX + 84, buttonY), buttonSize);
+        Place(ID_Next, DrawPoint(listX + 168, buttonY), buttonSize);
+        Place(ID_Demolish, DrawPoint(listX + static_cast<int>(LIST_WIDTH) - 90, buttonY), Extent(90, BUTTON_HEIGHT));
+        columns_.icon = {4, 22};
+        columns_.name = {32, 160};
+        columns_.number = {194, 52};
+        columns_.settings = {{{256, 74}, {334, 74}, {412, 74}}};
+        columns_.minus = {256, 24};
+        columns_.reserve = {284, 60};
+        columns_.plus = {348, 24};
+        columns_.expeditionState = {212, 118};
+        columns_.expedition = {334, 152};
+    }
+    GetCtrl<Window>(ID_Demolish)->SetVisible(hasDemolish);
+    for(unsigned i = 0; i < NUM_CATEGORIES; ++i)
+        GetCtrl<Window>(ID_Category + i)->SetVisible(i < GetNumCategories());
+    for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
+    {
+        auto* button = GetCtrl<ctrlFlatButton>(ID_AllSettings + i);
+        Place(ID_AllSettings + i, DrawPoint(listX + columns_.settings[i].x, headerY),
+              Extent(columns_.settings[i].width, headerHeight));
+        button->SetFont(IsNarrow() ? SmallFont : NormalFont);
+        button->SetText(IsNarrow() ? std::string(_(getSettingName(SETTINGS_ORDER[i]))).substr(0, 1) : _("All"));
+    }
     UpdateRows();
 }
 
@@ -370,28 +467,30 @@ void iwWarehouse::DrawRow(const unsigned /*listId*/, const unsigned row, const R
         return;
     }
     DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
-    const auto isHovered = [&](const ColumnArea& column) { return mousePos && isInColumn(*mousePos, column); };
+    const auto isHovered = [&](const flat::Column& column) { return mousePos && flat::isInColumn(*mousePos, column); };
     if(entry.type == RowType::Expedition || entry.type == RowType::ExplorationExpedition)
     {
         const bool isActive = IsExpeditionActive(entry.type);
-        flat::drawText(getColumn(area, ColumnArea{8, 200}), entry.heading);
-        flat::drawText(getColumn(area, ColumnArea{212, 118}), isActive ? _("in preparation") : _("not started"),
-                       isActive ? flat::GOOD : flat::TEXT_DIM);
-        flat::drawButton(getColumn(area, COL_EXPEDITION, 2), isActive ? _("Cancel") : _("Start"),
-                         isHovered(COL_EXPEDITION));
+        const flat::Column& next = columns_.expeditionState.width > 0 ? columns_.expeditionState : columns_.expedition;
+        flat::drawText(flat::getColumn(area, {8, static_cast<unsigned>(next.x) - 12u}), entry.heading);
+        flat::drawText(flat::getColumn(area, columns_.expeditionState),
+                       isActive ? _("in preparation") : _("not started"), isActive ? flat::GOOD : flat::TEXT_DIM);
+        flat::drawButton(flat::getColumn(area, columns_.expedition, 2), isActive ? _("Cancel") : _("Start"),
+                         isHovered(columns_.expedition));
         return;
     }
     if(entry.type == RowType::Reserve)
     {
         const unsigned claimed = *warehouse_->GetReserveClaimedVisualPointer(entry.rank);
         const unsigned here = *warehouse_->GetReserveAvailablePointer(entry.rank);
-        flat::drawJob(entry.job, getColumn(area, COL_ICON, 1));
-        flat::drawText(getColumn(area, COL_NAME), _(JOB_NAMES[entry.job]));
-        flat::drawButton(getColumn(area, COL_MINUS, 2), "-", isHovered(COL_MINUS),
+        flat::drawJob(entry.job, flat::getColumn(area, columns_.icon, 1));
+        flat::drawText(flat::getColumn(area, columns_.name), _(JOB_NAMES[entry.job]));
+        flat::drawButton(flat::getColumn(area, columns_.minus, 2), "-", isHovered(columns_.minus),
                          claimed > 0 ? flat::TEXT : flat::TEXT_DIM);
-        flat::drawText(getColumn(area, COL_RESERVE), helpers::toString(here) + "/" + helpers::toString(claimed),
+        flat::drawText(flat::getColumn(area, columns_.reserve),
+                       helpers::toString(here) + "/" + helpers::toString(claimed),
                        here < claimed ? flat::WARN : flat::TEXT, NormalFont, FontStyle::AlignH::CENTER);
-        flat::drawButton(getColumn(area, COL_PLUS, 2), "+", isHovered(COL_PLUS));
+        flat::drawButton(flat::getColumn(area, columns_.plus, 2), "+", isHovered(columns_.plus));
         return;
     }
     const bool isWare = entry.type == RowType::Ware;
@@ -399,20 +498,30 @@ void iwWarehouse::DrawRow(const unsigned /*listId*/, const unsigned row, const R
     const unsigned number = isWare ? inventory[entry.good] : inventory[entry.job];
     const Nation nation = gwv_.GetWorld().GetPlayer(warehouse_->GetPlayer()).nation;
     if(isWare)
-        flat::drawWare(convertShieldToNation(entry.good, nation), getColumn(area, COL_ICON, 1), number == 0);
+        flat::drawWare(convertShieldToNation(entry.good, nation), flat::getColumn(area, columns_.icon, 1), number == 0);
     else
-        flat::drawJob(entry.job, getColumn(area, COL_ICON, 1), number == 0);
-    flat::drawText(getColumn(area, COL_NAME),
+        flat::drawJob(entry.job, flat::getColumn(area, columns_.icon, 1), number == 0);
+    flat::drawText(flat::getColumn(area, columns_.name),
                    isWare ? civ::getWareTitle(entry.good) : civ::splitName(_(JOB_NAMES[entry.job])),
                    number == 0 ? flat::TEXT_DIM : flat::TEXT);
-    flat::drawText(getColumn(area, COL_NUMBER), helpers::toString(number),
+    flat::drawText(flat::getColumn(area, columns_.number), helpers::toString(number),
                    number == 0 ? flat::TEXT_DIM : flat::TEXT_HEAD, NormalFont, FontStyle::AlignH::RIGHT);
     const InventorySetting state = GetSetting(entry);
     for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
     {
         const bool isSet = state.IsSet(SETTINGS_ORDER[i]);
-        const Rect button = getColumn(area, COL_SETTINGS[i], 2);
-        flat::drawButton(button, _(getSettingName(SETTINGS_ORDER[i])), isHovered(COL_SETTINGS[i]),
+        if(IsNarrow())
+        {
+            // Ein Buchstabe, gesetzt auf farbigem Grund
+            const Rect button = flat::getColumn(area, columns_.settings[i], 1);
+            const std::string letter = std::string(_(getSettingName(SETTINGS_ORDER[i]))).substr(0, 1);
+            flat::drawButton(button, isSet ? "" : letter, isHovered(columns_.settings[i]), flat::TEXT_DIM);
+            if(isSet)
+                flat::drawBar(button, 1, 1, getSettingColor(SETTINGS_ORDER[i]), letter);
+            continue;
+        }
+        const Rect button = flat::getColumn(area, columns_.settings[i], 2);
+        flat::drawButton(button, _(getSettingName(SETTINGS_ORDER[i])), isHovered(columns_.settings[i]),
                          isSet ? flat::TEXT : flat::TEXT_DIM);
         // Gesetzt: farbiger Strich unten am Knopf
         if(isSet)
@@ -433,21 +542,21 @@ void iwWarehouse::ClickRow(const unsigned /*listId*/, const unsigned row, const 
     {
         case RowType::Heading: break;
         case RowType::Reserve:
-            if(isInColumn(pos, COL_MINUS))
+            if(flat::isInColumn(pos, columns_.minus))
                 ChangeReserve(entry.rank, false);
-            else if(isInColumn(pos, COL_PLUS))
+            else if(flat::isInColumn(pos, columns_.plus))
                 ChangeReserve(entry.rank, true);
             break;
         case RowType::Expedition:
         case RowType::ExplorationExpedition:
-            if(isInColumn(pos, COL_EXPEDITION))
+            if(flat::isInColumn(pos, columns_.expedition))
                 ToggleExpedition(entry.type);
             break;
         case RowType::Ware:
         case RowType::Person:
             for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
             {
-                if(!isInColumn(pos, COL_SETTINGS[i]))
+                if(!flat::isInColumn(pos, columns_.settings[i]))
                     continue;
                 if(entry.type == RowType::Ware)
                     ToggleSetting(entry.good, SETTINGS_ORDER[i]);
@@ -455,7 +564,7 @@ void iwWarehouse::ClickRow(const unsigned /*listId*/, const unsigned row, const 
                     ToggleSetting(entry.job, SETTINGS_ORDER[i]);
                 return;
             }
-            if(entry.type == RowType::Ware && pos.x < COL_NUMBER.x)
+            if(entry.type == RowType::Ware && pos.x < columns_.number.x)
                 iwGuide::Open(gwv_.GetViewer(), entry.good);
             break;
     }
@@ -467,15 +576,15 @@ std::string iwWarehouse::GetRowTooltip(const unsigned /*listId*/, const unsigned
         return "";
     const Row& entry = rows_[row];
     if(entry.type == RowType::Reserve)
-        return isInColumn(pos, COL_RESERVE) ? _("Here now / shall stay here") : "";
+        return flat::isInColumn(pos, columns_.reserve) ? _("Here now / shall stay here") : "";
     if(entry.type != RowType::Ware && entry.type != RowType::Person)
         return "";
     for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
     {
-        if(isInColumn(pos, COL_SETTINGS[i]))
+        if(flat::isInColumn(pos, columns_.settings[i]))
             return _(getSettingTooltip(SETTINGS_ORDER[i]));
     }
-    if(entry.type == RowType::Ware && pos.x < COL_NUMBER.x)
+    if(entry.type == RowType::Ware && pos.x < columns_.number.x)
         return civ::getWareTitle(entry.good) + "\n" + _("Click: who makes and needs it");
     return "";
 }
@@ -519,6 +628,7 @@ void iwWarehouse::Msg_ButtonClick(const unsigned ctrl_id)
             break;
     }
     UpdateRows();
+    UpdateLayout();
 }
 
 void iwWarehouse::Msg_EditChange(const unsigned /*ctrl_id*/)
@@ -536,6 +646,9 @@ void iwWarehouse::Msg_PaintBefore()
     lastUpdate_ = now;
     UpdateTitle();
     UpdateRows();
+    // Es kamen Waren dazu, für die der Platz nicht reicht
+    if(rows_.size() > GetCtrl<ctrlRowList>(ID_List)->GetNumVisibleRows())
+        UpdateLayout();
     // Der Befehl ist angekommen: wieder der Zustand des Spiels
     if(pendingExpedition_)
     {

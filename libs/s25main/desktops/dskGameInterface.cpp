@@ -58,6 +58,7 @@
 #include "ingameWindows/iwMusicPlayer.h"
 #include "ingameWindows/iwOptionsWindow.h"
 #include "ingameWindows/iwPostWindow.h"
+#include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwRoadWindow.h"
 #include "ingameWindows/iwSave.h"
 #include "ingameWindows/iwSettings.h"
@@ -297,6 +298,8 @@ void dskGameInterface::ShowPersistentWindowsAfterSwitch()
             WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildingList>(gwv));
         if(windows[CGI_GUIDE].isOpen)
             WINDOWMANAGER.ShowAfterSwitch(iwGuide::Create(gwv.GetViewer()));
+        if(windows[CGI_RESEARCH].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwResearch>(gwv.GetViewer(), GAMECLIENT));
     } else
     {
         if(windows[CGI_DISTRIBUTION].isOpen)

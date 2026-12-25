@@ -31,8 +31,12 @@ namespace {
 constexpr unsigned LIST_WIDTH = 240;
 constexpr unsigned PAGE_WIDTH = 520;
 constexpr unsigned MARGIN = 8;
-constexpr unsigned CONTENT_HEIGHT = 480;
-constexpr unsigned ROW_HEIGHT = 22;
+constexpr unsigned WIDE_ROW_HEIGHT = 20;
+constexpr unsigned WIDE_LIST_Y = MARGIN + 78;
+/// Schmale Fassung
+constexpr unsigned NARROW_MARGIN = 4;
+constexpr unsigned NARROW_WIDTH = 268;
+constexpr unsigned NARROW_ROW_HEIGHT = 17;
 constexpr unsigned ICON_SIZE = 20;
 constexpr unsigned HEADER_HEIGHT = 46;
 constexpr unsigned NUM_FILTERS = 3;
@@ -85,33 +89,87 @@ std::string getSizeText(const BuildingType bld)
 } // namespace
 
 iwGuide::iwGuide(const GameWorldViewer& gwv, const Entry& entry)
-    : iwFlat(CGI_GUIDE, IngameWindow::posLastOrCenter, Extent(LIST_WIDTH + PAGE_WIDTH + 3u * MARGIN, CONTENT_HEIGHT),
-             _("Wares and buildings")),
+    : iwFlat(CGI_GUIDE, FlatWidths{LIST_WIDTH + PAGE_WIDTH + 3u * MARGIN, NARROW_WIDTH}, _("Wares and buildings")),
       gwv_(gwv), guide_(getWareGuide(gwv.GetWorld())), entry_(entry),
       buildingNums_(gwv.GetPlayer().GetBuildingRegister().GetBuildingNums())
 {
-    int y = MARGIN;
-    constexpr unsigned tabWidth = (LIST_WIDTH - 4u) / 2u;
-    AddFlatButton(ID_Buildings, DrawPoint(MARGIN, y), Extent(tabWidth, 24), _("Buildings"));
-    AddFlatButton(ID_Wares, DrawPoint(MARGIN + tabWidth + 4, y), Extent(tabWidth, 24), _("Wares"));
-    y += 28;
-    AddSearch(ID_Search, DrawPoint(MARGIN, y), LIST_WIDTH);
-    y += 26;
-    constexpr unsigned filterWidth = (LIST_WIDTH - 2u * (NUM_FILTERS - 1u)) / NUM_FILTERS;
+    AddFlatButton(ID_Buildings, DrawPoint(0, 0), Extent(100, 24), _("Buildings"));
+    AddFlatButton(ID_Wares, DrawPoint(0, 0), Extent(100, 24), _("Wares"));
+    AddSearch(ID_Search, DrawPoint(0, 0), LIST_WIDTH);
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
-        AddFlatButton(ID_Filter + i, DrawPoint(MARGIN + i * (filterWidth + 2u), y), Extent(filterWidth, 20), "");
-    y += 24;
-    AddRowList(ID_List, DrawPoint(MARGIN, y), Extent(LIST_WIDTH, CONTENT_HEIGHT - y - MARGIN), ROW_HEIGHT);
-
-    constexpr unsigned pageX = LIST_WIDTH + 2u * MARGIN;
-    AddFlatButton(ID_Back, DrawPoint(pageX + PAGE_WIDTH - 60, MARGIN), Extent(60, 22), _("Back"),
-                  _("Back to the page before"));
-    AddFlatButton(ID_Pin, DrawPoint(pageX + PAGE_WIDTH - 100, MARGIN + 23), Extent(100, 20), "",
+        AddFlatButton(ID_Filter + i, DrawPoint(0, 0), Extent(70, 20), "");
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(LIST_WIDTH, 100), WIDE_ROW_HEIGHT);
+    AddFlatButton(ID_Back, DrawPoint(0, 0), Extent(60, 22), _("Back"), _("Back to the page before"));
+    AddFlatButton(ID_Pin, DrawPoint(0, 0), Extent(100, 20), "",
                   _("The ware bar at the top shows your pinned wares with the filter \"My selection\""));
-    AddRowList(ID_Page, DrawPoint(pageX, MARGIN + HEADER_HEIGHT),
-               Extent(PAGE_WIDTH, CONTENT_HEIGHT - HEADER_HEIGHT - 2u * MARGIN), ROW_HEIGHT);
+    AddRowList(ID_Page, DrawPoint(0, 0), Extent(PAGE_WIDTH, 100), WIDE_ROW_HEIGHT);
     SetTab(!isBuilding(entry));
+    StartLayout();
     UpdatePage();
+}
+
+unsigned iwGuide::GetWideHeight() const
+{
+    // Alle Gebäude auf einmal
+    return WIDE_LIST_Y + static_cast<unsigned>(guide_->GetBuildings().size()) * WIDE_ROW_HEIGHT + MARGIN;
+}
+
+void iwGuide::Layout(const Extent& size)
+{
+    auto* list = GetCtrl<ctrlRowList>(ID_List);
+    auto* page = GetCtrl<ctrlRowList>(ID_Page);
+    const unsigned rowHeight = IsNarrow() ? NARROW_ROW_HEIGHT : WIDE_ROW_HEIGHT;
+    list->SetRowHeight(rowHeight);
+    page->SetRowHeight(rowHeight);
+    if(IsNarrow())
+    {
+        constexpr int x = NARROW_MARGIN;
+        const unsigned width = size.x - 2u * NARROW_MARGIN;
+        int y = NARROW_MARGIN;
+        PlaceRow(ID_Buildings, 2, DrawPoint(x, y), width, 20);
+        y += 22;
+        Place(ID_Search, DrawPoint(x, y), Extent(width, 20));
+        y += 22;
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(x, y), width, 18);
+        y += 20;
+        // Die Seite ist so hoch wie ihr Text, höchstens zwei Drittel. Den Rest bekommt die Liste
+        page->Resize(Extent(width, rowHeight));
+        MakeLines();
+        const int bottom = static_cast<int>(size.y) - static_cast<int>(NARROW_MARGIN);
+        const int available = std::max(0, bottom - y - static_cast<int>(HEADER_HEIGHT) - 4);
+        const int maxRows = available * 2 / 3 / static_cast<int>(rowHeight);
+        const int pageHeight = std::min(static_cast<int>(lines_.size()), maxRows) * static_cast<int>(rowHeight);
+        Place(ID_List, DrawPoint(x, y), Extent(width, static_cast<unsigned>(available - pageHeight)));
+        Place(ID_Page, DrawPoint(x, bottom - pageHeight), Extent(width, static_cast<unsigned>(pageHeight)));
+        pageHeadPos_ = DrawPoint(x, bottom - pageHeight - static_cast<int>(HEADER_HEIGHT));
+        pageWidth_ = width;
+    } else
+    {
+        constexpr int pageX = LIST_WIDTH + 2 * MARGIN;
+        PlaceRow(ID_Buildings, 2, DrawPoint(MARGIN, MARGIN), LIST_WIDTH, 24);
+        Place(ID_Search, DrawPoint(MARGIN, MARGIN + 28), Extent(LIST_WIDTH, 22));
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN, MARGIN + 54), LIST_WIDTH, 20);
+        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
+        Place(ID_Page, DrawPoint(pageX, MARGIN + HEADER_HEIGHT),
+              Extent(PAGE_WIDTH, size.y - HEADER_HEIGHT - 2u * MARGIN));
+        MakeLines();
+        pageHeadPos_ = DrawPoint(pageX, MARGIN);
+        pageWidth_ = PAGE_WIDTH;
+    }
+    const int right = pageHeadPos_.x + static_cast<int>(pageWidth_);
+    if(IsNarrow())
+    {
+        // Neben dem Namen ist kein Platz für zwei Knöpfe, sie stehen übereinander
+        Place(ID_Back, DrawPoint(right - 44, pageHeadPos_.y + 2), Extent(44, 18));
+        Place(ID_Pin, DrawPoint(right - 44, pageHeadPos_.y + 22), Extent(44, 18));
+    } else
+    {
+        Place(ID_Back, DrawPoint(right - 60, pageHeadPos_.y), Extent(60, 22));
+        Place(ID_Pin, DrawPoint(right - 100, pageHeadPos_.y + 23), Extent(100, 20));
+    }
+    page->SetNumRows(static_cast<unsigned>(lines_.size()));
+    GetCtrl<ctrlFlatButton>(ID_Back)->SetVisible(!history_.empty());
+    UpdatePinButton();
 }
 
 void showBuildingHelp(const GameWorldViewer& gwv, const BuildingType bld)
@@ -237,26 +295,27 @@ unsigned iwGuide::GetNumListEntries() const
 void iwGuide::UpdatePage()
 {
     lastEntry = entry_;
-    GetCtrl<ctrlFlatButton>(ID_Back)->SetVisible(!history_.empty());
-    UpdatePinButton();
     // Die Liste zeigt den Eintrag, auch wenn der Klick von der anderen Art kam
     if(showWares_ == isBuilding(entry_))
     {
         GetCtrl<ctrlSearch>(ID_Search)->SetText("");
         SetTab(!isBuilding(entry_));
     }
+    Layout(GetIwSize());
+    GetCtrl<ctrlRowList>(ID_Page)->SetFirstRow(0);
     const auto it = helpers::find_if(listRows_, [this](const ListRow& row) { return row.entry == entry_; });
     if(it != listRows_.end())
         GetCtrl<ctrlRowList>(ID_List)->ShowRow(static_cast<unsigned>(it - listRows_.begin()));
+}
 
+void iwGuide::MakeLines()
+{
     lines_.clear();
+    lineIndent_ = 0;
     if(isBuilding(entry_))
         MakeBuildingPage(getBuildingOf(entry_));
     else
         MakeWarePage(getWareOf(entry_));
-    auto* page = GetCtrl<ctrlRowList>(ID_Page);
-    page->SetNumRows(static_cast<unsigned>(lines_.size()));
-    page->SetFirstRow(0);
 }
 
 void iwGuide::UpdatePinButton()
@@ -264,7 +323,11 @@ void iwGuide::UpdatePinButton()
     auto* button = GetCtrl<ctrlFlatButton>(ID_Pin);
     button->SetVisible(!isBuilding(entry_));
     if(!isBuilding(entry_))
-        button->SetText(ctrlWareBar::IsPinned(getWareOf(entry_)) ? _("Unpin from bar") : _("Pin to bar"));
+    {
+        const bool isPinned = ctrlWareBar::IsPinned(getWareOf(entry_));
+        button->SetText(IsNarrow() ? (isPinned ? _("Unpin") : _("Pin")) :
+                                     (isPinned ? _("Unpin from bar") : _("Pin to bar")));
+    }
 }
 
 void iwGuide::AddHeading(const std::string& title)
@@ -394,6 +457,20 @@ void iwGuide::AddGroups(const BuildingType bld)
 void iwGuide::MakeBuildingPage(const BuildingType bld)
 {
     const civ::GuideBuilding& building = guide_->GetBuilding(bld);
+    if(IsLocked(bld))
+    {
+        const civ::TechTree& techTree = gwv_.GetWorld().GetTechTree();
+        NewLine(INDENT);
+        AddText(_("Needs research:"), flat::BAD, INDENT);
+        bool isFirst = true;
+        for(const civ::TechIdx tech : techTree.GetTechsUnlocking(bld))
+        {
+            if(!isFirst)
+                AddText("/", flat::TEXT_DIM, INDENT);
+            isFirst = false;
+            AddText(_(techTree.get(tech).title), flat::TEXT, INDENT);
+        }
+    }
     AddHeading(_("Construction costs"));
     for(const civ::GuideAmount& cost : building.costs)
         AddAmount(cost, INDENT);
@@ -594,10 +671,11 @@ void iwGuide::DrawIcon(const Entry& icon, const Rect& area, const bool dim) cons
 void iwGuide::DrawContent()
 {
     // Kopf der Seite: Symbol, Name, darunter Größe oder Bestand
-    const DrawPoint pos = GetContentPos(DrawPoint(LIST_WIDTH + 2 * MARGIN, MARGIN));
-    DrawIcon(entry_, Rect(pos, Extent(40, 40)));
-    const DrawPoint textPos = pos + DrawPoint(48, 0);
-    flat::drawText(Rect(textPos, Extent(PAGE_WIDTH - 120, 22)), GetTitleOf(entry_), flat::TEXT_HEAD, LargeFont);
+    const DrawPoint pos = GetContentPos(pageHeadPos_);
+    DrawIcon(entry_, Rect(pos, IsNarrow() ? Extent(30, 40) : Extent(40, 40)));
+    const DrawPoint textPos = pos + DrawPoint(IsNarrow() ? 34 : 48, 0);
+    flat::drawText(Rect(textPos, Extent(pageWidth_ - (IsNarrow() ? 82u : 120u), 22)), GetTitleOf(entry_),
+                   flat::TEXT_HEAD, IsNarrow() ? NormalFont : LargeFont);
     std::string text;
     unsigned color = flat::TEXT_DIM;
     const GamePlayer& player = gwv_.GetPlayer();
@@ -607,23 +685,20 @@ void iwGuide::DrawContent()
         text = getSizeText(bld);
         if(IsLocked(bld))
         {
-            const civ::TechTree& techTree = gwv_.GetWorld().GetTechTree();
-            std::string techs;
-            for(const civ::TechIdx tech : techTree.GetTechsUnlocking(bld))
-                techs += (techs.empty() ? "" : " / ") + techTree.get(tech).title;
-            text += ", " + std::string(_("needs research")) + (techs.empty() ? "" : ": " + techs);
+            text += ", " + std::string(_("not researched"));
             color = flat::BAD;
         }
     } else
     {
         const GoodType good = getWareOf(entry_);
         const unsigned scarcity = player.GetWareDistribution().GetScarcity(good);
-        text = std::string(_(civ::getCategoryTitle(guide_->GetCategory(good)))) + ", " + _("in stock:") + " "
-               + helpers::toString(player.GetInventory()[good]) + ", " + _("needed:") + " "
+        // Schmal ohne die Kategorie: Sie steht in der Liste darüber
+        text = (IsNarrow() ? "" : std::string(_(civ::getCategoryTitle(guide_->GetCategory(good)))) + ", ")
+               + _("in stock:") + " " + helpers::toString(player.GetInventory()[good]) + ", " + _("needed:") + " "
                + civ::formatScarcity(scarcity);
         color = flat::getNeedColor(scarcity);
     }
-    flat::drawText(Rect(textPos + DrawPoint(0, 22), Extent(PAGE_WIDTH - 48, 18)), text, color);
+    flat::drawText(Rect(textPos + DrawPoint(0, 22), Extent(pageWidth_ - (IsNarrow() ? 82u : 150u), 18)), text, color);
 }
 
 void iwGuide::DrawRow(const unsigned listId, const unsigned row, const Rect& area,
@@ -650,7 +725,8 @@ void iwGuide::DrawRow(const unsigned listId, const unsigned row, const Rect& are
             isLocked = IsLocked(getBuildingOf(*entry.entry));
         } else
             num = gwv_.GetPlayer().GetInventory()[getWareOf(*entry.entry)];
-        DrawIcon(*entry.entry, Rect(area.getOrigin() + DrawPoint(3, 1), Extent(ICON_SIZE, ICON_SIZE)), isLocked);
+        DrawIcon(*entry.entry, Rect(area.getOrigin() + DrawPoint(3, 1), Extent(ICON_SIZE, area.getSize().y - 2u)),
+                 isLocked);
         constexpr unsigned numWidth = 34;
         const Extent size = area.getSize();
         flat::drawText(Rect(area.getOrigin() + DrawPoint(28, 0), Extent(size.x - 32u - numWidth, size.y)),
@@ -687,7 +763,7 @@ void iwGuide::DrawRow(const unsigned listId, const unsigned row, const Rect& are
         unsigned width = segment.width;
         if(segment.icon)
         {
-            DrawIcon(*segment.icon, Rect(pos + DrawPoint(0, 1), Extent(ICON_SIZE, ICON_SIZE)));
+            DrawIcon(*segment.icon, Rect(pos + DrawPoint(0, 1), Extent(ICON_SIZE, area.getSize().y - 2u)));
             pos.x += ICON_SIZE + 3;
             width -= std::min(width, ICON_SIZE + 3u);
         }

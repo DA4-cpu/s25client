@@ -7,18 +7,104 @@
 #include "GameInterface.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "Settings.h"
+#include "WindowManager.h"
 #include "civ/TechTree.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlComboBox.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/ctrlSearch.h"
+#include "controls/ctrlWareBar.h"
 #include "controls/flatStyle.h"
+#include "driver/MouseCoords.h"
+#include "drivers/VideoDriverWrapper.h"
+#include "helpers/containerUtils.h"
 #include "world/GameWorld.h"
 #include "world/GameWorldViewer.h"
+#include "gameData/const_gui_ids.h"
+#include <algorithm>
+#include <array>
 
 namespace {
 constexpr unsigned BUTTON_HEIGHT = 22;
 constexpr unsigned SEARCH_HEIGHT = 22;
+/// Höher als die IDs aller anderen Steuerelemente
+constexpr unsigned ID_WIDTH_TOGGLE = 0xFFFFFF;
+constexpr Extent TOGGLE_SIZE(20, 14);
+/// Die Ecke der Titelleiste mit dem Knopf zum Verkleinern
+constexpr unsigned TITLE_CORNER = 34;
+/// Fenster, die in ihrer schmalen Fassung nebeneinander stehen sollen
+constexpr std::array<GUI_ID, 6> NARROW_WINDOWS = {CGI_INVENTORY, CGI_TOOLS, CGI_DISTRIBUTION,
+                                                  CGI_BUILDINGS, CGI_GUIDE, CGI_RESEARCH};
+
+/// Oberster Rand der Fenster: unter der Warenleiste
+unsigned getTopBorder()
+{
+    return SETTINGS.wareBar.show ? ctrlWareBar::HEIGHT : 0u;
+}
+
+unsigned getAvailableHeight()
+{
+    const unsigned screenHeight = VIDEODRIVER.GetRenderSize().y;
+    return screenHeight - std::min(screenHeight, getTopBorder());
+}
+
+const PersistentWindowSettings* findSettings(const unsigned id)
+{
+    const auto it = SETTINGS.windows.persistentSettings.find(static_cast<GUI_ID>(id));
+    return it == SETTINGS.windows.persistentSettings.end() ? nullptr : &it->second;
+}
+
+bool hasSavedPosition(const unsigned id)
+{
+    const PersistentWindowSettings* settings = findSettings(id);
+    return settings && settings->lastPos.isValid();
+}
+
+bool isSavedNarrow(const unsigned id)
+{
+    const PersistentWindowSettings* settings = findSettings(id);
+    return settings && settings->isNarrow;
+}
+
+/// Knopf in der Titelleiste: wechselt zwischen breiter und schmaler Fassung. Er zeigt die Form, die das Fenster danach
+/// hat
+class ctrlWidthToggle final : public ctrlButton
+{
+public:
+    ctrlWidthToggle(iwFlat& owner, const DrawPoint& pos)
+        : ctrlButton(&owner, ID_WIDTH_TOGGLE, pos, TOGGLE_SIZE, TextureColor::Invisible, ""), owner_(owner)
+    {}
+
+    bool Msg_LeftUp(const MouseCoords& mc) override
+    {
+        const bool isClicked = state == ButtonState::Pressed && IsMouseOver(mc);
+        if(state == ButtonState::Pressed)
+            state = ButtonState::Up;
+        if(isClicked)
+            owner_.SetNarrow(!owner_.IsNarrow());
+        return isClicked;
+    }
+
+protected:
+    void Draw_() override
+    {
+        const bool isHovered = state != ButtonState::Up;
+        flat::drawBox(GetDrawRect(), isHovered ? flat::SELECTED : flat::HEADING);
+        DrawContent();
+    }
+    void DrawContent() const override
+    {
+        // Umriss eines breiten oder eines schmalen Fensters mit Titelleiste
+        const Extent size = owner_.IsNarrow() ? Extent(12, 8) : Extent(5, 10);
+        const DrawPoint pos = GetDrawPos() + DrawPoint(GetSize() - size) / 2;
+        flat::drawBox(Rect(pos, size), flat::PANEL_DARK, flat::TEXT_HEAD);
+        DrawRectangle(Rect(pos, Extent(size.x, 3)), flat::TEXT_HEAD);
+    }
+
+private:
+    iwFlat& owner_;
+};
 } // namespace
 
 std::shared_ptr<const civ::WareGuide> getWareGuide(const GameWorldBase& world)
@@ -41,6 +127,234 @@ iwFlat::iwFlat(const unsigned id, const DrawPoint& pos, const Extent& contentSiz
     : IngameWindow(id, pos, contentSize, title, nullptr)
 {
     SetIwSize(contentSize);
+}
+
+iwFlat::iwFlat(const unsigned id, const FlatWidths& widths, const std::string& title)
+    : iwFlat(id, widths, title, hasSavedPosition(id))
+{}
+
+iwFlat::iwFlat(const unsigned id, const FlatWidths& widths, const std::string& title, const bool hasSavedPos)
+    : IngameWindow(id, IngameWindow::posLastOrCenter, Extent(isSavedNarrow(id) ? widths.narrow : widths.wide, 100),
+                   title, nullptr),
+      widths_(widths), settingsId_(id), isNarrow_(isSavedNarrow(id)), hasSavedPos_(hasSavedPos)
+{
+    AddWidthToggle();
+}
+
+iwFlat::iwFlat(const unsigned id, const DrawPoint& pos, const FlatWidths& widths, const std::string& title,
+               const unsigned settingsId)
+    : IngameWindow(id, pos, Extent(isSavedNarrow(settingsId) ? widths.narrow : widths.wide, 200), title, nullptr),
+      widths_(widths), settingsId_(settingsId), isNarrow_(isSavedNarrow(settingsId))
+{
+    AddWidthToggle();
+}
+
+void iwFlat::AddWidthToggle()
+{
+    AddCtrl(std::make_unique<ctrlWidthToggle>(*this, DrawPoint(0, 1)));
+}
+
+Extent iwFlat::CalcContentSize() const
+{
+    const Extent border = contentOffset + contentOffsetEnd;
+    const unsigned available = getAvailableHeight();
+    const unsigned maxHeight = available > border.y ? available - border.y : 0u;
+    if(isNarrow_)
+        return Extent(widths_->narrow, std::min(maxHeight, GetNarrowHeight().value_or(maxHeight)));
+    return Extent(widths_->wide, std::min(maxHeight, std::max(MIN_WIDE_HEIGHT, GetWideHeight())));
+}
+
+void iwFlat::UpdateLayout()
+{
+    layoutHeight_ = getAvailableHeight();
+    SetMinPosY(static_cast<int>(getTopBorder()));
+    const Extent size = CalcContentSize();
+    SetIwSize(size);
+    auto* toggle = GetCtrl<ctrlWidthToggle>(ID_WIDTH_TOGGLE);
+    toggle->SetPos(DrawPoint(static_cast<int>(GetSize().x - TITLE_CORNER - TOGGLE_SIZE.x), 1));
+    toggle->SetTooltip(isNarrow_ ? _("Wide window with all columns") :
+                                   _("Narrow window beside the map, as high as the screen"));
+    Layout(size);
+}
+
+void iwFlat::StartLayout()
+{
+    UpdateLayout();
+    if(settingsId_ != GetID())
+        return;
+    if(isNarrow_)
+        needsSlot_ = true;
+    else if(!hasSavedPos_)
+        MoveToCenter();
+}
+
+void iwFlat::SetNarrow(const bool isNarrow)
+{
+    if(!widths_ || isNarrow == isNarrow_)
+        return;
+    const auto screenWidth = static_cast<int>(VIDEODRIVER.GetRenderSize().x);
+    const bool isRight = GetPos().x + static_cast<int>(GetSize().x) / 2 > screenWidth / 2;
+    const int right = GetPos().x + static_cast<int>(GetSize().x);
+    isNarrow_ = isNarrow;
+    const auto it = SETTINGS.windows.persistentSettings.find(static_cast<GUI_ID>(settingsId_));
+    if(it != SETTINGS.windows.persistentSettings.end())
+        it->second.isNarrow = isNarrow;
+    UpdateLayout();
+    if(settingsId_ != GetID())
+        return; // Fenster eines Gebäudes bleiben, wo sie sind
+    if(isNarrow)
+        MoveToFreeSlot(isRight);
+    else if(isRight)
+        SetPos(DrawPoint(right - static_cast<int>(GetSize().x), GetPos().y));
+}
+
+std::vector<Rect> iwFlat::GetTakenSlots() const
+{
+    std::vector<Rect> taken;
+    for(const GUI_ID id : NARROW_WINDOWS)
+    {
+        const auto* wnd = dynamic_cast<const iwFlat*>(WINDOWMANAGER.FindNonModalWindow(id));
+        if(wnd && wnd != this && wnd->IsNarrow() && !wnd->IsMinimized() && !wnd->needsSlot_)
+            taken.push_back(wnd->GetDrawRect());
+    }
+    return taken;
+}
+
+void iwFlat::MoveToFreeSlot(const bool preferRight)
+{
+    const auto screenWidth = static_cast<int>(VIDEODRIVER.GetRenderSize().x);
+    const auto width = static_cast<int>(GetSize().x);
+    const std::vector<Rect> taken = GetTakenSlots();
+    // Vom Rand aus so weit wie nötig zur Mitte
+    const auto findSlot = [&](const bool fromRight) -> std::optional<int> {
+        int x = fromRight ? screenWidth - width : 0;
+        while(x >= 0 && x + width <= screenWidth)
+        {
+            const auto it =
+              helpers::find_if(taken, [&](const Rect& rect) { return rect.left < x + width && rect.right > x; });
+            if(it == taken.end())
+                return x;
+            x = fromRight ? it->left - width : it->right;
+        }
+        return std::nullopt;
+    };
+    std::optional<int> x = findSlot(preferRight);
+    if(!x)
+        x = findSlot(!preferRight);
+    SetPos(DrawPoint(x.value_or(preferRight ? screenWidth - width : 0), 0));
+}
+
+void iwFlat::Place(const unsigned id, const DrawPoint& pos, const Extent& size)
+{
+    auto* ctrl = GetCtrl<Window>(id);
+    ctrl->SetPos(DrawPoint(contentOffset) + pos);
+    ctrl->Resize(size);
+    ctrl->SetVisible(true);
+}
+
+void iwFlat::Hide(const unsigned id)
+{
+    GetCtrl<Window>(id)->SetVisible(false);
+}
+
+void iwFlat::PlaceRow(const unsigned firstId, const unsigned numButtons, const DrawPoint& pos, const unsigned width,
+                      const unsigned height, const glFont* font)
+{
+    constexpr unsigned gap = 2;
+    int x = pos.x;
+    for(unsigned i = 0; i < numButtons; ++i)
+    {
+        // Der Rest der Division verteilt sich, damit die Reihe genau so breit ist wie die Liste darunter
+        const int end = pos.x + static_cast<int>((width + gap) * (i + 1u) / numButtons);
+        Place(firstId + i, DrawPoint(x, pos.y), Extent(static_cast<unsigned>(end - x) - gap, height));
+        GetCtrl<ctrlFlatButton>(firstId + i)->SetFont(font ? font : NormalFont);
+        x = end;
+    }
+}
+
+unsigned iwFlat::PlaceCategories(const unsigned firstId, const unsigned numButtons, const DrawPoint& pos,
+                                 const unsigned width, const std::vector<std::string>& tooltips)
+{
+    if(isNarrow_)
+    {
+        PlaceRow(firstId, numButtons, pos, width, BUTTON_HEIGHT);
+        for(unsigned i = 0; i < numButtons && i < tooltips.size(); ++i)
+            GetCtrl<ctrlFlatButton>(firstId + i)->SetTooltip(tooltips[i]);
+        return BUTTON_HEIGHT;
+    }
+    for(unsigned i = 0; i < numButtons; ++i)
+    {
+        Place(firstId + i, pos + DrawPoint(0, static_cast<int>(i * (BUTTON_HEIGHT + 2u))),
+              Extent(width, BUTTON_HEIGHT));
+        GetCtrl<ctrlFlatButton>(firstId + i)->SetPicture(nullptr);
+        GetCtrl<ctrlFlatButton>(firstId + i)->SetTooltip("");
+    }
+    return numButtons * (BUTTON_HEIGHT + 2u) - 2u;
+}
+
+void iwFlat::DrawCategoryPicture(const civ::WareGuide& guide, const civ::WareCategory category, const Rect& area)
+{
+    GoodType good = GoodType::Nothing;
+    switch(category)
+    {
+        case civ::WareCategory::BuildingMaterial: good = GoodType::Boards; break;
+        case civ::WareCategory::Food: good = GoodType::Bread; break;
+        case civ::WareCategory::RawMaterial: good = GoodType::Gold; break;
+        case civ::WareCategory::Processed: good = GoodType::Iron; break;
+        case civ::WareCategory::Tool: good = GoodType::Hammer; break;
+        case civ::WareCategory::Military: good = GoodType::Sword; break;
+        default:
+        {
+            // Die erste Ware, die dazugehört
+            const auto it = helpers::find_if(guide.GetWares(),
+                                             [&](const GoodType cur) { return guide.GetCategory(cur) == category; });
+            if(it != guide.GetWares().end())
+                good = *it;
+        }
+    }
+    flat::drawWare(good, area);
+}
+
+void iwFlat::HoverWhileInactive()
+{
+    if(IsActive())
+    {
+        lastHoverPos_.reset();
+        return;
+    }
+    Position pos = VIDEODRIVER.GetMousePos();
+    // Ein anderes Fenster liegt darüber, oder die Karte wird gerade gezogen: Der Mauszeiger gilt als woanders
+    if(VIDEODRIVER.IsLeftDown() || WINDOWMANAGER.FindWindowAtPos(pos) != this)
+        pos = Position(-1, -1);
+    if(lastHoverPos_ == pos)
+        return;
+    lastHoverPos_ = pos;
+    const MouseCoords mc(pos);
+    for(Window* ctrl : GetCtrls<Window>())
+    {
+        if(ctrl->IsVisible())
+            ctrl->Msg_MouseMove(mc);
+    }
+}
+
+void iwFlat::Msg_PaintBefore()
+{
+    IngameWindow::Msg_PaintBefore();
+    // Der Bildschirm hat eine andere Größe, oder die Warenleiste ist ein- oder ausgeblendet
+    if(widths_ && layoutHeight_ != getAvailableHeight())
+        UpdateLayout();
+    if(needsSlot_)
+    {
+        needsSlot_ = false;
+        const Rect rect = GetDrawRect();
+        // Wo es zuletzt stand, steht inzwischen vielleicht ein anderes schmales Fenster
+        const bool isTaken = helpers::contains_if(
+          GetTakenSlots(), [&](const Rect& other) { return other.left < rect.right && other.right > rect.left; });
+        const auto screenWidth = static_cast<int>(VIDEODRIVER.GetRenderSize().x);
+        if(!hasSavedPos_ || isTaken)
+            MoveToFreeSlot(hasSavedPos_ && (rect.left + rect.right) / 2 > screenWidth / 2);
+    }
+    HoverWhileInactive();
 }
 
 void iwFlat::DrawBackground()
@@ -111,6 +425,19 @@ void iwFlat::AddPlayerSelector(const unsigned id, const DrawPoint& pos, const un
     players->SetSelection(static_cast<unsigned short>(own));
 }
 
+bool iwFlat::HasPlayerSelector() const
+{
+    return playerSelectorId_ && GetCtrl<ctrlComboBox>(*playerSelectorId_)->IsVisible();
+}
+
+void iwFlat::PlacePlayerSelector(const DrawPoint& pos, const unsigned width)
+{
+    // Ob er zu sehen ist, entscheidet UpdatePlayerSelector
+    auto* players = GetCtrl<ctrlComboBox>(*playerSelectorId_);
+    players->SetPos(DrawPoint(contentOffset) + pos);
+    players->Resize(Extent(width, 20));
+}
+
 void iwFlat::UpdatePlayerSelector(const GameWorldViewer& gwv)
 {
     if(!playerSelectorId_)
@@ -122,6 +449,9 @@ void iwFlat::UpdatePlayerSelector(const GameWorldViewer& gwv)
     {
         players->SetVisible(showPlayers);
         otherPlayer_.reset();
+        // Sie bekommt eine eigene Zeile
+        if(widths_)
+            UpdateLayout();
     }
 }
 

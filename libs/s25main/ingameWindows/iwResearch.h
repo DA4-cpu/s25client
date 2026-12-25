@@ -4,58 +4,115 @@
 
 #pragma once
 
-#include "IngameWindow.h"
 #include "civ/Knowledge.h"
 #include "civ/TechTree.h"
+#include "controls/ctrlBaseTooltip.h"
+#include "iwFlat.h"
 #include <optional>
 #include <string>
 #include <vector>
 
 class GameCommandFactory;
-class GameWorldViewer;
-class GamePlayer;
 
-/// Civilization mode: Shows the tech tree and lets the player choose the technology to research
-class iwResearch : public IngameWindow
+/// Forschung (Nutzer 2026-12-25: „alles auf einmal sehen, beim Draufklicken oder Hovern genaue Infos“). Oben die
+/// Wissenspunkte und die laufende Forschung.
+/// Breit: der ganze Technologiebaum, jede Technologie rechts von ihren Voraussetzungen und mit ihnen verbunden.
+/// Schmal: eine Liste, zuerst was erforscht werden kann, dann das Gesperrte, zuletzt das Erforschte.
+/// Zeitalter, Kosten und Beschreibung stehen nur im Tooltip und unten in den Einzelheiten der gewählten Technologie
+/// (Nutzer 2026-12-25, F-68 „Spalten und Breite“)
+class iwResearch final : public iwFlat
 {
 public:
     iwResearch(const GameWorldViewer& gwv, GameCommandFactory& gcFactory);
 
-private:
-    const GameWorldViewer& gwv;
-    GameCommandFactory& gcFactory;
-    /// Player who opened the window (only this one can be given commands)
-    const unsigned homePlayerId_;
-    /// Player whose research is shown. Other players can be selected in cheat/debug mode
-    unsigned viewedPlayerId_;
-    /// Player IDs corresponding to the entries of the debug player combo box, in the same order
-    std::vector<unsigned> selectablePlayerIds_;
-    /// Percentage of the costs of the current research which are already paid (displayed by a ctrlPercent)
-    unsigned short currentProgress_;
-    /// Signature of the research state of all players to detect when the table needs to be refreshed
-    std::string lastStateSignature_;
-    /// Total and available knowledge (tenths) as last displayed
-    civ::KnowledgePoints lastTotalKnowledge_{}, lastAvailableKnowledge_{};
-    bool knowledgeShown_ = false;
+    /// Zeigt unten die Einzelheiten. Nichts: keine
+    void SelectTech(std::optional<civ::TechIdx> tech);
+    /// Beginnt die Forschung, wenn der Spieler das darf
+    void Research(civ::TechIdx tech);
+    /// Technologien in der Reihenfolge der Liste oder des Baums
+    std::vector<civ::TechIdx> GetShownTechs() const;
+    /// Text der laufenden Forschung, z. B. ihr Name
+    std::string GetCurrentText() const;
+    /// Einzelheiten der Technologie, eine Zeile je Angabe
+    std::vector<std::string> GetDetails(civ::TechIdx tech) const;
 
+private:
+    struct TextLine
+    {
+        std::string text;
+        unsigned color;
+    };
+    struct Row
+    {
+        std::string heading;
+        std::optional<civ::TechIdx> tech;
+    };
+    /// Technologie im Baum. column: Zahl der Schritte bis zu ihr, row: Zeile im gemeinsamen Raster aller Spalten
+    struct Node
+    {
+        civ::TechIdx tech;
+        unsigned column = 0, row = 0;
+    };
+
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
     void Msg_PaintBefore() override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
-    void Msg_TableSelectItem(unsigned ctrl_id, const std::optional<unsigned>& selection) override;
+    void Msg_EditChange(unsigned ctrl_id) override;
     void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
+    bool Msg_LeftDown(const MouseCoords& mc) override;
+    /// Hinter den Knöpfen: die laufende Forschung, der Baum und die Einzelheiten
+    void DrawBackground() override;
+    void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;
+    void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
+    std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
-    const GamePlayer& GetViewedPlayer() const;
-    bool IsViewingOwnPlayer() const { return viewedPlayerId_ == homePlayerId_; }
-    /// Show the research of another player (debug feature)
-    void ShowPlayer(unsigned playerId);
+    const GamePlayer& GetViewedPlayer() const { return GetSelectedPlayer(gwv_); }
+    bool IsViewingOwnPlayer() const;
+    /// Ordnet die Technologien im Baum an: Spalten nach den Voraussetzungen, Zeilen so, dass sich wenige Linien kreuzen
+    void MakeTree();
+    void UpdateRows();
+    /// Alle Technologien, die sie direkt voraussetzt
+    std::vector<civ::TechIdx> GetRequirements(civ::TechIdx tech) const;
+    bool IsVisibleTech(civ::TechIdx tech) const;
+    bool MatchesSearch(civ::TechIdx tech) const;
+    bool CanResearch(civ::TechIdx tech) const;
+    std::vector<TextLine> GetDetailLines(civ::TechIdx tech) const;
+    /// Wie weit die laufende Forschung ist (Prozent) und worauf sie wartet
+    unsigned GetProgress(std::string& waitsFor) const;
+    /// Fläche der Technologie im Inhalt des Fensters
+    Rect GetNodeRect(const Node& node) const;
+    std::optional<civ::TechIdx> GetTechAt(const Position& pos) const;
+    void DrawTree() const;
+    void DrawEdges(bool highlighted) const;
+    void DrawNode(const Node& node) const;
+    /// Farbe des Zeichens: erforscht, wird erforscht, verfügbar, Punkte fehlen, gesperrt
+    unsigned GetStateColor(civ::TechIdx tech) const;
 
-    /// Recreate all rows of the table (keeps selection)
-    void RefreshTable();
-    /// Update the area of the current research
-    void RefreshCurrentResearch();
-    /// Update the display of the knowledge points. Returns true if they changed since the last call
-    bool RefreshKnowledge();
-    /// Update the description and buttons for the selected technology
-    void RefreshSelection();
-    std::optional<civ::TechIdx> GetSelectedTech() const;
-    std::string GetStateSignature() const;
+    /// Tooltip einer Technologie im Baum
+    class TreeTooltip : public ctrlBaseTooltip
+    {
+    public:
+        void Show(const std::string& text) const
+        {
+            if(text.empty())
+                HideTooltip();
+            else
+                ShowTooltip(text);
+        }
+    };
+
+    const GameWorldViewer& gwv_;
+    GameCommandFactory& gcFactory_;
+    TreeTooltip treeTooltip_;
+    std::vector<Row> rows_;
+    std::vector<Node> nodes_;
+    unsigned numColumns_ = 0, numRows_ = 0;
+    std::optional<civ::TechIdx> selected_;
+    /// Technologie unter dem Mauszeiger im Baum: Ihre Verbindungen sind hervorgehoben
+    std::optional<civ::TechIdx> hovered_;
+    /// Flächen im Inhalt des Fensters
+    std::optional<Rect> treeArea_, detailArea_;
+    Rect currentArea_;
+    unsigned lastUpdate_ = 0;
 };

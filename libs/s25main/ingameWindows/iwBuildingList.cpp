@@ -27,24 +27,16 @@
 #include <utility>
 
 namespace {
+/// Breite Fassung
 constexpr unsigned MARGIN = 8;
-constexpr unsigned CONTENT_HEIGHT = 480;
-constexpr unsigned ROW_HEIGHT = 26;
+constexpr unsigned LIST_WIDTH = 578 + 12;
+constexpr unsigned WIDE_ROW_HEIGHT = 22;
+constexpr unsigned WIDE_LIST_Y = MARGIN + 50;
+/// Schmale Fassung
+constexpr unsigned NARROW_MARGIN = 4;
+constexpr unsigned NARROW_WIDTH = 276;
+constexpr unsigned NARROW_ROW_HEIGHT = 18;
 constexpr unsigned UPDATE_INTERVAL = 500;
-
-/// Spalten: linker Rand und Breite in der Zeile
-struct ColumnArea
-{
-    int x;
-    unsigned width;
-};
-constexpr ColumnArea COL_ICON{4, 30};
-constexpr ColumnArea COL_NAME{40, 180};
-constexpr ColumnArea COL_NUMBER{224, 64};
-constexpr ColumnArea COL_SITES{292, 64};
-constexpr ColumnArea COL_PRODUCTIVITY{362, 150};
-constexpr ColumnArea COL_GO{518, 56};
-constexpr unsigned LIST_WIDTH = 578 + 14;
 
 enum
 {
@@ -54,52 +46,113 @@ enum
     ID_Filter = 10,
     ID_Header = 20
 };
-
-Rect getColumn(const Rect& row, const ColumnArea& column, const int padding = 0)
-{
-    return Rect(row.getOrigin() + DrawPoint(column.x, padding),
-                Extent(column.width, row.getSize().y - 2u * static_cast<unsigned>(padding)));
-}
-
-bool isInColumn(const DrawPoint& pos, const ColumnArea& column)
-{
-    return pos.x >= column.x && pos.x < column.x + static_cast<int>(column.width);
-}
 } // namespace
 
 iwBuildingList::iwBuildingList(GameWorldView& gwv)
-    : iwFlat(CGI_BUILDINGS, IngameWindow::posLastOrCenter, Extent(LIST_WIDTH + 2u * MARGIN, CONTENT_HEIGHT),
-             _("Buildings")),
-      gwv_(gwv), guide_(getWareGuide(gwv.GetWorld()))
+    : iwFlat(CGI_BUILDINGS, FlatWidths{LIST_WIDTH + 2u * MARGIN, NARROW_WIDTH}, _("Buildings")), gwv_(gwv),
+      guide_(getWareGuide(gwv.GetWorld()))
 {
-    AddSearch(ID_Search, DrawPoint(MARGIN, MARGIN), 214);
+    AddSearch(ID_Search, DrawPoint(0, 0), 214);
     const std::array<std::pair<const char*, const char*>, NUM_FILTERS> filters = {
       {{gettext_noop("Built"), gettext_noop("Buildings you have or are building")},
        {gettext_noop("All"), gettext_noop("All buildings of the game")},
        {gettext_noop("Slow"), gettext_noop("Productivity of 50% or less")}}};
-    constexpr unsigned filterWidth = 80;
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
-        AddFlatButton(ID_Filter + i, DrawPoint(MARGIN + 224 + i * (filterWidth + 4u), MARGIN), Extent(filterWidth, 22),
-                      _(filters[i].first), _(filters[i].second));
-    AddPlayerSelector(ID_Player, DrawPoint(MARGIN + 224 + NUM_FILTERS * (filterWidth + 4u), MARGIN + 1), 110,
-                      gwv.GetViewer());
-    const std::array<std::pair<ColumnArea, const char*>, NUM_COLUMNS> headers = {
-      {{ColumnArea{0, 220}, gettext_noop("Building")},
-       {COL_NUMBER, gettext_noop("Built")},
-       {COL_SITES, gettext_noop("Sites")},
-       {COL_PRODUCTIVITY, gettext_noop("Productivity")}}};
+        AddFlatButton(ID_Filter + i, DrawPoint(0, 0), Extent(80, 22), _(filters[i].first), _(filters[i].second));
+    AddPlayerSelector(ID_Player, DrawPoint(0, 0), 110, gwv.GetViewer());
+    const std::array<std::pair<const char*, const char*>, NUM_COLUMNS> headers = {
+      {{gettext_noop("Building"), gettext_noop("Click: sort")},
+       {gettext_noop("Built"), gettext_noop("How many you have. Click: sort")},
+       {gettext_noop("Sites"), gettext_noop("Building sites. Click: sort")},
+       {gettext_noop("Productivity"),
+        gettext_noop("Productivity: how much of the last 10 minutes they worked. Click: sort")}}};
     for(unsigned i = 0; i < NUM_COLUMNS; ++i)
-        AddFlatButton(ID_Header + i, DrawPoint(MARGIN + headers[i].first.x, MARGIN + 28),
-                      Extent(headers[i].first.width, 20), _(headers[i].second), _("Click: sort"));
-    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + 50), Extent(LIST_WIDTH, CONTENT_HEIGHT - 2u * MARGIN - 50u),
-               ROW_HEIGHT);
+        AddFlatButton(ID_Header + i, DrawPoint(0, 0), Extent(60, 20), _(headers[i].first), _(headers[i].second));
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(LIST_WIDTH, 100), WIDE_ROW_HEIGHT);
     UpdateRows();
+    StartLayout();
+}
+
+unsigned iwBuildingList::GetWideHeight() const
+{
+    // Zwei Zeilen mehr für Gebäude, die dazukommen
+    return WIDE_LIST_Y + (static_cast<unsigned>(rows_.size()) + 2u) * WIDE_ROW_HEIGHT + MARGIN;
+}
+
+void iwBuildingList::Layout(const Extent& size)
+{
+    auto* list = GetCtrl<ctrlRowList>(ID_List);
+    int listX, headerY;
+    unsigned headerHeight;
+    if(IsNarrow())
+    {
+        constexpr int x = NARROW_MARGIN;
+        const unsigned width = size.x - 2u * NARROW_MARGIN;
+        int y = NARROW_MARGIN;
+        if(HasPlayerSelector())
+        {
+            PlacePlayerSelector(DrawPoint(x, y), width);
+            y += 23;
+        }
+        Place(ID_Search, DrawPoint(x, y), Extent(width, 20));
+        y += 22;
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(x, y), width, 18);
+        y += 20;
+        listX = x;
+        headerY = y;
+        headerHeight = 16;
+        const int listY = headerY + static_cast<int>(headerHeight) + 2;
+        list->SetRowHeight(NARROW_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(x, listY), Extent(width, size.y - static_cast<unsigned>(listY) - NARROW_MARGIN));
+        const auto right = static_cast<int>(list->GetRowWidth());
+        columns_.go = {right - 19, 18};
+        columns_.productivity = {columns_.go.x - 44, 42};
+        columns_.sites = {columns_.productivity.x - 24, 22};
+        columns_.number = {columns_.sites.x - 26, 24};
+        columns_.icon = {1, 25};
+        columns_.name = {29, static_cast<unsigned>(columns_.number.x - 31)};
+    } else
+    {
+        listX = MARGIN;
+        Place(ID_Search, DrawPoint(MARGIN, MARGIN), Extent(214, 22));
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN + 224, MARGIN), 248, 22);
+        PlacePlayerSelector(DrawPoint(MARGIN + 476, MARGIN + 1), 110);
+        headerY = MARGIN + 28;
+        headerHeight = 20;
+        list->SetRowHeight(WIDE_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
+        columns_.icon = {4, 30};
+        columns_.name = {40, 180};
+        columns_.number = {224, 64};
+        columns_.sites = {292, 64};
+        columns_.productivity = {362, 150};
+        columns_.go = {518, 56};
+    }
+    const std::array<flat::Column, NUM_COLUMNS> headers = {
+      {{0, static_cast<unsigned>(columns_.name.x) + columns_.name.width},
+       columns_.number,
+       columns_.sites,
+       columns_.productivity}};
+    for(unsigned i = 0; i < NUM_COLUMNS; ++i)
+    {
+        Place(ID_Header + i, DrawPoint(listX + headers[i].x, headerY), Extent(headers[i].width, headerHeight));
+        GetCtrl<ctrlFlatButton>(ID_Header + i)->SetFont(IsNarrow() ? SmallFont : NormalFont);
+    }
+    // Schmal passen die Wörter nicht über ihre Spalten, der Tooltip nennt sie
+    const auto setTitle = [this](const Column column, const char* wide, const char* narrow) {
+        GetCtrl<ctrlFlatButton>(ID_Header + static_cast<unsigned>(column))->SetText(IsNarrow() ? narrow : wide);
+    };
+    setTitle(Column::Number, _("Built"), "#");
+    setTitle(Column::Sites, _("Sites"), "+");
+    setTitle(Column::Productivity, _("Productivity"), "%");
 }
 
 void iwBuildingList::UpdateRows()
 {
     CheckButton(ID_Filter, NUM_FILTERS, static_cast<unsigned>(filter_));
     CheckButton(ID_Header, NUM_COLUMNS, static_cast<unsigned>(sortColumn_));
+    for(unsigned i = 0; i < NUM_COLUMNS; ++i)
+        GetCtrl<ctrlFlatButton>(ID_Header + i)->SetSortArrow(i == static_cast<unsigned>(sortColumn_), sortDescending_);
     const BuildingRegister& reg = GetSelectedPlayer(gwv_.GetViewer()).GetBuildingRegister();
     const BuildingCount count = reg.GetBuildingNums();
     const auto productivities = reg.CalcProductivities();
@@ -198,27 +251,35 @@ void iwBuildingList::DrawRow(const unsigned /*listId*/, const unsigned row, cons
     const Row& entry = rows_[row];
     const bool exists = entry.number > 0 || entry.sites > 0;
     DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
-    flat::drawBuilding(GetSelectedPlayer(gwv_.GetViewer()).nation, entry.bld, getColumn(area, COL_ICON, 1), !exists);
-    flat::drawText(getColumn(area, COL_NAME), civ::getBuildingTitle(entry.bld), exists ? flat::TEXT : flat::TEXT_DIM);
-    flat::drawText(getColumn(area, COL_NUMBER), helpers::toString(entry.number),
+    flat::drawBuilding(GetSelectedPlayer(gwv_.GetViewer()).nation, entry.bld, flat::getColumn(area, columns_.icon, 1),
+                       !exists);
+    flat::drawText(flat::getColumn(area, columns_.name), civ::getBuildingTitle(entry.bld),
+                   exists ? flat::TEXT : flat::TEXT_DIM);
+    flat::drawText(flat::getColumn(area, columns_.number), helpers::toString(entry.number),
                    entry.number > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
-    flat::drawText(getColumn(area, COL_SITES), entry.sites > 0 ? helpers::toString(entry.sites) : "-",
+    flat::drawText(flat::getColumn(area, columns_.sites),
+                   entry.sites > 0 ? (IsNarrow() ? "+" : "") + helpers::toString(entry.sites) : (IsNarrow() ? "" : "-"),
                    entry.sites > 0 ? flat::MANUAL : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
     if(entry.productivity)
     {
         const unsigned value = *entry.productivity;
-        flat::drawBar(getColumn(area, COL_PRODUCTIVITY, 4), value, 100,
+        flat::drawBar(flat::getColumn(area, columns_.productivity, IsNarrow() ? 2 : 3), value, 100,
                       value > 50 ? flat::GOOD : (value > 20 ? flat::WARN : flat::BAD), helpers::toString(value) + "%");
     }
-    if(exists)
-        flat::drawButton(getColumn(area, COL_GO, 3), _("Go to"), mousePos && isInColumn(*mousePos, COL_GO));
+    if(!exists)
+        return;
+    const bool isHovered = mousePos && flat::isInColumn(*mousePos, columns_.go);
+    const Rect go = flat::getColumn(area, columns_.go, 2);
+    flat::drawButton(go, IsNarrow() ? "" : _("Go to"), isHovered);
+    if(IsNarrow())
+        flat::drawArrow(go);
 }
 
 void iwBuildingList::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos, const bool isDrag)
 {
     if(isDrag || row >= rows_.size())
         return;
-    if(isInColumn(pos, COL_GO))
+    if(flat::isInColumn(pos, columns_.go))
         GoToNext(rows_[row].bld);
     else
         iwGuide::Open(gwv_.GetViewer(), rows_[row].bld);
@@ -228,8 +289,8 @@ std::string iwBuildingList::GetRowTooltip(const unsigned /*listId*/, const unsig
 {
     if(row >= rows_.size())
         return "";
-    if(isInColumn(pos, COL_GO))
-        return _("Click again: the next building of this type");
+    if(flat::isInColumn(pos, columns_.go))
+        return _("Go to this building. Click again: the next one of this type");
     return guide_->DescribeBuilding(rows_[row].bld);
 }
 

@@ -5,15 +5,26 @@
 #pragma once
 
 #include "iwFlat.h"
+#include <cstdint>
 #include <optional>
 
-/// Auswahl des Filters der Warenleiste (ctrlWareBar). Ein Klick wählt und schließt das Fenster
+/// Auswahl des Filters oder der Sortierung der Warenleiste (ctrlWareBar). Ein Klick wählt und schließt das Fenster
 class iwWareBarFilter final : public iwFlat
 {
 public:
-    explicit iwWareBarFilter(const DrawPoint& pos);
+    enum class Kind : uint8_t
+    {
+        Filter,
+        Sorting
+    };
+    iwWareBarFilter(Kind kind, const DrawPoint& pos);
+
+    /// Öffnet die Auswahl. Ist sie schon offen, schließt sie sie, ist es die andere, wechselt sie
+    static void Toggle(Kind kind, const DrawPoint& pos);
 
 private:
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void DrawRow(unsigned, unsigned, const Rect&, const std::optional<DrawPoint>&) override {}
+
+    Kind kind_;
 };

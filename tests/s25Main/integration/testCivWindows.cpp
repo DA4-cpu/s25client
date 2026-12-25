@@ -15,6 +15,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Identifiers.h"
+#include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -24,6 +25,7 @@
 #include "controls/ctrlSearch.h"
 #include "controls/ctrlWareBar.h"
 #include "desktops/Desktop.h"
+#include "drivers/VideoDriverWrapper.h"
 #include "factories/BuildingFactory.h"
 #include "files.h"
 #include "helpers/containerUtils.h"
@@ -32,6 +34,7 @@
 #include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwHelp.h"
 #include "ingameWindows/iwInputDistribution.h"
+#include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwStock.h"
 #include "ingameWindows/iwWareBarFilter.h"
 #include "ingameWindows/iwWareDistribution.h"
@@ -82,6 +85,8 @@ struct CivWindowFixture : public WorldWithGCExecution1P
 
     CivWindowFixture() : viewer(0, world), view(viewer, Position(0, 0), Extent(800, 600))
     {
+        for(auto& entry : SETTINGS.windows.persistentSettings)
+            entry.second = PersistentWindowSettings();
         WorldDescription desc;
         GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
         BOOST_TEST_REQUIRE(loader.Load());
@@ -102,6 +107,18 @@ struct CivWindowFixture : public WorldWithGCExecution1P
             WINDOWMANAGER.Draw();
         }
         SETTINGS.wareBar = {};
+        for(auto& entry : SETTINGS.windows.persistentSettings)
+            entry.second = PersistentWindowSettings();
+    }
+    /// Alle Übersichten, die es breit und schmal gibt
+    std::vector<iwFlat*> showOverviews()
+    {
+        return {&WINDOWMANAGER.Show(std::make_unique<iwStock>(viewer)),
+                &WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)),
+                &WINDOWMANAGER.Show(std::make_unique<iwInputDistribution>(viewer, *this)),
+                &WINDOWMANAGER.Show(std::make_unique<iwBuildingList>(view)),
+                &WINDOWMANAGER.Show(iwGuide::Create(viewer)),
+                &WINDOWMANAGER.Show(std::make_unique<iwResearch>(viewer, *this))};
     }
     GoodType good(const std::string& name) const
     {
@@ -361,13 +378,216 @@ BOOST_FIXTURE_TEST_CASE(WareBarFollowsItsFilter, CivWindowFixture)
     BOOST_TEST(showsMaterial);
     bar.Draw();
 
+    // „All wares“: jede Ware des Spiels, zuerst, was da ist oder fehlt
+    selectFilter("all");
+    bar.Update();
+    BOOST_TEST(bar.GetCells().size() == guide->GetWares().size());
+    BOOST_TEST(bar.GetCells().front().stock + bar.GetCells().front().missing > 0u);
     // Alle Filter lassen sich zeichnen
     for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
     {
         ctrlWareBar::SetFilter(i);
         bar.Draw();
     }
-    WINDOWMANAGER.Show(std::make_unique<iwWareBarFilter>(DrawPoint(0, 40)));
+    // Ein Klick auf den Knopf öffnet die Auswahl, noch einer schließt sie, der andere Knopf wechselt
+    using Kind = iwWareBarFilter::Kind;
+    iwWareBarFilter::Toggle(Kind::Filter, DrawPoint(0, 40));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(WINDOWMANAGER.FindNonModalWindow(CGI_WAREBAR_FILTER));
+    iwWareBarFilter::Toggle(Kind::Sorting, DrawPoint(0, 40));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(WINDOWMANAGER.FindNonModalWindow(CGI_WAREBAR_FILTER));
+    iwWareBarFilter::Toggle(Kind::Sorting, DrawPoint(0, 40));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(!WINDOWMANAGER.FindNonModalWindow(CGI_WAREBAR_FILTER));
+}
+
+BOOST_FIXTURE_TEST_CASE(WareBarSortsLikeTheWareDistribution, CivWindowFixture)
+{
+    using Sorting = ctrlWareBar::Sorting;
+    const GoodType rope = good("Rope");
+    ctrlWareBar bar(nullptr, 0, DrawPoint(0, 0), 1900, viewer);
+    ctrlWareBar::TogglePinned(rope);
+    ctrlWareBar::TogglePinned(GoodType::Coal);
+    ctrlWareBar::TogglePinned(GoodType::Boards);
+    add(rope, 7);
+    add(GoodType::Coal, 20);
+    add(GoodType::Boards, 3);
+    for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
+    {
+        if(ctrlWareBar::GetFilters()[i].key == "pinned")
+            ctrlWareBar::SetFilter(i);
+    }
+    const auto getShown = [&bar] {
+        bar.Update();
+        std::vector<GoodType> result;
+        for(const ctrlWareBar::Cell& cell : bar.GetCells())
+            result.push_back(cell.wares.front());
+        return result;
+    };
+    using Wares = std::vector<GoodType>;
+    BOOST_TEST((ctrlWareBar::GetSorting() == Sorting::Auto));
+    BOOST_TEST((getShown() == Wares{rope, GoodType::Coal, GoodType::Boards}));
+    ctrlWareBar::SortBy(Sorting::Name);
+    BOOST_TEST((getShown() == Wares{GoodType::Boards, GoodType::Coal, rope}));
+    // Zahlen fangen mit der höchsten an, noch einmal dreht um
+    ctrlWareBar::SortBy(Sorting::Stock);
+    BOOST_TEST((getShown() == Wares{GoodType::Coal, rope, GoodType::Boards}));
+    ctrlWareBar::SortBy(Sorting::Stock);
+    BOOST_TEST((getShown() == Wares{GoodType::Boards, rope, GoodType::Coal}));
+    // Mehr Waren: kleinere Zellen, damit mehr auf einmal zu sehen sind
+    const unsigned numLarge = bar.GetNumVisibleCells();
+    for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
+    {
+        if(ctrlWareBar::GetFilters()[i].key == "all")
+            ctrlWareBar::SetFilter(i);
+    }
+    for(const Sorting sorting : {Sorting::Auto, Sorting::Free, Sorting::Worth, Sorting::Need})
+    {
+        ctrlWareBar::SortBy(sorting);
+        bar.Draw();
+        BOOST_TEST(bar.GetCells().size() == guide->GetWares().size());
+    }
+    BOOST_TEST(bar.GetNumVisibleCells() > 4u * numLarge);
+}
+
+BOOST_FIXTURE_TEST_CASE(NarrowWindowsLeaveRoomForTheMap, CivWindowFixture)
+{
+    // Nutzer 2026-12-25: schmale Versionen, so hoch wie das Fenster, die Warenleiste bleibt frei
+    const Extent screen = VIDEODRIVER.GetRenderSize();
+    constexpr auto barHeight = static_cast<int>(ctrlWareBar::HEIGHT);
+    const std::vector<iwFlat*> windows = showOverviews();
+    WINDOWMANAGER.Draw();
+    int right = 0;
+    for(iwFlat* wnd : windows)
+    {
+        BOOST_TEST_CONTEXT(wnd->GetTitle())
+        {
+            BOOST_TEST(wnd->IsNarrow());
+            BOOST_TEST(wnd->GetPos().y == barHeight);
+            BOOST_TEST(wnd->GetSize().y == screen.y - ctrlWareBar::HEIGHT);
+            BOOST_TEST(wnd->GetSize().x < 320u);
+            // Sie stehen nebeneinander, solange der Bildschirm reicht
+            if(right + static_cast<int>(wnd->GetSize().x) <= static_cast<int>(screen.x))
+            {
+                BOOST_TEST(wnd->GetPos().x == right);
+                right += static_cast<int>(wnd->GetSize().x);
+            }
+            // Nicht über die Leiste zu schieben
+            wnd->SetPos(DrawPoint(wnd->GetPos().x, 0));
+            BOOST_TEST(wnd->GetPos().y == barHeight);
+        }
+    }
+    // Ohne Warenleiste nutzen sie den ganzen Bildschirm
+    SETTINGS.wareBar.show = false;
+    WINDOWMANAGER.Draw();
+    for(const iwFlat* wnd : windows)
+    {
+        BOOST_TEST(wnd->GetPos().y == 0);
+        BOOST_TEST(wnd->GetSize().y == screen.y);
+    }
+    SETTINGS.wareBar.show = true;
+    // Breit: höchstens bis zur Leiste, und die Einstellungen merken es sich
+    for(iwFlat* wnd : windows)
+    {
+        BOOST_TEST_CONTEXT(wnd->GetTitle())
+        {
+            const unsigned narrowWidth = wnd->GetSize().x;
+            wnd->SetNarrow(false);
+            BOOST_TEST(!wnd->IsNarrow());
+            BOOST_TEST(!SETTINGS.windows.persistentSettings[wnd->GetGUIID()].isNarrow);
+            BOOST_TEST(wnd->GetSize().x > narrowWidth);
+            BOOST_TEST(wnd->GetSize().y <= screen.y - ctrlWareBar::HEIGHT);
+            WINDOWMANAGER.Draw();
+            wnd->SetNarrow(true);
+            BOOST_TEST(wnd->GetSize().x == narrowWidth);
+            BOOST_TEST(SETTINGS.windows.persistentSettings[wnd->GetGUIID()].isNarrow);
+            WINDOWMANAGER.Draw();
+        }
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(NarrowInputDistributionShowsWhoGetsAWare, CivWindowFixture)
+{
+    auto& wnd =
+      static_cast<iwInputDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwInputDistribution>(viewer, *this)));
+    BOOST_TEST(wnd.IsNarrow());
+    wnd.SetFilter(iwInputDistribution::Filter::All);
+    search(wnd, "brickworks");
+    // Die Suche nach dem Abnehmer zeigt ihn unter jeder seiner Waren, auch wenn er noch nichts bekommt
+    const std::vector<std::string> rows = wnd.GetNarrowTexts();
+    BOOST_TEST(containsText(rows, "Coal"));
+    BOOST_TEST(containsText(rows, "Brickworks"));
+    WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(WareDistributionShowsDetailsOfTheChosenWare, CivWindowFixture)
+{
+    add(GoodType::Boards, 5);
+    auto& wnd =
+      static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
+    const auto countButtons = [&wnd] {
+        return helpers::count_if(wnd.GetCtrls<ctrlFlatButton>(),
+                                 [](const auto* button) { return button->IsVisible(); });
+    };
+    const auto numButtons = countButtons();
+    wnd.SelectWare(GoodType::Boards);
+    WINDOWMANAGER.Draw();
+    // Nachschlagen, Bedarf, weniger und mehr bestellen, Produktion
+    BOOST_TEST(countButtons() == numButtons + 5);
+    wnd.SetNarrow(false);
+    WINDOWMANAGER.Draw();
+    wnd.SetNarrow(true);
+    wnd.SelectWare(GoodType::Nothing);
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(countButtons() == numButtons);
+}
+
+BOOST_FIXTURE_TEST_CASE(ResearchWindowShowsTheWholeTree, CivWindowFixture)
+{
+    const civ::TechTree& techTree = world.GetTechTree();
+    auto& wnd = static_cast<iwResearch&>(WINDOWMANAGER.Show(std::make_unique<iwResearch>(viewer, *this)));
+    unsigned numTechs = 0;
+    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
+        numTechs += civ::getTechState(world, 0, tech) != civ::TechState::Unavailable;
+    BOOST_TEST_REQUIRE(numTechs > 20u);
+    for(const bool isNarrow : {true, false})
+    {
+        wnd.SetNarrow(isNarrow);
+        WINDOWMANAGER.Draw();
+        BOOST_TEST(wnd.GetShownTechs().size() == numTechs);
+        for(const civ::TechIdx tech : wnd.GetShownTechs())
+        {
+            BOOST_TEST_CONTEXT(techTree.get(tech).name)
+            {
+                wnd.SelectTech(tech);
+                WINDOWMANAGER.Draw();
+                const std::vector<std::string> details = wnd.GetDetails(tech);
+                BOOST_TEST_REQUIRE(!details.empty());
+                BOOST_TEST(details.front().find(techTree.get(tech).title) == 0u);
+                // Nur Englisch im Spiel
+                for(const std::string& line : details)
+                    BOOST_TEST(line.find_first_of("\xC3") == std::string::npos, line);
+                if(techTree.get(tech).HasKnowledgeCost())
+                    BOOST_TEST(containsText(details, "Knowledge points"));
+                if(!techTree.get(tech).requirements.empty())
+                    BOOST_TEST(containsText(details, "Requires"));
+            }
+        }
+        // Die Suche findet auch, was eine Technologie freischaltet
+        search(wnd, "bakery");
+        BOOST_TEST((wnd.GetShownTechs() == std::vector<civ::TechIdx>{*techTree.find("milling")}));
+        WINDOWMANAGER.Draw();
+        search(wnd, "");
+    }
+    // Forschen: nur, was möglich ist
+    const civ::PlayerResearch& research = world.GetPlayer(0).GetResearch();
+    wnd.Research(*techTree.find("milling"));
+    BOOST_TEST(!research.GetCurrent());
+    wnd.Research(*techTree.find("agriculture"));
+    BOOST_TEST_REQUIRE(research.GetCurrent().has_value());
+    BOOST_TEST(*research.GetCurrent() == *techTree.find("agriculture"));
+    BOOST_TEST(wnd.GetCurrentText() == techTree.get(*techTree.find("agriculture")).title);
     WINDOWMANAGER.Draw();
 }
 
@@ -378,6 +598,14 @@ BOOST_FIXTURE_TEST_CASE(BuildMenuFindsBuildingsByTheirWares, CivWindowFixture)
     ctrlBuildMenu menu(nullptr, 0, DrawPoint(0, 0), viewer, guide->GetBuildings(),
                        [&](const BuildingType bld) { built.push_back(bld); });
     BOOST_TEST(menu.GetShown().size() == guide->GetBuildings().size());
+    // Alle auf einen Blick, von oben nach unten nach dem Alphabet
+    BOOST_TEST(menu.GetHeight() + 100u < VIDEODRIVER.GetRenderSize().y);
+    const unsigned numRows = (static_cast<unsigned>(guide->GetBuildings().size()) + ctrlBuildMenu::NUM_COLUMNS - 1u)
+                             / ctrlBuildMenu::NUM_COLUMNS;
+    BOOST_TEST(menu.GetCtrls<ctrlRowList>().front()->GetNumVisibleRows() == numRows);
+    const BuildingType first = menu.GetShown().front();
+    BOOST_TEST((menu.GetBuildingAt(0, 0) == first));
+    BOOST_TEST((menu.GetBuildingAt(0, 1) == menu.GetShown()[numRows]));
     menu.Draw();
     menu.SetFilter(Filter::Small);
     BOOST_TEST(!menu.GetShown().empty());
@@ -388,9 +616,14 @@ BOOST_FIXTURE_TEST_CASE(BuildMenuFindsBuildingsByTheirWares, CivWindowFixture)
     BOOST_TEST_REQUIRE(helpers::contains(menu.GetShown(), building("Brickworks")));
     BOOST_TEST(menu.GetShown().size() < 5u);
     menu.Draw();
-    menu.ClickRow(0, 0, DrawPoint(0, 0), false);
+    // Die Suche hebt nur hervor: Jedes Gebäude bleibt an seinem Platz
+    BOOST_TEST((menu.GetBuildingAt(0, 0) == first));
+    menu.ClickRow(0, 0, DrawPoint(5, 5), false);
     BOOST_TEST_REQUIRE(built.size() == 1u);
-    BOOST_TEST((built.front() == menu.GetShown().front()));
+    BOOST_TEST((built.front() == first));
+    // Neben den Gebäuden passiert nichts
+    menu.ClickRow(0, 0, DrawPoint(static_cast<int>(ctrlBuildMenu::WIDTH) + 50, 5), false);
+    BOOST_TEST(built.size() == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)

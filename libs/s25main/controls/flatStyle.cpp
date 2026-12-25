@@ -10,8 +10,20 @@
 #include "ogl/glArchivItem_Bitmap.h"
 #include "ogl/glFont.h"
 #include <algorithm>
+#include <cstdlib>
 
 namespace flat {
+
+Rect getColumn(const Rect& row, const Column& column, const int padding)
+{
+    return Rect(row.getOrigin() + DrawPoint(column.x, padding),
+                Extent(column.width, row.getSize().y - 2u * static_cast<unsigned>(padding)));
+}
+
+bool isInColumn(const DrawPoint& pos, const Column& column)
+{
+    return pos.x >= column.x && pos.x < column.x + static_cast<int>(column.width);
+}
 
 unsigned getNeedColor(const unsigned scarcity)
 {
@@ -105,7 +117,8 @@ static unsigned darken(const unsigned color)
     return (color & 0xFF000000) | part(16) | part(8) | part(0);
 }
 
-void drawBar(const Rect& area, const unsigned part, const unsigned whole, const unsigned color, const std::string& text)
+void drawBar(const Rect& area, const unsigned part, const unsigned whole, const unsigned color, const std::string& text,
+             const glFont* font)
 {
     drawBox(area, BAR_BACK);
     const Extent size = area.getSize();
@@ -114,7 +127,7 @@ void drawBar(const Rect& area, const unsigned part, const unsigned whole, const 
     const unsigned width = whole == 0 ? 0u : (size.x - 2u) * std::min(part, whole) / whole;
     if(width > 0)
         Window::DrawRectangle(Rect(area.getOrigin() + DrawPoint(1, 1), Extent(width, size.y - 2u)), darken(color));
-    drawText(area, text, TEXT, NormalFont, FontStyle::AlignH::CENTER);
+    drawText(area, text, TEXT, font, FontStyle::AlignH::CENTER);
 }
 
 void drawButton(const Rect& area, const std::string& text, const bool isHovered, const unsigned textColor)
@@ -135,6 +148,46 @@ void drawArrow(const Rect& area, const unsigned color)
         Window::DrawRectangle(Rect(center.x - half / 2 + i, center.y - height, 1u, static_cast<unsigned>(2 * height)),
                               color);
     }
+}
+
+void drawTriangle(const DrawPoint& center, const bool down, const unsigned color)
+{
+    for(int i = 0; i < 4; ++i)
+    {
+        Window::DrawRectangle(
+          Rect(center + DrawPoint(-4 + i, down ? -2 + i : 1 - i), Extent(static_cast<unsigned>(8 - 2 * i), 1)), color);
+    }
+}
+
+void drawPause(const Rect& area, const unsigned color)
+{
+    const DrawPoint center = area.getOrigin() + DrawPoint(area.getSize()) / 2;
+    Window::DrawRectangle(Rect(center + DrawPoint(-4, -4), Extent(3, 8)), color);
+    Window::DrawRectangle(Rect(center + DrawPoint(1, -4), Extent(3, 8)), color);
+}
+
+void drawStop(const Rect& area, const unsigned color)
+{
+    const DrawPoint center = area.getOrigin() + DrawPoint(area.getSize()) / 2;
+    Window::DrawRectangle(Rect(center + DrawPoint(-4, -4), Extent(8, 8)), color);
+}
+
+void drawLine(const DrawPoint& from, const DrawPoint& to, const unsigned color, const unsigned thickness)
+{
+    const DrawPoint origin(std::min(from.x, to.x), std::min(from.y, to.y));
+    Window::DrawRectangle(Rect(origin, Extent(static_cast<unsigned>(std::abs(to.x - from.x)) + thickness,
+                                              static_cast<unsigned>(std::abs(to.y - from.y)) + thickness)),
+                          color);
+}
+
+std::vector<std::string> wrapText(const std::string& text, const unsigned width, const glFont* font)
+{
+    if(text.empty())
+        return {};
+    if(!font)
+        font = NormalFont;
+    const auto maxWidth = static_cast<unsigned short>(width);
+    return font->GetWrapInfo(text, maxWidth, maxWidth).CreateSingleStrings(text);
 }
 
 } // namespace flat

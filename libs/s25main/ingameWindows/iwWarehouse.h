@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include "controls/flatStyle.h"
 #include "iwFlat.h"
 #include "variant.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/InventorySetting.h"
 #include "gameTypes/JobTypes.h"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,7 +23,8 @@ class nobBaseWarehouse;
 
 /// Fenster der Lagerhäuser, des Hauptquartiers und des Hafens im Zivilisationsmodus (Nutzer 2026-12-25): alle Waren mit
 /// Namen und Zahl, daneben die drei Einstellungen (hier sammeln, auslagern, nicht einlagern). Links die Kategorien wie
-/// im Fenster „Stock“, beim Hauptquartier und Hafen dazu die Reserve der Soldaten, beim Hafen die Expeditionen
+/// im Fenster „Stock“, beim Hauptquartier und Hafen dazu die Reserve der Soldaten, beim Hafen die Expeditionen.
+/// Schmale Fassung: die Einstellungen als kleine Knöpfe mit einem Buchstaben, die Kategorien als Bilder
 class iwWarehouse final : public iwFlat
 {
 public:
@@ -54,6 +57,21 @@ private:
         unsigned rank = 0;
     };
 
+    /// Spalten einer Zeile
+    struct Columns
+    {
+        flat::Column icon, name, number;
+        std::array<flat::Column, 3> settings;
+        /// Zeilen der Reserve und der Expeditionen
+        flat::Column minus, reserve, plus, expeditionState, expedition;
+    };
+
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
+    /// Es steht neben dem Gebäude, deshalb auch schmal nur so hoch wie nötig
+    std::optional<unsigned> GetNarrowHeight() const override;
+    /// Knöpfe der Kategorien, die dieses Gebäude hat
+    unsigned GetNumCategories() const;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
     void Msg_PaintBefore() override;
@@ -80,6 +98,7 @@ private:
     /// Nur was eine Einstellung hat
     bool onlySet_ = false;
     std::vector<Row> rows_;
+    Columns columns_;
     unsigned lastUpdate_ = 0;
     /// Der Befehl für eine Expedition ist unterwegs: Das Fenster zeigt schon den neuen Zustand
     std::optional<RowType> pendingExpedition_;

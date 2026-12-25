@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "controls/flatStyle.h"
 #include "iwFlat.h"
 #include "gameTypes/GoodTypes.h"
 #include <cstdint>
@@ -19,7 +20,9 @@ class GameCommandFactory;
 /// Spaltenüberschrift sortiert.
 /// Spalten: Ware, Bestand, was frei ist oder fehlt, Bedarf ÷ Angebot der nächsten 10 Minuten als Faktor (F-204; Balken
 /// verschieben: von Hand), automatisch oder von Hand, Bestellungen, Zustand (anhalten automatisch oder vom Spieler).
-/// Eigene Kategorie „Land and people“ (Nutzer, F-120): Bauplatz je Größe, Arbeiter und Soldat mit ihrem Wert
+/// Eigene Kategorie „Land and people“ (Nutzer, F-120): Bauplatz je Größe, Arbeiter und Soldat mit ihrem Wert.
+/// Schmale Fassung: Ware, Bestand, Bedarf und ein Zeichen für die Produktion. Ein Klick auf eine Ware zeigt unten alles
+/// Übrige mit den Knöpfen dazu, der Mauszeiger zeigt es als Tooltip
 class iwWareDistribution final : public iwFlat
 {
 public:
@@ -64,11 +67,16 @@ public:
     struct RowTexts
     {
         std::string stock, free, worth, need, mode, orders, state;
+        /// Dasselbe wie state in ganzen Worten, für Tooltips
+        std::string stateText;
         unsigned stateColor = 0;
     };
     RowTexts GetRowTexts(GoodType good) const;
     /// Tooltip der Spalte „Needed“: wofür die Ware gebraucht wird, je Zeile eine Gruppe mit ihrem Bedarf
     std::string GetNeedTooltip(GoodType good) const;
+    /// Ware, zu der die schmale Fassung unten die Einzelheiten zeigt. Nothing: keine
+    void SelectWare(GoodType good);
+    GoodType GetSelectedWare() const { return selected_; }
 
 private:
     /// Zeile ohne Ware: Bauplatz, Arbeiter, Soldat
@@ -88,6 +96,22 @@ private:
         GoodType good = GoodType::Nothing;
         std::optional<Special> special = std::nullopt;
     };
+
+    /// Spalten einer Zeile. Breite 0: In dieser Fassung gibt es sie nicht
+    struct Columns
+    {
+        flat::Column icon, name, stock, free, worth, need, mode, orderMinus, orders, orderPlus, state;
+    };
+
+    void Layout(const Extent& size) override;
+    unsigned GetWideHeight() const override;
+    /// Hinter den Knöpfen: die Einzelheiten der gewählten Ware
+    void DrawBackground() override;
+    /// Alle Einzelheiten der Ware für den Tooltip der schmalen Fassung
+    std::string GetWareTooltip(GoodType good) const;
+    std::string GetStateTooltip(GoodType good) const;
+    /// Zeichen für die Produktion: läuft, steht, von wem festgelegt
+    void DrawStateSign(GoodType good, const Rect& area, bool isHovered) const;
 
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
@@ -113,6 +137,10 @@ private:
     Column sortColumn_ = Column::Name;
     bool sortDescending_ = false;
     std::vector<Row> rows_;
+    Columns columns_;
+    GoodType selected_ = GoodType::Nothing;
+    /// Fläche der Einzelheiten im Inhalt des Fensters
+    std::optional<Rect> detailArea_;
     unsigned lastUpdate_ = 0;
     /// Der letzte Tooltip der Spalte „Needed“, damit er nicht bei jeder Mausbewegung neu gerechnet wird
     struct NeedTooltip

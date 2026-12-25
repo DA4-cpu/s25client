@@ -19,12 +19,13 @@
 #include <algorithm>
 
 namespace {
-constexpr unsigned WIDTH = 440;
-constexpr unsigned MARGIN = 8;
-constexpr unsigned HEADER_HEIGHT = 68;
-constexpr unsigned ROW_HEIGHT = 24;
-constexpr unsigned MAX_ROWS = 10;
-constexpr unsigned BUTTON_HEIGHT = 26;
+constexpr unsigned WIDTH = 384;
+constexpr unsigned MARGIN = 6;
+constexpr unsigned HEADER_HEIGHT = 60;
+constexpr unsigned PICTURE_WIDTH = 76;
+constexpr unsigned ROW_HEIGHT = 19;
+constexpr unsigned MAX_ROWS = 15;
+constexpr unsigned BUTTON_HEIGHT = 22;
 enum
 {
     ID_List = 1,
@@ -65,7 +66,7 @@ std::string iwConstruction::GetNote(const unsigned row) const
     const auto ordered = static_cast<unsigned>(materials[row].ordered.size());
     const unsigned missing = needed - here;
     if(ordered >= missing)
-        return helpers::toString(ordered) + " " + _("on the way");
+        return helpers::toString(ordered) + " " + _("coming");
     return helpers::toString(missing - ordered) + " " + _("missing");
 }
 
@@ -81,11 +82,11 @@ std::vector<std::string> iwConstruction::GetTexts() const
 void iwConstruction::DrawContent()
 {
     const DrawPoint pos = GetContentPos(DrawPoint(MARGIN, MARGIN));
-    const Rect picture(pos, Extent(84, HEADER_HEIGHT - 8u));
+    const Rect picture(pos, Extent(PICTURE_WIDTH, HEADER_HEIGHT - 6u));
     flat::drawBox(picture, flat::PANEL_DARK);
     flat::drawTexture(&site_->GetBuildingImage(), Rect(pos + DrawPoint(3, 3), picture.getSize() - Extent(6, 6)));
-    const DrawPoint textPos = pos + DrawPoint(94, 0);
-    constexpr unsigned textWidth = WIDTH - 2u * MARGIN - 94u;
+    const DrawPoint textPos = pos + DrawPoint(PICTURE_WIDTH + 8, 0);
+    constexpr unsigned textWidth = WIDTH - 2u * MARGIN - PICTURE_WIDTH - 8u;
     flat::drawText(Rect(textPos, Extent(textWidth, 18)),
                    site_->HasBuilder() ? _("Under construction") : _("Waits for its builder"),
                    site_->HasBuilder() ? flat::TEXT : flat::WARN);
@@ -107,12 +108,12 @@ void iwConstruction::DrawRow(const unsigned /*listId*/, const unsigned row, cons
     DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
     const DrawPoint pos = area.getOrigin();
     const Extent size = area.getSize();
-    constexpr int nameX = 32, barX = 216, noteX = 300;
+    constexpr int nameX = 27, barX = 222, noteX = 274;
     const GoodType icon = material.delivered.empty() ? costs[row].wares.front() : material.delivered.front();
-    flat::drawWare(icon, Rect(pos + DrawPoint(5, 1), Extent(22, size.y - 2u)), here == 0);
+    flat::drawWare(icon, Rect(pos + DrawPoint(3, 1), Extent(21, size.y - 2u)), here == 0);
     flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(barX - nameX - 4, size.y)),
                    guide_->GetGroupTitle(costs[row].wares));
-    flat::drawBar(Rect(pos + DrawPoint(barX, 3), Extent(noteX - barX - 8, size.y - 6u)), here, needed,
+    flat::drawBar(Rect(pos + DrawPoint(barX, 1), Extent(noteX - barX - 6, size.y - 2u)), here, needed,
                   here >= needed ? flat::GOOD : (here > 0 ? flat::WARN : flat::BAD),
                   helpers::toString(here) + "/" + helpers::toString(needed));
     flat::drawText(Rect(pos + DrawPoint(noteX, 0), Extent(size.x - noteX - 6u, size.y)), GetNote(row),
