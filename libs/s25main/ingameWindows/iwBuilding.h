@@ -5,20 +5,18 @@
 #pragma once
 
 #include "IngameWindow.h"
-#include <vector>
 
 class nobUsual;
 class GameWorldView;
 class GameCommandFactory;
 
+/// Fenster eines arbeitenden Gebäudes. Im Zivilisationsmodus gibt es dafür iwWorkplace, außer für den Tempel
 class iwBuilding : public IngameWindow
 {
 protected:
     GameWorldView& gwv;
     GameCommandFactory& gcFactory;
     nobUsual* const building; /// Das zugehörige Gebäudeobjekt
-    /// Eingänge, die das Fenster zeigt (Nummern in BldWorkDescription::inputs)
-    const std::vector<unsigned> shownInputs_;
 
 public:
     iwBuilding(GameWorldView& gwv, GameCommandFactory& gcFactory, nobUsual* building, Extent extent = Extent(226, 194));
@@ -26,11 +24,6 @@ public:
 private:
     void Msg_PaintBefore() override;
     void Msg_PaintAfter() override;
-    /// Civilization mode, tool reform: Draw the tools of the building and its work speed
-    void DrawTools();
-    /// Zivilisationsmodus, Gruppen (recipes): die Produkte der Gruppe, die das Gebäude gerade macht oder als Nächstes
-    /// machen will, und ihre Nummer
-    void DrawRecipe(const DrawPoint& pos);
 
 protected:
     void Msg_ButtonClick(unsigned ctrl_id) override;

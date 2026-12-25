@@ -6,18 +6,24 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
+#include "Settings.h"
 #include "WindowManager.h"
 #include "addons/const_addons.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
+#include "controls/ctrlFlatButton.h"
 #include "controls/ctrlTextButton.h"
+#include "controls/flatStyle.h"
 #include "iwAIDebug.h"
 #include "iwBuildOrder.h"
+#include "iwBuildingList.h"
 #include "iwBuildingProductivities.h"
 #include "iwBuildings.h"
 #include "iwDiplomacy.h"
 #include "iwDistribution.h"
 #include "iwEconomicProgress.h"
+#include "iwGuide.h"
+#include "iwInputDistribution.h"
 #include "iwInventory.h"
 #include "iwMerchandiseStatistics.h"
 #include "iwMilitary.h"
@@ -25,30 +31,43 @@
 #include "iwResearch.h"
 #include "iwShip.h"
 #include "iwStatistics.h"
+#include "iwStock.h"
 #include "iwTools.h"
 #include "iwTransport.h"
 #include "iwWareDistribution.h"
 #include "network/GameClient.h"
+#include "ogl/glArchivItem_Bitmap.h"
 #include "world/GameWorldBase.h"
 #include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
 #include "gameData/const_gui_ids.h"
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace {
-/// Additional height of the window for the research button in the civilization mode
-constexpr unsigned short CIV_EXTRA_HEIGHT = 36;
-unsigned short getExtraHeight(const GameWorldView& gwv)
+bool isAIDebugAllowed(const GameWorldView& gwv)
 {
-    return civ::isEnabled(gwv.GetWorld()) ? CIV_EXTRA_HEIGHT : 0;
+#ifdef NDEBUG
+    const bool enableAIDebug = gwv.GetWorld().GetGGS().isEnabled(AddonId::AI_DEBUG_WINDOW);
+#else
+    constexpr bool enableAIDebug = true;
+#endif
+    return enableAIDebug && gwv.GetViewer().GetPlayer().isHost;
 }
 } // namespace
 
 iwMainMenu::iwMainMenu(GameWorldView& gwv, GameCommandFactory& gcFactory)
-    : IngameWindow(CGI_MAINSELECTION, IngameWindow::posLastOrCenter, Extent(190, 286 + getExtraHeight(gwv)),
-                   _("Main selection"), LOADER.GetImageN("io", 5)),
+    : IngameWindow(CGI_MAINSELECTION, IngameWindow::posLastOrCenter, Extent(190, 286), _("Main selection"),
+                   LOADER.GetImageN("io", 5)),
       gwv(gwv), gcFactory(gcFactory)
 {
-    const unsigned short extraHeight = getExtraHeight(gwv);
+    if(civ::isEnabled(gwv.GetWorld()))
+    {
+        MakeCivMenu();
+        return;
+    }
     // Verteilung
     AddImageButton(0, DrawPoint(12, 22), Extent(53, 44), TextureColor::Grey, LOADER.GetImageN("io", 134),
                    _("Distribution of goods"));
@@ -95,29 +114,80 @@ iwMainMenu::iwMainMenu(GameWorldView& gwv, GameCommandFactory& gcFactory)
                        _("Economic Progress"));
     }
 
-// AI-Debug
-#ifdef NDEBUG
-    bool enableAIDebug = gwv.GetWorld().GetGGS().isEnabled(AddonId::AI_DEBUG_WINDOW);
-#else
-    bool enableAIDebug = true;
-#endif
-    if(gwv.GetViewer().GetPlayer().isHost && enableAIDebug)
+    // AI-Debug
+    if(isAIDebugAllowed(gwv))
     {
         auto* bt = static_cast<ctrlTextButton*>(AddTextButton(13, DrawPoint(80, 210), Extent(0, 22), TextureColor::Grey,
                                                               _("AI"), NormalFont, _("AI Debug Window")));
         bt->ResizeForMaxChars(bt->GetText().size());
     }
 
-    // Forschung (Zivilisationsmodus)
-    if(extraHeight)
-    {
-        AddTextButton(14, DrawPoint(12, 237), Extent(165, 28), TextureColor::Green2, _("Forschung"), NormalFont,
-                      _("Technologiebaum und Forschung"));
-    }
-
     // Optionen
-    AddImageButton(30, DrawPoint(12, 231 + extraHeight), Extent(165, 32), TextureColor::Grey,
-                   LOADER.GetImageN("io", 37), _("Options"));
+    AddImageButton(30, DrawPoint(12, 231), Extent(165, 32), TextureColor::Grey, LOADER.GetImageN("io", 37),
+                   _("Options"));
+}
+
+void iwMainMenu::MakeCivMenu()
+{
+    /// Ein Knopf: Nummer für Msg_ButtonClick, Bild aus io.lst, Name und Erklärung
+    struct Entry
+    {
+        unsigned id;
+        unsigned image;
+        std::string title;
+        std::string tooltip;
+    };
+    std::vector<Entry> wares = {
+      {15, 225, _("Wares and buildings (G)"),
+       _("Which building needs which ware and which building makes it: costs, inputs, outputs, tools and duration")},
+      {6, 214, _("Stock (I)"), _("All wares and people you have")},
+      {2, 28, _("Ware distribution"),
+       _("Every ware with stock, worth and need. Order wares, stop their production or set their need")},
+      {0, 134, _("Input distribution"), _("Which building gets how many of the wares several buildings need")},
+      {1, 198, _("Transport"), _("Which wares are carried first")},
+      {14, 84, _("Research"), _("Technologies")}};
+    // „Buildings“ zeigt auch die Produktivität (Knopf 7 des Originalspiels)
+    std::vector<Entry> others = {{5, 132, _("Buildings"), _("Number and productivity of your buildings")},
+                                 {8, 133, _("Military"), ""},
+                                 {11, 190, _("Diplomacy"), ""},
+                                 {9, 175, _("Ship register"), ""},
+                                 {3, 166, _("General statistics"), ""},
+                                 {4, 135, _("Merchandise statistics"), ""}};
+    if(gwv.GetWorld().GetGGS().isEnabled(AddonId::CUSTOM_BUILD_SEQUENCE))
+        others.push_back({10, 24, _("Building sequence"), _("Which building sites get their wares first")});
+    if(gwv.GetWorld().getEconHandler())
+        others.push_back({12, 196, _("Economic Progress"), ""});
+
+    constexpr int margin = 8;
+    constexpr Extent buttonSize(250, 34);
+    const DrawPoint origin = DrawPoint(contentOffset) + DrawPoint::all(margin);
+    const auto addButton = [&](const Entry& entry, const DrawPoint& pos) {
+        auto* button = AddCtrl(
+          std::make_unique<ctrlFlatButton>(this, entry.id, pos, buttonSize, entry.title, entry.tooltip, NormalFont));
+        button->SetIcon(LOADER.GetImageN("io", entry.image));
+    };
+    const auto addColumn = [&](const std::vector<Entry>& entries, const unsigned column) {
+        for(unsigned i = 0; i < entries.size(); ++i)
+            addButton(entries[i], origin + DrawPoint(column * (buttonSize.x + margin), i * (buttonSize.y + 4u)));
+    };
+    // Unter den Waren die Einstellungen
+    wares.push_back({16, 107, SETTINGS.wareBar.show ? _("Hide ware bar (W)") : _("Show ware bar (W)"),
+                     _("The bar with wares at the top of the screen. Its filter is at its left end")});
+    wares.push_back({30, 37, _("Options"), ""});
+    if(isAIDebugAllowed(gwv))
+        others.push_back({13, 194, _("AI Debug Window"), ""});
+    addColumn(wares, 0);
+    addColumn(others, 1);
+    const unsigned numRows = static_cast<unsigned>(std::max(wares.size(), others.size()));
+    SetIwSize(Extent(2u * buttonSize.x + 3u * margin, numRows * (buttonSize.y + 4u) - 4u + 2u * margin));
+}
+
+void iwMainMenu::DrawBackground()
+{
+    if(civ::isEnabled(gwv.GetWorld()))
+        DrawRectangle(Rect(GetPos() + DrawPoint(contentOffset), GetIwSize()), flat::PANEL);
+    else
+        IngameWindow::DrawBackground();
 }
 
 /**
@@ -129,7 +199,10 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
     {
         case 0: // Verteilung
         {
-            WINDOWMANAGER.ToggleWindow(std::make_unique<iwDistribution>(gwv.GetViewer(), gcFactory));
+            if(civ::isEnabled(gwv.GetWorld()))
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwInputDistribution>(gwv.GetViewer(), gcFactory));
+            else
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwDistribution>(gwv.GetViewer(), gcFactory));
         }
         break;
         case 1: // Transport
@@ -157,12 +230,18 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
         break;
         case 5: // Gebäudestatistik
         {
-            WINDOWMANAGER.ToggleWindow(std::make_unique<iwBuildings>(gwv, gcFactory));
+            if(civ::isEnabled(gwv.GetWorld()))
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwBuildingList>(gwv));
+            else
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwBuildings>(gwv, gcFactory));
         }
         break;
         case 6: // Inventur
         {
-            WINDOWMANAGER.ToggleWindow(std::make_unique<iwInventory>(gwv.GetViewer().GetPlayer()));
+            if(civ::isEnabled(gwv.GetWorld()))
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwStock>(gwv.GetViewer()));
+            else
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwInventory>(gwv.GetViewer().GetPlayer()));
         }
         break;
         case 7: // Produktivitäten
@@ -218,6 +297,14 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
             WINDOWMANAGER.ToggleWindow(std::make_unique<iwResearch>(gwv.GetViewer(), gcFactory));
         }
         break;
+        case 15: // Nachschlagefenster
+            iwGuide::Toggle(gwv.GetViewer());
+            break;
+        case 16: // Warenleiste zeigen oder verstecken. Das Spiel liest die Einstellung bei jedem Bild
+            SETTINGS.wareBar.show = !SETTINGS.wareBar.show;
+            GetCtrl<ctrlFlatButton>(16)->SetText(SETTINGS.wareBar.show ? _("Hide ware bar (W)") :
+                                                                         _("Show ware bar (W)"));
+            break;
         case 30: // Optionen
         {
             WINDOWMANAGER.ToggleWindow(std::make_unique<iwOptionsWindow>(gwv.GetSoundMgr()));

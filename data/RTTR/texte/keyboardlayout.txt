@@ -13,6 +13,9 @@ N:.................... Open post office
 L:.................... Show map
 M:.................... Main selection
 I:.................... Open inventory
+G:.................... Wares and buildings: which building needs or makes
+                       which ware (civilization mode)
+W:.................... Show/hide the ware bar at the top (civilization mode)
 
 SPACE:................ Switch contruction aid function
 C:.................... Check information about houses

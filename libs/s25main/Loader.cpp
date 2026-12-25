@@ -160,6 +160,8 @@ glArchivItem_Bitmap* Loader::GetNationIcon(Nation nation, BuildingType bld)
     bld = civ::getLook(bld);
     if(bld == BuildingType::Charburner)
         return LOADER.GetImageN("charburner", rttr::enum_cast(nation) * 8 + 8);
+    else if(!nationIcons_[nation])
+        return nullptr; // Die Grafiken dieses Volks sind nicht geladen
     else
         return convertChecked<glArchivItem_Bitmap*>(nationIcons_[nation]->get(rttr::enum_cast(bld)));
 }

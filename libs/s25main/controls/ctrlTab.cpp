@@ -43,6 +43,11 @@ bool ctrlTab::Msg_MouseMove(const MouseCoords& mc)
     return RelayMouseMessage(&Window::Msg_MouseMove, mc);
 }
 
+bool ctrlTab::Msg_KeyDown(const KeyEvent& ke)
+{
+    return RelayKeyboardMessage(&Window::Msg_KeyDown, ke);
+}
+
 /**
  *  fügt eine Tab hinzu.
  */

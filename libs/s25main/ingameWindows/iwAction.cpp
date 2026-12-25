@@ -12,6 +12,8 @@
 #include "addons/const_addons.h"
 #include "buildings/nobMilitary.h"
 #include "civ/Content.h"
+#include "civ/Research.h"
+#include "controls/ctrlBuildMenu.h"
 #include "controls/ctrlBuildingIcon.h"
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlOptionGroup.h"
@@ -31,7 +33,13 @@
 #include "gameData/BuildingProperties.h"
 #include "gameData/GoodConsts.h"
 #include "gameData/const_gui_ids.h"
+#include <algorithm>
+#include <iterator>
+#include <memory>
 #include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 // Tab - Flags
 enum TabID
@@ -46,11 +54,42 @@ enum TabID
     TAB_CHEAT
 };
 
+namespace {
+/// Originalspiel: Name und Baukosten
+std::string getCostsTooltip(const BuildingType bld)
+{
+    std::stringstream tooltip;
+    tooltip << _(BUILDING_NAMES[bld]) << _("\nCosts: ");
+    bool first = true;
+    for(const CostEntry& entry : BUILDING_COSTS[bld])
+    {
+        if(!first)
+            tooltip << ", ";
+        first = false;
+        tooltip << static_cast<int>(entry.amount);
+        if(entry.wares == std::vector<GoodType>{GoodType::Boards})
+            tooltip << _(" boards");
+        else if(entry.wares == std::vector<GoodType>{GoodType::Stones})
+            tooltip << _(" stones");
+        else
+            tooltip << " " << _(WARE_NAMES[entry.wares.front()]);
+    }
+    return tooltip.str();
+}
+
+/// Höhe des Fensters mit dem Baumenü des Zivilisationsmodus
+constexpr unsigned short CIV_BUILD_HEIGHT = ctrlBuildMenu::HEIGHT + 20 + 52 + 18;
+} // namespace
+
 iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapPoint selectedPt,
                    const DrawPoint& mousePos, Params params, bool military_buildings)
     : IngameWindow(CGI_ACTION, mousePos, Extent(200, 254), _("Activity window"), LOADER.GetImageN("io", 1)), gi(gi),
       gwv(gwv), selectedPt(selectedPt), mousePosAtOpen_(mousePos)
 {
+    const bool isCivMode = civ::isEnabled(gwv.GetWorld());
+    // Die Liste der Gebäude im Zivilisationsmodus braucht mehr Platz
+    if(isCivMode && tabs.build)
+        SetWidth(ctrlBuildMenu::WIDTH + 20u);
     /*
         TAB_FLAG    1 = Land road
         TAB_FLAG    2 = Waterway
@@ -81,26 +120,12 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
     const GamePlayer& player = gwv.GetViewer().GetPlayer();
 
     /// Haupttab
-    ctrlTab* main_tab = AddTabCtrl(0, DrawPoint(10, 20), 180);
+    ctrlTab* main_tab = AddTabCtrl(0, DrawPoint(10, 20), GetSize().x - 20u);
 
     // Bau-main_tab
     if(tabs.build)
     {
         ctrlGroup* group = main_tab->AddTab(LOADER.GetImageN("io", 18), _("-> Build house"), TAB_BUILD);
-
-        ctrlTab* build_tab = group->AddTabCtrl(1, DrawPoint(0, 45), 180);
-
-        // Building tabs
-        if(tabs.build_tabs == BuildTab::Mine) // mines
-            build_tab->AddTab(LOADER.GetImageN("io", 76), _("-> Dig mines"), int(BuildTab::Mine));
-        else
-        {
-            build_tab->AddTab(LOADER.GetImageN("io", 67), _("-> Build hut"), int(BuildTab::Hut));
-            if(tabs.build_tabs >= BuildTab::House)
-                build_tab->AddTab(LOADER.GetImageN("io", 68), _("-> Build house"), int(BuildTab::House));
-            if(tabs.build_tabs >= BuildTab::Castle) // castle & harbor
-                build_tab->AddTab(LOADER.GetImageN("io", 69), _("-> Build castle"), int(BuildTab::Castle));
-        }
 
         // add building icons to TabCtrl. Note: None for BuildTab::Harbor (last)
         // Eingebaute Gebäude in der Reihenfolge des Originalspiels. Ihren Reiter wählt die Größe (im
@@ -185,54 +210,59 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
 
         constexpr helpers::EnumArray<unsigned, BuildTab> NUM_TABS = {1, 2, 3, 1, 3};
 
-        for(unsigned char i = 0; i < NUM_TABS[tabs.build_tabs]; ++i)
+        if(isCivMode)
         {
-            unsigned char k = 0;
-            const BuildTab bt = (tabs.build_tabs == BuildTab::Mine) ? BuildTab::Mine : BuildTab(i);
-
-            for(const BuildingType bld : building_icons[bt])
+            // Zivilisationsmodus: statt der Bilder ohne Namen eine Liste mit Suche und Filter
+            std::vector<BuildingType> buildings;
+            for(unsigned i = 0; i < NUM_TABS[tabs.build_tabs]; ++i)
             {
-                if(!building_available[bld])
-                    continue;
+                const BuildTab bt = (tabs.build_tabs == BuildTab::Mine) ? BuildTab::Mine : BuildTab(i);
+                std::copy_if(building_icons[bt].begin(), building_icons[bt].end(), std::back_inserter(buildings),
+                             [&](const BuildingType bld) { return building_available[bld]; });
+            }
+            group->AddCtrl(std::make_unique<ctrlBuildMenu>(group, 1, DrawPoint(0, 52), gwv.GetViewer(),
+                                                           std::move(buildings),
+                                                           [this](const BuildingType bld) { Build(bld); }));
+            std::fill(building_tab_heights.begin(), building_tab_heights.end(), CIV_BUILD_HEIGHT);
+        } else
+        {
+            ctrlTab* build_tab = group->AddTabCtrl(1, DrawPoint(0, 45), 180);
 
-                // Baukosten im Tooltip mit anzeigen
-                std::stringstream tooltip;
-                tooltip << _(BUILDING_NAMES[bld]);
-
-                tooltip << _("\nCosts: ");
-                bool first = true;
-                for(const CostEntry& entry : BUILDING_COSTS[bld])
-                {
-                    if(!first)
-                        tooltip << ", ";
-                    first = false;
-                    tooltip << static_cast<int>(entry.amount);
-                    if(entry.wares == std::vector<GoodType>{GoodType::Boards})
-                        tooltip << _(" boards");
-                    else if(entry.wares == std::vector<GoodType>{GoodType::Stones})
-                        tooltip << _(" stones");
-                    else if(entry.wares.size() == 1u)
-                        tooltip << " " << _(WARE_NAMES[entry.wares.front()]);
-                    else
-                    {
-                        // Several wares: the tags
-                        tooltip << " ";
-                        for(unsigned t = 0; t < entry.tags.size(); ++t)
-                            tooltip << (t ? "/" : "") << entry.tags[t];
-                    }
-                }
-
-                DrawPoint iconPos((k % 5) * 36, (k / 5) * 36 + 45);
-                build_tab->GetGroup(static_cast<int>(bt))
-                  ->AddBuildingIcon(k, iconPos, bld, player.nation, 36, tooltip.str());
-
-                ++k;
+            // Building tabs
+            if(tabs.build_tabs == BuildTab::Mine) // mines
+                build_tab->AddTab(LOADER.GetImageN("io", 76), _("-> Dig mines"), int(BuildTab::Mine));
+            else
+            {
+                build_tab->AddTab(LOADER.GetImageN("io", 67), _("-> Build hut"), int(BuildTab::Hut));
+                if(tabs.build_tabs >= BuildTab::House)
+                    build_tab->AddTab(LOADER.GetImageN("io", 68), _("-> Build house"), int(BuildTab::House));
+                if(tabs.build_tabs >= BuildTab::Castle) // castle & harbor
+                    build_tab->AddTab(LOADER.GetImageN("io", 69), _("-> Build castle"), int(BuildTab::Castle));
             }
 
-            building_tab_heights[static_cast<int>(bt)] = (k / 5 + ((k % 5 != 0) ? 1 : 0)) * 36 + 150;
-        }
+            for(unsigned char i = 0; i < NUM_TABS[tabs.build_tabs]; ++i)
+            {
+                unsigned char k = 0;
+                const BuildTab bt = (tabs.build_tabs == BuildTab::Mine) ? BuildTab::Mine : BuildTab(i);
 
-        build_tab->SetSelection(0, true);
+                for(const BuildingType bld : building_icons[bt])
+                {
+                    if(!building_available[bld])
+                        continue;
+
+                    const std::string tooltip = getCostsTooltip(bld);
+                    DrawPoint iconPos((k % 5) * 36, (k / 5) * 36 + 45);
+                    build_tab->GetGroup(static_cast<int>(bt))
+                      ->AddBuildingIcon(k, iconPos, bld, player.nation, 36, tooltip);
+
+                    ++k;
+                }
+
+                building_tab_heights[static_cast<int>(bt)] = (k / 5 + ((k % 5 != 0) ? 1 : 0)) * 36 + 150;
+            }
+
+            build_tab->SetSelection(0, true);
+        }
     }
 
     // Wenn es einen Flaggen-main_tab gibt, dann entsprechend die Buttons anordnen, wie sie gebraucht werden
@@ -520,8 +550,9 @@ void iwAction::Msg_TabChange(const unsigned ctrl_id, const unsigned short tab_id
                 case TAB_WATCH: height = 138; break;
                 case TAB_BUILD:
                 {
-                    height = building_tab_heights
-                      [GetCtrl<ctrlTab>(0)->GetGroup(TAB_BUILD)->GetCtrl<ctrlTab>(1)->GetCurrentTab()];
+                    // Zivilisationsmodus: die Liste der Gebäude ohne eigene Reiter
+                    const auto* build_tab = GetCtrl<ctrlTab>(0)->GetGroup(TAB_BUILD)->GetCtrl<ctrlTab>(1);
+                    height = building_tab_heights[build_tab ? build_tab->GetCurrentTab() : 0u];
                 }
                 break;
                 case TAB_ATTACK:
@@ -721,16 +752,18 @@ void iwAction::Msg_ButtonClick_TabFlag(const unsigned ctrl_id)
 void iwAction::Msg_ButtonClick_TabBuild(const unsigned ctrl_id)
 {
     // Klick auf Gebäudebauicon
-    if(GAMECLIENT.SetBuildingSite(selectedPt, GetCtrl<ctrlTab>(0)
-                                                ->GetGroup(TAB_BUILD)
-                                                ->GetCtrl<ctrlTab>(1)
-                                                ->GetCurrentGroup()
-                                                ->GetCtrl<ctrlBuildingIcon>(ctrl_id)
-                                                ->GetType()))
-    {
-        // Fenster schließen
+    Build(GetCtrl<ctrlTab>(0)
+            ->GetGroup(TAB_BUILD)
+            ->GetCtrl<ctrlTab>(1)
+            ->GetCurrentGroup()
+            ->GetCtrl<ctrlBuildingIcon>(ctrl_id)
+            ->GetType());
+}
+
+void iwAction::Build(const BuildingType bld)
+{
+    if(GAMECLIENT.SetBuildingSite(selectedPt, bld))
         Close();
-    }
 }
 
 void iwAction::Msg_ButtonClick_TabSetFlag(const unsigned ctrl_id)

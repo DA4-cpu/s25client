@@ -4,68 +4,113 @@
 
 #pragma once
 
-#include "IngameWindow.h"
+#include "iwFlat.h"
 #include "gameTypes/GoodTypes.h"
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 class GameCommandFactory;
-class GameWorldViewer;
 
-/// Überschrift einer Ware in den Fenstern der Gesamtverteilung und der Inputverteilung: ihre Werkzeugart, sonst ihre
-/// Warenart aus Lua, sonst "Other"
-std::string getWareHeading(GoodType good);
-
-/// Civilization mode: window of the distribution of all wares (Gesamtverteilung). Like the tool window, for all wares:
-/// one row per ware under headings by kind. Per row: the worth of one unit (civ::WareValues), Bedarf ÷ Angebot in den
-/// nächsten 10 Minuten als Faktor, z. B. "x4.0" (F-204; set by itself, or by the player: moving the bar makes it
-/// manual), automatic or manual, orders, stop automatic (surplus) or by the player. Die ersten Zeilen (Nutzer, F-120):
-/// Bauplatz je Größe, Arbeiter und Soldat mit ihrem Wert und wie viele frei sind
-class iwWareDistribution final : public IngameWindow
+/// Gesamtverteilung (Nutzer 2026-12-25: „super unübersichtlich“, deshalb neu): eine Zeile je Ware, die ein Gebäude der
+/// Spieldaten herstellt. Links die Kategorien, oben Suche und Filter nach Zustand, ein Klick auf eine
+/// Spaltenüberschrift sortiert.
+/// Spalten: Ware, Bestand, was frei ist oder fehlt, Bedarf ÷ Angebot der nächsten 10 Minuten als Faktor (F-204; Balken
+/// verschieben: von Hand), automatisch oder von Hand, Bestellungen, Zustand (anhalten automatisch oder vom Spieler).
+/// Eigene Kategorie „Land and people“ (Nutzer, F-120): Bauplatz je Größe, Arbeiter und Soldat mit ihrem Wert
+class iwWareDistribution final : public iwFlat
 {
 public:
     iwWareDistribution(const GameWorldViewer& gwv, GameCommandFactory& gcFactory);
 
+    /// Filter nach Zustand
+    enum class Filter : uint8_t
+    {
+        /// Der Spieler hat sie, oder eins seiner Gebäude kann sie herstellen
+        Available,
+        All,
+        /// Mindestens doppelt so viel Bedarf wie Angebot
+        Needed,
+        Surplus,
+        /// Vom Spieler eingestellt oder bestellt
+        SetByPlayer,
+        /// Kein Gebäude des Spielers kann sie herstellen
+        NotMade
+    };
+    static constexpr unsigned NUM_FILTERS = 6;
+    /// Spalten, nach denen sortiert werden kann
+    enum class Column : uint8_t
+    {
+        Name,
+        Stock,
+        Free,
+        Worth,
+        Need
+    };
+    static constexpr unsigned NUM_SORT_COLUMNS = 5;
+
+    /// Waren in der Reihenfolge der Liste
+    std::vector<GoodType> GetShownWares() const;
+    void SetFilter(Filter filter);
+    void SortBy(Column column);
+    /// Für Tests: wie ein Klick des Spielers in die Zeile der Ware
+    void SetNeedByPlayer(GoodType good, unsigned scarcity);
+    void ToggleNeedMode(GoodType good);
+    void NextStopMode(GoodType good);
+    void ChangeOrders(GoodType good, int change);
+    /// Texte der Zeile: Bestand, frei, Wert, Bedarf, Zustand
+    struct RowTexts
+    {
+        std::string stock, free, worth, need, mode, orders, state;
+        unsigned stateColor = 0;
+    };
+    RowTexts GetRowTexts(GoodType good) const;
+
 private:
+    /// Zeile ohne Ware: Bauplatz, Arbeiter, Soldat
+    enum class Special : uint8_t
+    {
+        PlaceSmall,
+        PlaceMedium,
+        PlaceLarge,
+        PlaceMine,
+        Worker,
+        Soldier
+    };
+    static constexpr unsigned NUM_SPECIALS = 6;
     struct Row
     {
-        /// Heading: no ware
-        bool heading = false;
-        std::string title;
+        std::string heading;
         GoodType good = GoodType::Nothing;
-        /// Keine Ware, sondern Bauplatz, Arbeiter oder Soldat (nur Wert und Zahl)
-        enum class Special : uint8_t
-        {
-            None,
-            PlaceSmall,
-            PlaceMedium,
-            PlaceLarge,
-            PlaceMine,
-            Worker,
-            Soldier
-        };
-        Special special = Special::None;
+        std::optional<Special> special = std::nullopt;
     };
 
-    const GameWorldViewer& gwv;
-    GameCommandFactory& gcFactory;
-    std::vector<Row> rows_;
-    unsigned page_ = 0;
-    unsigned lastUpdate_ = 0;
-    bool isReplay_;
+    void Msg_ButtonClick(unsigned ctrl_id) override;
+    void Msg_EditChange(unsigned ctrl_id) override;
+    void Msg_PaintBefore() override;
+    void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;
+    void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
+    std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
-    unsigned GetNumPages() const;
-    /// Show the rows of the current page with the values of the player
+    void DrawSpecialRow(const Row& row, const Rect& area) const;
+    bool IsShown(GoodType good) const;
     void UpdateRows();
-    /// Ware of the row shown at `line` of the page (Nothing: heading, place, worker, soldier or empty)
-    GoodType GetWareAt(unsigned line) const;
-    /// Wert und Zahl einer Zeile ohne Ware (Bauplatz, Arbeiter, Soldat)
-    void ShowSpecialRow(unsigned line, const Row& row);
     /// Send the setting of the ware
     void SendSetting(GoodType good, bool autoValue, uint16_t manualScarcity, bool autoPause, bool paused);
 
-    void Msg_ButtonClick(unsigned ctrl_id) override;
-    void Msg_ProgressChange(unsigned ctrl_id, unsigned short position) override;
-    void Msg_PaintBefore() override;
+    const GameWorldViewer& gwv_;
+    GameCommandFactory& gcFactory_;
+    std::shared_ptr<const civ::WareGuide> guide_;
+    /// Alle Waren der Gesamtverteilung
+    std::vector<GoodType> wares_;
+    /// 0: alle, dann die Kategorien (ohne Wissensmedien), zuletzt „Land and people“
+    unsigned category_ = 0;
+    Filter filter_ = Filter::Available;
+    Column sortColumn_ = Column::Name;
+    bool sortDescending_ = false;
+    std::vector<Row> rows_;
+    unsigned lastUpdate_ = 0;
+    bool isReplay_;
 };

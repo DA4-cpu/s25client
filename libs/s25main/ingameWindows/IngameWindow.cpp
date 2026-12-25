@@ -50,7 +50,7 @@ IngameWindow::IngameWindow(unsigned id, const DrawPoint& pos, const Extent& size
 
     // For compatibility we treat the given height as the window height, not the content height
     // First we have to make sure the size is not to small
-    Window::Resize(elMax(contentOffset + contentOffsetEnd, GetSize()));
+    Window::Resize(elMax(GetMinSize(), elMax(contentOffset + contentOffsetEnd, GetSize())));
     iwHeight = GetSize().y - contentOffset.y - contentOffsetEnd.y;
 
     // Save to settings that window is open
@@ -101,6 +101,12 @@ void IngameWindow::SetIwSize(const Extent& newSize)
     if(isMinimized_)
         wndSize.y = 0;
     wndSize += contentOffset + contentOffsetEnd;
+    // Nie kleiner als die Ecken der Titelleiste und der unteren Leiste. Sonst war beim Zeichnen die Breite dazwischen
+    // negativ, als Zahl ohne Vorzeichen also über 4 Milliarden Pixel, und das Spiel blieb hängen (Hilfe eines Gebäudes
+    // ohne Beschreibung, Nutzer 2026-12-25)
+    wndSize = elMax(wndSize, GetMinSize());
+    if(!isMinimized_)
+        iwHeight = static_cast<unsigned short>(wndSize.y - contentOffset.y - contentOffsetEnd.y);
     Window::Resize(wndSize);
 
     // Adjust restorePos if the window was connecting with the bottom screen edge before being minimized
@@ -110,6 +116,17 @@ void IngameWindow::SetIwSize(const Extent& newSize)
     // 1) to check if parts of the window are out of the visible area
     // 2) to re-connect the window with the bottom screen edge, if needed
     SetPos(pos, false);
+}
+
+Extent IngameWindow::GetMinSize() const
+{
+    const Extent leftUpper = LOADER.GetImageN("resource", 36)->GetSize();
+    const Extent rightUpper = LOADER.GetImageN("resource", 37)->GetSize();
+    const Extent bottomCorner = LOADER.GetImageN("resource", 45)->GetSize();
+    // Dazu mindestens ein Pixel Inhalt, denn der Hintergrund wird immer gezeichnet
+    const Extent border = contentOffset + contentOffsetEnd + Extent(1, 1);
+    return Extent(std::max({leftUpper.x + rightUpper.x, 2u * bottomCorner.x, border.x}),
+                  isMinimized_ ? 0u : std::max(std::max(leftUpper.y, rightUpper.y) + bottomCorner.y, border.y));
 }
 
 Extent IngameWindow::GetIwSize() const

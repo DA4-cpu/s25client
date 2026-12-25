@@ -13,6 +13,10 @@ N:.................... Nachrichtenfenster
 L:.................... Landkarte
 M:.................... Hauptauswahl
 I:.................... Inventar
+G:.................... Nachschlagen: welches Gebäude welche Ware braucht oder
+                       herstellt (Zivilisationsmodus)
+W:.................... Warenleiste am oberen Rand zeigen/verstecken
+                       (Zivilisationsmodus)
 
 SPACE:................ Haus-Bau-Hilfe an-/ausschalten
 C:.................... Bezeichnungen der Häuser zeigen

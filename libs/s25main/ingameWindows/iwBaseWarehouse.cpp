@@ -15,9 +15,9 @@
 #include "controls/ctrlOptionGroup.h"
 #include "helpers/containerUtils.h"
 #include "iwDemolishBuilding.h"
+#include "iwGuide.h"
 #include "iwHQ.h"
 #include "iwHarborBuilding.h"
-#include "iwHelp.h"
 #include "network/GameClient.h"
 #include "world/GameWorldBase.h"
 #include "world/GameWorldView.h"
@@ -221,7 +221,7 @@ void iwBaseWarehouse::Msg_ButtonClick(const unsigned ctrl_id)
         break;
         case ID_HELP: // "Hilfe"
         {
-            WINDOWMANAGER.ReplaceWindow(std::make_unique<iwHelp>(_(BUILDING_HELP_STRINGS[wh->GetBuildingType()])));
+            showBuildingHelp(gwv.GetViewer(), wh->GetBuildingType());
         }
         break;
         case ID_GOTO: // "Gehe Zu Ort"

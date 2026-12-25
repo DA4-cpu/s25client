@@ -143,6 +143,9 @@ protected:
     void ToggleFoW();              // Switch Fog of War mode if possible
     void DisableFoW(bool hideFOW); // Set Fog of War mode if possible
     void ShowPersistentWindowsAfterSwitch();
+    /// Höhe der Warenleiste am oberen Rand, 0 ohne sie. Der obere Rahmen und die Anzeigen oben rutschen um sie nach
+    /// unten
+    int GetTopBarHeight() const;
 
     PostBox& GetPostBox();
     std::shared_ptr<const Game> game_;

@@ -131,6 +131,14 @@ public:
         unsigned windowSnapDistance;
     } interface;
 
+    /// Warenleiste am oberen Rand (nur im Zivilisationsmodus)
+    struct WareBarSettings
+    {
+        bool show = true;
+        std::string filter = "needed"; /// Schlüssel des Filters, siehe ctrlWareBar::GetFilters
+        std::string pinned;            /// Angeheftete Waren: ihre Namen aus den Spieldaten, durch Komma getrennt
+    } wareBar;
+
     struct
     {
         bool scaleStatistics;

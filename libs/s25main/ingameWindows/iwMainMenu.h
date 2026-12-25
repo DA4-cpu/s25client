@@ -15,6 +15,10 @@ public:
     iwMainMenu(GameWorldView& gwv, GameCommandFactory& gcFactory);
 
 private:
+    /// Menü des Zivilisationsmodus: Knöpfe mit Bild und Namen statt der Bilder ohne Text
+    void MakeCivMenu();
+    void DrawBackground() override;
+
     GameWorldView& gwv;
     GameCommandFactory& gcFactory;
 

@@ -22,9 +22,6 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
-#include "controls/ctrlProgress.h"
-#include "controls/ctrlText.h"
-#include "controls/ctrlTextButton.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "helpers/containerUtils.h"
@@ -561,8 +558,8 @@ BOOST_FIXTURE_TEST_CASE(SourcesAreSaved, SeveralSourcesFixture)
 
 BOOST_FIXTURE_TEST_CASE(WindowShowsTheNeedAsAFactor, SeveralSourcesFixture)
 {
-    // Das Fenster „Ware distribution“ zeigt den Wert als Faktor. Waren, die der Spieler hier nicht bekommt, haben
-    // keinen
+    // Das Fenster „Ware distribution“ zeigt den Bedarf als Faktor. Waren, die der Spieler mit seinen Gebäuden an keinem
+    // Platz bekommt, haben keinen. Fehlt ihm nur das Gebäude, steht der Bedarf da
     init(collectorLua);
     placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
     placeShop();
@@ -572,46 +569,20 @@ BOOST_FIXTURE_TEST_CASE(WindowShowsTheNeedAsAFactor, SeveralSourcesFixture)
     this->SetWareDistribution({{COPPER_ORE, setting}});
     uiHelper::initGUITests();
     const GameWorldViewer gwv(0, world);
-    // Text des Balkens und des Knopfs zum Anhalten in der Zeile der Ware, auf allen Seiten gesucht
+    // Text des Balkens und des Knopfs zum Anhalten in der Zeile der Ware
     using RowTexts = std::pair<std::string, std::string>;
     const auto findRow = [&](const GoodType good) -> RowTexts {
         iwWareDistribution window(gwv, *this);
-        const std::string name = std::string(WARE_NAMES[good]) + " (";
-        const auto buttons = window.GetCtrls<ctrlTextButton>();
-        const auto nextPage = std::find_if(buttons.begin(), buttons.end(),
-                                           [](const ctrlTextButton* button) { return button->GetText() == ">"; });
-        BOOST_TEST_REQUIRE((nextPage != buttons.end()));
-        for(unsigned page = 0; page < 100u; ++page)
-        {
-            for(const ctrlText* text : window.GetCtrls<ctrlText>())
-            {
-                if(!text->IsVisible() || text->GetText().compare(0, name.size(), name) != 0)
-                    continue;
-                RowTexts result;
-                const auto isInRow = [&](const Window& ctrl) {
-                    return ctrl.IsVisible() && std::abs(ctrl.GetPos().y - text->GetPos().y) < 10;
-                };
-                for(const ctrlProgress* bar : window.GetCtrls<ctrlProgress>())
-                {
-                    if(isInRow(*bar))
-                        result.first = bar->GetBarText();
-                }
-                for(const ctrlTextButton* button : buttons)
-                {
-                    if(isInRow(*button) && button->GetText().size() > 1u)
-                        result.second = button->GetText();
-                }
-                // Sonst gälte das Fenster in den Einstellungen als offen, und das nächste Spiel öffnete es wieder
-                window.Close();
-                return result;
-            }
-            static_cast<Window&>(window).Msg_ButtonClick((*nextPage)->GetID());
-        }
-        return {};
+        window.SetFilter(iwWareDistribution::Filter::All);
+        BOOST_TEST(helpers::contains(window.GetShownWares(), good));
+        const iwWareDistribution::RowTexts texts = window.GetRowTexts(good);
+        // Sonst gälte das Fenster in den Einstellungen als offen, und das nächste Spiel öffnete es wieder
+        window.Close();
+        return {texts.need, texts.state};
     };
     BOOST_TEST((findRow(COPPER_ORE) == RowTexts("x4.0", "A: running")));
-    BOOST_TEST((findRow(TIN_ORE) == RowTexts("-", "A: not here")));
-    BOOST_TEST((findRow(GoodType::Coal) == RowTexts("-", "A: no building")));
+    BOOST_TEST((findRow(TIN_ORE) == RowTexts("-", "not here")));
+    BOOST_TEST((findRow(GoodType::Coal) == RowTexts("x0.10", "no building")));
     // Wieder automatisch: Nach dem Erz fragt niemand
     setting.autoValue = true;
     this->SetWareDistribution({{COPPER_ORE, setting}});

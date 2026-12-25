@@ -15,6 +15,7 @@
 #include "controls/ctrlButton.h"
 #include "controls/ctrlCheck.h"
 #include "controls/ctrlComboBox.h"
+#include "controls/ctrlFlatButton.h"
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlImage.h"
 #include "controls/ctrlList.h"
@@ -28,6 +29,7 @@
 #include "helpers/containerUtils.h"
 #include "ingameWindows/iwAddons.h"
 #include "ingameWindows/iwDistribution.h"
+#include "ingameWindows/iwInputDistribution.h"
 #include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwSkipGFs.h"
 #include "ingameWindows/iwVictory.h"
@@ -142,8 +144,8 @@ struct RecordingGCFactory : GameCommandFactory
         return true;
     }
 };
-/// Number of tabs and the id of the last tab of the distribution window
-std::pair<unsigned, unsigned> getTabs(ctrlTab& tab)
+/// Number of tabs of the distribution window
+unsigned getNumTabs(ctrlTab& tab)
 {
     unsigned numTabs = 0;
     for(unsigned nr = 0; nr < 20; ++nr)
@@ -154,12 +156,11 @@ std::pair<unsigned, unsigned> getTabs(ctrlTab& tab)
             break;
         ++numTabs;
     }
-    tab.SetSelection(static_cast<unsigned short>(numTabs - 1));
-    return {numTabs, tab.GetCurrentTab()};
+    return numTabs;
 }
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(DistributionWindowHasKnowledgeTab, TwoPlayerWorldFixture)
+BOOST_FIXTURE_TEST_CASE(DistributionWindowsOfBothModes, TwoPlayerWorldFixture)
 {
     uiHelper::Fixture f;
     GameWorldViewer gwv(0, world);
@@ -167,7 +168,7 @@ BOOST_FIXTURE_TEST_CASE(DistributionWindowHasKnowledgeTab, TwoPlayerWorldFixture
         // Ohne Zivilisationsmodus: die Regler des Originalspiels
         RecordingGCFactory gcFactory;
         iwDistribution wnd(gwv, gcFactory);
-        BOOST_TEST(getTabs(*wnd.GetCtrl<ctrlTab>(0)).first > 2u);
+        BOOST_TEST(getNumTabs(*wnd.GetCtrl<ctrlTab>(0)) > 2u);
         BOOST_TEST(wnd.GetTitle() == _("Distribution of goods"));
     }
 
@@ -182,42 +183,33 @@ BOOST_FIXTURE_TEST_CASE(DistributionWindowHasKnowledgeTab, TwoPlayerWorldFixture
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);
 
+    // Zivilisationsmodus: die Inputverteilung, dazu ein Reiter für das Wissen (kein Reiter für Werkzeugmaterial: Die
+    // Daten dieser Partie haben keins)
     RecordingGCFactory gcFactory;
-    iwDistribution wnd(gwv, gcFactory);
-    auto& tab = *wnd.GetCtrl<ctrlTab>(0);
-    const std::pair<unsigned, unsigned> tabs = getTabs(tab);
-    const unsigned numTabs = tabs.first, knowledgeTabId = tabs.second;
-    // Zivilisationsmodus: Die Inputverteilung ersetzt alle Regler des Originalspiels, dazu kommt das Wissen
+    iwInputDistribution wnd(gwv, gcFactory);
     BOOST_TEST(wnd.GetTitle() == _("Input distribution"));
-    BOOST_TEST(numTabs == 2u);
-    // The last tab shows the regulator with the defaults from lua
-    ctrlGroup* group = tab.GetGroup(knowledgeTabId);
-    BOOST_TEST_REQUIRE(group);
-    const auto progresses = group->GetCtrls<ctrlProgress>();
-    BOOST_TEST_REQUIRE(progresses.size() == 3u);
-    BOOST_TEST(group->GetCtrl<ctrlProgress>(0)->GetPosition() == 7u);
-    BOOST_TEST(group->GetCtrl<ctrlProgress>(1)->GetPosition() == 3u);
-    BOOST_TEST(group->GetCtrl<ctrlProgress>(2)->GetPosition() == 0u);
+    BOOST_TEST(wnd.HasTab(iwInputDistribution::Tab::Knowledge));
+    BOOST_TEST(!wnd.HasTab(iwInputDistribution::Tab::ToolMaterials));
+    // Die Regler zeigen die Werte aus Lua
+    wnd.SetTab(iwInputDistribution::Tab::Knowledge);
+    BOOST_TEST((wnd.GetRegulators() == std::vector<uint8_t>{7, 3, 0}));
 
-    // Change a slider like the user does (the tab control reports its own id as group id) -> 1 command on transmit
-    group->GetCtrl<ctrlProgress>(2)->SetPosition(9);
-    static_cast<Window&>(wnd).Msg_Group_ProgressChange(0, 2, 9);
-    static_cast<Window&>(wnd).Msg_Timer(0);
+    wnd.SetRegulator(2, 9);
     BOOST_TEST_REQUIRE(gcFactory.gcs.size() == 1u);
     BOOST_TEST(dynamic_cast<gc::SetKnowledgeDistribution*>(gcFactory.gcs[0].get()));
     gcFactory.gcs[0]->Execute(world, 0);
     const auto distribution = world.GetPlayer(0).GetResearch().GetKnowledgeDistribution(world.GetTechTree());
     BOOST_TEST(distribution[civ::KnowledgeType::Agriculture] == 7u);
     BOOST_TEST(distribution[civ::KnowledgeType::Military] == 9u);
-    // Nothing changed anymore -> nothing sent
-    static_cast<Window&>(wnd).Msg_Timer(0);
+    // Derselbe Wert noch einmal: kein Befehl
+    wnd.SetRegulator(2, 9);
     BOOST_TEST(gcFactory.gcs.size() == 1u);
 }
 
-BOOST_FIXTURE_TEST_CASE(DistributionWindowSetsInputShares, TwoPlayerWorldFixture)
+BOOST_FIXTURE_TEST_CASE(InputDistributionWindowSetsShares, TwoPlayerWorldFixture)
 {
-    // Inputverteilung (F-177, Nutzer 2026-12-24): Balken verschieben legt den Anteil fest, A/M schaltet um, Default
-    // stellt alle Anteile wieder auf automatisch
+    // Inputverteilung (F-177 „Handeinstellung“, Nutzer 2026-12-24): Balken verschieben legt den Anteil fest, A/M
+    // schaltet um, Default stellt alle Anteile wieder auf automatisch
     uiHelper::Fixture f;
     ggs.setSelection(AddonId::CIVILIZATION, 1);
     WorldDescription desc;
@@ -231,58 +223,42 @@ BOOST_FIXTURE_TEST_CASE(DistributionWindowSetsInputShares, TwoPlayerWorldFixture
 
     GameWorldViewer gwv(0, world);
     RecordingGCFactory gcFactory;
-    iwDistribution wnd(gwv, gcFactory);
-    auto& window = static_cast<Window&>(wnd);
-    ctrlGroup* group = wnd.GetCtrl<ctrlTab>(0)->GetGroup(0);
-    BOOST_TEST_REQUIRE(group);
-    const auto lists = group->GetCtrls<ctrlList>();
-    BOOST_TEST_REQUIRE(lists.size() == 1u);
-    ctrlList& list = *lists.front();
+    iwInputDistribution wnd(gwv, gcFactory);
     // Bretter brauchen Baustellen und Schreiner. Die Baustellen stehen in der ersten Zeile
-    unsigned boards = 0;
-    while(boards < list.GetNumLines()
-          && list.GetItemText(boards) != std::string("   ") + _(WARE_NAMES[GoodType::Boards]))
-        ++boards;
-    BOOST_TEST_REQUIRE(boards < list.GetNumLines());
-    list.SetSelection(boards);
-    window.Msg_Group_ListSelectItem(0, list.GetID(), static_cast<int>(boards));
-    const auto bars = group->GetCtrls<ctrlProgress>();
-    BOOST_TEST_REQUIRE(!bars.empty());
-    BOOST_TEST_REQUIRE(bars.front()->IsVisible());
-    std::vector<ctrlTextButton*> modeButtons;
-    for(ctrlTextButton* bt : group->GetCtrls<ctrlTextButton>())
-    {
-        if(bt->GetText() == "A" || bt->GetText() == "M")
-            modeButtons.push_back(bt);
-    }
-    BOOST_TEST_REQUIRE(modeButtons.size() >= 2u);
-    ctrlTextButton& mode = *modeButtons.front();
-    BOOST_TEST(mode.GetText() == "A");
+    wnd.SetFilter(iwInputDistribution::Filter::All);
+    BOOST_TEST_REQUIRE(helpers::contains(wnd.GetShownWares(), GoodType::Boards));
+    wnd.SelectWare(GoodType::Boards);
+    BOOST_TEST_REQUIRE(wnd.GetConsumers().size() >= 2u);
+    constexpr auto sites = BuildingType::Headquarters;
+    BOOST_TEST((wnd.GetConsumers().front() == sites));
 
     const auto manualPercent = [&] {
-        return world.GetPlayer(0).GetWareDistribution().GetInputs().GetManualPercent(GoodType::Boards,
-                                                                                     BuildingType::Headquarters);
+        return world.GetPlayer(0).GetWareDistribution().GetInputs().GetManualPercent(GoodType::Boards, sites);
     };
     const auto executeLast = [&](const unsigned numCommands) {
         BOOST_TEST_REQUIRE(gcFactory.gcs.size() == numCommands);
         BOOST_TEST_REQUIRE(dynamic_cast<gc::SetInputShare*>(gcFactory.gcs.back().get()));
         gcFactory.gcs.back()->Execute(world, 0);
     };
-    window.Msg_Group_ProgressChange(0, bars.front()->GetID(), 35);
+    wnd.SetShare(sites, 35);
     executeLast(1);
     BOOST_TEST(manualPercent().value() == 35u);
+    // Nur diese Ware hat einen Anteil von Hand
+    wnd.SetFilter(iwInputDistribution::Filter::SetByPlayer);
+    BOOST_TEST((wnd.GetShownWares() == std::vector<GoodType>{GoodType::Boards}));
     // Nach dem Umschalten wieder automatisch, danach bleibt der gezeigte Anteil stehen
-    window.Msg_Group_ListSelectItem(0, list.GetID(), static_cast<int>(boards));
-    BOOST_TEST(mode.GetText() == "M");
-    BOOST_TEST(bars.front()->GetPosition() == 35u);
-    window.Msg_Group_ButtonClick(0, mode.GetID());
+    wnd.ToggleShareMode(sites);
     executeLast(2);
     BOOST_TEST(!manualPercent());
-    window.Msg_Group_ButtonClick(0, mode.GetID());
+    wnd.ToggleShareMode(sites);
     executeLast(3);
     BOOST_TEST(manualPercent().has_value());
     // Default
-    window.Msg_ButtonClick(10);
+    const auto buttons = wnd.GetCtrls<ctrlFlatButton>();
+    const auto defaultButton =
+      helpers::find_if(buttons, [](const ctrlFlatButton* button) { return button->GetText() == _("Default"); });
+    BOOST_TEST_REQUIRE((defaultButton != buttons.end()));
+    static_cast<Window&>(wnd).Msg_ButtonClick((*defaultButton)->GetID());
     executeLast(4);
     BOOST_TEST(!manualPercent());
 }

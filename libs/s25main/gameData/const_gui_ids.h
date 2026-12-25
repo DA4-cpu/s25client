@@ -56,6 +56,8 @@ enum GUI_ID : unsigned
     CGI_TRANSPORT,
     CGI_VICTORY,
     CGI_RESEARCH,
-    CGI_BUILDING, /// Building windows use this as the base ID and add a unique number for each building
+    CGI_GUIDE,          /// Nachschlagewerk „Wares and buildings“
+    CGI_WAREBAR_FILTER, /// Filter der Warenleiste am oberen Rand
+    CGI_BUILDING,       /// Building windows use this as the base ID and add a unique number for each building
     CGI_NEXT = CGI_BUILDING + MAX_MAP_SIZE * MAX_MAP_SIZE
 };

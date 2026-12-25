@@ -15,7 +15,7 @@
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/containerUtils.h"
 #include "iwDemolishBuilding.h"
-#include "iwHelp.h"
+#include "iwGuide.h"
 #include "iwMsgbox.h"
 #include "network/GameClient.h"
 #include "ogl/FontStyle.h"
@@ -240,8 +240,7 @@ void iwMilitaryBuilding::Msg_ButtonClick(const unsigned ctrl_id)
     {
         case 4: // Hilfe
         {
-            WINDOWMANAGER.ReplaceWindow(
-              std::make_unique<iwHelp>(_(BUILDING_HELP_STRINGS[building->GetBuildingType()])));
+            showBuildingHelp(gwv.GetViewer(), building->GetBuildingType());
         }
         break;
         case 5: // Gebäude abbrennen

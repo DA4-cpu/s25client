@@ -21,8 +21,10 @@
 #include "buildings/nobTemple.h"
 #include "buildings/nobUsual.h"
 #include "civ/NodeInfo.h"
+#include "civ/Research.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlText.h"
+#include "controls/ctrlWareBar.h"
 #include "driver/MouseCoords.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "helpers/format.hpp"
@@ -33,15 +35,19 @@
 #include "ingameWindows/iwBaseWarehouse.h"
 #include "ingameWindows/iwBuildOrder.h"
 #include "ingameWindows/iwBuilding.h"
+#include "ingameWindows/iwBuildingList.h"
 #include "ingameWindows/iwBuildingProductivities.h"
 #include "ingameWindows/iwBuildingSite.h"
 #include "ingameWindows/iwBuildings.h"
+#include "ingameWindows/iwConstruction.h"
 #include "ingameWindows/iwDiplomacy.h"
 #include "ingameWindows/iwDistribution.h"
 #include "ingameWindows/iwEconomicProgress.h"
 #include "ingameWindows/iwEndgame.h"
+#include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwHQ.h"
 #include "ingameWindows/iwHarborBuilding.h"
+#include "ingameWindows/iwInputDistribution.h"
 #include "ingameWindows/iwInventory.h"
 #include "ingameWindows/iwMainMenu.h"
 #include "ingameWindows/iwMapDebug.h"
@@ -58,12 +64,16 @@
 #include "ingameWindows/iwShip.h"
 #include "ingameWindows/iwSkipGFs.h"
 #include "ingameWindows/iwStatistics.h"
+#include "ingameWindows/iwStock.h"
 #include "ingameWindows/iwTempleBuilding.h"
 #include "ingameWindows/iwTextfile.h"
 #include "ingameWindows/iwTools.h"
 #include "ingameWindows/iwTrade.h"
 #include "ingameWindows/iwTransport.h"
 #include "ingameWindows/iwVictory.h"
+#include "ingameWindows/iwWareDistribution.h"
+#include "ingameWindows/iwWarehouse.h"
+#include "ingameWindows/iwWorkplace.h"
 #include "lua/GameDataLoader.h"
 #include "network/GameClient.h"
 #include "notifications/BuildingNote.h"
@@ -97,7 +107,8 @@ enum
     ID_btOptions,
     ID_btConstructionAid,
     ID_btPost,
-    ID_txtNumMsg
+    ID_txtNumMsg,
+    ID_wareBar
 };
 
 /// Size of buttons on lower bar
@@ -156,6 +167,13 @@ dskGameInterface::dskGameInterface(std::shared_ptr<Game> game, std::shared_ptr<c
     barPos += DrawPoint(18, 24);
 
     AddText(ID_txtNumMsg, barPos, "", COLOR_YELLOW, FontStyle::CENTER | FontStyle::VCENTER, SmallFont);
+
+    if(civ::isEnabled(worldViewer.GetWorld()))
+    {
+        AddCtrl(
+          std::make_unique<ctrlWareBar>(this, ID_wareBar, DrawPoint(0, 0), VIDEODRIVER.GetRenderSize().x, worldViewer))
+          ->SetVisible(SETTINGS.wareBar.show);
+    }
 
     const_cast<Game&>(*game_).world_.SetGameInterface(this);
 
@@ -265,24 +283,41 @@ void dskGameInterface::ShowPersistentWindowsAfterSwitch()
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwChat>(this));
     if(windows[CGI_POSTOFFICE].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwPostWindow>(gwv, GetPostBox()));
-    if(windows[CGI_DISTRIBUTION].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwDistribution>(gwv.GetViewer(), GAMECLIENT));
+    // Im Zivilisationsmodus haben die Fenster für Waren, Verteilung und Eingänge eigene Klassen
+    const bool isCivMode = civ::isEnabled(gwv.GetWorld());
+    if(isCivMode)
+    {
+        if(windows[CGI_DISTRIBUTION].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwInputDistribution>(gwv.GetViewer(), GAMECLIENT));
+        if(windows[CGI_TOOLS].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwWareDistribution>(gwv.GetViewer(), GAMECLIENT));
+        if(windows[CGI_INVENTORY].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwStock>(gwv.GetViewer()));
+        if(windows[CGI_BUILDINGS].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildingList>(gwv));
+        if(windows[CGI_GUIDE].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(iwGuide::Create(gwv.GetViewer()));
+    } else
+    {
+        if(windows[CGI_DISTRIBUTION].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwDistribution>(gwv.GetViewer(), GAMECLIENT));
+        if(windows[CGI_TOOLS].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwTools>(gwv.GetViewer(), GAMECLIENT));
+        if(windows[CGI_INVENTORY].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwInventory>(gwv.GetViewer().GetPlayer()));
+        if(windows[CGI_BUILDINGS].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildings>(gwv, GAMECLIENT));
+        if(windows[CGI_BUILDINGSPRODUCTIVITY].isOpen)
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildingProductivities>(gwv.GetViewer().GetPlayer()));
+    }
     if(windows[CGI_BUILDORDER].isOpen && gwv.GetWorld().GetGGS().isEnabled(AddonId::CUSTOM_BUILD_SEQUENCE))
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildOrder>(gwv.GetViewer()));
     if(windows[CGI_TRANSPORT].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwTransport>(gwv.GetViewer(), GAMECLIENT));
     if(windows[CGI_MILITARY].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMilitary>(gwv.GetViewer(), GAMECLIENT));
-    if(windows[CGI_TOOLS].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwTools>(gwv.GetViewer(), GAMECLIENT));
-    if(windows[CGI_INVENTORY].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwInventory>(gwv.GetViewer().GetPlayer()));
     if(windows[CGI_MINIMAP].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMinimap>(minimap, gwv));
-    if(windows[CGI_BUILDINGS].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildings>(gwv, GAMECLIENT));
-    if(windows[CGI_BUILDINGSPRODUCTIVITY].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildingProductivities>(gwv.GetViewer().GetPlayer()));
     if(windows[CGI_MUSICPLAYER].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMusicPlayer>());
     if(windows[CGI_STATISTICS].isOpen)
@@ -333,7 +368,16 @@ void dskGameInterface::Resize(const Extent& newSize)
     auto* text = GetCtrl<ctrlText>(ID_txtNumMsg);
     text->SetPos(barPos);
 
+    if(auto* wareBar = GetCtrl<ctrlWareBar>(ID_wareBar))
+        wareBar->Resize(Extent(realNewSize.x, ctrlWareBar::HEIGHT));
+
     gwv.Resize(newSize);
+}
+
+int dskGameInterface::GetTopBarHeight() const
+{
+    const auto* wareBar = GetCtrl<ctrlWareBar>(ID_wareBar);
+    return wareBar && wareBar->IsVisible() ? static_cast<int>(ctrlWareBar::HEIGHT) : 0;
 }
 
 void dskGameInterface::Msg_ButtonClick(const unsigned ctrl_id)
@@ -357,25 +401,31 @@ void dskGameInterface::Msg_PaintBefore()
 {
     Desktop::Msg_PaintBefore();
 
+    // Taste W und das Hauptmenü schalten die Warenleiste um
+    if(auto* wareBar = GetCtrl<ctrlWareBar>(ID_wareBar))
+        wareBar->SetVisible(SETTINGS.wareBar.show);
+
     // Spiel ausführen
     Run();
 
     /// Padding of the figures
     const DrawPoint figPadding(12, 12);
     const DrawPoint screenSize(VIDEODRIVER.GetRenderSize());
+    /// Unter der Warenleiste
+    const DrawPoint top(0, GetTopBarHeight());
     // Rahmen zeichnen
-    borders[0]->DrawFull(DrawPoint(0, 0));                                      // oben (mit Ecken)
-    borders[1]->DrawFull(DrawPoint(0, screenSize.y - figPadding.y));            // unten (mit Ecken)
     borders[2]->DrawFull(DrawPoint(0, figPadding.y));                           // links
     borders[3]->DrawFull(DrawPoint(screenSize.x - figPadding.x, figPadding.y)); // rechts
+    borders[0]->DrawFull(top);                                                  // oben (mit Ecken)
+    borders[1]->DrawFull(DrawPoint(0, screenSize.y - figPadding.y));            // unten (mit Ecken)
 
     // The figure/statues and the button bar
     glArchivItem_Bitmap& imgFigLeftTop = *LOADER.GetImageN("resource", 17);
     glArchivItem_Bitmap& imgFigRightTop = *LOADER.GetImageN("resource", 18);
     glArchivItem_Bitmap& imgFigLeftBot = *LOADER.GetImageN("resource", 19);
     glArchivItem_Bitmap& imgFigRightBot = *LOADER.GetImageN("resource", 20);
-    imgFigLeftTop.DrawFull(figPadding);
-    imgFigRightTop.DrawFull(DrawPoint(screenSize.x - figPadding.x - imgFigRightTop.getWidth(), figPadding.y));
+    imgFigLeftTop.DrawFull(top + figPadding);
+    imgFigRightTop.DrawFull(top + DrawPoint(screenSize.x - figPadding.x - imgFigRightTop.getWidth(), figPadding.y));
     imgFigLeftBot.DrawFull(DrawPoint(figPadding.x, screenSize.y - figPadding.y - imgFigLeftBot.getHeight()));
     imgFigRightBot.DrawFull(screenSize - figPadding - imgFigRightBot.GetSize());
 
@@ -389,6 +439,8 @@ void dskGameInterface::Msg_PaintAfter()
     Desktop::Msg_PaintAfter();
 
     const GameWorldBase& world = worldViewer.GetWorld();
+    /// Unter der Warenleiste
+    const DrawPoint top(0, GetTopBarHeight());
 
     if(SETTINGS.global.showGFInfo)
     {
@@ -407,7 +459,7 @@ void dskGameInterface::Msg_PaintAfter()
                      GAMECLIENT.GetNWFLength(),
                      GAMECLIENT.GetNWFLength() * GAMECLIENT.GetGFLength() / FramesInfo::milliseconds32_t(1),
                      worldViewer.GetPlayer().ping);
-        NormalFont->Draw(DrawPoint(30, 1), nwf_string.data(), FontStyle{}, COLOR_YELLOW);
+        NormalFont->Draw(top + DrawPoint(30, 1), nwf_string.data(), FontStyle{}, COLOR_YELLOW);
     }
 
     // tournament mode?
@@ -423,8 +475,8 @@ void dskGameInterface::Msg_PaintAfter()
             tournamentNotice =
               helpers::format("Tournament mode: %1% remaining", GAMECLIENT.FormatGFTime(tournamentDuration - curGF));
         }
-        NormalFont->Draw(DrawPoint(VIDEODRIVER.GetRenderSize().x - 30, 1), tournamentNotice, FontStyle::AlignH::RIGHT,
-                         COLOR_YELLOW);
+        NormalFont->Draw(top + DrawPoint(VIDEODRIVER.GetRenderSize().x - 30, 1), tournamentNotice,
+                         FontStyle::AlignH::RIGHT, COLOR_YELLOW);
     }
 
     // Replaydateianzeige in der linken unteren Ecke
@@ -435,7 +487,7 @@ void dskGameInterface::Msg_PaintAfter()
     } else
     {
         // Laggende Spieler anzeigen in Form von Schnecken
-        DrawPoint snailPos(VIDEODRIVER.GetRenderSize().x - 70, 35);
+        DrawPoint snailPos = top + DrawPoint(VIDEODRIVER.GetRenderSize().x - 70, 35);
         for(const NWFPlayerInfo& player : nwfInfo_->getPlayerInfos())
         {
             if(player.isLagging)
@@ -448,7 +500,7 @@ void dskGameInterface::Msg_PaintAfter()
     }
 
     // Show icons in the upper right corner of the game interface
-    DrawPoint iconPos(VIDEODRIVER.GetRenderSize().x - 56, 32);
+    DrawPoint iconPos = top + DrawPoint(VIDEODRIVER.GetRenderSize().x - 56, 32);
 
     // Draw cheating indicator icon (WINTER)
     if(cheats_.isCheatModeOn())
@@ -523,7 +575,7 @@ void dskGameInterface::DrawNodeInfo()
     if(pos.y + height > screenSize.y)
         pos.y = std::max(0, screenSize.y - height);
 
-    DrawRectangle(Rect(pos, static_cast<unsigned>(width), static_cast<unsigned>(height)), 0x9F000000);
+    DrawRectangle(Rect(pos, static_cast<unsigned>(width), static_cast<unsigned>(height)), 0xE6101418);
     pos += DrawPoint::all(borderSize);
     for(const std::string& line : lines)
     {
@@ -619,8 +671,12 @@ bool dskGameInterface::ContextClick(const MouseCoords& mc)
                 return true;
             }
             BuildingType bt = static_cast<const noBuilding&>(selObj).GetBuildingType();
+            // Zivilisationsmodus: ein Fenster für alles, was Waren lagert
+            if(civ::isEnabled(worldViewer.GetWorld()) && BuildingProperties::IsWareHouse(bt))
+                WINDOWMANAGER.Show(std::make_unique<iwWarehouse>(
+                  gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobBaseWarehouse>(cSel)));
             // HQ
-            if(bt == BuildingType::Headquarters)
+            else if(bt == BuildingType::Headquarters)
                 WINDOWMANAGER.Show(
                   std::make_unique<iwHQ>(gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobHQ>(cSel)));
             // Hafengebäude
@@ -638,6 +694,9 @@ bool dskGameInterface::ContextClick(const MouseCoords& mc)
             else if(bt == BuildingType::Temple)
                 WINDOWMANAGER.Show(std::make_unique<iwTempleBuilding>(
                   gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobTemple>(cSel)));
+            else if(civ::isEnabled(worldViewer.GetWorld()))
+                WINDOWMANAGER.Show(std::make_unique<iwWorkplace>(
+                  gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobUsual>(cSel)));
             else
                 WINDOWMANAGER.Show(std::make_unique<iwBuilding>(
                   gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobUsual>(cSel)));
@@ -647,8 +706,13 @@ bool dskGameInterface::ContextClick(const MouseCoords& mc)
         else if(selObj.GetType() == NodalObjectType::Buildingsite && worldViewer.IsOwner(cSel))
         {
             if(!WINDOWMANAGER.FindNonModalWindow(CGI_BUILDING + MapBase::CreateGUIID(cSel)))
-                WINDOWMANAGER.Show(
-                  std::make_unique<iwBuildingSite>(gwv, worldViewer.GetWorld().GetSpecObj<noBuildingSite>(cSel)));
+            {
+                const auto* site = worldViewer.GetWorld().GetSpecObj<noBuildingSite>(cSel);
+                if(civ::isEnabled(worldViewer.GetWorld()))
+                    WINDOWMANAGER.Show(std::make_unique<iwConstruction>(gwv, site));
+                else
+                    WINDOWMANAGER.Show(std::make_unique<iwBuildingSite>(gwv, site));
+            }
             return true;
         }
 
@@ -941,6 +1005,11 @@ bool dskGameInterface::Msg_KeyDown(const KeyEvent& ke)
         case 'd': // Enable/Disable fog of war (in replay mode)
             ToggleFoW();
             return true;
+        case 'g': // Nachschlagen, welches Gebäude welche Ware braucht und herstellt
+            if(!civ::isEnabled(game_->world_))
+                break;
+            iwGuide::Toggle(worldViewer);
+            return true;
         case 'h': // Go to HQ
         {
             const GamePlayer& player = worldViewer.GetPlayer();
@@ -950,7 +1019,10 @@ bool dskGameInterface::Msg_KeyDown(const KeyEvent& ke)
         }
             return true;
         case 'i': // Show inventory
-            WINDOWMANAGER.ToggleWindow(std::make_unique<iwInventory>(worldViewer.GetPlayer()));
+            if(civ::isEnabled(game_->world_))
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwStock>(worldViewer));
+            else
+                WINDOWMANAGER.ToggleWindow(std::make_unique<iwInventory>(worldViewer.GetPlayer()));
             return true;
         case 'j': // Skip GFs (fast forward)
             if(game_->world_.IsSinglePlayer() || GAMECLIENT.IsReplayModeOn())
@@ -978,6 +1050,12 @@ bool dskGameInterface::Msg_KeyDown(const KeyEvent& ke)
             return true;
         case 's': // Show/hide productivity overlay
             gwv.ToggleShowProductivity();
+            return true;
+        case 'w': // Warenleiste am oberen Rand zeigen oder verstecken
+            // Alt+W schließt das oberste Fenster
+            if(ke.alt || !civ::isEnabled(game_->world_))
+                break;
+            SETTINGS.wareBar.show = !SETTINGS.wareBar.show;
             return true;
         case ' ': // Show/hide construction aid
             // workaround for Wayland which does not capture SDLK_SPACE when SDL_StartTextInput() was called

@@ -6,6 +6,7 @@
 
 #include "IngameWindow.h"
 #include "variant.h"
+#include "gameTypes/BuildingType.h"
 #include "gameTypes/MapCoordinates.h"
 #include <array>
 
@@ -66,7 +67,7 @@ private:
     /// Dasselbe für Schiffsangriffe
     unsigned selected_soldiers_count_sea;
     unsigned available_soldiers_count_sea;
-    /// Die einzelnen Höhen für die einzelnen Tabs im Bautab
+    /// Die einzelnen Höhen für die einzelnen Tabs im Bautab (Zivilisationsmodus: alle gleich)
     std::array<unsigned short, 4> building_tab_heights;
 
 public:
@@ -93,6 +94,8 @@ private:
     inline void Msg_ButtonClick_TabWatch(unsigned ctrl_id);
     inline void Msg_ButtonClick_TabCheat(unsigned ctrl_id);
 
+    /// Baut das Gebäude am gewählten Punkt und schließt das Fenster
+    void Build(BuildingType bld);
     void DisableMousePosResetOnClose();
 
     /// Fügt Angriffs-Steuerelemente für bestimmte Gruppe hinzu

@@ -595,6 +595,7 @@ public:
 
     auto getShowingCtrl() const { return showingCtrl; }
     auto getWidth() const { return width; }
+    auto getHeight() const { return height; }
 
     void setText(const std::string& text)
     {
@@ -610,7 +611,7 @@ public:
 
     void draw(DrawPoint pos) const
     {
-        Window::DrawRectangle(Rect(pos, width, height), 0x9F000000);
+        Window::DrawRectangle(Rect(pos, width, height), 0xE6101418);
         pos += DrawPoint::all(BORDER_SIZE);
         const auto fontHeight = font->getHeight();
         for(const auto& line : lines)
@@ -624,7 +625,7 @@ public:
 void WindowManager::SetToolTip(const ctrlBaseTooltip* ttw, const std::string& tooltip, bool updateCurrent)
 {
     // Max width of tooltip
-    constexpr unsigned short MAX_TOOLTIP_WIDTH = 260;
+    constexpr unsigned short MAX_TOOLTIP_WIDTH = 340;
 
     if(tooltip.empty())
     {
@@ -654,6 +655,9 @@ void WindowManager::DrawToolTip()
         // links neben der Maus, wenn es über den Rand gehen würde
         if(right_edge > curRenderSize.x)
             ttPos.x = lastMousePos.x - leftSpacing - curTooltip->getWidth();
+        // Lange Tooltips (Gebäude im Baumenü) nicht über den unteren Rand
+        const int maxY = static_cast<int>(curRenderSize.y) - static_cast<int>(curTooltip->getHeight());
+        ttPos.y = std::max(0, std::min(ttPos.y, maxY));
         curTooltip->draw(ttPos);
     }
 }

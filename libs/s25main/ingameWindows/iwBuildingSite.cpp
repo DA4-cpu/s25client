@@ -7,7 +7,7 @@
 #include "WindowManager.h"
 #include "buildings/noBuildingSite.h"
 #include "iwDemolishBuilding.h"
-#include "iwHelp.h"
+#include "iwGuide.h"
 #include "ogl/FontStyle.h"
 #include "ogl/glArchivItem_Bitmap.h"
 #include "world/GameWorldView.h"
@@ -59,8 +59,7 @@ void iwBuildingSite::Msg_ButtonClick(const unsigned ctrl_id)
     {
         case 2: // Hilfe
         {
-            WINDOWMANAGER.ReplaceWindow(
-              std::make_unique<iwHelp>(_(BUILDING_HELP_STRINGS[buildingsite->GetBuildingType()])));
+            showBuildingHelp(gwv.GetViewer(), buildingsite->GetBuildingType());
         }
         break;
         case 3: // Gebäude abbrennen

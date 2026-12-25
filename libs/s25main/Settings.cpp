@@ -57,7 +57,8 @@ const std::map<GUI_ID, std::string> persistentWindows = {{CGI_CHAT, "wnd_chat"},
                                                          {CGI_ECONOMICPROGRESS, "wnd_economicprogress"},
                                                          {CGI_DIPLOMACY, "wnd_diplomacy"},
                                                          {CGI_SHIP, "wnd_ship"},
-                                                         {CGI_MERCHANDISE_STATISTICS, "wnd_merchandise_statistics"}};
+                                                         {CGI_MERCHANDISE_STATISTICS, "wnd_merchandise_statistics"},
+                                                         {CGI_GUIDE, "wnd_guide"}};
 
 namespace validate {
 std::optional<uint16_t> checkPort(const std::string& port)
@@ -159,6 +160,7 @@ void Settings::LoadDefaults()
     interface.mapScrollMode = MAP_SCROLL_MODE_DEFAULT;
     interface.enableWindowPinning = false;
     interface.windowSnapDistance = 8;
+    wareBar = {};
     // }
 
     // addons
@@ -348,6 +350,9 @@ void Settings::Load()
         }
         interface.enableWindowPinning = iniInterface->getValue("enable_window_pinning", false);
         interface.windowSnapDistance = iniInterface->getValue("window_snap_distance", 8);
+        wareBar.show = iniInterface->getValue("ware_bar", true);
+        wareBar.filter = iniInterface->getValue("ware_bar_filter", std::string("needed"));
+        wareBar.pinned = iniInterface->getValue("ware_bar_pinned", std::string());
         // }
 
         // addons
@@ -515,6 +520,9 @@ void Settings::Save()
     iniInterface->setValue("map_scroll_mode", static_cast<int>(interface.mapScrollMode));
     iniInterface->setValue("enable_window_pinning", interface.enableWindowPinning);
     iniInterface->setValue("window_snap_distance", interface.windowSnapDistance);
+    iniInterface->setValue("ware_bar", wareBar.show);
+    iniInterface->setValue("ware_bar_filter", wareBar.filter);
+    iniInterface->setValue("ware_bar_pinned", wareBar.pinned);
     // }
 
     // addons

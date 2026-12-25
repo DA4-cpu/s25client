@@ -76,6 +76,17 @@ bool GameLoader::loadTextures()
         if(game->ggs_.isEnabled(id))
             enabledAddons.push_back(id);
     }
+    // Zivilisationsmodus: Viele Gebäude aus Lua sehen aus wie die der Leder- und Weinerweiterung (z. B. AdobeProducer
+    // wie Skinner). Ihre Bilder müssen auch geladen sein, wenn die Erweiterungen aus sind, sonst sind die Gebäude
+    // unsichtbar
+    if(civ::isEnabled(game->world_))
+    {
+        for(const AddonId id : {AddonId::WINE, AddonId::LEATHER})
+        {
+            if(!helpers::contains(enabledAddons, id))
+                enabledAddons.push_back(id);
+        }
+    }
 
     const LandscapeDesc& lt = game->world_.GetDescription().get(game->world_.GetLandscapeType());
     if(!loader.LoadFilesAtGame(lt.mapGfxPath, lt.isWinter, usedNations, enabledAddons) || !loader.LoadFiles(textures))

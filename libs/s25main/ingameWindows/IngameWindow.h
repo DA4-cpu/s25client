@@ -73,6 +73,8 @@ public:
     Extent GetIwSize() const;
     /// Get the full size of the window, even when minimized
     Extent GetFullSize() const;
+    /// Kleinste Größe, bei der sich der Rahmen noch zeichnen lässt: die Ecken der Titelleiste und der unteren Leiste
+    Extent GetMinSize() const;
     /// Get the current lower right corner of the content area
     DrawPoint GetRightBottomBoundary();
 

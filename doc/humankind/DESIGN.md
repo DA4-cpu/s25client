@@ -101,6 +101,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-24 | **KI findet jeden erlaubten Militärplatz** (F-124, Nutzer: „Untersuche und korrigiere bitte als nächstes F-124“): Findet die Suche zu den besten Regionen nichts, prüft die KI alle Plätze ihres Landes, sucht jede Minute wieder und schließt Straßen auch an der Fahne eines Militärgebäudes an. Siehe „Kein Bauplatz an der Grenze“. |
 | 2026-12-24 | **Saatgut und Unerreichbares** (F-203, Nutzer: „Ja“): Farmen bauen nur Pflanzen an, deren Ware gebraucht wird; das eigene Saatgut zählt nicht. Sie fragen nur Saatgut an, das der Spieler bekommen kann, und davon 6 zusammen statt 6 je Pflanze. Farmen, Sammler, Minen, Holzfäller und Jäger halten an, wenn an ihrem Platz nur Überschuss zu holen ist. |
 | 2026-12-24 | **Wert nach Bedarf** (F-204, Nutzer: „Ja aber das mit den Prozenten macht dann auch keinen Sinn mehr“): Der Wert in der Gesamtverteilung ist Bedarf ÷ Angebot der nächsten 10 Minuten (x0.10 bis x10) statt eines Vergleichs der Stückzahlen (0 bis 1000, in Prozent). Der Schalter „Prognose oder Warenzahlen“ entfällt. Dabei korrigiert: die Arbeitszeit in den Warenwerten und die Prognose der zusammengelegten Gebäude. |
+| 2026-12-25 | **Neue Oberfläche des Zivilisationsmodus** (Nutzer: „Ich weiß nicht, welches Gebäude welche Ware braucht, wenn ich spiele. Das steht nur im Code“, „Du musst dich nicht an das Original UI halten“): Nachschlagefenster „Wares and buildings“, Warenleiste am oberen Rand, neue Fenster für Bestand, Gesamtverteilung, Inputverteilung, Lager, Gebäude und Baustellen, Baumenü als Liste mit Suche. Abschnitt „Oberfläche“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -207,14 +208,14 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Forschungsstand pro Spieler | `libs/s25main/civ/PlayerResearch.*` (in `GamePlayer`) |
 | Forschungs-Logik | `libs/s25main/civ/Research.*` (aufgerufen aus `Game::RunGF`) |
 | Spielbefehl | `gc::SetResearch` (`GameCommands.h`) |
-| Fenster | `libs/s25main/ingameWindows/iwResearch.*` (Hauptauswahl → „Forschung“) |
+| Fenster | `libs/s25main/ingameWindows/iwResearch.*` (Hauptauswahl → „Research“) |
 | Tests | `tests/s25Main/integration/testResearch.cpp`, `testCivContent.cpp`, `tests/libGameData/testGameData.cpp` |
 | Wissenspunkte (Arten, Berechnung) | `libs/s25main/civ/Knowledge.*` |
 | Waren, Werkstätten, Tags aus Lua | `libs/libGamedata/gameData/CivContentDesc.*`, `libs/s25main/civ/Content.*`, `civ/Looks.h`, `figures/nofCustomWorker.*` |
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
-| Regler „Wissen“ | `PlayerResearch::Get/SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`, `iwDistribution` (Reiter), `nofCustomWorker::ProduceWare` |
+| Regler „Wissen“ | `PlayerResearch::Get/SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`, `iwInputDistribution` (Reiter „Knowledge“), `nofCustomWorker::ProduceWare` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
-| Medien-WP, Bibliothek | `civ::calcTotalKnowledge` (`Knowledge.cpp`), `nobUsual` (Bibliotheks-Modus), `iwBuilding`, KI: `BuildingPlanner::UpdateCustomBuildingsWanted` |
+| Medien-WP, Bibliothek | `civ::calcTotalKnowledge` (`Knowledge.cpp`), `nobUsual` (Bibliotheks-Modus), `iwWorkplace`, KI: `BuildingPlanner::UpdateCustomBuildingsWanted` |
 | Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `distribution.lua`, `tools.lua`, `techtree.lua`) |
 
 ## Wissenspunkte
@@ -3889,7 +3890,7 @@ Claude überlassen, Beispielwert 0,5.
   Schritten; wechseln die Werkzeuge, behält es die Schritte, die es beim Nehmen der Ware gedeckt hat.
 - **Bestellung:** Nach dem Verbrauch bestellt ein Platz, solange weniger als (Waren eines Schritts + 1) im Gebäude
   liegen, so viele, wie ein Schritt mit der Ware mit der höchsten Menge nimmt.
-- **Fenster (`iwBuilding`, `GetInputAmount`):** „(0.5 je Schritt)“ zeigt die Menge der Ware, die der nächste Schritt
+- **Fenster (`iwWorkplace`, `GetInputAmount`):** „0.5 per step“ zeigt die Menge der Ware, die der nächste Schritt
   nimmt; bei leerem Platz `amount`.
 - **Gesamtverteilung und KI:** `RecipeInput::wareAmounts` (Menge je Ware). Die Schätzung der Gesamtverteilung nach der
   Arbeitszeit (Gebäude ohne gemessenen Verbrauch, `EconomyForecast::UsedPerBuilding` und stehende Gebäude) rechnet je
@@ -4028,13 +4029,13 @@ können? Das passt nicht zum Spiel.“
    Produkte Überschuss sind. Tests: `WoodcutterFellsOnlyWantedSpecies`, `ForesterPlantsOnlyWantedSpecies`.
 8. **Frequenz:** alle 200 GF (10 Sekunden), versetzt: Spieler p rechnet bei GF mod 200 = p × 200 ÷ Spielerzahl. Eine
    geänderte Einstellung wirkt sofort.
-9. **Fenster** (statt des Werkzeugfensters, Knopf „Werkzeuge“ im Hauptmenü): eine Zeile je Ware unter Überschriften
-   (Werkzeugart, sonst Warenart aus Lua, sonst „Sonstige“), 12 Zeilen je Seite. Je Zeile: Name mit Warenzahl, Balken mit
-   dem Wert als Faktor (z. B. „x4.0“; rot ab x2, grün bis x0.50, dazwischen gelb; 21 Stufen, x1 in der Mitte; verschieben =
-   manuell; „-“, wenn die Ware nicht möglich ist), A/M für den Wert, Bestellungen mit +/−, Anhalten (A: automatisch,
-   „running“, „surplus“, „no building“, „not here“). Seit 2026-12-22: Spalte „Worth“ mit dem Warenwert und der Abschnitt „Land
-   and people“ (Bauplätze je Größe, Arbeiter, Soldat, jeweils mit der freien Zahl). Alle Texte dieses Fensters sind
-   englisch.
+9. **Fenster „Ware distribution“** (`iwWareDistribution`, Hauptmenü): eine Zeile je Ware mit Bestand, freien Stück, Wert,
+   Bedarf als Faktor (z. B. „x4.0“; rot ab x2, grün bis x0.50, dazwischen gelb; 21 Stufen, x1 in der Mitte; klicken oder
+   ziehen = manuell; „-“, wenn seine Gebäude die Ware an keinem Platz bekommen), A/M für den Bedarf, Bestellungen mit +/−
+   und dem Zustand der Herstellung (A: automatisch, „running“, „surplus“, „no building“, „not here“). Fehlt nur das
+   Gebäude („no building“), steht der Bedarf seit 2026-12-25 da: Der Spieler sieht, wofür er eins braucht. Suche, Filter
+   und Kategorien: Abschnitt „Oberfläche“. Kategorie „Land and people“: Bauplätze je Größe, Arbeiter und Soldaten mit
+   ihrem Wert und der freien Zahl.
 10. **Waffenschmiede:** gehört dazu; das Addon „halbe Kosten für Militärausrüstung“ wirkt im Zivilisationsmodus nicht
     (es setzt das Abwechseln voraus). Schilde aller Völker zählen als eine Ware.
 11. **Lua:** `outputChoice` gibt es nur noch als `"knowledge"`. `rttr:AddRegulator`, die Regler `Equipment`,
@@ -4220,8 +4221,8 @@ auf die Gebäude aufgeteilt werden.“ Die Gesamtverteilung bestimmt, **was** Ge
 alte Warenverteilung (Regler „Distribution of goods“). Im Originalmodus bleibt alles wie bisher.
 
 Code: `civ/InputPlan.*` (die Rechnung, kennt nur Nummern), `civ/InputDistribution.*` (Spielregel: Lage des Spielers, Guthaben,
-Lieferung), `ingameWindows/iwDistribution.*` (Fenster), Befehl `gc::SetInputShare`. Tests: `CivInputPlanSuite`,
-`CivInputDistributionSuite`, `DistributionWindowSetsInputShares`. Nur ganze Zahlen, nur aus dem Spielzustand, im Spielstand
+Lieferung), `ingameWindows/iwInputDistribution.*` (Fenster), Befehl `gc::SetInputShare`. Tests: `CivInputPlanSuite`,
+`CivInputDistributionSuite`, `InputDistributionWindowSetsShares`. Nur ganze Zahlen, nur aus dem Spielzustand, im Spielstand
 gespeichert (Version 48).
 
 ### Entscheidungen des Nutzers (24.12.)
@@ -4306,7 +4307,8 @@ Es ersetzt im Zivilisationsmodus „Distribution of goods“. Links steht jede W
 Anteil in Prozent als Balken, die Stück in 10 Minuten und der Wert eines Stücks für ihn. Die Baustellen heißen „Construction sites“.
 Verschiebt der Spieler einen Balken, gilt der Anteil von Hand (M). Der Knopf A/M schaltet zurück auf automatisch, der Knopf „Default“
 alle Anteile. Ein Anteil von Hand ist der Teil des Angebots, den der Gebäudetyp bekommt. Kann er nicht so viel verbrauchen, geht der
-Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Die Reiter für Wissen und Werkzeuge bleiben.
+Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Die Reiter „Knowledge“ und „Tool materials“
+stellen die Art der Wissensmedien und den Vorrang der Werkzeugmaterialien ein. Suche und Filter: Abschnitt „Oberfläche“.
 
 ### Behobene Fehler
 
@@ -4351,6 +4353,63 @@ Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Die Reit
 - Der Bauplaner der KI fragt den Plan noch nicht, ob die Eingänge für ein neues Gebäude reichen und was sie kosten. Das wäre genauer
   als sein heutiger Eingangspreis.
 - Welches Gebäude ein **Werkzeug** bekommt, bestimmt weiter die alte Regel. Dieselbe Rechnung passt später auch dafür.
+## Oberfläche (Stand 2026-12-25)
+
+Wunsch des Nutzers (2026-12-25): „Was mir aktuell am meisten fehlt, um Spielspaß zu haben, ist die Übersichtlichkeit.“ Er wollte im
+Spiel sehen, welches Gebäude welche Ware braucht, eine Gebäudebeschreibung mit den reinen Infos (Baukosten, Eingänge, Produkte,
+Werkzeugplätze, Arbeitsdauer), übersichtliche Fenster für Bestand, Gesamtverteilung und Inputverteilung mit Suche und Filtern und eine
+Warenleiste am oberen Rand mit einstellbarem Filter. Das Aussehen war freigestellt. Alles gilt nur im Zivilisationsmodus. Ohne ihn
+öffnen sich die Fenster des Originalspiels.
+
+### Aufbau des Codes
+
+- `civ/WareGuide.*`: die Daten zum Nachschlagen. Je Gebäude Baukosten, Gruppen aus Eingängen und Produkten, Werkzeugplätze mit allen
+  Werkzeugen, Dauer eines Arbeitsschritts; je Ware, wer sie herstellt und wer sie braucht; die Kategorien der Waren; der Text, in dem
+  die Suche sucht; `FindNeeds` (was dem Spieler fehlt). Alles wird aus den Spieldaten gelesen, nichts ist von Hand eingetragen: Eine
+  neue Ware in Lua erscheint von selbst überall. `getWareGuide(world)` legt es einmal je Partie an.
+- `controls/flatStyle.*`: Farben und Zeichenfunktionen (einfarbige Flächen statt der Steintexturen).
+- `controls/ctrlRowList.*`: Liste, deren Zeilen das Fenster selbst zeichnet, mit Bildlaufleiste und Mausrad.
+  `controls/ctrlSearch.*`: Suchfeld. `controls/ctrlFlatButton.*`: Knopf.
+- `ingameWindows/iwFlat.*`: Grundlage aller neuen Fenster.
+- Tests: `CivWindowsSuite` (`testCivWindows.cpp`), dazu `DistributionWindowsOfBothModes` und `InputDistributionWindowSetsShares`
+  (`testWindows.cpp`). Sie öffnen und zeichnen mit den Daten des Spiels jede Seite des Nachschlagefensters und jedes Gebäudefenster.
+
+### Fenster und Tasten
+
+| Fenster | Öffnen | Inhalt |
+|---|---|---|
+| **Wares and buildings** (`iwGuide`) | Taste G, Hauptmenü, „Details“ in jedem Gebäudefenster, Klick auf eine Ware in jedem neuen Fenster | Links alle Gebäude oder alle Waren mit Suche, rechts die Seite. Gebäude: Baukosten, Eingänge → Produkte je Arbeitsschritt, Werkzeugplätze mit Bonus, Arbeitsdauer in Sekunden, welche Waren zu einer Gruppe wie „Basic Building Material“ gehören. Ware: wer sie herstellt, wer sie braucht. Jeder Name ist ein Link, „Back“ führt zurück. |
+| **Warenleiste** (`ctrlWareBar`, Filter `iwWareBarFilter`) | immer am oberen Rand, Taste W blendet sie aus und ein | Je Ware Symbol, Name, Bestand, rot die fehlenden Stück. Strich: rot = es fehlt viel, gelb = ausgeglichen, grün = genug. |
+| **Stock** (`iwStock`) | Taste I, Hauptmenü | Bestand aller Waren und Leute, nach Kategorien, Suche, „Hide empty“, „Most first“. |
+| **Ware distribution** (`iwWareDistribution`) | Hauptmenü | Gesamtverteilung. Filter: Available (Standard: vorhanden oder herstellbar), All, Needed, Surplus, Set by me, Not made. Sortieren durch Klick auf die Spalte. |
+| **Input distribution** (`iwInputDistribution`) | Hauptmenü | Filter: In use (Standard), All, Set by me. Die Suche trifft auch die Abnehmer. |
+| **Buildings** (`iwBuildingList`) | Hauptmenü | Zahl, Baustellen und Produktivität je Gebäudeart, „Go to“ springt der Reihe nach zu jedem. Ersetzt zwei Fenster, die höher als der Bildschirm waren. |
+| **Gebäude** (`iwWorkplace`) | Klick auf das Gebäude | Arbeiter, Produktivität, Tempo, Ertrag, Eingänge mit Bestand, was es gerade herstellt, Werkzeuge mit Haltbarkeit. Eingänge, die das aktuelle Produkt nicht braucht, sind abgedunkelt. Der Tempel behält `iwTempleBuilding`. |
+| **Baustelle** (`iwConstruction`) | Klick auf die Baustelle | Je Baustoff geliefert/nötig, was unterwegs ist und was fehlt. |
+| **Lager, Hauptquartier, Hafen** (`iwWarehouse`) | Klick auf das Gebäude | Alle Waren mit Zahl und den Knöpfen Collect, Send out, No entry, dazu Reserve der Soldaten und Expeditionen. „All“ stellt alles ein, was gerade in der Liste steht. |
+| **Baumenü** (`ctrlBuildMenu` in `iwAction`) | Klick auf einen Bauplatz | Liste mit Bild, Name und „Eingänge > Produkte“. Suche nach Gebäude oder Ware, Filter: All, Needed (stellt etwas her, das fehlt), Small, Medium, Large. |
+
+### Regeln der Warenleiste
+
+- **Filter:** Most needed (Standard), Surplus, My selection, Most in stock und die neun Kategorien. Filter, Auswahl und Sichtbarkeit
+  stehen in den Einstellungen des Spielers (`Settings::wareBar`) und gelten für alle Partien.
+- **Most needed:** zuerst, worauf gerade jemand wartet, danach nach Bedarf ÷ Angebot der nächsten 10 Minuten (dieselbe Prognose wie die
+  Gesamtverteilung). Waren, die ein Abnehmer gleich gern nimmt, sind **ein** Eintrag. Beispiel: Eine Baustelle nimmt jedes Basic
+  Building Material. Dann steht dort „Basic Building Material“ und nicht PineLog, Boards und Adobe einzeln.
+- **My selection:** Waren, die der Spieler auf ihrer Seite im Nachschlagefenster mit „Pin to bar“ angeheftet hat.
+- Passt nicht alles hinein: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im Nachschlagefenster.
+
+### Zwei Fehler, die dabei behoben wurden
+
+- **Absturz der Gebäudebeschreibung:** Kein Gebäude aus Lua hat einen Beschreibungstext. Das Hilfefenster schrumpfte auf seinen leeren
+  Text und war schmaler als die beiden Ecken seiner Titelleiste. Die Breite dazwischen war negativ, als Zahl ohne Vorzeichen über
+  4 Milliarden Pixel, und das Spiel blieb beim Zeichnen stehen. Auf Deutsch zeigte dasselbe Fenster stattdessen den Kopf der
+  Übersetzungsdatei. Jetzt hat jedes Fenster eine Mindestgröße (`IngameWindow::GetMinSize`), und der Knopf öffnet das
+  Nachschlagefenster (`showBuildingHelp`).
+- **Unsichtbare Gebäude:** Gebäude aus Lua, die wie die der Leder- oder Weinerweiterung aussehen (z. B. AdobeProducer, Brickworks),
+  waren ohne diese Erweiterungen auf der Karte und im Baumenü unsichtbar. Der Zivilisationsmodus lädt ihre Bilder jetzt immer
+  (`GameLoader::loadTextures`).
+
 ## Lagerkapazität (Stand 2026-11-14)
 
 Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellungen in

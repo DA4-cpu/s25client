@@ -1,0 +1,498 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Fenster des Zivilisationsmodus (Nutzer 2026-12-25): Nachschlagefenster, Bestand, Gesamtverteilung, Baumenü,
+// Warenleiste und die Fenster der Gebäude, geprüft mit den Daten des Spiels
+
+#include "GamePlayer.h"
+#include "RttrConfig.h"
+#include "Settings.h"
+#include "WindowManager.h"
+#include "buildings/noBuildingSite.h"
+#include "buildings/nobBaseWarehouse.h"
+#include "buildings/nobHQ.h"
+#include "buildings/nobUsual.h"
+#include "civ/Content.h"
+#include "civ/Identifiers.h"
+#include "civ/Research.h"
+#include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
+#include "civ/WareGuide.h"
+#include "controls/ctrlBuildMenu.h"
+#include "controls/ctrlFlatButton.h"
+#include "controls/ctrlSearch.h"
+#include "controls/ctrlWareBar.h"
+#include "desktops/Desktop.h"
+#include "factories/BuildingFactory.h"
+#include "files.h"
+#include "helpers/containerUtils.h"
+#include "ingameWindows/iwBuildingList.h"
+#include "ingameWindows/iwConstruction.h"
+#include "ingameWindows/iwGuide.h"
+#include "ingameWindows/iwHelp.h"
+#include "ingameWindows/iwInputDistribution.h"
+#include "ingameWindows/iwStock.h"
+#include "ingameWindows/iwWareBarFilter.h"
+#include "ingameWindows/iwWareDistribution.h"
+#include "ingameWindows/iwWarehouse.h"
+#include "ingameWindows/iwWorkplace.h"
+#include "lua/GameDataLoader.h"
+#include "uiHelper/uiHelpers.hpp"
+#include "worldFixtures/WorldWithGCExecution.h"
+#include "world/GameWorldView.h"
+#include "world/GameWorldViewer.h"
+#include "gameTypes/GameTypesOutput.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/BuildingProperties.h"
+#include "gameData/GoodConsts.h"
+#include "gameData/WorldDescription.h"
+#include "gameData/const_gui_ids.h"
+#include <boost/test/unit_test.hpp>
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+struct EmptyDesktop : Desktop
+{
+    EmptyDesktop() : Desktop(nullptr) {}
+};
+
+/// Oberfläche mit leerem Hintergrund. Ein neuer Hintergrund, weil Tests davor die Schrift des alten ersetzt haben
+/// können
+struct WindowFixture
+{
+    uiHelper::Fixture ui;
+    WindowFixture()
+    {
+        WINDOWMANAGER.Switch(std::make_unique<EmptyDesktop>());
+        WINDOWMANAGER.Draw();
+    }
+};
+
+/// Eine Partie im Zivilisationsmodus mit den Daten des Spiels
+struct CivWindowFixture : public WorldWithGCExecution1P
+{
+    WindowFixture ui;
+    GameWorldViewer viewer;
+    GameWorldView view;
+    std::shared_ptr<const civ::WareGuide> guide;
+
+    CivWindowFixture() : viewer(0, world), view(viewer, Position(0, 0), Extent(800, 600))
+    {
+        WorldDescription desc;
+        GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+        BOOST_TEST_REQUIRE(loader.Load());
+        ggs.setSelection(AddonId::CIVILIZATION, 1);
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        civ::startGame(world);
+        civ::updateDistribution(world, 0);
+        guide = getWareGuide(world);
+        SETTINGS.wareBar = {};
+    }
+    ~CivWindowFixture()
+    {
+        // Sonst gälten die Fenster in den Einstellungen als offen, und das nächste Spiel öffnete sie wieder
+        WINDOWMANAGER.Draw();
+        while(IngameWindow* wnd = WINDOWMANAGER.GetTopMostWindow())
+        {
+            wnd->Close();
+            WINDOWMANAGER.Draw();
+        }
+        SETTINGS.wareBar = {};
+    }
+    GoodType good(const std::string& name) const
+    {
+        const auto result = civ::getActiveContent().FindGood(name);
+        BOOST_TEST_REQUIRE(result.has_value(), name);
+        return *result;
+    }
+    BuildingType building(const std::string& name) const
+    {
+        const auto result = civ::getActiveContent().FindBuilding(name, true);
+        BOOST_TEST_REQUIRE(result.has_value(), name);
+        return *result;
+    }
+    void add(const GoodType ware, const unsigned num)
+    {
+        world.GetPlayer(0).GetHQ()->AddToInventory(GoodCounts::make(ware, num), true);
+        civ::updateDistribution(world, 0);
+    }
+    MapPoint shopPos() const { return world.MakeMapPoint(hqPos + Position(4, 2)); }
+    /// Baustelle eines kleinen Gebäudes, das der Spieler ohne Forschung bauen kann und das Basic Building Material
+    /// braucht
+    const noBuildingSite& placeSite()
+    {
+        for(const BuildingType bld : guide->GetBuildings())
+        {
+            const bool needsMaterial = helpers::contains_if(
+              guide->GetBuilding(bld).costs, [](const auto& cost) { return cost.title == "Basic Building Material"; });
+            if(!needsMaterial || BUILDING_SIZE[bld] != BuildingQuality::Hut || BuildingProperties::IsMilitary(bld)
+               || !world.GetPlayer(0).IsBuildingEnabled(bld))
+                continue;
+            world.SetBuildingSite(bld, shopPos(), 0);
+            break;
+        }
+        const auto* site = world.GetSpecObj<noBuildingSite>(shopPos());
+        BOOST_TEST_REQUIRE(site);
+        return *site;
+    }
+};
+
+/// Tippt in das Suchfeld des Fensters
+void search(Window& wnd, const std::string& text)
+{
+    const auto fields = wnd.GetCtrls<ctrlSearch>();
+    BOOST_TEST_REQUIRE(fields.size() == 1u);
+    fields.front()->SetText(text);
+    wnd.Msg_EditChange(fields.front()->GetID());
+}
+
+bool containsText(const std::vector<std::string>& lines, const std::string& text)
+{
+    return helpers::contains_if(lines, [&](const std::string& line) { return line.find(text) != std::string::npos; });
+}
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(CivWindowsSuite)
+
+BOOST_FIXTURE_TEST_CASE(HelpWithoutTextIsNotNarrowerThanItsFrame, WindowFixture)
+{
+    // Der Absturz der Gebäudebeschreibung (Nutzer 2026-12-25): Ein leerer Text machte das Fenster schmaler als die
+    // Ecken seiner Titelleiste. Beim Zeichnen war die Breite dazwischen negativ
+    auto& wnd = WINDOWMANAGER.Show(std::make_unique<iwHelp>(""));
+    BOOST_TEST(wnd.GetSize().x >= wnd.GetMinSize().x);
+    BOOST_TEST(wnd.GetSize().y >= wnd.GetMinSize().y);
+    WINDOWMANAGER.Draw();
+    wnd.Resize(Extent(1, 1));
+    BOOST_TEST(wnd.GetSize().x >= wnd.GetMinSize().x);
+    WINDOWMANAGER.Draw();
+    wnd.Close();
+    WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(GuideKnowsWhoNeedsAndMakesAWare, CivWindowFixture)
+{
+    const BuildingType brickworks = building("Brickworks");
+    const auto isBrickworks = [&](const civ::GuideUse& use) { return use.building == brickworks; };
+    BOOST_TEST(helpers::contains_if(guide->GetConsumers(GoodType::Coal), isBrickworks));
+    BOOST_TEST(!helpers::contains_if(guide->GetProducers(GoodType::Coal), isBrickworks));
+    BOOST_TEST(helpers::contains_if(guide->GetProducers(good("LoamBrick")), isBrickworks));
+    BOOST_TEST(guide->DescribeShort(brickworks).find("> Loam Brick") != std::string::npos);
+    // Jedes Gebäude hat einen Namen und Baukosten. Was etwas herstellt, hat eine Arbeitsdauer
+    BOOST_TEST(guide->GetBuildings().size() > 40u);
+    for(const BuildingType bld : guide->GetBuildings())
+    {
+        BOOST_TEST_CONTEXT(BUILDING_NAMES[bld])
+        {
+            const civ::GuideBuilding& entry = guide->GetBuilding(bld);
+            BOOST_TEST(!civ::getBuildingTitle(bld).empty());
+            BOOST_TEST(!entry.costs.empty());
+            const bool makesWares = helpers::contains_if(
+              entry.recipes, [](const civ::GuideRecipe& recipe) { return !recipe.outputs.empty(); });
+            BOOST_TEST((!makesWares || entry.stepGFs > 0));
+        }
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(GuideWindowShowsAPageForEverything, CivWindowFixture)
+{
+    auto& wnd = static_cast<iwGuide&>(WINDOWMANAGER.Show(std::make_unique<iwGuide>(viewer, building("Sawmill"))));
+    BOOST_TEST(containsText(wnd.GetPageTexts(), "Construction costs"));
+    BOOST_TEST(containsText(wnd.GetPageTexts(), "Boards"));
+    for(const BuildingType bld : guide->GetBuildings())
+    {
+        BOOST_TEST_CONTEXT(BUILDING_NAMES[bld])
+        {
+            wnd.ShowEntry(bld);
+            BOOST_TEST(containsText(wnd.GetPageTexts(), "Construction costs"));
+            WINDOWMANAGER.Draw();
+        }
+    }
+    for(const GoodType ware : guide->GetWares())
+    {
+        BOOST_TEST_CONTEXT(WARE_NAMES[ware])
+        {
+            wnd.ShowEntry(ware);
+            BOOST_TEST(!wnd.GetPageTexts().empty());
+            WINDOWMANAGER.Draw();
+        }
+    }
+    // Das Fragezeichen eines Gebäudes öffnet kein zweites Fenster, sondern seine Seite
+    showBuildingHelp(viewer, building("Brickworks"));
+    BOOST_TEST((WINDOWMANAGER.GetTopMostWindow() == &wnd));
+    BOOST_TEST((wnd.GetEntry() == iwGuide::Entry(building("Brickworks"))));
+    // Suche: auch nach dem, was ein Gebäude herstellt
+    const unsigned numAll = wnd.GetNumListEntries();
+    search(wnd, "loam brick");
+    BOOST_TEST(wnd.GetNumListEntries() >= 1u);
+    BOOST_TEST(wnd.GetNumListEntries() < numAll);
+    search(wnd, "there is no such building");
+    BOOST_TEST(wnd.GetNumListEntries() == 0u);
+    WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(StockWindowSearchesAndFilters, CivWindowFixture)
+{
+    const GoodType brick = good("LoamBrick");
+    auto& wnd = static_cast<iwStock&>(WINDOWMANAGER.Show(std::make_unique<iwStock>(viewer)));
+    WINDOWMANAGER.Draw();
+    // Leere Waren sind ausgeblendet
+    BOOST_TEST(!helpers::contains(wnd.GetShownWares(), brick));
+    add(brick, 3);
+    add(GoodType::Boards, 5);
+    search(wnd, "loam brick");
+    BOOST_TEST_REQUIRE(wnd.GetShownWares().size() == 1u);
+    BOOST_TEST((wnd.GetShownWares().front() == brick));
+    WINDOWMANAGER.Draw();
+    search(wnd, "");
+    BOOST_TEST(wnd.GetShownWares().size() == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(DistributionWindowSearchesAndFilters, CivWindowFixture)
+{
+    using Filter = iwWareDistribution::Filter;
+    const GoodType brick = good("LoamBrick");
+    add(GoodType::Boards, 5);
+    auto& wnd =
+      static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
+    // Zuerst nur, was der Spieler hat oder herstellen kann
+    BOOST_TEST(!helpers::contains(wnd.GetShownWares(), brick));
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), GoodType::Boards));
+    wnd.SetFilter(Filter::All);
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), brick));
+    wnd.SetFilter(Filter::NotMade);
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), brick));
+    BOOST_TEST(wnd.GetRowTexts(brick).state == "no building");
+    WINDOWMANAGER.Draw();
+    // Eine Bestellung steht unter „Set by me“
+    wnd.SetFilter(Filter::SetByPlayer);
+    BOOST_TEST(wnd.GetShownWares().empty());
+    wnd.ChangeOrders(brick, 2);
+    BOOST_TEST(world.GetPlayer(0).GetWareDistribution().GetOrders(brick) == 2u);
+    wnd.SetFilter(Filter::SetByPlayer);
+    BOOST_TEST_REQUIRE(wnd.GetShownWares().size() == 1u);
+    BOOST_TEST(wnd.GetRowTexts(brick).orders == "2");
+    // Der Bedarf von Hand, A/M schaltet zurück
+    wnd.SetNeedByPlayer(brick, 4000);
+    BOOST_TEST(wnd.GetRowTexts(brick).mode == "M");
+    BOOST_TEST(wnd.GetRowTexts(brick).need == "x4.0");
+    wnd.ToggleNeedMode(brick);
+    BOOST_TEST(wnd.GetRowTexts(brick).mode == "A");
+    // Nach Bestand sortiert steht das Größte oben
+    add(brick, 200);
+    wnd.SetFilter(Filter::All);
+    wnd.SortBy(iwWareDistribution::Column::Stock);
+    BOOST_TEST((wnd.GetShownWares().front() == brick));
+    search(wnd, "brick");
+    for(const GoodType ware : wnd.GetShownWares())
+        BOOST_TEST(guide->Matches(ware, "brick"));
+    WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(InputDistributionWindowFindsConsumers, CivWindowFixture)
+{
+    auto& wnd =
+      static_cast<iwInputDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwInputDistribution>(viewer, *this)));
+    wnd.SetFilter(iwInputDistribution::Filter::All);
+    // Die Suche trifft auch die Abnehmer
+    search(wnd, "brickworks");
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), GoodType::Coal));
+    BOOST_TEST(!helpers::contains(wnd.GetShownWares(), GoodType::Boards));
+    wnd.SelectWare(GoodType::Coal);
+    BOOST_TEST(helpers::contains(wnd.GetConsumers(), building("Brickworks")));
+    WINDOWMANAGER.Draw();
+    for(const auto tab : {iwInputDistribution::Tab::Knowledge, iwInputDistribution::Tab::ToolMaterials})
+    {
+        BOOST_TEST(wnd.HasTab(tab));
+        wnd.SetTab(tab);
+        BOOST_TEST(!wnd.GetRegulators().empty());
+        WINDOWMANAGER.Draw();
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(WareBarFollowsItsFilter, CivWindowFixture)
+{
+    const auto selectFilter = [](const std::string& key) {
+        const auto& filters = ctrlWareBar::GetFilters();
+        for(unsigned i = 0; i < filters.size(); ++i)
+        {
+            if(filters[i].key == key)
+                ctrlWareBar::SetFilter(i);
+        }
+        BOOST_TEST(SETTINGS.wareBar.filter == key);
+    };
+    ctrlWareBar bar(nullptr, 0, DrawPoint(0, 0), 1024, viewer);
+    const GoodType rope = good("Rope");
+
+    // Angeheftete Waren in der Reihenfolge des Spielers
+    selectFilter("pinned");
+    bar.Update();
+    BOOST_TEST(bar.GetCells().empty());
+    ctrlWareBar::TogglePinned(rope);
+    ctrlWareBar::TogglePinned(GoodType::Coal);
+    add(rope, 7);
+    bar.Update();
+    BOOST_TEST_REQUIRE(bar.GetCells().size() == 2u);
+    BOOST_TEST((bar.GetCells()[0].wares.front() == rope));
+    BOOST_TEST(bar.GetCells()[0].stock == 7u);
+    ctrlWareBar::TogglePinned(rope);
+    BOOST_TEST(!ctrlWareBar::IsPinned(rope));
+    bar.Update();
+    BOOST_TEST(bar.GetCells().size() == 1u);
+
+    // Größter Bestand zuerst
+    selectFilter("stock");
+    add(rope, 500);
+    bar.Update();
+    BOOST_TEST_REQUIRE(!bar.GetCells().empty());
+    BOOST_TEST((bar.GetCells().front().wares.front() == rope));
+
+    // Eine Baustelle braucht Baumaterial, das fehlt: Es steht unter „Most needed“
+    selectFilter("needed");
+    placeSite();
+    civ::updateDistribution(world, 0);
+    bar.Update();
+    const bool showsMaterial = helpers::contains_if(bar.GetCells(), [](const ctrlWareBar::Cell& cell) {
+        return cell.title == "Basic Building Material" && cell.missing > 0;
+    });
+    BOOST_TEST(showsMaterial);
+    bar.Draw();
+
+    // Alle Filter lassen sich zeichnen
+    for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
+    {
+        ctrlWareBar::SetFilter(i);
+        bar.Draw();
+    }
+    WINDOWMANAGER.Show(std::make_unique<iwWareBarFilter>(DrawPoint(0, 40)));
+    WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildMenuFindsBuildingsByTheirWares, CivWindowFixture)
+{
+    using Filter = ctrlBuildMenu::Filter;
+    std::vector<BuildingType> built;
+    ctrlBuildMenu menu(nullptr, 0, DrawPoint(0, 0), viewer, guide->GetBuildings(),
+                       [&](const BuildingType bld) { built.push_back(bld); });
+    BOOST_TEST(menu.GetShown().size() == guide->GetBuildings().size());
+    menu.Draw();
+    menu.SetFilter(Filter::Small);
+    BOOST_TEST(!menu.GetShown().empty());
+    for(const BuildingType bld : menu.GetShown())
+        BOOST_TEST((BUILDING_SIZE[bld] == BuildingQuality::Hut));
+    menu.SetFilter(Filter::All);
+    menu.SetSearch("loam brick");
+    BOOST_TEST_REQUIRE(helpers::contains(menu.GetShown(), building("Brickworks")));
+    BOOST_TEST(menu.GetShown().size() < 5u);
+    menu.Draw();
+    menu.ClickRow(0, 0, DrawPoint(0, 0), false);
+    BOOST_TEST_REQUIRE(built.size() == 1u);
+    BOOST_TEST((built.front() == menu.GetShown().front()));
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)
+{
+    const BuildingType brickworks = building("Brickworks");
+    {
+        const noBuildingSite& site = placeSite();
+        auto& wnd = static_cast<iwConstruction&>(WINDOWMANAGER.Show(std::make_unique<iwConstruction>(view, &site)));
+        const std::vector<std::string> texts = wnd.GetTexts();
+        BOOST_TEST(texts.size() == BUILDING_COSTS[site.GetBuildingType()].size());
+        BOOST_TEST(containsText(texts, "Basic Building Material"));
+        WINDOWMANAGER.Draw();
+        wnd.Close();
+        WINDOWMANAGER.Draw();
+    }
+    // Jedes arbeitende Gebäude lässt sich ansehen
+    for(const BuildingType bld : guide->GetBuildings())
+    {
+        if(!BuildingProperties::IsUsual(bld) || bld == BuildingType::Temple)
+            continue;
+        BOOST_TEST_CONTEXT(BUILDING_NAMES[bld])
+        {
+            // Vom Gebäude davor bleibt erst ein Feuer
+            while(world.GetNO(shopPos())->GetType() != NodalObjectType::Nothing)
+                world.DestroyNO(shopPos(), false);
+            BuildingFactory::CreateBuilding(world, bld, shopPos(), 0, Nation::Romans);
+            auto* usual = world.GetSpecObj<nobUsual>(shopPos());
+            BOOST_TEST_REQUIRE(usual);
+            auto& wnd =
+              static_cast<iwWorkplace&>(WINDOWMANAGER.Show(std::make_unique<iwWorkplace>(view, *this, usual)));
+            WINDOWMANAGER.Draw();
+            if(bld == brickworks)
+            {
+                BOOST_TEST(containsText(wnd.GetTexts(), "Coal 0/"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Loam Brick"));
+            }
+            wnd.Close();
+            WINDOWMANAGER.Draw();
+        }
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(WarehouseWindowSetsWhatIsStored, CivWindowFixture)
+{
+    const GoodType brick = good("LoamBrick");
+    nobBaseWarehouse& hq = *world.GetPlayer(0).GetHQ();
+    add(brick, 12);
+    auto& wnd = static_cast<iwWarehouse&>(WINDOWMANAGER.Show(std::make_unique<iwWarehouse>(view, *this, &hq)));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST((wnd.GetShownWares() == std::vector<GoodType>{brick}));
+    // Eine Einstellung setzen und wieder wegnehmen
+    wnd.ToggleSetting(brick, EInventorySetting::Collect);
+    BOOST_TEST(hq.IsInventorySetting(brick, EInventorySetting::Collect));
+    wnd.ToggleSetting(brick, EInventorySetting::Collect);
+    BOOST_TEST(!hq.IsInventorySetting(brick, EInventorySetting::Collect));
+    wnd.ToggleSetting(Job::Helper, EInventorySetting::Stop);
+    BOOST_TEST(hq.IsInventorySetting(Job::Helper, EInventorySetting::Stop));
+    // Für alles in der Liste, für nichts anderes
+    add(GoodType::Coal, 4);
+    search(wnd, "loam brick");
+    wnd.ToggleAll(EInventorySetting::Stop);
+    BOOST_TEST(hq.IsInventorySetting(brick, EInventorySetting::Stop));
+    BOOST_TEST(!hq.IsInventorySetting(GoodType::Coal, EInventorySetting::Stop));
+    search(wnd, "");
+    // Fehlt sie irgendwo, bekommen sie alle
+    wnd.ToggleAll(EInventorySetting::Stop);
+    BOOST_TEST(hq.IsInventorySetting(brick, EInventorySetting::Stop));
+    BOOST_TEST(hq.IsInventorySetting(GoodType::Coal, EInventorySetting::Stop));
+    wnd.ToggleAll(EInventorySetting::Stop);
+    BOOST_TEST(!hq.IsInventorySetting(brick, EInventorySetting::Stop));
+    BOOST_TEST(!hq.IsInventorySetting(GoodType::Coal, EInventorySetting::Stop));
+    // Jede Kategorie lässt sich zeichnen, auch die Leute und die Reserve
+    for(ctrlFlatButton* button : wnd.GetCtrls<ctrlFlatButton>())
+    {
+        const std::string text = button->GetText();
+        if(!button->IsVisible() || text == "All" || text == "Demolish" || text == "Next" || text == "Details")
+            continue;
+        static_cast<Window&>(wnd).Msg_ButtonClick(button->GetID());
+        WINDOWMANAGER.Draw();
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildingListCountsBuildingsAndSites, CivWindowFixture)
+{
+    using Filter = iwBuildingList::Filter;
+    const BuildingType brickworks = building("Brickworks");
+    auto& wnd = static_cast<iwBuildingList&>(WINDOWMANAGER.Show(std::make_unique<iwBuildingList>(view)));
+    BOOST_TEST(!helpers::contains(wnd.GetShown(), brickworks));
+    BuildingFactory::CreateBuilding(world, brickworks, shopPos(), 0, Nation::Romans);
+    wnd.SetFilter(Filter::Built);
+    BOOST_TEST((wnd.GetShown() == std::vector<BuildingType>{brickworks}));
+    WINDOWMANAGER.Draw();
+    // Es arbeitet noch nicht
+    wnd.SetFilter(Filter::Slow);
+    BOOST_TEST((wnd.GetShown() == std::vector<BuildingType>{brickworks}));
+    wnd.SetFilter(Filter::All);
+    BOOST_TEST(wnd.GetShown().size() == guide->GetBuildings().size());
+    wnd.SortBy(iwBuildingList::Column::Number);
+    BOOST_TEST((wnd.GetShown().front() == brickworks));
+    WINDOWMANAGER.Draw();
+    search(wnd, "brickworks");
+    BOOST_TEST((wnd.GetShown() == std::vector<BuildingType>{brickworks}));
+}
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -52,6 +52,8 @@ public:
     bool Msg_WheelUp(const MouseCoords& mc) override;
     bool Msg_WheelDown(const MouseCoords& mc) override;
     bool Msg_MouseMove(const MouseCoords& mc) override;
+    /// Tasten für ein Suchfeld auf dem gezeigten Reiter
+    bool Msg_KeyDown(const KeyEvent& ke) override;
 
 protected:
     void Draw_() override;

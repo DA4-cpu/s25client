@@ -1,0 +1,490 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "iwWorkplace.h"
+#include "GamePlayer.h"
+#include "Loader.h"
+#include "WindowManager.h"
+#include "buildings/nobShipYard.h"
+#include "civ/Content.h"
+#include "civ/Recipes.h"
+#include "civ/WareGuide.h"
+#include "controls/ctrlFlatButton.h"
+#include "controls/flatStyle.h"
+#include "factories/GameCommandFactory.h"
+#include "helpers/containerUtils.h"
+#include "helpers/toString.h"
+#include "iwDemolishBuilding.h"
+#include "iwGuide.h"
+#include "world/GameWorldBase.h"
+#include "world/GameWorldView.h"
+#include "world/GameWorldViewer.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/JobConsts.h"
+#include "gameData/const_gui_ids.h"
+#include <algorithm>
+#include <list>
+#include <utility>
+
+namespace {
+constexpr unsigned WIDTH = 440;
+constexpr unsigned MARGIN = 8;
+constexpr unsigned HEADER_HEIGHT = 68;
+constexpr unsigned ROW_HEIGHT = 24;
+constexpr unsigned MIN_ROWS = 4, MAX_ROWS = 15;
+constexpr unsigned BUTTON_HEIGHT = 26;
+enum
+{
+    ID_List = 1,
+    ID_Details,
+    ID_Production,
+    ID_GoTo,
+    ID_Next,
+    ID_Demolish,
+    ID_ShipMode
+};
+
+/// Produkte der Gruppe (recipes), die das Gebäude gerade macht oder als Nächstes machen will. Leer, wenn das Produkt
+/// erst vom Baum oder Tier abhängt, das der Arbeiter findet (Stämme des Holzfällers, Häute des Jägers)
+std::vector<const civ::RecipeProduct*> getProducts(const nobUsual& building, const unsigned recipe)
+{
+    std::vector<const civ::RecipeProduct*> result;
+    const civ::Products* products = civ::getActiveContent().GetProducts(building.GetBuildingType());
+    if(!products || recipe >= products->recipes.size())
+        return result;
+    for(const civ::RecipeProduct& product : products->recipes[recipe].products)
+    {
+        if(!product.trees.empty() || !product.animals.empty())
+            return {};
+        result.push_back(&product);
+    }
+    return result;
+}
+
+/// Eingänge, die das Fenster zeigt: alle, außer denen von Pflanzen, die es hier nicht gibt (F-203 „Eingänge
+/// zusammengelegter Gebäude“): Sie können im Umkreis nicht wachsen, oder der Spieler hat kein Saatgut davon und keine
+/// steht dort. Beispiel: Eine GrainFarm im kalten Gebiet zeigt den Platz für RyeSeed, aber nicht den für RiceSeed.
+/// Gibt es hier gar keine Pflanze, zeigt es das Saatgut derer, die hier wachsen könnten: Das fehlt ihr
+std::vector<unsigned> getShownInputs(const nobUsual& building)
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(building.GetBuildingType());
+    const bool canHide = work && work->IsPlanter() && work->HasSeveralSources();
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        bool isPossible = !canHide || building.GetNumWares(i) > 0;
+        for(unsigned recipe = 0; recipe < building.GetNumRecipes() && !isPossible; ++recipe)
+            isPossible = slots[i].IsUsedBy(recipe) && building.HasSourceForRecipe(recipe);
+        if(isPossible)
+            result.push_back(i);
+    }
+    for(unsigned i = 0; result.empty() && canHide && i < slots.size(); ++i)
+    {
+        for(unsigned recipe = 0; recipe < building.GetNumRecipes(); ++recipe)
+        {
+            if(slots[i].IsUsedBy(recipe) && building.CanPlantGrowHere(recipe))
+            {
+                result.push_back(i);
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+/// Grün: mehr als die Hälfte, gelb: mehr als ein Fünftel, sonst rot
+unsigned getFillColor(const unsigned part, const unsigned whole)
+{
+    if(part * 2u >= whole)
+        return flat::GOOD;
+    return part * 5u >= whole ? flat::WARN : flat::BAD;
+}
+} // namespace
+
+iwWorkplace::iwWorkplace(GameWorldView& gwv, GameCommandFactory& gcFactory, nobUsual* const building)
+    : iwFlat(CGI_BUILDING + MapBase::CreateGUIID(building->GetPos()), IngameWindow::posAtMouse,
+             Extent(WIDTH, HEADER_HEIGHT + MIN_ROWS * ROW_HEIGHT + BUTTON_HEIGHT + 3u * MARGIN),
+             civ::getBuildingTitle(building->GetBuildingType())),
+      gwv_(gwv), gcFactory_(gcFactory), building_(building), type_(building->GetBuildingType()),
+      guide_(getWareGuide(gwv.GetWorld())), shownInputs_(getShownInputs(*building))
+{
+    // Höhe nach der Gruppe mit den meisten Produkten, damit das Fenster beim Wechsel der Gruppe gleich bleibt
+    UpdateRows();
+    const auto numNow = static_cast<unsigned>(getProducts(*building_, building_->GetNextRecipe()).size());
+    unsigned maxProducts = numNow;
+    for(unsigned recipe = 0; recipe < building_->GetNumRecipes(); ++recipe)
+        maxProducts = std::max(maxProducts, static_cast<unsigned>(getProducts(*building_, recipe).size()));
+    const unsigned numRows = std::clamp(static_cast<unsigned>(rows_.size()) + maxProducts - numNow, MIN_ROWS, MAX_ROWS);
+    const unsigned listHeight = numRows * ROW_HEIGHT;
+    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)
+      ->SetNumRows(static_cast<unsigned>(rows_.size()));
+
+    const int buttonY = static_cast<int>(HEADER_HEIGHT + listHeight + 2u * MARGIN);
+    int x = MARGIN;
+    const auto addButton = [&](const unsigned id, const unsigned width, const std::string& text,
+                               const std::string& tooltip) {
+        AddFlatButton(id, DrawPoint(x, buttonY), Extent(width, BUTTON_HEIGHT), text, tooltip);
+        x += static_cast<int>(width) + 4;
+    };
+    addButton(ID_Details, 66, _("Details"), _("Costs, inputs, outputs, tools and duration"));
+    addButton(ID_Production, 58, "", _("Stop or continue the production"));
+    addButton(ID_GoTo, 58, _("Go to"), _("Go to place"));
+    addButton(ID_Next, 50, _("Next"), _("Go to next building of same type"));
+    if(type_ == BuildingType::Shipyard)
+        addButton(ID_ShipMode, 74, "", _("What it builds: boats or ships"));
+    x = static_cast<int>(WIDTH - MARGIN) - 86;
+    addButton(ID_Demolish, 86, _("Demolish"), _("Demolish house"));
+    if(type_ == BuildingType::LookoutTower)
+        GetCtrl<Window>(ID_Production)->SetVisible(false);
+    UpdateButtons();
+    SetIwSize(Extent(WIDTH, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
+    MoveNextToMouse();
+}
+
+void iwWorkplace::UpdateButtons()
+{
+    GetCtrl<ctrlFlatButton>(ID_Production)->SetText(building_->IsProductionDisabledVirtual() ? _("Start") : _("Stop"));
+    if(auto* button = GetCtrl<ctrlFlatButton>(ID_ShipMode))
+    {
+        button->SetText(static_cast<const nobShipYard*>(building_)->GetMode() == nobShipYard::Mode::Boats ? _("Boats") :
+                                                                                                            _("Ships"));
+    }
+}
+
+void iwWorkplace::AddRow(const RowType type, const std::string& text, const unsigned color)
+{
+    Row row{};
+    row.type = type;
+    row.text = text;
+    row.color = color;
+    rows_.push_back(std::move(row));
+}
+
+void iwWorkplace::AddInputs()
+{
+    if(shownInputs_.empty())
+        return;
+    AddRow(RowType::Heading, _("Inputs"), flat::TEXT_HEAD);
+    for(const unsigned input : shownInputs_)
+    {
+        const InputSlot& slot = BLD_WORK_DESC[type_].inputs[input];
+        const std::vector<uint8_t>& counts = building_->GetInputCounts(input);
+        const unsigned number = building_->GetNumWares(input);
+        const std::string title = guide_->GetGroupTitle(slot.wares);
+        // Eingänge, die nur andere Gruppen brauchen, abgedunkelt
+        const bool isUsedNow = slot.IsUsedBy(building_->GetNextRecipe());
+        AddRow(RowType::Input, title, isUsedNow ? flat::TEXT : flat::TEXT_DIM);
+        Row& row = rows_.back();
+        row.good = slot.wares.front();
+        row.isDim = number == 0;
+        // Was davon da ist. Von mehreren Waren zeigt das Symbol die mit dem größten Bestand
+        std::string content;
+        unsigned most = 0;
+        for(unsigned i = 0; i < counts.size() && i < slot.wares.size(); ++i)
+        {
+            if(counts[i] == 0)
+                continue;
+            content +=
+              "\n" + helpers::toString(static_cast<unsigned>(counts[i])) + " " + civ::getWareTitle(slot.wares[i]);
+            if(counts[i] > most)
+            {
+                most = counts[i];
+                row.good = slot.wares[i];
+            }
+        }
+        row.barPart = number;
+        row.barWhole = slot.storage;
+        row.barColor = getFillColor(number, slot.storage);
+        row.barText = helpers::toString(number) + "/" + helpers::toString(static_cast<unsigned>(slot.storage));
+        if(slot.breeding)
+            row.note = _("breeding animals");
+        else if(slot.fertilizer)
+            row.note = _("fertilizer");
+        else if(slot.surplusOnly)
+            row.note = _("surplus only");
+        else
+            row.note = civ::formatHundredths(building_->GetInputAmount(input)) + " " + _("per step");
+        row.tooltip = title + content;
+        if(!isUsedNow)
+            row.tooltip += "\n" + std::string(_("Not needed for what it makes now"));
+        if(const unsigned ordered = building_->GetNumOrderedWares(input))
+            row.tooltip += "\n" + std::string(_("On the way:")) + " " + helpers::toString(ordered);
+        if(slot.wares.size() > 1u)
+        {
+            constexpr unsigned MAX_NAMES = 12;
+            std::string names;
+            for(unsigned i = 0; i < slot.wares.size() && i < MAX_NAMES; ++i)
+                names += (i ? ", " : "") + civ::getWareTitle(slot.wares[i]);
+            row.tooltip +=
+              "\n" + std::string(_("Any of:")) + " " + names + (slot.wares.size() > MAX_NAMES ? ", ..." : "");
+        }
+    }
+}
+
+void iwWorkplace::AddProducts()
+{
+    const unsigned recipe = building_->GetNextRecipe();
+    const unsigned numRecipes = building_->GetNumRecipes();
+    const std::vector<const civ::RecipeProduct*> products = getProducts(*building_, recipe);
+    if(!products.empty())
+    {
+        std::string heading = _("Makes now");
+        if(numRecipes > 1u)
+            heading +=
+              " (" + helpers::toString(recipe + 1u) + " " + _("of") + " " + helpers::toString(numRecipes) + ")";
+        AddRow(RowType::Heading, heading, flat::TEXT_HEAD);
+        const GamePlayer& owner = gwv_.GetWorld().GetPlayer(building_->GetPlayer());
+        for(const civ::RecipeProduct* product : products)
+        {
+            const bool isUnlocked = civ::isProductUnlocked(owner, product->technology);
+            AddRow(RowType::Product, civ::getWareTitle(product->ware), isUnlocked ? flat::TEXT : flat::TEXT_DIM);
+            rows_.back().good = product->ware;
+            rows_.back().isDim = !isUnlocked;
+            if(!isUnlocked)
+                rows_.back().note = _("needs research");
+        }
+        return;
+    }
+    // Ohne Gruppen: alles, was es herstellen kann. Viele Waren (Stämme, Häute) in einer Zeile
+    std::vector<civ::GuideAmount> outputs;
+    for(const civ::GuideRecipe& guideRecipe : guide_->GetBuilding(type_).recipes)
+    {
+        for(const civ::GuideAmount& output : guideRecipe.outputs)
+        {
+            if(!helpers::contains_if(outputs,
+                                     [&](const civ::GuideAmount& other) { return other.title == output.title; }))
+                outputs.push_back(output);
+        }
+    }
+    if(outputs.empty())
+        return;
+    AddRow(RowType::Heading, _("Makes"), flat::TEXT_HEAD);
+    constexpr unsigned MAX_LINES = 4;
+    if(outputs.size() <= MAX_LINES)
+    {
+        for(const civ::GuideAmount& output : outputs)
+        {
+            AddRow(RowType::Product, output.title, flat::TEXT);
+            if(!output.wares.empty())
+                rows_.back().good = output.wares.front();
+        }
+        return;
+    }
+    std::string names;
+    for(const civ::GuideAmount& output : outputs)
+        names += (names.empty() ? "" : ", ") + output.title;
+    AddRow(RowType::Text, names, flat::TEXT);
+    rows_.back().tooltip = names;
+}
+
+void iwWorkplace::AddTools()
+{
+    const std::vector<nobUsual::ToolSlot>& slots = building_->GetToolSlots();
+    if(slots.empty())
+        return;
+    const civ::Content& content = civ::getActiveContent();
+    const civ::BuildingTools& toolsDesc = content.GetBuildingTools(type_);
+    const std::vector<civ::GuideTool>& guideTools = guide_->GetBuilding(type_).tools;
+    AddRow(RowType::Heading, _("Tools"), flat::TEXT_HEAD);
+    for(unsigned i = 0; i < slots.size() && i < toolsDesc.slots.size(); ++i)
+    {
+        const nobUsual::ToolSlot& slot = slots[i];
+        const bool hasTool = slot.tool != GoodType::Nothing;
+        const std::string place = i < guideTools.size() ? guideTools[i].title : "";
+        AddRow(RowType::Tool, hasTool ? civ::getWareTitle(slot.tool) : place, hasTool ? flat::TEXT : flat::TEXT_DIM);
+        Row& row = rows_.back();
+        row.good = hasTool ? slot.tool : toolsDesc.slots[i].wares.front();
+        row.isDim = !hasTool;
+        row.tooltip = place;
+        for(const GoodType good : toolsDesc.slots[i].wares)
+            row.tooltip += "\n" + civ::getWareTitle(good);
+        if(hasTool)
+        {
+            const civ::ToolInfo* info = content.GetTool(slot.tool);
+            row.barWhole = info ? std::max(1u, static_cast<unsigned>(info->durability)) : 1u;
+            row.barPart = std::min<unsigned>(slot.stepsLeft, row.barWhole);
+            row.barColor = getFillColor(row.barPart, row.barWhole);
+            row.barText = helpers::toString(row.barPart * 100u / row.barWhole) + "%";
+        }
+        if(slot.spare != GoodType::Nothing)
+            row.note = _("spare tool here");
+        else if(slot.ordered)
+            row.note = _("on the way");
+        else if(!hasTool)
+            row.note = _("missing");
+    }
+}
+
+void iwWorkplace::AddMedia()
+{
+    AddRow(RowType::Heading,
+           std::string(_("Knowledge media")) + " (" + helpers::toString(building_->GetNumLibraryMedia()) + "/"
+             + helpers::toString(building_->GetLibraryCapacity()) + ")",
+           flat::TEXT_HEAD);
+    for(const auto& [medium, number] : building_->GetLibraryMedia())
+    {
+        if(number == 0)
+            continue;
+        AddRow(RowType::Medium, civ::getWareTitle(medium), flat::TEXT);
+        rows_.back().good = medium;
+        rows_.back().note = helpers::toString(number);
+    }
+}
+
+void iwWorkplace::UpdateRows()
+{
+    rows_.clear();
+    if(!building_->HasAnySourceHere())
+        AddRow(RowType::Text, _("Nothing in range to work with"), flat::BAD);
+    if(building_->IsLibrary())
+        AddMedia();
+    else
+    {
+        AddInputs();
+        AddProducts();
+        AddTools();
+    }
+    if(auto* list = GetCtrl<ctrlRowList>(ID_List))
+        list->SetNumRows(static_cast<unsigned>(rows_.size()));
+}
+
+std::vector<std::string> iwWorkplace::GetTexts() const
+{
+    std::vector<std::string> result;
+    for(const Row& row : rows_)
+        result.push_back(row.text + (row.barText.empty() ? "" : " " + row.barText)
+                         + (row.note.empty() ? "" : " " + row.note));
+    return result;
+}
+
+void iwWorkplace::Msg_PaintBefore()
+{
+    IngameWindow::Msg_PaintBefore();
+    UpdateRows();
+    UpdateButtons();
+}
+
+void iwWorkplace::DrawContent()
+{
+    const DrawPoint pos = GetContentPos(DrawPoint(MARGIN, MARGIN));
+    const Rect picture(pos, Extent(84, HEADER_HEIGHT - 8u));
+    flat::drawBox(picture, flat::PANEL_DARK);
+    flat::drawTexture(&building_->GetBuildingImage(), Rect(pos + DrawPoint(3, 3), picture.getSize() - Extent(6, 6)));
+
+    const DrawPoint textPos = pos + DrawPoint(94, 0);
+    constexpr unsigned textWidth = WIDTH - 2u * MARGIN - 94u;
+    const auto job = BLD_WORK_DESC[type_].job;
+    const bool hasWorker = building_->HasWorker();
+    std::string state;
+    unsigned color = flat::TEXT;
+    if(!hasWorker)
+    {
+        state = std::string(_("Waits for its worker")) + (job ? ": " + civ::splitName(_(JOB_NAMES[*job])) : "");
+        color = flat::BAD;
+    } else if(building_->IsProductionDisabledVirtual())
+    {
+        state = _("Stopped by you");
+        color = flat::WARN;
+    } else if(job)
+        state = std::string(_("Worker:")) + " " + civ::splitName(_(JOB_NAMES[*job]));
+    flat::drawText(Rect(textPos, Extent(textWidth, 18)), state, color);
+
+    const bool hasProductivity =
+      type_ != BuildingType::Catapult && type_ != BuildingType::LookoutTower && !building_->IsLibrary();
+    if(!hasProductivity)
+        return;
+    const unsigned productivity = *building_->GetProductivityPointer();
+    flat::drawBar(Rect(textPos + DrawPoint(0, 20), Extent(textWidth, 18)), productivity, 100,
+                  getFillColor(productivity, 100),
+                  std::string(_("Productivity")) + " " + helpers::toString(productivity) + "%");
+    // Während eines Arbeitsschritts der Ertrag für sein Produkt, sonst für alle
+    const unsigned speed = building_->GetWorkSpeed();
+    const unsigned output = building_->GetOutputRatio(building_->GetChosenProduct());
+    const std::string text = std::string(_("Speed")) + " " + helpers::toString(speed) + "%, " + _("output") + " x"
+                             + civ::formatHundredths(output);
+    flat::drawText(Rect(textPos + DrawPoint(0, 42), Extent(textWidth, 18)), text,
+                   speed == 0 || output == 0 ? flat::BAD : flat::TEXT_DIM);
+}
+
+void iwWorkplace::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect& area,
+                          const std::optional<DrawPoint>& mousePos)
+{
+    if(row >= rows_.size())
+        return;
+    const Row& entry = rows_[row];
+    if(entry.type == RowType::Heading)
+    {
+        DrawHeading(area, entry.text);
+        return;
+    }
+    const bool isLink = entry.good != GoodType::Nothing;
+    DrawRectangle(area, isLink && mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
+    const DrawPoint pos = area.getOrigin();
+    const Extent size = area.getSize();
+    if(entry.type == RowType::Text)
+    {
+        flat::drawText(Rect(pos + DrawPoint(6, 0), Extent(size.x - 12u, size.y)), entry.text, entry.color);
+        return;
+    }
+    constexpr int nameX = 32, barX = 196, noteX = 290;
+    flat::drawWare(entry.good, Rect(pos + DrawPoint(5, 1), Extent(22, size.y - 2u)), entry.isDim);
+    const unsigned nameWidth = static_cast<unsigned>((entry.barWhole > 0 ? barX : noteX) - nameX - 4);
+    flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(nameWidth, size.y)), entry.text, entry.color);
+    if(entry.barWhole > 0)
+    {
+        flat::drawBar(Rect(pos + DrawPoint(barX, 3), Extent(noteX - barX - 8, size.y - 6u)), entry.barPart,
+                      entry.barWhole, entry.barColor, entry.barText);
+    }
+    flat::drawText(Rect(pos + DrawPoint(noteX, 0), Extent(size.x - noteX - 6u, size.y)), entry.note, flat::TEXT_DIM,
+                   NormalFont, FontStyle::AlignH::RIGHT);
+}
+
+void iwWorkplace::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& /*pos*/, const bool isDrag)
+{
+    if(!isDrag && row < rows_.size() && rows_[row].good != GoodType::Nothing)
+        iwGuide::Open(gwv_.GetViewer(), rows_[row].good);
+}
+
+std::string iwWorkplace::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& /*pos*/)
+{
+    if(row >= rows_.size() || rows_[row].type == RowType::Heading)
+        return "";
+    return rows_[row].tooltip.empty() ? rows_[row].text : rows_[row].tooltip;
+}
+
+void iwWorkplace::Msg_ButtonClick(const unsigned ctrl_id)
+{
+    switch(ctrl_id)
+    {
+        case ID_Details: showBuildingHelp(gwv_.GetViewer(), type_); break;
+        case ID_Production:
+            if(gcFactory_.SetProductionEnabled(building_->GetPos(), building_->IsProductionDisabledVirtual()))
+                building_->ToggleProductionVirtual();
+            break;
+        case ID_GoTo: gwv_.MoveToMapPt(building_->GetPos()); break;
+        case ID_Demolish:
+            Close();
+            WINDOWMANAGER.Show(std::make_unique<iwDemolishBuilding>(gwv_, building_));
+            break;
+        case ID_ShipMode:
+            gcFactory_.SetShipYardMode(building_->GetPos(), static_cast<const nobShipYard*>(building_)->GetMode()
+                                                              == nobShipYard::Mode::Boats);
+            break;
+        case ID_Next:
+        {
+            const std::list<nobUsual*>& buildings =
+              gwv_.GetWorld().GetPlayer(building_->GetPlayer()).GetBuildingRegister().GetBuildings(type_);
+            auto it = helpers::find(buildings, building_);
+            if(it == buildings.end())
+                break;
+            ++it;
+            nobUsual* next = it == buildings.end() ? buildings.front() : *it;
+            Close();
+            gwv_.MoveToMapPt(next->GetPos());
+            WINDOWMANAGER.ReplaceWindow(std::make_unique<iwWorkplace>(gwv_, gcFactory_, next)).SetPos(GetPos());
+            break;
+        }
+    }
+}

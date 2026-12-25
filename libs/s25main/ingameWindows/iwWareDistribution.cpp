@@ -6,74 +6,85 @@
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
-#include "civ/Content.h"
-#include "civ/EconomyForecast.h"
 #include "civ/WareDistribution.h"
+#include "civ/WareGuide.h"
 #include "civ/WareValues.h"
-#include "controls/ctrlBaseText.h"
-#include "controls/ctrlButton.h"
-#include "controls/ctrlProgress.h"
-#include "controls/ctrlText.h"
-#include "controls/ctrlTextButton.h"
-#include "controls/ctrlTextDeepening.h"
+#include "controls/ctrlFlatButton.h"
+#include "controls/ctrlSearch.h"
+#include "controls/flatStyle.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "factories/GameCommandFactory.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
+#include "iwGuide.h"
 #include "iwHelp.h"
 #include "network/GameClient.h"
 #include "world/GameWorldBase.h"
 #include "world/GameWorldViewer.h"
 #include "gameData/BuildingProperties.h"
-#include "gameData/GoodConsts.h"
 #include "gameData/MilitaryConsts.h"
-#include "gameData/ToolConsts.h"
+#include "gameData/ShieldConsts.h"
 #include "gameData/const_gui_ids.h"
-#include "s25util/colors.h"
 #include <algorithm>
-#include <map>
+#include <array>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace {
-constexpr unsigned ROWS_PER_PAGE = 12;
-constexpr unsigned ROW_HEIGHT = 28;
-constexpr unsigned FIRST_ROW_Y = 56;
-/// Control ids: per line of the page ROW_IDS ids
-constexpr unsigned ROW_BASE = 100;
-constexpr unsigned ROW_IDS = 10;
-enum RowCtrl : unsigned
+constexpr unsigned MARGIN = 8;
+constexpr unsigned SIDE_WIDTH = 160;
+constexpr unsigned CONTENT_HEIGHT = 480;
+constexpr unsigned ROW_HEIGHT = 24;
+constexpr unsigned UPDATE_INTERVAL = 500;
+/// Alle, 8 Kategorien (ohne Wissensmedien, sie gehören nicht zur Gesamtverteilung), Land und Leute
+constexpr unsigned NUM_WARE_CATEGORIES = static_cast<unsigned>(civ::WareCategory::Knowledge);
+constexpr unsigned NUM_CATEGORIES = NUM_WARE_CATEGORIES + 2;
+constexpr unsigned LAND_AND_PEOPLE = NUM_CATEGORIES - 1;
+
+/// Spalten: linker Rand und Breite in der Zeile
+struct ColumnArea
 {
-    NameText,
-    WorthText,
-    ValueBar,
-    ValueMode,
-    OrdersText,
-    OrderPlus,
-    OrderMinus,
-    PauseMode
+    int x;
+    unsigned width;
 };
-enum WindowCtrl : unsigned
+constexpr ColumnArea COL_ICON{4, 22};
+constexpr ColumnArea COL_NAME{30, 150};
+constexpr ColumnArea COL_STOCK{182, 48};
+constexpr ColumnArea COL_FREE{232, 52};
+constexpr ColumnArea COL_WORTH{286, 50};
+constexpr ColumnArea COL_NEED{342, 130};
+constexpr ColumnArea COL_MODE{475, 24};
+constexpr ColumnArea COL_ORDER_MINUS{508, 18};
+constexpr ColumnArea COL_ORDERS{527, 30};
+constexpr ColumnArea COL_ORDER_PLUS{558, 18};
+constexpr ColumnArea COL_STATE{584, 124};
+constexpr unsigned LIST_WIDTH = 710 + 14;
+
+enum
 {
-    HelpButton = 1,
-    PageText,
-    PrevPage,
-    NextPage,
-    HeaderText
+    ID_Search = 1,
+    ID_Help,
+    ID_List,
+    ID_Filter = 10,
+    ID_Header = 20,
+    ID_Category = 40
 };
-unsigned rowId(const unsigned line, const RowCtrl ctrl)
+
+Rect getColumn(const Rect& row, const ColumnArea& column, const int padding = 0)
 {
-    return ROW_BASE + line * ROW_IDS + ctrl;
+    return Rect(row.getOrigin() + DrawPoint(column.x, padding),
+                Extent(column.width, row.getSize().y - 2u * static_cast<unsigned>(padding)));
 }
 
-std::string wareTitle(const GoodType good)
+bool isInColumn(const DrawPoint& pos, const ColumnArea& column)
 {
-    return _(WARE_NAMES[good]);
+    return pos.x >= column.x && pos.x < column.x + static_cast<int>(column.width);
 }
 
 /// Worth in minutes of work with one decimal, e.g. "5.3" (two decimals below 1)
-std::string worthText(const civ::Worth worth)
+std::string formatWorth(const civ::Worth worth)
 {
     std::ostringstream out;
     out.setf(std::ios::fixed);
@@ -81,215 +92,356 @@ std::string worthText(const civ::Worth worth)
     out << static_cast<double>(worth) / civ::WORTH_UNIT;
     return out.str();
 }
-
-/// Bedarf ÷ Angebot als Faktor, z. B. "x4.0" oder "x0.13"
-std::string scarcityText(const unsigned scarcity)
-{
-    std::ostringstream out;
-    out.setf(std::ios::fixed);
-    out.precision(scarcity < civ::SCARCITY_UNIT ? 2 : 1);
-    out << "x" << static_cast<double>(scarcity) / civ::SCARCITY_UNIT;
-    return out.str();
-}
-
-/// Rot: Es fehlt viel davon. Gelb: ungefähr ausgeglichen. Grün: genug da
-unsigned scarcityColor(const unsigned scarcity)
-{
-    if(scarcity >= 2 * civ::SCARCITY_UNIT)
-        return 0xFFD70000;
-    return scarcity > civ::SCARCITY_UNIT / 2 ? 0xFFFFBF33 : 0xFF71B63C;
-}
-
 } // namespace
 
-std::string getWareHeading(const GoodType good)
-{
-    if(const auto kind = civ::getToolKindOf(good))
-        return _(WARE_NAMES[TOOL_TO_GOOD[*kind]]);
-    const civ::Content& content = civ::getActiveContent();
-    const std::vector<std::string>& tags = content.GetTags(good);
-    const std::vector<std::string>& properties = content.GetProperties(good);
-    for(unsigned i = 1; i < tags.size(); ++i)
-    {
-        if(!helpers::contains(properties, tags[i]))
-            return tags[i];
-    }
-    return _("Other");
-}
-
 iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFactory& gcFactory)
-    : IngameWindow(CGI_TOOLS, IngameWindow::posLastOrCenter, Extent(590, FIRST_ROW_Y + ROWS_PER_PAGE * ROW_HEIGHT + 60),
-                   _("Ware distribution"), LOADER.GetImageN("io", 5)),
-      gwv(gwv), gcFactory(gcFactory), isReplay_(GAMECLIENT.IsReplayModeOn())
+    : iwFlat(CGI_TOOLS, IngameWindow::posLastOrCenter, Extent(SIDE_WIDTH + LIST_WIDTH + 3u * MARGIN, CONTENT_HEIGHT),
+             _("Ware distribution")),
+      gwv_(gwv), gcFactory_(gcFactory), guide_(getWareGuide(gwv.GetWorld())), isReplay_(GAMECLIENT.IsReplayModeOn())
 {
-    // Bauplätze, Arbeiter und Soldaten auf derselben Wertskala wie die Waren
-    rows_.push_back({true, _("Land and people"), GoodType::Nothing});
-    for(const auto& [title, special] :
-        {std::make_pair(_("Building place, small"), Row::Special::PlaceSmall),
-         std::make_pair(_("Building place, medium"), Row::Special::PlaceMedium),
-         std::make_pair(_("Building place, large"), Row::Special::PlaceLarge),
-         std::make_pair(_("Building place, mine"), Row::Special::PlaceMine),
-         std::make_pair(_("Worker"), Row::Special::Worker), std::make_pair(_("Soldier"), Row::Special::Soldier)})
-        rows_.push_back({false, title, GoodType::Nothing, special});
-    // Every ware a building of the game data makes, under headings
-    std::map<std::string, std::vector<GoodType>> byHeading;
-    std::vector<GoodType> seen;
+    // Every ware a building of the game data makes
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(!BuildingProperties::IsUsual(bld))
             continue;
         for(const GoodType good : civ::getBuildingProducts(gwv.GetWorld(), bld).products)
         {
-            if(!civ::isInDistribution(good) || helpers::contains(seen, good))
-                continue;
-            seen.push_back(good);
-            byHeading[getWareHeading(good)].push_back(good);
+            if(civ::isInDistribution(good) && !helpers::contains(wares_, good))
+                wares_.push_back(good);
         }
     }
-    for(auto& [heading, wares] : byHeading)
-    {
-        rows_.push_back({true, heading, GoodType::Nothing});
-        std::sort(wares.begin(), wares.end(),
-                  [](const GoodType lhs, const GoodType rhs) { return wareTitle(lhs) < wareTitle(rhs); });
-        for(const GoodType good : wares)
-            rows_.push_back({false, wareTitle(good), good});
-    }
+    // In der Reihenfolge des Nachschlagewerks: nach Kategorie, darin nach Name (Werkzeuge nach Art)
+    const std::vector<GoodType>& order = guide_->GetWares();
+    std::sort(wares_.begin(), wares_.end(), [&order](const GoodType lhs, const GoodType rhs) {
+        return std::find(order.begin(), order.end(), lhs) < std::find(order.begin(), order.end(), rhs);
+    });
 
-    AddText(HeaderText, DrawPoint(20, 28), _("Ware (free) / Worth / Needed / Ordered / Stop"), COLOR_YELLOW,
-            FontStyle::LEFT, NormalFont);
-    for(unsigned line = 0; line < ROWS_PER_PAGE; ++line)
+    constexpr int listX = SIDE_WIDTH + 2 * MARGIN;
+    AddSearch(ID_Search, DrawPoint(listX, MARGIN), 150);
+    const std::array<std::pair<const char*, const char*>, NUM_FILTERS> filters = {
+      {{gettext_noop("Available"), gettext_noop("Wares you have or one of your buildings can make")},
+       {gettext_noop("All"), gettext_noop("All wares, also those nobody can make here")},
+       {gettext_noop("Needed"), gettext_noop("At least twice as much is needed as there is")},
+       {gettext_noop("Surplus"), gettext_noop("More than enough, buildings stop making it")},
+       {gettext_noop("Set by me"), gettext_noop("Need or stop set by you, or ordered by you")},
+       {gettext_noop("Not made"), gettext_noop("None of your buildings can make it")}}};
+    constexpr unsigned filterWidth = 86;
+    for(unsigned i = 0; i < NUM_FILTERS; ++i)
+        AddFlatButton(ID_Filter + i, DrawPoint(listX + 156 + i * (filterWidth + 3u), MARGIN), Extent(filterWidth, 22),
+                      _(filters[i].first), _(filters[i].second));
+    AddFlatButton(ID_Help, DrawPoint(listX + LIST_WIDTH - 24, MARGIN), Extent(24, 22), "?", _("Help"));
+
+    std::vector<std::string> categories{_("All wares")};
+    for(unsigned i = 0; i < NUM_WARE_CATEGORIES; ++i)
+        categories.push_back(_(civ::getCategoryTitle(static_cast<civ::WareCategory>(i))));
+    categories.push_back(_("Land and people"));
+    AddButtonColumn(ID_Category, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, categories);
+
+    // Spaltenüberschriften, die ersten sortieren
+    const std::array<std::tuple<ColumnArea, const char*, const char*>, NUM_SORT_COLUMNS> headers = {
+      {{ColumnArea{0, 180}, gettext_noop("Ware"), gettext_noop("Sort by name")},
+       {COL_STOCK, gettext_noop("Stock"), gettext_noop("How many you have. Click: sort")},
+       {COL_FREE, gettext_noop("Free"),
+        gettext_noop("In the warehouses and on the way there, minus what is already requested. Negative: so many are "
+                     "missing right now. Click: sort")},
+       {COL_WORTH, gettext_noop("Worth"),
+        gettext_noop("What one piece is worth now, in minutes of work of one building. Click: sort")},
+       {COL_NEED, gettext_noop("Needed"),
+        gettext_noop("Needed compared to available in the next 10 minutes. x1: balanced, x4: four times as much is "
+                     "needed, x0.10: nobody needs it. Click: sort")}}};
+    const int headerY = MARGIN + 28;
+    for(unsigned i = 0; i < NUM_SORT_COLUMNS; ++i)
     {
-        const unsigned y = FIRST_ROW_Y + line * ROW_HEIGHT;
-        AddText(rowId(line, NameText), DrawPoint(20, y + 6), "", COLOR_YELLOW, FontStyle::LEFT, NormalFont);
-        AddText(rowId(line, WorthText), DrawPoint(212, y + 6), "", COLOR_YELLOW, FontStyle::RIGHT, NormalFont);
-        ctrlProgress* bar =
-          AddProgress(rowId(line, ValueBar), DrawPoint(220, y), Extent(170, 24), TextureColor::Grey, 139, 138,
-                      static_cast<unsigned short>(civ::SCARCITY_STEPS.size() - 1u),
-                      _("Needed compared to available in the next 10 minutes. x1: balanced, x4: four times as much is "
-                        "needed, x0.10: nobody needs it (move it: manual)"));
-        if(isReplay_)
-            bar->ActivateControls(false);
-        AddTextButton(rowId(line, ValueMode), DrawPoint(394, y + 1), Extent(28, 22), TextureColor::Grey, "", NormalFont,
-                      _("Need automatic (A) or manual (M)"));
-        auto* orders = static_cast<ctrlTextDeepening*>(AddTextDeepening(rowId(line, OrdersText), DrawPoint(426, y + 3),
-                                                                        Extent(34, 18), TextureColor::Grey, "",
-                                                                        NormalFont, COLOR_YELLOW));
-        static_cast<void>(orders);
-        AddImageButton(rowId(line, OrderPlus), DrawPoint(461, y - 1), Extent(20, 13), TextureColor::Grey,
-                       LOADER.GetImageN("io", 33), "+1");
-        AddImageButton(rowId(line, OrderMinus), DrawPoint(461, y + 12), Extent(20, 13), TextureColor::Grey,
-                       LOADER.GetImageN("io", 34), "-1");
-        AddTextButton(rowId(line, PauseMode), DrawPoint(484, y + 1), Extent(90, 22), TextureColor::Grey, "", NormalFont,
-                      _("Stop: automatic when there is a surplus, or by the player (running / stopped)"));
+        const auto& [area, title, tooltip] = headers[i];
+        AddFlatButton(ID_Header + i, DrawPoint(listX + area.x, headerY), Extent(area.width, 20), _(title), _(tooltip));
     }
-    const unsigned bottom = FIRST_ROW_Y + ROWS_PER_PAGE * ROW_HEIGHT + 10;
-    AddImageButton(HelpButton, DrawPoint(20, bottom), Extent(30, 32), TextureColor::Grey, LOADER.GetImageN("io", 225),
-                   _("Help"));
-    AddTextButton(PrevPage, DrawPoint(330, bottom + 5), Extent(30, 22), TextureColor::Grey, "<", NormalFont);
-    AddText(PageText, DrawPoint(400, bottom + 9), "", COLOR_YELLOW, FontStyle::CENTER, NormalFont);
-    AddTextButton(NextPage, DrawPoint(440, bottom + 5), Extent(30, 22), TextureColor::Grey, ">", NormalFont);
+    AddFlatButton(ID_Header + NUM_SORT_COLUMNS, DrawPoint(listX + COL_MODE.x, headerY), Extent(COL_MODE.width, 20),
+                  "A/M", _("Need automatic (A) or set by you (M)"))
+      ->SetEnabled(false);
+    AddFlatButton(ID_Header + NUM_SORT_COLUMNS + 1, DrawPoint(listX + COL_ORDER_MINUS.x, headerY),
+                  Extent(COL_ORDER_PLUS.x + COL_ORDER_PLUS.width - COL_ORDER_MINUS.x, 20), _("Order"),
+                  _("Ordered wares are made first"))
+      ->SetEnabled(false);
+    AddFlatButton(ID_Header + NUM_SORT_COLUMNS + 2, DrawPoint(listX + COL_STATE.x, headerY),
+                  Extent(COL_STATE.width, 20), _("Production"))
+      ->SetEnabled(false);
+    AddRowList(ID_List, DrawPoint(listX, headerY + 22),
+               Extent(LIST_WIDTH, CONTENT_HEIGHT - static_cast<unsigned>(headerY) - 22u - MARGIN), ROW_HEIGHT);
     UpdateRows();
 }
 
-unsigned iwWareDistribution::GetNumPages() const
+bool iwWareDistribution::IsShown(const GoodType good) const
 {
-    return std::max<unsigned>(1u, (static_cast<unsigned>(rows_.size()) + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE);
-}
-
-GoodType iwWareDistribution::GetWareAt(const unsigned line) const
-{
-    const unsigned idx = page_ * ROWS_PER_PAGE + line;
-    if(idx >= rows_.size() || rows_[idx].heading)
-        return GoodType::Nothing;
-    return rows_[idx].good;
+    if(!guide_->Matches(good, GetCtrl<ctrlSearch>(ID_Search)->GetText()))
+        return false;
+    if(category_ > 0 && !guide_->IsIn(good, static_cast<civ::WareCategory>(category_ - 1u)))
+        return false;
+    const civ::WareDistribution& distribution = gwv_.GetPlayer().GetWareDistribution();
+    const civ::WareSetting& setting = distribution.GetSetting(good);
+    const civ::WareDistState state = distribution.GetState(good);
+    switch(filter_)
+    {
+        case Filter::Available:
+            return gwv_.GetPlayer().GetInventory()[good] > 0
+                   || (state != civ::WareDistState::NoBuilding && state != civ::WareDistState::NotPossible);
+        case Filter::All: return true;
+        case Filter::Needed: return civ::getNeedLevel(distribution.GetScarcity(good)) == civ::NeedLevel::High;
+        case Filter::Surplus: return state == civ::WareDistState::Surplus;
+        case Filter::SetByPlayer: return !setting.autoValue || !setting.autoPause || distribution.GetOrders(good) > 0;
+        case Filter::NotMade:
+            return state == civ::WareDistState::NoBuilding || state == civ::WareDistState::NotPossible;
+    }
+    return true;
 }
 
 void iwWareDistribution::UpdateRows()
 {
-    const civ::WareDistribution& distribution = gwv.GetPlayer().GetWareDistribution();
-    GetCtrl<ctrlText>(PageText)->SetText(helpers::toString(page_ + 1) + "/" + helpers::toString(GetNumPages()));
-    for(unsigned line = 0; line < ROWS_PER_PAGE; ++line)
+    CheckButton(ID_Category, NUM_CATEGORIES, category_);
+    CheckButton(ID_Filter, NUM_FILTERS, static_cast<unsigned>(filter_));
+    for(unsigned i = 0; i < NUM_SORT_COLUMNS; ++i)
+        GetCtrl<ctrlFlatButton>(ID_Header + i)->SetChecked(i == static_cast<unsigned>(sortColumn_));
+
+    const GamePlayer& player = gwv_.GetPlayer();
+    const civ::WareDistribution& distribution = player.GetWareDistribution();
+    rows_.clear();
+    if(category_ == LAND_AND_PEOPLE)
     {
-        const unsigned idx = page_ * ROWS_PER_PAGE + line;
-        const bool exists = idx < rows_.size();
-        const bool heading = exists && rows_[idx].heading;
-        const GoodType good = GetWareAt(line);
-        auto* name = GetCtrl<ctrlText>(rowId(line, NameText));
-        name->SetVisible(exists);
-        if(exists)
+        for(unsigned i = 0; i < NUM_SPECIALS; ++i)
+            rows_.push_back({"", GoodType::Nothing, static_cast<Special>(i)});
+    } else
+    {
+        std::vector<GoodType> shown;
+        for(const GoodType good : wares_)
         {
-            name->SetText(rows_[idx].title);
-            name->SetTextColor(heading ? COLOR_WHITE : COLOR_YELLOW);
+            if(IsShown(good))
+                shown.push_back(good);
         }
-        for(const RowCtrl ctrl : {ValueBar, ValueMode, OrdersText, OrderPlus, OrderMinus, PauseMode})
-            GetCtrl<Window>(rowId(line, ctrl))->SetVisible(good != GoodType::Nothing);
-        GetCtrl<ctrlText>(rowId(line, WorthText))->SetVisible(exists && !heading);
-        if(exists && rows_[idx].special != Row::Special::None)
-            ShowSpecialRow(line, rows_[idx]);
-        if(good == GoodType::Nothing)
-            continue;
-        GetCtrl<ctrlText>(rowId(line, WorthText))->SetText(worthText(distribution.GetWorths().GetWorth(good)));
-        const civ::WareSetting& setting = distribution.GetSetting(good);
-        // Eine Ware, die kein Gebäude des Spielers herstellen kann, hat keinen Wert
-        const unsigned scarcity = distribution.GetScarcity(good);
-        const bool isPossible = distribution.GetState(good) != civ::WareDistState::NoBuilding
-                                && distribution.GetState(good) != civ::WareDistState::NotPossible;
-        auto* bar = GetCtrl<ctrlProgress>(rowId(line, ValueBar));
-        const bool showsValue = isPossible || !setting.autoValue;
-        bar->SetPosition(static_cast<unsigned short>(showsValue ? civ::getScarcityStep(scarcity) : 0u));
-        bar->SetBarText(showsValue ? scarcityText(scarcity) : "-", scarcityColor(scarcity));
-        GetCtrl<ctrlTextButton>(rowId(line, ValueMode))->SetText(setting.autoValue ? "A" : "M");
-        GetCtrl<ctrlTextDeepening>(rowId(line, OrdersText))->SetText(helpers::toString(distribution.GetOrders(good)));
-        std::string pause;
-        if(!setting.autoPause)
-            pause = setting.paused ? _("stopped") : _("running");
-        else
+        if(sortColumn_ == Column::Name && !sortDescending_)
         {
-            switch(distribution.GetState(good))
+            // Unter Überschriften, außer in einer einzelnen Kategorie
+            std::optional<civ::WareCategory> last;
+            for(const GoodType good : shown)
             {
-                case civ::WareDistState::Surplus: pause = _("A: surplus"); break;
-                case civ::WareDistState::NoBuilding: pause = _("A: no building"); break;
-                case civ::WareDistState::NotPossible: pause = _("A: not here"); break;
-                default: pause = _("A: running"); break;
+                if(category_ == 0 && last != guide_->GetCategory(good))
+                {
+                    last = guide_->GetCategory(good);
+                    rows_.push_back({_(civ::getCategoryTitle(*last))});
+                }
+                rows_.push_back({"", good});
             }
+        } else
+        {
+            if(sortColumn_ == Column::Name)
+            {
+                std::sort(shown.begin(), shown.end(), [](const GoodType lhs, const GoodType rhs) {
+                    return civ::getWareTitle(lhs) > civ::getWareTitle(rhs);
+                });
+            } else
+            {
+                const auto getValue = [&](const GoodType good) -> int64_t {
+                    switch(sortColumn_)
+                    {
+                        case Column::Stock: return player.GetInventory()[good];
+                        case Column::Free: return distribution.GetNumber(good);
+                        case Column::Worth: return distribution.GetWorths().GetWorth(good);
+                        default: return distribution.GetScarcity(good);
+                    }
+                };
+                std::stable_sort(shown.begin(), shown.end(), [&](const GoodType lhs, const GoodType rhs) {
+                    return sortDescending_ ? getValue(lhs) > getValue(rhs) : getValue(lhs) < getValue(rhs);
+                });
+            }
+            for(const GoodType good : shown)
+                rows_.push_back({"", good});
         }
-        GetCtrl<ctrlTextButton>(rowId(line, PauseMode))->SetText(pause);
-        // Im Lager und auf dem Weg dorthin, ohne das, was schon jemand angefragt hat
-        const civ::Amount number = distribution.GetNumber(good);
-        GetCtrl<ctrlText>(rowId(line, NameText))
-          ->SetText(rows_[idx].title + " (" + helpers::toString(number / civ::AMOUNT_UNIT) + ")");
     }
+    GetCtrl<ctrlRowList>(ID_List)->SetNumRows(static_cast<unsigned>(rows_.size()));
 }
 
-void iwWareDistribution::ShowSpecialRow(const unsigned line, const Row& row)
+std::vector<GoodType> iwWareDistribution::GetShownWares() const
 {
-    const GamePlayer& player = gwv.GetPlayer();
+    std::vector<GoodType> result;
+    for(const Row& row : rows_)
+    {
+        if(row.good != GoodType::Nothing)
+            result.push_back(row.good);
+    }
+    return result;
+}
+
+void iwWareDistribution::SetFilter(const Filter filter)
+{
+    filter_ = filter;
+    if(category_ == LAND_AND_PEOPLE)
+        category_ = 0;
+    GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
+    UpdateRows();
+}
+
+void iwWareDistribution::SortBy(const Column column)
+{
+    // Noch einmal dieselbe Spalte: umgekehrt. Zahlen fangen mit der höchsten an, „Free“ mit dem, was am meisten fehlt
+    if(sortColumn_ == column)
+        sortDescending_ = !sortDescending_;
+    else
+        sortDescending_ = column != Column::Name && column != Column::Free;
+    sortColumn_ = column;
+    UpdateRows();
+}
+
+iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good) const
+{
+    const GamePlayer& player = gwv_.GetPlayer();
+    const civ::WareDistribution& distribution = player.GetWareDistribution();
+    const civ::WareSetting& setting = distribution.GetSetting(good);
+    RowTexts result;
+    result.stock = helpers::toString(player.GetInventory()[good]);
+    result.free = helpers::toString(distribution.GetNumber(good) / civ::AMOUNT_UNIT);
+    result.worth = formatWorth(distribution.GetWorths().GetWorth(good));
+    // An keinem Platz seiner Gebäude möglich: kein Wert (F-204 „Wert nach Bedarf“). Ohne Gebäude steht der Bedarf
+    // trotzdem da: Der Spieler sieht, wofür er eins braucht
+    const bool hasNeed = !setting.autoValue || distribution.GetState(good) != civ::WareDistState::NotPossible;
+    result.need = hasNeed ? civ::formatScarcity(distribution.GetScarcity(good)) : "-";
+    result.mode = setting.autoValue ? "A" : "M";
+    result.orders = helpers::toString(distribution.GetOrders(good));
+    if(!setting.autoPause)
+    {
+        result.state = setting.paused ? _("M: stopped") : _("M: running");
+        result.stateColor = flat::MANUAL;
+        return result;
+    }
+    switch(distribution.GetState(good))
+    {
+        case civ::WareDistState::Surplus:
+            result.state = _("A: surplus");
+            result.stateColor = flat::GOOD;
+            break;
+        case civ::WareDistState::NoBuilding:
+            result.state = _("no building");
+            result.stateColor = flat::TEXT_DIM;
+            break;
+        case civ::WareDistState::NotPossible:
+            result.state = _("not here");
+            result.stateColor = flat::TEXT_DIM;
+            break;
+        default:
+            result.state = _("A: running");
+            result.stateColor = flat::TEXT;
+            break;
+    }
+    return result;
+}
+
+void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area) const
+{
+    const GamePlayer& player = gwv_.GetPlayer();
     const civ::WareValues& worths = player.GetWareDistribution().GetWorths();
+    std::string title;
     civ::Worth worth = 0;
     unsigned num = 0;
-    const auto showPlace = [&](const civ::PlaceSize size) {
+    const Rect iconArea = getColumn(area, COL_ICON, 1);
+    const auto showPlace = [&](const civ::PlaceSize size, const char* name, const unsigned iconId) {
+        title = name;
         worth = worths.GetPlace(size).GetWorth();
         num = worths.GetFreePlaces(size);
+        flat::drawMapImage(iconId, iconArea);
     };
-    switch(row.special)
+    // Symbole der Bauhilfe
+    switch(*row.special)
     {
-        case Row::Special::None: return;
-        case Row::Special::PlaceSmall: showPlace(civ::PlaceSize::Small); break;
-        case Row::Special::PlaceMedium: showPlace(civ::PlaceSize::Medium); break;
-        case Row::Special::PlaceLarge: showPlace(civ::PlaceSize::Large); break;
-        case Row::Special::PlaceMine: showPlace(civ::PlaceSize::Mine); break;
-        case Row::Special::Worker:
+        case Special::PlaceSmall: showPlace(civ::PlaceSize::Small, _("Building places, small"), 51); break;
+        case Special::PlaceMedium: showPlace(civ::PlaceSize::Medium, _("Building places, medium"), 52); break;
+        case Special::PlaceLarge: showPlace(civ::PlaceSize::Large, _("Building places, large"), 53); break;
+        case Special::PlaceMine: showPlace(civ::PlaceSize::Mine, _("Building places, mine"), 54); break;
+        case Special::Worker:
+            title = _("Helpers without work");
             worth = worths.GetWorker().GetWorth();
             num = player.GetInventory()[Job::Helper];
+            flat::drawJob(Job::Helper, iconArea);
             break;
-        case Row::Special::Soldier:
+        case Special::Soldier:
+            title = _("Soldiers");
             worth = worths.GetSoldier().GetWorth();
             for(const Job job : SOLDIER_JOBS)
                 num += player.GetInventory()[job];
+            flat::drawJob(Job::Private, iconArea);
             break;
     }
-    GetCtrl<ctrlText>(rowId(line, NameText))->SetText(row.title + " (" + helpers::toString(num) + ")");
-    GetCtrl<ctrlText>(rowId(line, WorthText))->SetText(worthText(worth));
+    flat::drawText(getColumn(area, COL_NAME), title);
+    flat::drawText(getColumn(area, COL_STOCK), helpers::toString(num), flat::TEXT_HEAD, NormalFont,
+                   FontStyle::AlignH::RIGHT);
+    flat::drawText(getColumn(area, COL_WORTH), formatWorth(worth), flat::TEXT_DIM, NormalFont,
+                   FontStyle::AlignH::RIGHT);
+}
+
+void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect& area,
+                                 const std::optional<DrawPoint>& mousePos)
+{
+    if(row >= rows_.size())
+        return;
+    const Row& entry = rows_[row];
+    if(!entry.heading.empty())
+    {
+        DrawHeading(area, entry.heading);
+        return;
+    }
+    DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
+    if(entry.special)
+    {
+        DrawSpecialRow(entry, area);
+        return;
+    }
+    const GoodType good = entry.good;
+    const GamePlayer& player = gwv_.GetPlayer();
+    const civ::WareDistribution& distribution = player.GetWareDistribution();
+    const civ::WareSetting& setting = distribution.GetSetting(good);
+    const RowTexts texts = GetRowTexts(good);
+    const auto isHovered = [&](const ColumnArea& column) { return mousePos && isInColumn(*mousePos, column); };
+
+    flat::drawWare(convertShieldToNation(good, player.nation), getColumn(area, COL_ICON, 1));
+    flat::drawText(getColumn(area, COL_NAME), civ::getWareTitle(good),
+                   isHovered(COL_NAME) ? flat::TEXT_HEAD : flat::TEXT);
+    flat::drawText(getColumn(area, COL_STOCK), texts.stock, texts.stock == "0" ? flat::TEXT_DIM : flat::TEXT_HEAD,
+                   NormalFont, FontStyle::AlignH::RIGHT);
+    flat::drawText(getColumn(area, COL_FREE), texts.free, distribution.GetNumber(good) < 0 ? flat::BAD : flat::TEXT_DIM,
+                   NormalFont, FontStyle::AlignH::RIGHT);
+    flat::drawText(getColumn(area, COL_WORTH), texts.worth, flat::TEXT_DIM, NormalFont, FontStyle::AlignH::RIGHT);
+    const unsigned scarcity = distribution.GetScarcity(good);
+    flat::drawBar(getColumn(area, COL_NEED, 3), texts.need == "-" ? 0u : civ::getScarcityStep(scarcity) + 1u,
+                  static_cast<unsigned>(civ::SCARCITY_STEPS.size()), flat::getNeedColor(scarcity), texts.need);
+    flat::drawButton(getColumn(area, COL_MODE, 3), texts.mode, isHovered(COL_MODE),
+                     setting.autoValue ? flat::TEXT_DIM : flat::MANUAL);
+    const unsigned orders = distribution.GetOrders(good);
+    flat::drawButton(getColumn(area, COL_ORDER_MINUS, 3), "-", isHovered(COL_ORDER_MINUS),
+                     orders > 0 ? flat::TEXT : flat::TEXT_DIM);
+    flat::drawText(getColumn(area, COL_ORDERS), texts.orders, orders > 0 ? flat::MANUAL : flat::TEXT_DIM, NormalFont,
+                   FontStyle::AlignH::CENTER);
+    flat::drawButton(getColumn(area, COL_ORDER_PLUS, 3), "+", isHovered(COL_ORDER_PLUS));
+    flat::drawButton(getColumn(area, COL_STATE, 3), texts.state, isHovered(COL_STATE), texts.stateColor);
+}
+
+std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
+{
+    if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
+        return "";
+    if(isInColumn(pos, COL_NAME) || isInColumn(pos, COL_ICON))
+        return civ::getWareTitle(rows_[row].good) + "\n" + _("Click: who makes and needs it");
+    if(isInColumn(pos, COL_NEED))
+        return _("Click or drag: set the need yourself");
+    if(isInColumn(pos, COL_MODE))
+        return _("Need automatic (A) or set by you (M)");
+    if(isInColumn(pos, COL_ORDER_MINUS) || isInColumn(pos, COL_ORDER_PLUS))
+        return _("Order wares. They are made first");
+    if(!isInColumn(pos, COL_STATE))
+        return "";
+    switch(gwv_.GetPlayer().GetWareDistribution().GetState(rows_[row].good))
+    {
+        case civ::WareDistState::NoBuilding: return _("None of your buildings makes it. Click: set by you");
+        case civ::WareDistState::NotPossible:
+            return _("You have a building for it, but none can make it at its place, for example because the deposit "
+                     "is missing in range. Click: set by you");
+        default: return _("A: stops by itself when there is a surplus. M: set by you. Click: change");
+    }
 }
 
 void iwWareDistribution::SendSetting(const GoodType good, const bool autoValue, const uint16_t manualScarcity,
@@ -302,99 +454,118 @@ void iwWareDistribution::SendSetting(const GoodType good, const bool autoValue, 
     setting.manualScarcity = manualScarcity;
     setting.autoPause = autoPause;
     setting.paused = paused;
-    gcFactory.SetWareDistribution({{good, setting}});
+    gcFactory_.SetWareDistribution({{good, setting}});
 }
 
-void iwWareDistribution::Msg_ProgressChange(const unsigned ctrl_id, const unsigned short position)
+void iwWareDistribution::SetNeedByPlayer(const GoodType good, const unsigned scarcity)
 {
-    if(ctrl_id < ROW_BASE)
+    const civ::WareSetting& setting = gwv_.GetPlayer().GetWareDistribution().GetSetting(good);
+    const uint16_t step = civ::SCARCITY_STEPS[civ::getScarcityStep(scarcity)];
+    // Beim Ziehen nur senden, wenn sich etwas ändert
+    if(setting.autoValue || setting.manualScarcity != step)
+        SendSetting(good, false, step, setting.autoPause, setting.paused);
+}
+
+void iwWareDistribution::ToggleNeedMode(const GoodType good)
+{
+    const civ::WareDistribution& distribution = gwv_.GetPlayer().GetWareDistribution();
+    const civ::WareSetting& setting = distribution.GetSetting(good);
+    // To manual: the need shown now stays
+    const uint16_t shown = civ::SCARCITY_STEPS[civ::getScarcityStep(distribution.GetScarcity(good))];
+    SendSetting(good, !setting.autoValue, setting.autoValue ? shown : setting.manualScarcity, setting.autoPause,
+                setting.paused);
+}
+
+void iwWareDistribution::NextStopMode(const GoodType good)
+{
+    // Automatic -> running by the player -> stopped by the player -> automatic
+    const civ::WareSetting& setting = gwv_.GetPlayer().GetWareDistribution().GetSetting(good);
+    if(setting.autoPause)
+        SendSetting(good, setting.autoValue, setting.manualScarcity, false, false);
+    else if(!setting.paused)
+        SendSetting(good, setting.autoValue, setting.manualScarcity, false, true);
+    else
+        SendSetting(good, setting.autoValue, setting.manualScarcity, true, false);
+}
+
+void iwWareDistribution::ChangeOrders(const GoodType good, const int change)
+{
+    if(isReplay_ || (change < 0 && gwv_.GetPlayer().GetWareDistribution().GetOrders(good) == 0))
         return;
-    const unsigned line = (ctrl_id - ROW_BASE) / ROW_IDS;
-    const GoodType good = GetWareAt(line);
-    if(good == GoodType::Nothing)
+    gcFactory_.ChangeWareOrders(good, change);
+}
+
+void iwWareDistribution::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos,
+                                  const bool isDrag)
+{
+    if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
         return;
-    // Moving the bar sets the need by the player
-    const civ::WareSetting& setting = gwv.GetPlayer().GetWareDistribution().GetSetting(good);
-    const unsigned step = std::min<unsigned>(position, static_cast<unsigned>(civ::SCARCITY_STEPS.size() - 1u));
-    SendSetting(good, false, civ::SCARCITY_STEPS[step], setting.autoPause, setting.paused);
+    const GoodType good = rows_[row].good;
+    if(isInColumn(pos, COL_NEED))
+    {
+        const unsigned step = static_cast<unsigned>(pos.x - COL_NEED.x)
+                              * static_cast<unsigned>(civ::SCARCITY_STEPS.size()) / COL_NEED.width;
+        SetNeedByPlayer(good, civ::SCARCITY_STEPS[std::min<std::size_t>(step, civ::SCARCITY_STEPS.size() - 1u)]);
+        return;
+    }
+    if(isDrag)
+        return;
+    if(isInColumn(pos, COL_NAME) || isInColumn(pos, COL_ICON))
+        iwGuide::Open(gwv_, good);
+    else if(isInColumn(pos, COL_MODE))
+        ToggleNeedMode(good);
+    else if(isInColumn(pos, COL_ORDER_MINUS))
+        ChangeOrders(good, -1);
+    else if(isInColumn(pos, COL_ORDER_PLUS))
+        ChangeOrders(good, 1);
+    else if(isInColumn(pos, COL_STATE))
+        NextStopMode(good);
+}
+
+void iwWareDistribution::Msg_EditChange(const unsigned /*ctrl_id*/)
+{
+    if(category_ == LAND_AND_PEOPLE)
+        category_ = 0;
+    GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
+    UpdateRows();
 }
 
 void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
 {
-    switch(ctrl_id)
+    if(ctrl_id == ID_Help)
     {
-        case HelpButton:
-            WINDOWMANAGER.ReplaceWindow(std::make_unique<iwHelp>(_(
-              "The bar shows how much of a ware is needed compared to what is available in the next 10 minutes. x1: "
-              "balanced. x4: four times as much is needed as there is. x0.10: nobody needs it. Buildings with several "
-              "products choose by it, ordered wares first. Buildings stop when all their wares are in surplus (more "
-              "than ten times the consumption per minute, at least 16; wares that replace each other count together). "
-              "Seed never keeps a farm running. \"not here\": you have a building for this ware, but none can make it "
-              "at its place, for example an Ore Collector without tin in range. A/M: need automatic or manual. The "
-              "right button: stop automatically or by the player.\n\n"
-              "The number in brackets behind a ware: in the warehouses and on the way to them, minus what is already "
-              "requested. Behind places, workers and soldiers: how many are free.\n\n"
-              "Worth: what one unit is worth now, in minutes of work of one building. It is the work in the ware (raw "
-              "material, own work, wear of the tools) times its need (demand divided by supply, 0.1 to 10). Building "
-              "places, workers and soldiers are valued on the same scale: a place by the cost of the military "
-              "building that gets new land, a worker by his part of a storehouse, a soldier by his weapons and "
-              "beer.")));
-            return;
-        case PrevPage:
-            if(page_ > 0)
-                --page_;
-            UpdateRows();
-            return;
-        case NextPage:
-            if(page_ + 1 < GetNumPages())
-                ++page_;
-            UpdateRows();
-            return;
-        default: break;
+        WINDOWMANAGER.ReplaceWindow(std::make_unique<iwHelp>(_(
+          "Needed: how much of a ware is needed compared to what is available in the next 10 minutes. x1: balanced. "
+          "x4: "
+          "four times as much is needed as there is. x0.10: nobody needs it. Buildings with several products choose by "
+          "it, ordered wares first. Buildings stop when all their wares are in surplus (more than ten times the "
+          "consumption per minute, at least 16; wares that replace each other count together). Seed never keeps a farm "
+          "running. Click or drag the bar to set the need yourself.\n\n"
+          "Free: in the warehouses and on the way to them, minus what is already requested.\n\n"
+          "Worth: what one unit is worth now, in minutes of work of one building. It is the work in the ware (raw "
+          "material, own work, wear of the tools) times its need. Building places, workers and soldiers are valued on "
+          "the same scale: a place by the cost of the military building that gets new land, a worker by his part of a "
+          "storehouse, a soldier by his weapons and beer.")));
+        return;
     }
-    if(ctrl_id < ROW_BASE || isReplay_)
-        return;
-    const unsigned line = (ctrl_id - ROW_BASE) / ROW_IDS;
-    const auto ctrl = static_cast<RowCtrl>((ctrl_id - ROW_BASE) % ROW_IDS);
-    const GoodType good = GetWareAt(line);
-    if(good == GoodType::Nothing)
-        return;
-    const civ::WareDistribution& distribution = gwv.GetPlayer().GetWareDistribution();
-    const civ::WareSetting& setting = distribution.GetSetting(good);
-    switch(ctrl)
+    if(ctrl_id >= ID_Category && ctrl_id < ID_Category + NUM_CATEGORIES)
     {
-        case ValueMode:
-        {
-            // To manual: the need shown now stays
-            const uint16_t shown = civ::SCARCITY_STEPS[civ::getScarcityStep(distribution.GetScarcity(good))];
-            SendSetting(good, !setting.autoValue, setting.autoValue ? shown : setting.manualScarcity, setting.autoPause,
-                        setting.paused);
-            break;
-        }
-        case PauseMode:
-            // Automatic -> by the player, running -> by the player, stopped -> automatic
-            if(setting.autoPause)
-                SendSetting(good, setting.autoValue, setting.manualScarcity, false, false);
-            else if(!setting.paused)
-                SendSetting(good, setting.autoValue, setting.manualScarcity, false, true);
-            else
-                SendSetting(good, setting.autoValue, setting.manualScarcity, true, false);
-            break;
-        case OrderPlus: gcFactory.ChangeWareOrders(good, 1); break;
-        case OrderMinus:
-            if(distribution.GetOrders(good) > 0)
-                gcFactory.ChangeWareOrders(good, -1);
-            break;
-        default: break;
-    }
+        category_ = ctrl_id - ID_Category;
+        GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
+        UpdateRows();
+    } else if(ctrl_id >= ID_Header && ctrl_id < ID_Header + NUM_SORT_COLUMNS)
+        SortBy(static_cast<Column>(ctrl_id - ID_Header));
+    else if(ctrl_id >= ID_Filter && ctrl_id < ID_Filter + NUM_FILTERS)
+        SetFilter(static_cast<Filter>(ctrl_id - ID_Filter));
 }
 
 void iwWareDistribution::Msg_PaintBefore()
 {
-    IngameWindow::Msg_PaintBefore();
-    // The values change by themselves: shown anew twice a second
+    iwFlat::Msg_PaintBefore();
+    // Die Werte ändern sich von selbst: zweimal je Sekunde neu. Nicht, solange der Spieler einen Balken zieht, sonst
+    // könnte die Zeile unter dem Mauszeiger wegsortiert werden
     const unsigned now = VIDEODRIVER.GetTickCount();
-    if(now - lastUpdate_ >= 500)
+    if(now - lastUpdate_ >= UPDATE_INTERVAL && !VIDEODRIVER.IsLeftDown())
     {
         lastUpdate_ = now;
         UpdateRows();
