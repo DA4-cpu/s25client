@@ -276,7 +276,8 @@ void iwWareDistribution::Layout(const Extent& size)
             return;
         }
         Place(id, DrawPoint(listX + column.x, headerY), Extent(column.width, headerHeight));
-        GetCtrl<ctrlFlatButton>(id)->SetFont(headerFont);
+        // "this->" ist in Lambdas nötig: Visual Studio meldet sonst C2668 (mehrdeutiger Aufruf)
+        this->GetCtrl<ctrlFlatButton>(id)->SetFont(headerFont);
     };
     placeHeader(ID_Header, {0, static_cast<unsigned>(columns_.name.x) + columns_.name.width});
     placeHeader(ID_Header + 1, columns_.stock);

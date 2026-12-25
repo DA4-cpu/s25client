@@ -140,7 +140,8 @@ void iwBuildingList::Layout(const Extent& size)
     }
     // Schmal passen die Wörter nicht über ihre Spalten, der Tooltip nennt sie
     const auto setTitle = [this](const Column column, const char* wide, const char* narrow) {
-        GetCtrl<ctrlFlatButton>(ID_Header + static_cast<unsigned>(column))->SetText(IsNarrow() ? narrow : wide);
+        // "this->" ist in Lambdas nötig: Visual Studio meldet sonst C2668 (mehrdeutiger Aufruf)
+        this->GetCtrl<ctrlFlatButton>(ID_Header + static_cast<unsigned>(column))->SetText(IsNarrow() ? narrow : wide);
     };
     setTitle(Column::Number, _("Built"), "#");
     setTitle(Column::Sites, _("Sites"), "+");

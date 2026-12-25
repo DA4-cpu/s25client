@@ -194,7 +194,8 @@ void iwWarehouse::Layout(const Extent& size)
             flat::drawText(area, _("All"), flat::TEXT, NormalFont, FontStyle::AlignH::CENTER);
         });
         const auto setJobPicture = [this](const unsigned category, const Job job) {
-            GetCtrl<ctrlFlatButton>(ID_Category + category)->SetPicture([job](const Rect& area) {
+            // "this->" ist in Lambdas nötig: Visual Studio meldet sonst C2668 (mehrdeutiger Aufruf)
+            this->GetCtrl<ctrlFlatButton>(ID_Category + category)->SetPicture([job](const Rect& area) {
                 flat::drawJob(job, area);
             });
         };

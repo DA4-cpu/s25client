@@ -4597,6 +4597,8 @@ Fassungen. Ein Knopf rechts in der Titelleiste wechselt. Er zeigt die Form, die 
 Technik: Der Konstruktor legt die Steuerelemente an, `Layout(size)` ordnet sie für die aktuelle Fassung an und wird bei jedem Wechsel
 der Fassung, der Bildschirmgröße und der Warenleiste wieder aufgerufen. `GetWideHeight` sagt, wie hoch die breite Fassung sein muss.
 Ein neues Fenster braucht dafür den Konstruktor mit `FlatWidths`, `Layout` und am Ende des Konstruktors `StartLayout()`.
+Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht nur `GetCtrl<…>(id)`: Sonst bricht Visual Studio mit C2668
+(„mehrdeutiger Aufruf“) ab, weil es sich nicht zwischen der const- und der nicht-const-Fassung entscheidet. gcc und clang melden das nicht.
 
 | Fenster | Was die schmale Fassung anders macht |
 |---|---|
