@@ -470,7 +470,8 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixt
                == measured + stopped + coming * perBuilding * civ::BALANCE_MINUTES / civ::AMOUNT_UNIT);
     BOOST_TEST(forecast.GetRunningProduction(BRICK) == measured);
     // Das gilt für eine KI. Für einen Menschen zählen angehaltene Gebäude nicht (Nutzer, 2026-12-25): Es kommt nur, was
-    // gemessen ist, denn der einzige Ofen steht. Eine Baustelle zählt auch bei ihm
+    // gemessen ist, denn der einzige Ofen steht. Eine Baustelle zählt auch bei ihm, aber nur für die Zeit, in der sie
+    // voraussichtlich fertig ist
     BOOST_TEST_REQUIRE(player.HasStartedAsHuman());
     BOOST_TEST(!civ::countsStoppedBuildings(player));
     const auto computeForGame = [&]() {
@@ -482,12 +483,26 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixt
     const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(-4, 2));
     world.SetBuildingSite(KILN, sitePos, 0);
     BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(sitePos));
-    BOOST_TEST(computeForGame() == measured + perBuilding * civ::BALANCE_MINUTES);
+    // Noch kein Gebäude gebaut: 5 der 10 Minuten
+    BOOST_TEST(computeForGame() == measured + perBuilding * civ::BALANCE_MINUTES / 2);
+    // Das letzte Gebäude dauerte 4 Minuten: 6 der 10 Minuten
+    world.GetPlayer(0).AddBuildTime(4 * gfsPerMinute);
+    BOOST_TEST(computeForGame() == measured + perBuilding * civ::BALANCE_MINUTES * 6 / 10);
+    // Dauert der Bau üblicherweise 10 Minuten oder länger, stellt sie in dieser Zeit noch nichts her
+    for(unsigned i = 0; i < GamePlayer::NUM_BUILD_TIMES; ++i)
+        world.GetPlayer(0).AddBuildTime(12 * gfsPerMinute);
+    BOOST_TEST(computeForGame() == measured);
+    // Bei einer KI zählt sie voll
+    civ::EconomyForecast forAI(world.GetDistributionData().graph);
+    forAI.Compute(player, gf, takeEconomySnapshot(player), {});
+    BOOST_TEST(forAI.GetWare(BRICK).production
+               == forecast.GetWare(BRICK).production + perBuilding * civ::BALANCE_MINUTES);
     world.DestroyNO(sitePos);
     BOOST_TEST(computeForGame() == measured);
     PlayerInfo aiInfo;
     aiInfo.ps = PlayerState::AI;
     BOOST_TEST(civ::countsStoppedBuildings(GamePlayer(0, aiInfo, world)));
+    BOOST_TEST(civ::countsSitesFully(GamePlayer(0, aiInfo, world)));
     // Verlässt der Mensch die Partie, übernimmt eine KI. Die Rechner erfahren das zu verschiedenen Spielschritten, die
     // Rechnung bleibt deshalb dieselbe
     world.GetPlayer(0).ps = PlayerState::AI;
@@ -502,6 +517,55 @@ BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCountWithTheirFullWork, OutputChoiceFixt
         civ::runDistributions(world, em.GetCurrentGF());
     }
     BOOST_TEST(stats.GetStoppedBy(KILN, civ::BALANCE_MINUTES, em.GetCurrentGF()) == measure.stoppedGFs);
+}
+
+BOOST_FIXTURE_TEST_CASE(SitesKnowHowLongTheyTake, OutputChoiceFixture)
+{
+    GamePlayer& player = world.GetPlayer(0);
+    // Vor dem ersten Gebäude gilt ein fester Wert
+    BOOST_TEST(player.GetUsualBuildTime() == GamePlayer::DEFAULT_BUILD_TIME);
+    hq().AddToInventory(GoodCounts::make(GoodType::Boards, 10), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Builder, 1), true);
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    world.SetBuildingSite(KILN, pos, 0);
+    const unsigned start = em.GetCurrentGF();
+    this->BuildRoadForBlds(pos, hqPos);
+    const auto getSite = [&]() { return world.GetSpecObj<noBuildingSite>(pos); };
+    BOOST_TEST_REQUIRE(getSite());
+    BOOST_TEST(getSite()->GetExpectedRemainingGFs(start) == GamePlayer::DEFAULT_BUILD_TIME);
+    // Mit jedem Baufortschritt bleibt weniger
+    RTTR_EXEC_TILL(4000, getSite()->GetBuildProgress() >= 50);
+    unsigned gf = em.GetCurrentGF();
+    BOOST_TEST(getSite()->GetAge(gf) == gf - start);
+    BOOST_TEST_REQUIRE(gf - start < GamePlayer::DEFAULT_BUILD_TIME);
+    BOOST_TEST(getSite()->GetExpectedRemainingGFs(gf) == GamePlayer::DEFAULT_BUILD_TIME / 2);
+    // Eine Baustelle, die schon länger dasteht als üblich, braucht für den Rest auch länger
+    BOOST_TEST(getSite()->GetExpectedRemainingGFs(start + 20000) == 10000u);
+
+    // Der Spielstand enthält, seit wann sie steht, und die Bauzeiten
+    player.AddBuildTime(1234);
+    SerializedGameData sgd;
+    sgd.MakeSnapshot(*game);
+    MockLocalGameState lgs;
+    em.Clear();
+    world.Unload();
+    sgd.ReadSnapshot(*game, lgs);
+    civ::startGame(world);
+    GamePlayer& loaded = world.GetPlayer(0);
+    BOOST_TEST_REQUIRE(getSite());
+    BOOST_TEST(getSite()->GetAge(gf) == gf - start);
+    BOOST_TEST(loaded.GetUsualBuildTime() == 1234u);
+
+    // Ist das Gebäude fertig, zählt seine Bauzeit
+    RTTR_EXEC_TILL(4000, world.GetSpecObj<nobUsual>(pos));
+    gf = world.GetSpecObj<nobUsual>(pos)->GetFinishedGF();
+    BOOST_TEST(loaded.GetUsualBuildTime() == gf - start);
+    // Der mittlere Wert der letzten Gebäude: Eine Baustelle, die eine Stunde gewartet hat, ändert ihn kaum
+    for(unsigned i = 0; i < GamePlayer::NUM_BUILD_TIMES; ++i)
+        loaded.AddBuildTime(4000 + i);
+    loaded.AddBuildTime(72000);
+    BOOST_TEST(loaded.GetUsualBuildTime() >= 4000u);
+    BOOST_TEST(loaded.GetUsualBuildTime() < 4000u + GamePlayer::NUM_BUILD_TIMES);
 }
 
 BOOST_FIXTURE_TEST_CASE(PlannedDemandCountsInTheForecast, OutputChoiceFixture)

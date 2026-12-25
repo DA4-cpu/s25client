@@ -613,6 +613,7 @@ EconomyForecast::Extra getForecastExtra(const GamePlayer& player)
     for(const PlannedDemand& demand : player.GetWareDistribution().GetPlanned())
         extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
     extra.countStopped = countsStoppedBuildings(player);
+    extra.countSitesFully = countsSitesFully(player);
     return extra;
 }
 

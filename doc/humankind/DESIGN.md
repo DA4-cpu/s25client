@@ -109,6 +109,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Sammler nur für Wissen** (T68, F-211): nur an einem Vorkommen, das mindestens 60 Minuten reicht. Keine Fishery nur für Wissen, solange Fish Überschuss ist. |
 | 2026-12-25 | **Austauschbare Waren sind gleich knapp** (T71, Beobachtung des Nutzers: Cobblestones hoch, LoamBrick und Limestone bei x0.10): Der Wert einer Ware richtet sich nach den Gruppen, die ein Abnehmer gleich gern nimmt. Allein zählt sie nur für Abnehmer, die genau sie verlangen (Abschnitt „Warenwerte“). |
 | 2026-12-25 | **Angehaltene Gebäude zählen nur für die KI** (T72, F-215, Nutzer: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen schon.“): Abschnitt „Prognose“. |
+| 2026-12-25 | **Baustellen zählen beim Menschen anteilig** (T72, F-223, Nutzer: „Ja, am besten schon.“): nur für die Zeit, in der sie in den nächsten 10 Minuten voraussichtlich fertig sind (Abschnitt „Prognose“). Spielstand-Version 51. |
+| 2026-12-25 | **Sago hält Holzfäller am Laufen** (T73, F-213, Nutzer: „Nein, das kann so bleiben.“): Ein Holzfäller fällt eine Baumart weiter, solange ein Nebenprodukt nur dieser Art (Sago, BirchBark, LindenBast) gebraucht wird, auch wenn ihr Holz Überschuss ist. |
 | 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
 
 ## Zuordnung Humankind → Siedler
@@ -1780,12 +1782,21 @@ Beträge unter 0,005 gelten als 0 (2026-11-18): Rundungsfehler der Anteile und d
   Neu: mit angenommen 0,5 Erz/min je Sammler +35, Prognose 33, keine Mine. Eine Sperre „kein weiterer Auftrag eines
   Typs, solange eines angehalten ist“ gibt es nicht (Nutzer: „Overkill“).
   **Nur bei einer KI** (Nutzer, 2026-12-25: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen
-  schon.“): Bei einem Menschen zählen angehaltene Gebäude in der Prognose der Gesamtverteilung gar nicht, Baustellen wie
-  bei der KI voll (`civ::countsStoppedBuildings`, `EconomyForecast::Extra::countStopped`). Beispiel: 1 Ofen arbeitet und
-  bringt 12 Ziegel in 10 Minuten, 2 sind angehalten, 1 ist im Bau. KI: 12 + 24 + 12 = 48, Mensch: 12 + 12 = 24. Mensch ist,
+  schon.“): Bei einem Menschen zählen angehaltene Gebäude in der Prognose der Gesamtverteilung gar nicht
+  (`civ::countsStoppedBuildings`, `EconomyForecast::Extra::countStopped`), Baustellen anteilig (nächster Absatz). Beispiel:
+  1 Ofen arbeitet und bringt 12 Ziegel in 10 Minuten, 2 sind angehalten, 1 ist noch 5 Minuten im Bau. KI: 12 + 24 + 12 =
+  48, Mensch: 12 + 6 = 18. Mensch ist,
   wer es beim Start oder Laden der Partie war (`GamePlayer::HasStartedAsHuman`). Verlässt er eine Mehrspielerpartie,
   bleibt es dabei: Die Rechner erfahren davon zu verschiedenen Spielschritten und würden sonst verschieden rechnen. Der
   Bauplaner der KI zählt sie immer mit.
+  **Baustellen anteilig** (F-223, Nutzer 2026-12-25: „Ja, am besten schon.“; nur bei einem Menschen,
+  `civ::countsSitesFully`): Eine Baustelle zählt mit Herstellung und Verbrauch nur für die Zeit der nächsten 10 Minuten,
+  in der sie voraussichtlich fertig ist. Beispiel: noch 4 Minuten Bau, der Holzfäller bringt 6 Stämme in 10 Minuten: 3,6
+  statt 6. Restliche Bauzeit (`noBuildingSite::GetExpectedRemainingGFs`) = noch nicht gebauter Teil × das Größere aus
+  üblicher Bauzeit und Alter der Baustelle. Übliche Bauzeit (`GamePlayer::GetUsualBuildTime`) = Median der letzten 10
+  fertigen Gebäude des Spielers vom Setzen der Baustelle an, vor dem ersten 5 Minuten. Das Alter zählt, damit eine
+  Baustelle, die seit 20 Minuten auf Material wartet, nicht jede Minute als „in 5 Minuten fertig“ gilt. Bei der KI zählen
+  Baustellen voll: Sie plant danach, was sie noch bauen muss.
 - Wert je Gebäude (Nutzer, 2026-11-15): was alle Gebäude des Typs in der Bilanzlänge hergestellt bzw. verbraucht haben
   ÷ die Minuten, die sie in dieser Zeit fertig und nicht angehalten standen (Nutzer, 2026-11-22: angehaltene Minuten
   sagen nichts darüber, was ein Gebäude herstellt). Gebäude mit Problemen zählen mit (ein neues trifft

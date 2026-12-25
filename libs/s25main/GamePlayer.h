@@ -363,6 +363,15 @@ public:
         unsigned finished, gone;
     };
     const std::vector<GoneBuilding>& GetGoneBuildings() const { return goneBuildings_; }
+    /// Eine Baustelle wurde fertig, sie stand so viele Spielschritte da (0: unbekannt)
+    void AddBuildTime(unsigned gfs);
+    /// Übliche Bauzeit vom Setzen der Baustelle bis zum fertigen Gebäude in Spielschritten: der mittlere Wert (Median)
+    /// der letzten NUM_BUILD_TIMES Gebäude. Eine einzelne Baustelle, die eine Stunde auf Material gewartet hat, ändert
+    /// ihn kaum. Vor dem ersten Gebäude DEFAULT_BUILD_TIME
+    unsigned GetUsualBuildTime() const;
+    static constexpr unsigned NUM_BUILD_TIMES = 10;
+    /// 5 Spielminuten: gemessen in Testpartien mit KI-Spielern (Median 4,3 bis 4,8 Minuten, 2026-12-25)
+    static constexpr unsigned DEFAULT_BUILD_TIME = 6000;
     /// Set the area the player may have territory in
     /// Nothing means all is allowed. See Lua description
     std::vector<MapPoint>& GetRestrictedArea() { return restricted_area; }
@@ -538,6 +547,8 @@ private:
     civ::PlayerResearch research_;
     civ::WareDistribution wareDistribution_;
     std::vector<GoneBuilding> goneBuildings_;
+    /// Bauzeiten der letzten NUM_BUILD_TIMES Gebäude, die älteste zuerst
+    std::vector<unsigned> buildTimes_;
     EconomyStatistics economyStatistics_;
     std::vector<MapPoint> clearingWoodcutters_;
     const bool startedAsHuman_;

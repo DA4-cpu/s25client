@@ -56,6 +56,9 @@ private:
     std::vector<Material> materials_;
     /// Gibt den Baufortschritt an, wie hoch das Gebäude schon gebaut ist, gemessen in 8 Stufen für jede verbaute Ware
     unsigned char build_progress;
+    /// Spielschritt, in dem die Baustelle gesetzt wurde. NO_START: unbekannt (Spielstand vor Version 51)
+    static constexpr unsigned NO_START = 0xFFFFFFFF;
+    unsigned startGF_;
     /// Entry of the costs material is ordered for right now (see TakeWare), -1: none
     int orderingEntry_ = -1;
 
@@ -106,6 +109,13 @@ public:
     void Abrogate();
     /// Eine bestellte Ware konnte doch nicht kommen
     void WareLost(Ware& ware) override;
+    /// So viele Spielschritte steht die Baustelle schon da (0, wenn unbekannt)
+    unsigned GetAge(unsigned gf) const { return startGF_ == NO_START || gf < startGF_ ? 0u : gf - startGF_; }
+    /// So viele Spielschritte dauert es voraussichtlich noch, bis das Gebäude fertig ist (Nutzer, 2026-12-25): der
+    /// Teil, der noch nicht gebaut ist, von der üblichen Bauzeit des Spielers (GamePlayer::GetUsualBuildTime). Steht
+    /// die Baustelle schon länger da als üblich, gilt ihr Alter. Beispiel: übliche Bauzeit 5 Minuten, ein Fünftel ist
+    /// gebaut: noch 4 Minuten. Wartet sie seit 20 Minuten ohne Fortschritt auf Material: noch 20 Minuten
+    unsigned GetExpectedRemainingGFs(unsigned gf) const;
     /// Gibt den Bau-Fortschritt zurück
     unsigned char GetBuildProgress(bool percent = true) const;
 

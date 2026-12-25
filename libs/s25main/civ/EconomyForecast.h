@@ -18,6 +18,7 @@
 
 class GamePlayer;
 class GameWorld;
+class noBuildingSite;
 class nobUsual;
 
 namespace civ {
@@ -165,6 +166,10 @@ constexpr uint32_t CONSTRUCTION_SHARE_FULL = 10000;
 /// Bei einer KI ja, sonst baute sie neue, während vorhandene nur angehalten sind (Nutzer, 2026-11-22). Bei einem
 /// Menschen nein: Er will sehen, was wirklich kommt
 bool countsStoppedBuildings(const GamePlayer& player);
+/// Zählen Baustellen in der Prognose dieses Spielers, als wären sie schon fertig (Nutzer, 2026-12-25)? Bei einer KI ja:
+/// Sie plant danach, was sie noch bauen muss. Bei einem Menschen zählen sie nur für die Zeit, in der sie
+/// voraussichtlich fertig sind. Beispiel: noch 4 Minuten Bau, das Gebäude schafft 6 Stämme in 10 Minuten: 3,6 Stämme
+bool countsSitesFully(const GamePlayer& player);
 
 /// Computes forecast and number of wares of a player (DESIGN.md "Prognose", "Gesamtverteilung"). The same calculation
 /// for the distribution of all wares (rule of the game, every computer for every player) and for the economy planner
@@ -191,9 +196,11 @@ public:
         std::function<Diagnosis(const nobUsual&, const civai::Recipe&)> diagnose;
         /// Building types whose coming and standing buildings count. Empty: all
         std::function<bool(BuildingType)> counts;
-        /// Angehaltene Gebäude zählen mit dem, was sie herstellen könnten (countsStoppedBuildings). Baustellen zählen
-        /// immer
+        /// Angehaltene Gebäude zählen mit dem, was sie herstellen könnten (countsStoppedBuildings)
         bool countStopped = true;
+        /// Baustellen zählen, als wären sie schon fertig (countsSitesFully). Sonst nur mit der Zeit, in der sie in der
+        /// Bilanzlänge voraussichtlich fertig sind
+        bool countSitesFully = true;
         /// Share of all construction costs (open and planned) counted, in 1/CONSTRUCTION_SHARE_FULL. The game counts
         /// them fully; the AI evaluates its shortages with less (EconomyPlanner::BUILDING_MATERIAL_FACTOR)
         uint32_t constructionShare = CONSTRUCTION_SHARE_FULL;
@@ -258,6 +265,8 @@ private:
     /// eines OreCollector am Kupfer bringt CopperOre, kein TinOre
     void ComputeFlowsByPlace(const GamePlayer& player, const EconomySnapshot& snapshot, const Extra& extra,
                              unsigned idx);
+    /// Mit so viel eines Gebäudes (Hundertstel) zählt die Baustelle in der Bilanzlänge
+    Amount GetSiteShare(const noBuildingSite& site, const Extra& extra) const;
     /// So viel eines Gebäudes (Hundertstel), das keinen vollen Betrieb hat, weil ihm etwas fehlt: 0, wenn es arbeitet
     Amount GetStandingShare(const GamePlayer& player, const nobUsual& building, const civai::Recipe& recipe,
                             const Extra& extra) const;

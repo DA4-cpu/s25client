@@ -144,6 +144,8 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
                 owner.RemoveBuildingSite(building_site);
                 if(world->IsHarborBuildingSiteFromSea(building_site))
                     world->RemoveHarborBuildingSiteFromSea(building_site);
+                else
+                    owner.AddBuildTime(building_site->GetAge(GetEvMgr().GetCurrentGF()));
 
                 // Remove buildingsite, but don't destroy!
                 world->SetNO(building_site->GetPos(), nullptr);

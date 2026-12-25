@@ -640,9 +640,9 @@ BOOST_FIXTURE_TEST_CASE(ForecastCountsWhatThePlaceOffers, SeveralSourcesFixture)
     placeDeposit(Position(2, 0), COPPER_DEPOSIT, 7);
     placeShop();
     civ::updateDistribution(world, 0);
-    const auto compute = [&]() {
+    const auto compute = [&](const civ::EconomyForecast::Extra& extra = {}) {
         civ::EconomyForecast forecast(world.GetDistributionData().graph);
-        forecast.Compute(world.GetPlayer(0), em.GetCurrentGF(), takeEconomySnapshot(world.GetPlayer(0)), {});
+        forecast.Compute(world.GetPlayer(0), em.GetCurrentGF(), takeEconomySnapshot(world.GetPlayer(0)), extra);
         return forecast;
     };
     const civ::EconomyForecast one = compute();
@@ -654,6 +654,13 @@ BOOST_FIXTURE_TEST_CASE(ForecastCountsWhatThePlaceOffers, SeveralSourcesFixture)
     const civ::EconomyForecast two = compute();
     BOOST_TEST(two.GetWare(COPPER_ORE).production > one.GetWare(COPPER_ORE).production);
     BOOST_TEST(two.GetWare(TIN_ORE).production == 0);
+    // Bei einem Menschen zählt die Baustelle nur mit der Zeit, in der sie voraussichtlich fertig ist (Nutzer,
+    // 2026-12-25): die Hälfte, denn der Bau dauert üblicherweise 5 der 10 Minuten
+    BOOST_TEST_REQUIRE(world.GetPlayer(0).GetUsualBuildTime() == 5u * EconomyStatistics::GetGFsPerMinute());
+    const civ::EconomyForecast human = compute(civ::getForecastExtra(world.GetPlayer(0)));
+    BOOST_TEST(human.GetWare(COPPER_ORE).production
+               == (one.GetWare(COPPER_ORE).production + two.GetWare(COPPER_ORE).production) / 2);
+    BOOST_TEST(human.GetWare(TIN_ORE).production == 0);
 }
 
 BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixture)

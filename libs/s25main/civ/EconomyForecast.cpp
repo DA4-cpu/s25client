@@ -293,6 +293,11 @@ bool countsStoppedBuildings(const GamePlayer& player)
     return !player.HasStartedAsHuman();
 }
 
+bool countsSitesFully(const GamePlayer& player)
+{
+    return !player.HasStartedAsHuman();
+}
+
 EconomyForecast::EconomyForecast(const civai::EconomyGraph& graph) : graph_(graph)
 {
     for(const civai::Recipe& recipe : graph_.GetBuildingRecipes())
@@ -535,6 +540,9 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
     // work time counts always (nicht bei voller Fahne)
     const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
+    helpers::EnumArray<Amount, BuildingType> sites{};
+    for(const noBuildingSite* site : player.GetBuildingRegister().GetBuildingSites())
+        sites[site->GetBuildingType()] += GetSiteShare(*site, extra);
     const auto& recipes = graph_.GetBuildingRecipes();
     std::vector<BuildingType> counted;
     for(unsigned idx = 0; idx < recipes.size(); ++idx)
@@ -549,8 +557,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
             continue;
         }
         // In hundredths of buildings
-        Amount coming =
-          (snapshot.buildings[recipe.building].numSites + extra.pendingSites[recipe.building]) * AMOUNT_UNIT;
+        Amount coming = sites[recipe.building] + extra.pendingSites[recipe.building] * AMOUNT_UNIT;
         Amount standing = 0;
         // Junge Gebäude, die gerade angehalten sind: Sie zählen wie die anderen angehaltenen (unten)
         Amount comingStopped = 0;
@@ -709,6 +716,15 @@ void EconomyForecast::ComputeUsedAlone(const GamePlayer& player)
     }
 }
 
+Amount EconomyForecast::GetSiteShare(const noBuildingSite& site, const Extra& extra) const
+{
+    if(extra.countSitesFully)
+        return AMOUNT_UNIT;
+    const unsigned windowGFs = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
+    const unsigned remaining = std::min(site.GetExpectedRemainingGFs(gf_), windowGFs);
+    return AMOUNT_UNIT * static_cast<Amount>(windowGFs - remaining) / static_cast<Amount>(windowGFs);
+}
+
 Amount EconomyForecast::GetStandingShare(const GamePlayer& player, const nobUsual& building,
                                          const civai::Recipe& recipe, const Extra& extra) const
 {
@@ -823,9 +839,10 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
                 continue;
             const std::vector<bool> sources = findSourcesAt(world, player.GetPlayerId(), bld, site->GetPos());
             const bool isWanted = isAnyWanted(sources);
-            addBuilding(isWanted ? coming : unwantedSites, sources, BUILDING);
+            const Amount share = GetSiteShare(*site, extra);
+            addBuilding(isWanted ? coming : unwantedSites, sources, BUILDING * share / AMOUNT_UNIT);
             if(isWanted)
-                numComing += AMOUNT_UNIT;
+                numComing += share;
         }
     }
     // Bestellte Baustellen der KI, deren Platz die Prognose nicht kennt: jede Gruppe gleich

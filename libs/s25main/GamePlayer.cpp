@@ -28,6 +28,7 @@
 #include "figures/nofFlagWorker.h"
 #include "helpers/containerUtils.h"
 #include "helpers/mathFuncs.h"
+#include "helpers/serializeContainers.h"
 #include "helpers/serializePoint.h"
 #include "lua/LuaInterfaceGame.h"
 #include "notifications/ToolNote.h"
@@ -250,6 +251,7 @@ void GamePlayer::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(static_cast<unsigned>(clearingWoodcutters_.size()));
     for(const MapPoint pt : clearingWoodcutters_)
         helpers::pushPoint(sgd, pt);
+    helpers::pushContainer(sgd, buildTimes_);
 
     // Civilization mode (only stored if active so normal games don't depend on the tech tree data)
     const bool hasResearch = civ::isEnabled(world);
@@ -479,6 +481,9 @@ void GamePlayer::Deserialize(SerializedGameData& sgd)
         for(MapPoint& pt : clearingWoodcutters_)
             pt = sgd.PopMapPoint();
     }
+    buildTimes_.clear();
+    if(sgd.GetGameDataVersion() >= 51)
+        helpers::popContainer(sgd, buildTimes_);
 
     research_ = civ::PlayerResearch();
     wareDistribution_ = civ::WareDistribution();
@@ -2239,6 +2244,25 @@ bool GamePlayer::IsJobWanted(const noRoadNode& workplace) const
 bool GamePlayer::IsClearingWoodcutter(const MapPoint pt) const
 {
     return helpers::contains(clearingWoodcutters_, pt);
+}
+
+void GamePlayer::AddBuildTime(const unsigned gfs)
+{
+    if(gfs == 0)
+        return;
+    buildTimes_.push_back(gfs);
+    if(buildTimes_.size() > NUM_BUILD_TIMES)
+        buildTimes_.erase(buildTimes_.begin());
+}
+
+unsigned GamePlayer::GetUsualBuildTime() const
+{
+    if(buildTimes_.empty())
+        return DEFAULT_BUILD_TIME;
+    std::vector<unsigned> times = buildTimes_;
+    const auto middle = times.begin() + static_cast<std::ptrdiff_t>(times.size() / 2u);
+    std::nth_element(times.begin(), middle, times.end());
+    return *middle;
 }
 
 void GamePlayer::SetClearingWoodcutter(const MapPoint pt, const bool clearing)

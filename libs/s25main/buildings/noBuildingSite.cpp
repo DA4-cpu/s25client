@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "buildings/noBuildingSite.h"
+#include "EventManager.h"
 #include "FOWObjects.h"
 #include "GamePlayer.h"
 #include "Loader.h"
@@ -28,7 +29,8 @@
 
 noBuildingSite::noBuildingSite(const BuildingType type, const MapPoint pos, const unsigned char player)
     : noBaseBuilding(NodalObjectType::Buildingsite, type, pos, player), state(BuildingSiteState::Building),
-      planer(nullptr), builder(nullptr), materials_(BUILDING_COSTS[type].size()), build_progress(0)
+      planer(nullptr), builder(nullptr), materials_(BUILDING_COSTS[type].size()), build_progress(0),
+      startGF_(GetEvMgr().GetCurrentGF())
 {
     // Überprüfen, ob die Baustelle erst noch planiert werden muss (nur bei mittleren/großen Gebäuden)
     if(GetSize() == BuildingQuality::House || GetSize() == BuildingQuality::Castle
@@ -63,7 +65,8 @@ noBuildingSite::noBuildingSite(const BuildingType type, const MapPoint pos, cons
 noBuildingSite::noBuildingSite(const MapPoint pos, const unsigned char player)
     : noBaseBuilding(NodalObjectType::Buildingsite, BuildingType::HarborBuilding, pos, player),
       state(BuildingSiteState::Building), planer(nullptr),
-      materials_(BUILDING_COSTS[BuildingType::HarborBuilding].size()), build_progress(0)
+      materials_(BUILDING_COSTS[BuildingType::HarborBuilding].size()), build_progress(0),
+      startGF_(GetEvMgr().GetCurrentGF())
 {
     GamePlayer& owner = world->GetPlayer(player);
     // Baustelle in den Index eintragen, damit die Wirtschaft auch Bescheid weiß
@@ -143,12 +146,13 @@ void noBuildingSite::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedChar(material.used);
         sgd.PushObjectContainer(material.ordered, true);
     }
+    sgd.PushUnsignedInt(startGF_);
 }
 
 noBuildingSite::noBuildingSite(SerializedGameData& sgd, const unsigned obj_id)
     : noBaseBuilding(sgd, obj_id), state(sgd.Pop<BuildingSiteState>()),
       planer(sgd.PopObject<nofPlaner>(GO_Type::NofPlaner)), builder(sgd.PopObject<nofBuilder>(GO_Type::NofBuilder)),
-      build_progress(0)
+      build_progress(0), startGF_(NO_START)
 {
     const BuildingCosts& costs = BUILDING_COSTS[bldType_];
     if(sgd.GetGameDataVersion() >= 25)
@@ -202,6 +206,16 @@ noBuildingSite::noBuildingSite(SerializedGameData& sgd, const unsigned obj_id)
             material.ordered.insert(material.ordered.end(), orderedStones.begin(), orderedStones.end());
         }
     }
+    if(sgd.GetGameDataVersion() >= 51)
+        startGF_ = sgd.PopUnsignedInt();
+}
+
+unsigned noBuildingSite::GetExpectedRemainingGFs(const unsigned gf) const
+{
+    const unsigned total = std::max(1u, GetMaxProgress(bldType_).second);
+    const unsigned missing = total - std::min<unsigned>(build_progress, total);
+    const unsigned buildTime = std::max(world->GetPlayer(player).GetUsualBuildTime(), GetAge(gf));
+    return static_cast<unsigned>(static_cast<uint64_t>(buildTime) * missing / total);
 }
 
 unsigned noBuildingSite::GetNumMissing(const unsigned entry) const
