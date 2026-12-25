@@ -6,6 +6,7 @@
 #include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "RoadSegment.h"
 #include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
@@ -33,9 +34,11 @@
 #include "worldFixtures/terrainHelpers.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
+#include "nodeObjs/noFlag.h"
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noTree.h"
 #include "gameTypes/Inventory.h"
+#include "gameTypes/Resource.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/ToolConsts.h"
@@ -44,6 +47,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <numeric>
 
@@ -199,6 +203,21 @@ struct PlannerFixture : public WorldWithGCExecution<1, 32, 32>
     {
         for(const Position delta : {Position(0, 0), Position(1, 0), Position(0, 1)})
             placeObject(offset + delta, [](MapPoint pt) { return new noDeposit(pt, 0, 1); });
+    }
+    /// So viele große Vorkommen (Kartenobjekt 0 mit je 16 Waren) um den Punkt
+    void placeBigDeposits(Position offset, unsigned num)
+    {
+        for(const MapPoint pt : world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos + offset), 4))
+        {
+            if(num == 0)
+                return;
+            if(world.GetNode(pt).owner != curPlayer + 1u || world.GetNO(pt)->GetType() != NodalObjectType::Nothing)
+                continue;
+            world.SetNO(pt, new noDeposit(pt, 0, 15));
+            world.RecalcBQAroundPointBig(pt);
+            --num;
+        }
+        BOOST_TEST_REQUIRE(num == 0u);
     }
     void placeTrees(Position offset, unsigned num)
     {
@@ -701,6 +720,8 @@ const BuildingType BRICK_MAKER = getCustomBuilding(2);
 WorldDescription makeKnowledgeDesc(const std::string& brickInput = "Loam")
 {
     WorldDescription desc = makeDesc();
+    // Große Vorkommen: Eine Grube nur für Wissen braucht eins, das eine Stunde reicht (F-211)
+    desc.mapObjects[0].sizes = 16;
     desc.wares.push_back(makeWare("Brick"));
     WorkshopDesc bricks = makeWorkshop("BrickMaker");
     bricks.inputs = {InputDesc{{brickInput}}};
@@ -728,7 +749,7 @@ BOOST_FIXTURE_TEST_CASE(KnowledgeBuildingComesWithItsSuppliers, PlannerFixture)
     // F-129 (Nutzer, 2026-12-22): Es gibt noch keinen Lehm. Der BrickMaker nur für Wissen kommt mit der Grube, die er
     // im vollen Betrieb braucht, und die Grube steht über ihm in der Liste
     startGame(makeKnowledgeDesc());
-    placeDeposits();
+    placeBigDeposits(Position(4, 4), 14);
     BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
     startAI();
     step();
@@ -775,6 +796,9 @@ BOOST_FIXTURE_TEST_CASE(KnowledgeBuildingFromAFullStock, PlannerFixture)
     BOOST_TEST_REQUIRE(maker);
     BOOST_TEST(maker->target == 1u);
     BOOST_TEST(!planLine(PIT));
+    // Eine Werkstatt braucht kein Vorkommen, das eine Stunde reicht (F-211). Sonst gälte sie ohne Bauplatz nie als
+    // fehlgeschlagen, und die KI wählte sie immer wieder
+    BOOST_TEST(!getOrder(BRICK_MAKER).longSource);
 }
 
 BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromLackingMaterial, PlannerFixture)
@@ -782,7 +806,7 @@ BOOST_FIXTURE_TEST_CASE(NoKnowledgeBuildingFromLackingMaterial, PlannerFixture)
     // Der BrickMaker verbraucht hier Ton. Ton ist das Baumaterial der Hütte, und ihre Baustelle wartet darauf: Kein
     // Gebäude nur für Wissen nimmt ihn ihr weg
     startGame(makeKnowledgeDesc("Clay"));
-    placeDeposits();
+    placeBigDeposits(Position(4, 4), 14);
     BOOST_TEST_REQUIRE(placeSite(KNOWLEDGE_HUT).isValid());
     startAI();
     step();
@@ -806,6 +830,267 @@ BOOST_FIXTURE_TEST_CASE(RunningResearchGetsKnowledgeWithoutOtherGoals, PlannerFi
     const civai::PlanLine* maker = planLine(BRICK_MAKER);
     BOOST_TEST_REQUIRE(maker);
     BOOST_TEST((maker->goal == civai::PlanGoal::Knowledge));
+}
+
+namespace {
+/// Die laufende Forschung „kilns“ kostet 2 IWP. Nur das Gebäude `building` gibt welche. Die Grube sammelt Lehm für den
+/// gesperrten Brennofen, die Wirtschaft braucht ihn noch nicht
+struct KnowledgeHarvesterFixture : public PlannerFixture
+{
+    void start(const std::string& building, const std::function<void()>& prepare)
+    {
+        WorldDescription desc = makeDesc();
+        desc.mapObjects[0].sizes = 16;
+        TechnologyDesc kilns;
+        kilns.name = "kilns";
+        kilns.title = "Kilns";
+        kilns.unlockedBuildings = {"Kiln"};
+        kilns.knowledge = {{0, 2, 0}};
+        desc.technologies.add(kilns);
+        desc.buildingKnowledge[building] = {{0, 2, 0}};
+        startGame(desc);
+        prepare();
+        civ::updateDistribution(world, curPlayer);
+        startAI();
+        const auto tech = world.GetTechTree().find("kilns");
+        BOOST_TEST_REQUIRE(tech.has_value());
+        world.GetPlayer(curPlayer).GetResearch().SetCurrent(*tech);
+        for(unsigned i = 0; i < 6; i++)
+            step();
+    }
+    /// Ein See mit Fischen neben dem Hauptquartier und Angeln für die Fishery
+    void placeFish()
+    {
+        hq().AddToInventory(GoodCounts::make(GoodType::RodAndLine, 4), true);
+        const auto water = GetWaterTerrain(world.GetDescription());
+        for(const MapPoint pt : world.GetPointsInRadiusWithCenter(world.MakeMapPoint(hqPos + Position(5, 5)), 2))
+        {
+            MapNode& node = world.GetNodeWriteable(pt);
+            node.t1 = node.t2 = water;
+            node.resources = Resource(ResourceType::Fish, 7);
+        }
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+            world.RecalcBQ(pt);
+    }
+    bool isPlannedForKnowledge(const BuildingType bld)
+    {
+        const civai::PlanLine* line = planLine(bld);
+        return line && line->goal == civai::PlanGoal::Knowledge;
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(KnowledgeHarvesterNeedsALongSource, KnowledgeHarvesterFixture)
+{
+    // F-211 „Gebäude nur für Wissen“ (Nutzer 2026-12-25): Die Grube sammelt rund 3 Lehm je Minute. 14 Vorkommen mit je
+    // 16 Lehm (224) reichen länger als eine Stunde (176)
+    start("Pit", [&] { placeBigDeposits(Position(4, 4), 14); });
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(countSites(PIT) == 1u);
+    BOOST_TEST(getOrder(PIT).longSource);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoKnowledgeHarvesterAtASmallSource, KnowledgeHarvesterFixture)
+{
+    // 6 Vorkommen (96 Lehm) reichen nur eine halbe Stunde: Danach verschwänden die Punkte mit der Grube
+    start("Pit", [&] { placeBigDeposits(Position(4, 4), 6); });
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!isPlannedForKnowledge(PIT));
+    BOOST_TEST(countSites(PIT) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(KnowledgeFisheryWhileFishIsNeeded, KnowledgeHarvesterFixture)
+{
+    // Im Lager liegt kein Fisch: Eine Fishery nur für Wissen arbeitet, sie ist erlaubt
+    start("Fishery", [&] { placeFish(); });
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(BuildingType::Fishery) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoKnowledgeFisheryWhileFishIsSurplus, KnowledgeHarvesterFixture)
+{
+    // 100 Fische liegen im Lager, niemand braucht sie: Eine neue Fishery stünde still
+    start("Fishery", [&] {
+        placeFish();
+        hq().AddToInventory(GoodCounts::make(GoodType::Fish, 100), true);
+    });
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(world.GetPlayer(curPlayer).GetWareDistribution().IsUnwanted(GoodType::Fish));
+    BOOST_TEST(!isPlannedForKnowledge(BuildingType::Fishery));
+    BOOST_TEST(countSites(BuildingType::Fishery) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(SmallSourceIsGoodEnoughForWares, KnowledgeHarvesterFixture)
+{
+    // Gegenprobe: Wird der Lehm gebraucht (Baumaterial der Hütte), kommt die Grube auch an das kleine Vorkommen
+    WorldDescription desc = makeDesc();
+    desc.mapObjects[0].sizes = 16;
+    const BuildingType hut = addHut(desc, 6, "Loam");
+    startGame(desc);
+    placeBigDeposits(Position(4, 4), 6);
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    for(unsigned i = 0; i < 6; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(PIT) == 1u);
+}
+
+namespace {
+/// Eine Straße vom Hauptquartier zu einem Sägewerk, auf der ein Träger arbeitet
+struct DonkeyFixture : public PlannerFixture
+{
+    RoadSegment* road = nullptr;
+
+    void start(const bool withSuppliers)
+    {
+        startGame(makeDesc(), 100);
+        hq().AddToInventory(PeopleCounts::make(Job::Helper, 100), true);
+        const MapPoint pos = world.MakeMapPoint(hqPos + Position(-4, 2));
+        BuildingFactory::CreateBuilding(world, BuildingType::Sawmill, pos, curPlayer, Nation::Romans);
+        this->BuildRoadForBlds(pos, hqPos);
+        if(withSuppliers)
+        {
+            // Getreide und Wasser kommen: Bauernhof und Brunnen im Bau
+            BOOST_TEST_REQUIRE(placeSite(BuildingType::Farm).isValid());
+            BOOST_TEST_REQUIRE(placeSite(BuildingType::Well).isValid());
+        }
+        const noFlag* flag = world.GetSpecObj<noFlag>(world.GetNeighbour(pos, Direction::SouthEast));
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            if(dir != Direction::NorthWest && flag->GetRoute(dir))
+                road = flag->GetRoute(dir);
+        }
+        BOOST_TEST_REQUIRE(road);
+        startAI();
+        runAI(400);
+        BOOST_TEST_REQUIRE(road->hasCarrier(0));
+    }
+    GamePlayer& player() { return world.GetPlayer(curPlayer); }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(DonkeyBreederForABusyRoad, DonkeyFixture)
+{
+    // F-208 „KI baut Eselzucht“ (Nutzer 2026-12-25)
+    start(true);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    // Keine Straße will einen Esel
+    BOOST_TEST(player().GetNumRoadsWithoutDonkey() == 0u);
+    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
+    // Der Träger ist ausgelastet, kein Lager hat einen Esel: eine Eselzucht, auch nach mehreren Schritten nur eine
+    BOOST_TEST_REQUIRE(player().GetNumFreeDonkeys() == 0u);
+    road->UpgradeDonkeyRoad();
+    BOOST_TEST_REQUIRE(player().GetNumRoadsWithoutDonkey() == 1u);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* line = planLine(BuildingType::DonkeyBreeder);
+    BOOST_TEST_REQUIRE(line);
+    BOOST_TEST((line->goal == civai::PlanGoal::Transport));
+    BOOST_TEST(line->target == 1u);
+    for(unsigned i = 0; i < 6; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(BuildingType::DonkeyBreeder) == 1u);
+    BOOST_TEST(countOrders(BuildingType::DonkeyBreeder) <= 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoDonkeyBreederWithoutGrain, DonkeyFixture)
+{
+    // Niemand stellt Getreide her: Die Eselzucht stünde nur da
+    start(false);
+    road->UpgradeDonkeyRoad();
+    BOOST_TEST_REQUIRE(player().GetNumRoadsWithoutDonkey() == 1u);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
+}
+
+BOOST_FIXTURE_TEST_CASE(NoDonkeyBreederWithADonkeyInStock, DonkeyFixture)
+{
+    // Ein Esel im Lager: Er geht auf die Straße, keine Eselzucht
+    start(true);
+    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, 1), true);
+    road->UpgradeDonkeyRoad();
+    BOOST_TEST(player().GetNumRoadsWithoutDonkey() == 0u);
+    step();
+    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
+}
+
+BOOST_FIXTURE_TEST_CASE(DonkeyBreederStopsWithEnoughDonkeys, DonkeyFixture)
+{
+    start(false);
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    BuildingFactory::CreateBuilding(world, BuildingType::DonkeyBreeder, pos, curPlayer, Nation::Romans);
+    this->BuildRoadForBlds(pos, hqPos);
+    const auto* breeder = world.GetSpecObj<nobUsual>(pos);
+    BOOST_TEST_REQUIRE(breeder);
+    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, civ::MIN_STOCK), true);
+    BOOST_TEST_REQUIRE(player().GetNumFreeDonkeys() == civ::MIN_STOCK);
+    BOOST_TEST(!breeder->IsProductionStopped());
+    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, 1), true);
+    BOOST_TEST(breeder->IsProductionStopped());
+}
+
+namespace {
+struct CharburnerPlannerFixture : public PlannerFixture
+{
+    MapPoint place;
+    void start()
+    {
+        ggs.setSelection(AddonId::CHARBURNER, 1);
+        startGame(makeDesc());
+        place = world.MakeMapPoint(hqPos + Position(0, 6));
+        startAI();
+        step();
+    }
+    AIInterface& aiInterface() { return static_cast<AIJH::AIPlayerJH&>(*ai).GetInterface(); }
+    unsigned getNearestToPlace(const MapPoint from, const std::vector<Direction>& route)
+    {
+        unsigned result = 100;
+        MapPoint pt = from;
+        for(unsigned i = 0; i + 1u < route.size(); i++)
+        {
+            pt = world.GetNeighbour(pt, route[i]);
+            result = std::min(result, world.CalcDistance(pt, place));
+        }
+        return result;
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(RoadsKeepAwayFromACharburner, CharburnerPlannerFixture)
+{
+    // F-209 „Platz für Meiler“ (Nutzer 2026-12-25)
+    start();
+    const MapPoint west = world.MakeMapPoint(place + Position(-5, 0)),
+                   east = world.MakeMapPoint(place + Position(5, 0));
+    std::vector<Direction> route;
+    BOOST_TEST_REQUIRE(aiInterface().FindFreePathForNewRoad(west, east, &route));
+    BOOST_TEST(getNearestToPlace(west, route) <= 3u);
+    // Mit einem Köhler dazwischen führt die Straße um seinen Umkreis herum
+    world.SetBuildingSite(BuildingType::Charburner, place, curPlayer);
+    BOOST_TEST_REQUIRE(aiInterface().GetCharburners().size() == 1u);
+    route.clear();
+    BOOST_TEST_REQUIRE(aiInterface().FindFreePathForNewRoad(west, east, &route));
+    BOOST_TEST(getNearestToPlace(west, route) == 4u);
+    // Er selbst wird angeschlossen
+    const MapPoint flagPt = world.GetNeighbour(place, Direction::SouthEast);
+    route.clear();
+    BOOST_TEST(aiInterface().FindFreePathForNewRoad(flagPt, east, &route));
+}
+
+BOOST_FIXTURE_TEST_CASE(CharburnerNeedsSpaceForPiles, CharburnerPlannerFixture)
+{
+    start();
+    // Freies Land: genug Platz für mindestens 3 Meiler neben der Straße, die ihn anschließt
+    BOOST_TEST(planner()->CountPilePlaces(place) >= civai::EconomyPlanner::MIN_PILE_PLACES);
+    // 6 Fahnen im Umkreis: Neben jeder darf kein Meiler stehen
+    for(const Position offset :
+        {Position(-3, 0), Position(3, 0), Position(-2, -2), Position(2, -2), Position(-2, 2), Position(2, 2)})
+        world.SetFlag(world.MakeMapPoint(place + offset), curPlayer);
+    BOOST_TEST(planner()->CountPilePlaces(place) < civai::EconomyPlanner::MIN_PILE_PLACES);
 }
 
 namespace {

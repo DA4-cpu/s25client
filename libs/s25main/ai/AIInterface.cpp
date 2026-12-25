@@ -9,6 +9,10 @@
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
+#include "buildings/nobUsual.h"
+#include "civ/Content.h"
+#include "civ/Research.h"
+#include "figures/nofFarmhand.h"
 #include "helpers/IdRange.h"
 #include "helpers/containerUtils.h"
 #include "network/GameMessage_Chat.h"
@@ -18,6 +22,7 @@
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameData/TerrainDesc.h"
+#include <algorithm>
 #include <limits>
 #include <numeric>
 
@@ -29,12 +34,19 @@ struct Param_RoadPath
 {
     /// Boat or normal road
     bool boat_road;
+    /// Köhler, um die keine Straße gebaut wird, und ihr Umkreis (F-209)
+    std::vector<MapPoint> charburners;
+    unsigned charburnerRadius;
 };
 
 bool IsPointOK_RoadPath(const GameWorldBase& gwb, const MapPoint pt, const Direction, const void* param)
 {
     const auto* prp = static_cast<const Param_RoadPath*>(param);
-    return makePathConditionRoad(gwb, prp->boat_road).IsNodeOk(pt);
+    if(!makePathConditionRoad(gwb, prp->boat_road).IsNodeOk(pt))
+        return false;
+    return std::none_of(prp->charburners.begin(), prp->charburners.end(), [&](const MapPoint charburner) {
+        return gwb.CalcDistance(pt, charburner) <= prp->charburnerRadius;
+    });
 }
 
 /// Condition for comfort road construction with a possible flag every 2 steps
@@ -243,10 +255,42 @@ int AIInterface::CalcResourceValue(const MapPoint pt, AIResource res, helpers::O
 bool AIInterface::FindFreePathForNewRoad(MapPoint start, MapPoint target, std::vector<Direction>* route /*= nullptr*/,
                                          unsigned* length /*= nullptr*/) const
 {
-    bool boat = false;
+    // Köhler brauchen ihren Umkreis für Meiler: Dort führt keine Straße hindurch. Nur wer schon darin steht (der Köhler
+    // selbst und ältere Gebäude), darf von dort aus angeschlossen werden
+    Param_RoadPath param{false, GetCharburners(), GetCharburnerRadius()};
+    helpers::erase_if(param.charburners, [&](const MapPoint charburner) {
+        return gwb.CalcDistance(start, charburner) <= param.charburnerRadius;
+    });
     return gwb.GetFreePathFinder().FindPathAlternatingConditions(start, target, false, 100, route, length, nullptr,
                                                                  IsPointOK_RoadPath, IsPointOK_RoadPathEvenStep,
-                                                                 nullptr, (void*)&boat);
+                                                                 nullptr, &param);
+}
+
+std::vector<MapPoint> AIInterface::GetCharburners() const
+{
+    std::vector<MapPoint> result;
+    // Mit einer Arbeitsweise aus Lua stellt er keine Meiler auf
+    if(!civ::isEnabled(gwb) || civ::getActiveContent().GetLuaWork(BuildingType::Charburner))
+        return result;
+    for(const nobUsual* building : GetBuildings(BuildingType::Charburner))
+        result.push_back(building->GetPos());
+    for(const noBuildingSite* site : GetBuildingSites())
+    {
+        if(site->GetBuildingType() == BuildingType::Charburner)
+            result.push_back(site->GetPos());
+    }
+    return result;
+}
+
+unsigned AIInterface::GetCharburnerRadius()
+{
+    return nofFarmhand::GetWorkRadius(BuildingType::Charburner);
+}
+
+bool AIInterface::IsNearCharburner(const MapPoint pt, const unsigned distance) const
+{
+    return helpers::contains_if(
+      GetCharburners(), [&](const MapPoint charburner) { return gwb.CalcDistance(pt, charburner) <= distance; });
 }
 
 bool AIInterface::CalcBQSumDifference(const MapPoint pt1, const MapPoint pt2) const

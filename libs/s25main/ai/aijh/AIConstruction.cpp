@@ -972,6 +972,9 @@ bool AIConstruction::BuildAlternativeRoad(const noFlag* flag, std::vector<Direct
     const double lengthFactor = 2;
 
     // Flaggen in der Umgebung holen
+    // Der Umkreis eines Köhlers bleibt für die Meiler frei: Er bekommt nur die Straße, die ihn anschließt (F-209)
+    if(aii.IsNearCharburner(flag->GetPos(), AIInterface::GetCharburnerRadius()))
+        return false;
     std::vector<const noFlag*> flags = FindFlags(flag->GetPos(), maxRoadLength);
     std::vector<Direction> mainroad = route;
     // targetflag for mainroad

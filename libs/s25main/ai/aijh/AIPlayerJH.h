@@ -247,6 +247,10 @@ public:
     void MilUpgradeOptim();
 
     void SetFarmedNodes(MapPoint pt, bool set);
+    /// Hält den Umkreis eines Köhlers von Gebäuden und ihren Fahnen frei oder gibt ihn wieder her
+    void SetCharburnerNodes(MapPoint pt, bool set);
+    /// Hält die Umkreise aller Bauernhöfe und Köhler frei, außer dem an `except`
+    void KeepFieldsFree(MapPoint except = MapPoint::Invalid());
     // removes a no longer used road(and its flags) returns true when there is a building at the flag that might need a
     // new connection
     bool RemoveUnusedRoad(const noFlag& startFlag, helpers::OptionalEnum<Direction> excludeDir, bool firstflag = true,

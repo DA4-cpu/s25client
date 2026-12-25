@@ -466,6 +466,8 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         const std::vector<unsigned>& consumers = data.consumersOf[good];
         surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; });
     }
+    // Werkzeugvorrat nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
+    const helpers::EnumArray<bool, GoodType> waiting = GetToolsWaitingForInputs(world, playerId, forecast);
     // Reichen die freien Wissenspunkte einer Art für alle Technologien, die der Spieler noch erforschen kann?
     const KnowledgePoints openKnowledge = getOpenKnowledge(world, playerId);
     const KnowledgePoints availableKnowledge = calcAvailableKnowledge(player);
@@ -488,16 +490,72 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
             continue;
         }
         const WareSetting& setting = settings_[good];
-        unwanted_[good] = setting.autoPause ? surplus[good] : setting.paused;
+        unwanted_[good] = setting.autoPause ? surplus[good] || waiting[good] : setting.paused;
         if(!hasBuilding[good])
             states_[good] = WareDistState::NoBuilding;
         else if(!isPossible[good])
             states_[good] = WareDistState::NotPossible;
         else if(unwanted_[good])
-            states_[good] = setting.autoPause ? WareDistState::Surplus : WareDistState::Paused;
-        else
+        {
+            states_[good] = !setting.autoPause ? WareDistState::Paused :
+                                                 surplus[good] ? WareDistState::Surplus : WareDistState::SavesInputs;
+        } else
             states_[good] = WareDistState::Valued;
     }
+}
+
+helpers::EnumArray<bool, GoodType> WareDistribution::GetToolsWaitingForInputs(const GameWorldBase& world,
+                                                                              const unsigned playerId,
+                                                                              const EconomyForecast& forecast) const
+{
+    // Regel des Nutzers vom 12.12. (F-96): „Der Vorrat ist kein Bedarf, sondern Überschuss!“ Ein Werkzeug, das kein
+    // Gebäude braucht, entsteht nur aus Eingängen, die niemandem fehlen. Beispiel: 3 CopperSaw liegen im Lager, kein
+    // Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die Copperworks macht keine weitere CopperSaw
+    const GamePlayer& player = world.GetPlayer(playerId);
+    const DistributionData& data = world.GetDistributionData();
+    const Content& content = getActiveContent();
+    // Gebraucht: Wer sie (allein oder als eine von mehreren) anfragt, plant oder in den nächsten 10 Minuten verbraucht
+    // (so viel wie in den letzten 10), findet dafür nicht genug im Lager und auf dem Weg dorthin
+    helpers::EnumArray<bool, GoodType> needed{};
+    for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
+    {
+        const ForecastStatus status = forecast.GetGroup(wares);
+        const Amount consumption =
+          std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
+        if(status.openDemand + status.planned - status.reserve + consumption
+           <= static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay)
+            continue;
+        for(const GoodType good : wares)
+            needed[good] = true;
+    }
+    helpers::EnumArray<bool, GoodType> result{};
+    // Ein Eingang fehlt, wenn von keiner seiner Waren so viel da ist und kommt, wie alle zusammen brauchen
+    const auto isLacking = [&](const civai::RecipeInput& input) {
+        return !input.wares.empty() && std::all_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
+            return worths_.GetScarcity(good) > SCARCITY_UNIT;
+        });
+    };
+    for(const GoodType good : content.GetGoods())
+    {
+        // Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug
+        if(good == GoodType::Nothing || needed[good] || !content.GetTool(good)
+           || helpers::contains_if(content.GetRecruitmentWares(), [good](const std::vector<GoodType>& wares) {
+                  return helpers::contains(wares, good);
+              }))
+            continue;
+        // Es reicht ein Gebäude des Spielers, dem dafür nichts fehlt
+        bool isMade = false, canMake = false;
+        for(const civai::Recipe& recipe : data.graph.GetRecipes())
+        {
+            if(!BuildingProperties::IsUsual(recipe.building) || !helpers::contains(recipe.outputs, good)
+               || player.GetBuildingRegister().GetBuildings(recipe.building).empty())
+                continue;
+            isMade = true;
+            canMake |= std::none_of(recipe.inputs.begin(), recipe.inputs.end(), isLacking);
+        }
+        result[good] = isMade && !canMake;
+    }
+    return result;
 }
 
 void WareDistribution::Serialize(SerializedGameData& sgd) const
@@ -642,10 +700,14 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         }
         return true;
     }
+    const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
+    // Eselzucht (F-208, Nutzer 2026-12-25): Esel sind keine Waren, für sie gilt dieselbe Schwelle. Wartet keine Straße
+    // auf einen Esel und stehen mehr als MIN_STOCK ohne Arbeit in den Lagern, hält sie an und verbraucht kein Getreide
+    if(bld == BuildingType::DonkeyBreeder)
+        return owner.GetNumRoadsWithoutDonkey() == 0 && owner.GetNumFreeDonkeys() > MIN_STOCK;
     const BuildingProducts& products = getBuildingProducts(world, bld);
     if(products.products.empty())
         return false;
-    const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
     const WareDistribution& distribution = owner.GetWareDistribution();
     // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
     // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen

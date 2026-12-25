@@ -8,6 +8,7 @@
 #include "SoundManager.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Research.h"
 #include "figures/nofCustomCollector.h"
 #include "figures/nofCustomPlanter.h"
 #include "notifications/BuildingNote.h"
@@ -150,6 +151,12 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                             world->GetNotifications().publish(BuildingNote(
                               BuildingNote::NoRessources, player, workplace->GetPos(), workplace->GetBuildingType()));
                             break;
+                        // Zivilisationsmodus (F-209, Nutzer 2026-12-25): Die Eingänge sind da, aber im Umkreis kann
+                        // kein Meiler stehen, und es steht auch keiner
+                        case Job::CharBurner:
+                            if(civ::isEnabled(*world) && workplace->WaresAvailable())
+                                workplace->OnOutOfResources();
+                            break;
                         default: break;
                     }
                 }
@@ -225,7 +232,8 @@ MapPoint nofFarmhand::SearchPoint(bool& wait)
                         // Für ein leeres Vorkommen allein endet die Suche nicht: Weiter außen kann es bessere geben
                         if(quality != PointQuality::Class4)
                             pointFound = true;
-                    } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector)
+                    } else if(GetGOT() == GO_Type::NofStonemason || GetGOT() == GO_Type::NofCustomCollector
+                              || GetGOT() == GO_Type::NofCharburner)
                         wait = true;
                 } else if(quality == PointQuality::NotPossible && !wait && WaitsFor(pt))
                     wait = true;

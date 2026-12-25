@@ -18,6 +18,7 @@
 #include "civ/TechTree.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
+#include "helpers/EnumRange.h"
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
@@ -30,6 +31,7 @@
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
 #include <memory>
+#include <optional>
 
 // Civilization mode: capacity of the warehouses (storage.lua) and warehouses defined in lua
 BOOST_AUTO_TEST_SUITE(CivStorageSuite)
@@ -114,10 +116,13 @@ BOOST_AUTO_TEST_CASE(CapacityOfTheGameData)
     BOOST_TEST(content.GetWarehouseCapacity(BuildingType::HarborBuilding) == 500u);
     BOOST_TEST(content.GetWarehouseCapacity(BuildingType::Storehouse) == 400u);
     BOOST_TEST(content.GetFlagWorkLimit() == 7u);
+    // 60 Sekunden bei normaler Geschwindigkeit: 1200 GF
+    BOOST_TEST(content.GetFlagWaitLimit().value_or(0u) == 1200u);
     BOOST_TEST(techTree.GetAIStorageFullPercent() == 90u);
     // Without game data: no limits
     BOOST_TEST(civ::Content().GetWarehouseCapacity(BuildingType::Headquarters) == 0u);
     BOOST_TEST(civ::Content().GetFlagWorkLimit() == 8u);
+    BOOST_TEST(!civ::Content().GetFlagWaitLimit());
 }
 
 BOOST_AUTO_TEST_CASE(CapacityFromLua)
@@ -126,6 +131,7 @@ BOOST_AUTO_TEST_CASE(CapacityFromLua)
     BOOST_TEST_REQUIRE(loadLua(R"(rttr:SetBuilding{ name = "Headquarters", warehouse = { capacity = 50 } }
 rttr:SetBuilding{ name = "Storehouse", warehouse = { capacity = 20 } }
 rttr:SetFlagWorkLimit(6)
+rttr:SetFlagWaitLimit(30)
 rttr:SetAIStorageFull(80))",
                                desc));
     const civ::TechTree techTree(desc);
@@ -133,6 +139,7 @@ rttr:SetAIStorageFull(80))",
     BOOST_TEST(techTree.GetContent().GetWarehouseCapacity(BuildingType::Storehouse) == 20u);
     BOOST_TEST(techTree.GetContent().GetWarehouseCapacity(BuildingType::HarborBuilding) == 0u);
     BOOST_TEST(techTree.GetContent().GetFlagWorkLimit() == 6u);
+    BOOST_TEST(techTree.GetContent().GetFlagWaitLimit().value_or(0u) == 600u);
     BOOST_TEST(techTree.GetAIStorageFullPercent() == 80u);
     for(const std::string& invalid :
         {std::string("rttr:SetBuilding{ name = \"Headquarters\", warehouse = { capacity = 0 } }"),
@@ -140,7 +147,8 @@ rttr:SetAIStorageFull(80))",
          std::string("rttr:SetBuilding{ name = \"Headquarters\", warehouse = { } }"),
          std::string("rttr:SetBuilding{ name = \"Headquarters\", warehouse = 5 }"),
          std::string("rttr:SetWarehouseCapacity{ Headquarters = 50 }"), std::string("rttr:SetFlagWorkLimit(0)"),
-         std::string("rttr:SetFlagWorkLimit(9)"), std::string("rttr:SetAIStorageFull(0)"),
+         std::string("rttr:SetFlagWorkLimit(9)"), std::string("rttr:SetFlagWaitLimit(0)"),
+         std::string("rttr:SetFlagWaitLimit(3601)"), std::string("rttr:SetAIStorageFull(0)"),
          std::string("rttr:SetAIStorageFull(101)")})
     {
         WorldDescription invalidDesc;
@@ -220,6 +228,107 @@ BOOST_FIXTURE_TEST_CASE(WorkStopsBeforeTheFlagIsFull, StorageFixture)
     BOOST_TEST(numProduced() == 3u);
     BOOST_TEST_REQUIRE(sawmill.GetWorker());
     BOOST_TEST((sawmill.GetWorker()->GetState() == nofBuildingWorker::State::WaitForWareSpace));
+}
+
+namespace {
+/// Eine Straße ohne Träger (keine Gehilfen im Hauptquartier): Was an der Fahne liegt, bleibt dort
+struct WaitingFlagFixture : public StorageFixture
+{
+    noFlag* flag = nullptr;
+    Direction toHQ = Direction::West;
+
+    void start(const std::optional<unsigned> waitSeconds)
+    {
+        WorldDescription desc;
+        desc.flagWaitLimit = waitSeconds;
+        init(desc);
+        BOOST_TEST_REQUIRE(hq().GetNumRealFigures(Job::Helper) == 0u);
+        const MapPoint pos = placeConnectedBuilding(BuildingType::Sawmill, Position(4, 2));
+        flag = world.GetSpecObj<nobUsual>(pos)->GetFlag();
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            if(dir != Direction::NorthWest && flag->GetRoute(dir))
+                toHQ = dir;
+        }
+    }
+    void addWare(const GoodType good)
+    {
+        auto ware = std::make_unique<Ware>(good, &hq(), flag);
+        ware->WaitAtFlag(flag);
+        player().IncreaseInventoryWare(good, 1, WareSource::Added);
+        player().RegisterWare(*ware);
+        ware->RecalcRoute();
+        BOOST_TEST_REQUIRE((ware->GetNextDir() == toRoadPathDirection(toHQ)));
+        flag->AddWare(std::move(ware));
+    }
+    GoodType takeWare()
+    {
+        std::unique_ptr<Ware> ware = flag->SelectWare(toHQ, false, nullptr);
+        BOOST_TEST_REQUIRE((ware != nullptr));
+        const GoodType good = ware->type;
+        ware->WareLost(curPlayer);
+        ware->Destroy();
+        return good;
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OldestWaitingWareFirst, WaitingFlagFixture)
+{
+    // F-207 „Älteste Ware zuerst“ (Nutzer 2026-12-25): Boards haben eine höhere Transportpriorität als Säge und
+    // Schaufel. Nach 5 Sekunden (100 GF) gehen die Wartenden vor, die älteste zuerst
+    start(5);
+    BOOST_TEST_REQUIRE(player().GetTransportPriority(GoodType::Boards) < player().GetTransportPriority(GoodType::Saw));
+    addWare(GoodType::Saw);
+    RTTR_SKIP_GFS(10);
+    addWare(GoodType::Shovel);
+    RTTR_SKIP_GFS(80);
+    addWare(GoodType::Boards);
+    addWare(GoodType::Boards);
+    // Die Säge liegt 90 GF dort: Es zählt noch die Transportpriorität
+    BOOST_TEST((takeWare() == GoodType::Boards));
+    RTTR_SKIP_GFS(11);
+    // 101 GF: Sie geht vor, die Schaufel (91 GF) noch nicht
+    BOOST_TEST((takeWare() == GoodType::Saw));
+    BOOST_TEST((takeWare() == GoodType::Boards));
+    BOOST_TEST((takeWare() == GoodType::Shovel));
+}
+
+BOOST_FIXTURE_TEST_CASE(OldestOfSeveralWaitingWares, WaitingFlagFixture)
+{
+    // Alle warten zu lange: in der Reihenfolge ihrer Ankunft, nicht nach der Transportpriorität. Die Wartezeit bleibt
+    // im Spielstand
+    start(5);
+    addWare(GoodType::Shovel);
+    RTTR_SKIP_GFS(10);
+    addWare(GoodType::Boards);
+    RTTR_SKIP_GFS(10);
+    addWare(GoodType::Saw);
+    RTTR_SKIP_GFS(105);
+    const MapPoint flagPos = flag->GetPos();
+    SerializedGameData sgd;
+    sgd.MakeSnapshot(*game);
+    MockLocalGameState lgs;
+    em.Clear();
+    world.Unload();
+    sgd.ReadSnapshot(*game, lgs);
+    flag = world.GetSpecObj<noFlag>(flagPos);
+    BOOST_TEST_REQUIRE(flag);
+    BOOST_TEST_REQUIRE(flag->GetNumWares() == 3u);
+    BOOST_TEST((takeWare() == GoodType::Shovel));
+    BOOST_TEST((takeWare() == GoodType::Boards));
+    BOOST_TEST((takeWare() == GoodType::Saw));
+}
+
+BOOST_FIXTURE_TEST_CASE(TransportPriorityWithoutWaitLimit, WaitingFlagFixture)
+{
+    // Ohne rttr:SetFlagWaitLimit zählt immer die Transportpriorität
+    start(std::nullopt);
+    addWare(GoodType::Saw);
+    RTTR_SKIP_GFS(130);
+    addWare(GoodType::Boards);
+    BOOST_TEST((takeWare() == GoodType::Boards));
+    BOOST_TEST((takeWare() == GoodType::Saw));
 }
 
 BOOST_AUTO_TEST_CASE(WarehouseFromLua)

@@ -151,6 +151,8 @@ enum class PlanGoal : uint8_t
     Tools,
     /// Laufende Soldatenproduktion (Waffen und Bier für die Rekrutierung)
     Soldiers,
+    /// Esel für viel genutzte Straßen (F-208, Nutzer 2026-12-25): eine Eselzucht mit ihren Zulieferern
+    Transport,
     /// Warenkosten der gewünschten Forschung
     Research,
     /// Wissenspunkte, die der gewünschten Forschung fehlen (Gebäude, die die fehlende Art geben)
@@ -203,6 +205,9 @@ struct PlanLine
     std::string why;
     /// Es kann kein weiteres Gebäude dazukommen (kein freies Vorkommen im Gebiet): nur die vorhandenen arbeiten
     bool canAdd = true;
+    /// Alle fehlenden Gebäude dieses Typs kommen nur für Wissenspunkte: Ihr Vorkommen muss KNOWLEDGE_SOURCE_MINUTES
+    /// reichen (F-211)
+    bool longSource = false;
     /// Baumaterial, zu dessen Herstellung er gehört (z. B. der Brunnen in der Kette Rope ← Yarn ← Fasern ← Wasser)
     std::vector<GoodType> forMaterial;
     /// Warum dieser Typ für die weitere Menge gewählt wurde: seine Amortisationszeit und die der anderen Möglichkeiten,
@@ -326,6 +331,8 @@ struct Order
     PlanGoal goal = PlanGoal::Knowledge;
     unsigned goalDepth = 0;
     std::string goalWhy;
+    /// Nur für Wissenspunkte: Der Bauplatz braucht ein Vorkommen, das KNOWLEDGE_SOURCE_MINUTES reicht (F-211)
+    bool longSource = false;
 };
 
 /// Plans the production and military buildings of the civilization mode (DESIGN.md, „Zielplanung"): from the goals
@@ -373,6 +380,8 @@ public:
     /// Farms and plantations: at least this many nodes for fields in their reach (fields there or free for new ones).
     /// Fewer at a building: diagnosis "Felder fehlen"; a new one is only placed where there are enough
     static constexpr unsigned MIN_FIELD_NODES = 4;
+    /// Ein Köhler kommt nur dorthin, wo so viele Meiler gleichzeitig stehen können (F-209, Nutzer 2026-12-25)
+    static constexpr unsigned MIN_PILE_PLACES = 3;
     /// The source and the fields around a building are counted again after this many GFs (they change slowly)
     static constexpr unsigned SOURCE_CHECK_GFS = 400;
 
@@ -421,6 +430,13 @@ public:
     const WareStatus& GetSoldierStatus() const { return soldiers_; }
     /// The woodcutter at the point clears land (mark of the game): no forester, torn down when his trees are gone
     bool IsClearingWoodcutter(MapPoint pt) const;
+    /// So viele Meiler könnten um einen Köhler auf diesem Platz mindestens gleichzeitig stehen, wenn er mit einer
+    /// Straße angeschlossen ist (F-209)
+    unsigned CountPilePlaces(MapPoint pt) const;
+    /// Ein Selbstversorger, dessen eigene Eingangsware nicht aus den Lagern reicht (InputSuffices ohne die
+    /// Selbstversorgung): Er fängt mit den Pflanzen seiner Art an, die schon auf der Karte stehen. Er braucht dann
+    /// davon welche im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
+    bool NeedsPlantsToStart(const Recipe& recipe) const;
     /// The planner decides about this building type (the old AI does not build it). Werften baut der Planer für Boote,
     /// die alte KI weiter für Schiffe
     bool IsManaged(BuildingType bld) const { return managed_[bld] && bld != BuildingType::Shipyard; }
@@ -588,6 +604,9 @@ private:
         GoodType ware;
         PlanType type;
         Situation situation;
+        /// Kein Platz mit einem Vorkommen, das für ein Gebäude nur für Wissen lange genug reicht (F-211). Für seine
+        /// Ware kann der Typ trotzdem gebaut werden
+        bool longSource = false;
     };
     /// Was ein Sammler einer Quelle auf der Karte im Gebiet noch bekommen kann (L2, gleiche Regel wie
     /// HasUnitsForHarvester): Knoten der Quelle im Gebiet, davon von keinem Sammler erreicht, und die geteilten Anteile
@@ -651,6 +670,8 @@ private:
     unsigned CountFieldNodes(const PlanType& type, MapPoint pt, bool placed) const;
     /// A plantation of the player has or could put a field on the point (or on the flag of a building there)
     bool IsFieldPlace(MapPoint pt) const;
+    /// Der Knoten ist ein Feld einer Plantage (bepflanzt oder bepflanzbar)
+    bool IsFieldNode(MapPoint node) const;
     void UpdateWorkingBuildings();
     void UpdatePlacedOrders();
 
@@ -840,6 +861,8 @@ private:
         int group = -1;
         /// Nur für Wissen: Die Wirtschaft braucht sein Produkt nicht
         bool onlyKnowledge = false;
+        /// Es stünde nur da, weil von allen seinen Waren genug da ist (F-211): nur, wenn es kein anderes Gebäude gibt
+        bool standsStill = false;
         /// Zulieferer, die für seinen vollen Betrieb fehlen (nur für Wissen)
         std::vector<KnowledgeSupplier> suppliers;
         /// Für so viele davon auf einmal reichen die freien Eingänge
@@ -951,7 +974,15 @@ private:
     /// of at most 20 like the worker), each node shared with the other harvesters of the source reaching it (buildings,
     /// sites, sites ordered). At least UNITS_PER_HARVESTER, 1 if no other harvester reaches its nodes. In beiden Fällen
     /// mindestens so viele, dass das Vorkommen die Kosten einbringt (GetUnitsToPayOff)
-    bool HasUnitsForHarvester(const Recipe& recipe, MapPoint pt) const;
+    /// minUnits: So viele müssen es mindestens sein (GetLongSourceUnits)
+    bool HasUnitsForHarvester(const Recipe& recipe, MapPoint pt, double minUnits = 0) const;
+    /// Sammler nur für Wissen (F-211): so viele Einheiten der Quelle, dass sie ihm KNOWLEDGE_SOURCE_MINUTES reichen. 0:
+    /// Die Quelle wächst nach oder das Gebäude braucht keine
+    static double GetLongSourceUnits(const Recipe& recipe);
+    /// Im Gebiet kann es einen Platz mit so vielen Einheiten geben (obere Grenze, die Platzsuche prüft es genau)
+    bool HasLongSource(const Recipe& recipe) const;
+    /// Die meisten Einheiten, die ein Umkreis des Sammlers umfassen kann (obere Grenze aus den Einheiten je Region)
+    double GetBestUnitsInReach(const Recipe& recipe, const std::map<unsigned, double>& unitsOfRegion) const;
     /// F-122 (Nutzer, 2026-12-22): So viele Einheiten seiner Quelle muss ein neuer Sammler bekommen, damit sie
     /// mindestens so viel wert sind wie seine Fixkosten (GetFixedCost: Baumaterial, Bauplatz, Arbeiter). Beispiel
     /// DiggingPit: 24 Arbeitsminuten, 1 Loam bringt 1,2: 20 Loam. 0 (1 Einheit reicht) für den ersten Erzeuger einer
@@ -1001,10 +1032,6 @@ private:
     bool InputSuffices(GoodType input, const Recipe& consumer) const;
     /// Selbstversorger (makesOwnInput in EconomyGraph.h) mit dem Forschungsstand des Spielers
     bool MakesOwnInput(const Recipe& recipe, GoodType good) const;
-    /// Ein Selbstversorger, dessen eigene Eingangsware nicht aus den Lagern reicht (InputSuffices ohne die
-    /// Selbstversorgung): Er fängt mit den Pflanzen seiner Art an, die schon auf der Karte stehen. Er braucht dann
-    /// davon welche im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
-    bool NeedsPlantsToStart(const Recipe& recipe) const;
     /// Eine Zucht (capture), für die nicht genug Zuchttiere in den Lagern liegen: Ihr Züchter muss sie fangen. Sie
     /// braucht dann genug Wildtiere im Gebiet (CheckWay) und in seiner Reichweite (IsPlaceValid)
     bool NeedsBreedersToStart(const Recipe& recipe) const;
@@ -1115,6 +1142,8 @@ private:
     /// Ziel „Überschuss verwerten“: Gebäude mit einem Eingang „nur Überschuss“ (Recipe::surplusInputs, z. B. der
     /// Composter) für Waren, die sich im Lager stauen
     void PlanDisposal();
+    /// Eselzucht, wenn viel genutzte Straßen keinen Esel bekommen (PlanGoals)
+    void PlanDonkeys();
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
     /// ist, kein anderer rodender in ihrem Umkreis steht und ein Förster in ihre Reichweite passt
     /// (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)
@@ -1280,6 +1309,8 @@ private:
     std::optional<RetryCondition> noMilitaryPlace_;
     /// L2: je Quelle (Art, Index) und Sammler, was ein weiterer davon bekäme (je Planungsschritt neu)
     mutable std::map<std::tuple<SourceKind, unsigned, BuildingType>, FreeSourceInfo> freeSourceCache_;
+    /// Ergebnis von HasLongSource je Typ (gilt für einen Planungsschritt)
+    mutable std::map<PlanType, bool> longSourceCache_;
     /// GetUnitsToPayOff je Sammler in diesem Schritt
     mutable std::map<PlanType, double> payOffCache_;
     /// Gebäude (und Produkte) der Zielwirtschaft, die nur nicht erforscht sind, mit der Dringlichkeit (Ziel ×

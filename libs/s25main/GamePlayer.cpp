@@ -1149,6 +1149,20 @@ nofCarrier* GamePlayer::OrderDonkey(RoadSegment& road) const
         return nullptr;
 }
 
+unsigned GamePlayer::GetNumRoadsWithoutDonkey() const
+{
+    return static_cast<unsigned>(
+      std::count_if(roads.begin(), roads.end(), [](const RoadSegment* road) { return road->NeedDonkey(); }));
+}
+
+unsigned GamePlayer::GetNumFreeDonkeys() const
+{
+    unsigned result = 0;
+    for(const nobBaseWarehouse* warehouse : buildings.GetStorehouses())
+        result += warehouse->GetNumRealFigures(Job::PackDonkey);
+    return result;
+}
+
 RoadSegment* GamePlayer::FindRoadForDonkey(noRoadNode& start, noRoadNode** goal)
 {
     // Bisher höchste Trägerproduktivität und die entsprechende Straße dazu

@@ -27,6 +27,7 @@
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
+#include "figures/nofCharburner.h"
 #include "figures/nofCustomPlanter.h"
 #include "figures/nofFarmer.h"
 #include "figures/nofFarmhand.h"
@@ -34,6 +35,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
+#include "pathfinding/PathConditionRoad.h"
 #include "world/BQCalculator.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
@@ -43,6 +45,7 @@
 #include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/GameConsts.h"
 #include "gameData/GoodConsts.h"
 #include "gameData/JobConsts.h"
 #include "gameData/MilitaryConsts.h"
@@ -328,6 +331,8 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const Renewer& renewer : graph.GetRenewers())
         managed_[renewer.building] = true;
+    // Die Eselzucht stellt keine Ware her und steht deshalb nicht im Graphen. Der Planer baut sie selbst (PlanDonkeys)
+    managed_[BuildingType::DonkeyBreeder] = true;
     // Gebäudetypen, die pflanzen (für IsFieldPlace; die Spieldaten ändern sich im Spiel nicht)
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -426,6 +431,7 @@ void EconomyPlanner::Step()
     diagnosisCache_.clear();
     followUp_ = false;
     freeSourceCache_.clear();
+    longSourceCache_.clear();
     payOffCache_.clear();
     researchNeeds_.clear();
     haveCache_.clear();
@@ -979,7 +985,10 @@ bool EconomyPlanner::NeedsPlantsToStart(const Recipe& recipe) const
 {
     // Ein Eingang mit einer Ware, die das Gebäude selbst herstellt, und keine Ware dieses Eingangs reicht aus den
     // Lagern. Beispiel: Die Papyrusfarm braucht PapyrusSeed, die Lager haben keines: Sie muss erst eine Papyruspflanze
-    // ernten
+    // ernten.
+    // Mindestens 1 Stück muss daliegen: Eine Farm mit mehreren Pflanzen, die nur KangarooGrass anbaut, verbraucht kein
+    // WheatSeed, und ein leeres Lager reichte dann für „0 je Minute“. Die KI baute deshalb GrainFarms für Wheat und
+    // eine Eselzucht dazu, und nie kam Weizen an
     for(const RecipeInput& input : recipe.inputs)
     {
         const bool own = std::any_of(input.wares.begin(), input.wares.end(),
@@ -987,7 +996,8 @@ bool EconomyPlanner::NeedsPlantsToStart(const Recipe& recipe) const
         if(!own)
             continue;
         const bool inStock = std::any_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
-            return statusSuffices(GetWareStatus(good), UsedPerBuilding(recipe.building, good));
+            return snapshot_.inWarehouses[good] > 0
+                   && statusSuffices(GetWareStatus(good), UsedPerBuilding(recipe.building, good));
         });
         if(!inStock)
             return true;
@@ -1217,8 +1227,9 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
         wayCache_[key] = result;
         return result;
     }
-    const bool failed = helpers::contains_if(
-      failedWays_, [&](const FailedWay& way) { return way.ware == good && way.type == TypeOf(recipe); });
+    const bool failed = helpers::contains_if(failedWays_, [&](const FailedWay& way) {
+        return !way.longSource && way.ware == good && way.type == TypeOf(recipe);
+    });
     // Ein Selbstversorger ohne Vorrat seines Eingangs braucht die Pflanzen seiner Art im Gebiet, nicht nur Anbaufläche
     const Source source = GetNeededSource(recipe);
     const bool sourceThere = source.kind == SourceKind::None || civAI_.GetMap().GetTotalOwned().GetAmount(source) > 0;
@@ -2064,6 +2075,9 @@ namespace {
     constexpr unsigned KNOWLEDGE_INPUT_STOCK = 20;
     /// Gebäude nur für Wissen (F-129): Was von einem Eingang frei im Lager liegt, muss so viele Minuten reichen
     constexpr double KNOWLEDGE_STOCK_MINUTES = 60.;
+    /// Sammler nur für Wissen (F-211, Nutzer 2026-12-25): So viele Minuten muss sein Vorkommen reichen. Die Punkte
+    /// verschwinden mit dem Gebäude, und ohne Vorkommen reißt die KI es ab
+    constexpr double KNOWLEDGE_SOURCE_MINUTES = 60.;
     /// Wissensmedien (F-156, Nutzer 2026-12-23): Die KI rechnet bei einem Gebäude so viele Minuten voraus
     constexpr double MEDIA_MINUTES = 30.;
     /// So viele Punkte müssen seine Wissensmedien in dieser Zeit mindestens bringen, damit es nur dafür in Frage kommt
@@ -2129,6 +2143,7 @@ namespace {
             case PlanGoal::Material: return "Baumaterial";
             case PlanGoal::Tools: return "Werkzeuge";
             case PlanGoal::Soldiers: return "Soldaten";
+            case PlanGoal::Transport: return "Esel";
             case PlanGoal::Research: return "Forschung";
             case PlanGoal::Knowledge: return "Wissen";
             case PlanGoal::Disposal: return "Überschuss verwerten";
@@ -3089,7 +3104,7 @@ bool EconomyPlanner::AddKnowledgeInputs(const Recipe& recipe, const unsigned cou
                     if(helpers::contains(seen, producer.building) || !helpers::contains(producer.outputs, ware)
                        || !ProducesWare(producer, ware) || helpers::contains(producer.inputWares, ware)
                        || producer.source.kind == SourceKind::Trees || producer.building == option.building
-                       || !CanAddBuilding(producer))
+                       || !CanAddBuilding(producer) || !HasLongSource(producer))
                         continue;
                     seen.push_back(producer.building);
                     const auto num = static_cast<unsigned>(
@@ -3169,6 +3184,17 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
             // Wartet schon ein Gebäude des Typs auf Eingänge, stünde ein weiteres auch still (CheckInputs)
             if(!recipe.inputs.empty() && CountWaitingForInput(planType) > 0)
                 continue;
+            // F-211 (Nutzer 2026-12-25): Eine Fishery nur für Wissen stünde still, solange Fisch Überschuss ist, und
+            // ein Sammler, dessen Vorkommen bald leer ist, wird mit seinen Punkten abgerissen
+            if((recipe.source.kind == SourceKind::Fish && surplus) || !HasLongSource(recipe))
+                continue;
+            // Ein Jäger stünde ebenso still, wenn von seinen Waren genug da ist: nur, wenn es kein anderes Gebäude
+            // gibt. Sonst kämen statt der Fisheries gleich viele Jäger
+            option.standsStill =
+              recipe.source.kind == SourceKind::Animals && surplus
+              && std::all_of(recipe.byproducts.begin(), recipe.byproducts.end(), [&](const GoodType good) {
+                     return distribution.IsUnwanted(good) || !ProducesWare(recipe, good);
+                 });
             // Bei mehreren Gruppen reicht eine: die mit den geringsten Kosten je Punkt
             std::optional<KnowledgeOption> bestGroup;
             const auto consider = [&bestGroup](KnowledgeOption group) {
@@ -3224,7 +3250,10 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
                       && order.state != OrderState::Placed;
            }))
             price *= ORDERED_PREFERENCE;
-        if(best && (option.onlyKnowledge != best->onlyKnowledge ? option.onlyKnowledge : price >= bestPrice))
+        const auto rankOf = [](const KnowledgeOption& other) {
+            return (other.onlyKnowledge ? 1u : 0u) + (other.standsStill ? 1u : 0u);
+        };
+        if(best && (rankOf(option) != rankOf(*best) ? rankOf(option) > rankOf(*best) : price >= bestPrice))
             continue;
         best = std::move(option);
         bestPrice = price;
@@ -3352,7 +3381,8 @@ bool EconomyPlanner::CanAddBuilding(const Recipe& recipe) const
 {
     if(!managed_[recipe.building] || !player_.IsBuildingEnabled(recipe.building))
         return false;
-    if(helpers::contains_if(failedWays_, [&](const FailedWay& way) { return way.type == TypeOf(recipe); }))
+    if(helpers::contains_if(failedWays_,
+                            [&](const FailedWay& way) { return !way.longSource && way.type == TypeOf(recipe); }))
         return false;
     const Source source = GetNeededSource(recipe);
     if(source.kind != SourceKind::None && civAI_.GetMap().GetTotalOwned().GetAmount(source) == 0)
@@ -4633,6 +4663,10 @@ void EconomyPlanner::PlanGoals()
         }
     }
 
+    // Esel für viel genutzte Straßen
+    supplyCache_.clear();
+    PlanDonkeys();
+
     // 4. Forschung: die Warenkosten der gewünschten Technologie, die noch nicht bezahlt sind
     supplyCache_.clear();
     const std::vector<civ::TechIdx> wanted = GetResearchWanted();
@@ -4761,11 +4795,17 @@ void EconomyPlanner::PlanGoals()
             out << " (+" << count << " " << buildingName(bld);
             if(option->mediaPoints > 0)
                 out << " mit " << num(option->mediaPoints) << " Punkten aus Wissensmedien in 30 min";
+            // Ein Sammler nur für Wissen braucht ein Vorkommen, das lange genug reicht (F-211)
+            const auto needsLongSource = [this](const PlanType& type) {
+                const Recipe* recipe = FindRecipe(type);
+                return recipe && GetLongSourceUnits(*recipe) > 0;
+            };
             // Zuerst die Zulieferer (Stufe 1): Sie stehen über dem Gebäude in der Liste
             for(const KnowledgeSupplier& supplier : option->suppliers)
             {
                 PlanLine& line = GetPlanLine(supplier.type, PlanGoal::Knowledge, 1);
                 line.extra += supplier.count;
+                line.longSource = needsLongSource(supplier.type);
                 if(line.why.empty())
                 {
                     line.why = wareName(supplier.ware) + " für " + buildingName(bld) + " ← " + why;
@@ -4779,6 +4819,7 @@ void EconomyPlanner::PlanGoals()
             PlanLine& line = GetPlanLine(planType, PlanGoal::Knowledge, 0);
             // Der Platz in der Zielwirtschaft: über das, was der Plan für Waren schon braucht, hinaus
             line.extra += count;
+            line.longSource |= option->onlyKnowledge && needsLongSource(planType);
             if(line.why.empty())
             {
                 line.why = why;
@@ -4799,6 +4840,8 @@ void EconomyPlanner::PlanGoals()
     {
         line.target = GetPlanTarget(line.buildings);
         line.have = GetPlanHave(line.Type());
+        // Fehlt schon für die Waren eines, darf es auch an ein kleines Vorkommen
+        line.longSource &= line.target <= line.have;
         // Wissen: so viele zusätzlich zu den vorhandenen (ihre Punkte zählen schon)
         if(line.extra > 0)
         {
@@ -4857,6 +4900,7 @@ void EconomyPlanner::PlanGoals()
             order.goal = line.goal;
             order.goalDepth = line.depth;
             order.goalWhy = line.why;
+            order.longSource = line.longSource;
             Order* added_ = AddOrder(std::move(order));
             if(!added_)
                 break;
@@ -4872,9 +4916,82 @@ void EconomyPlanner::PlanGoals()
                 order.goalDepth = line.depth;
                 order.goalWhy = line.why;
                 order.forWare = line.ware;
+                order.longSource = line.longSource;
             }
         }
     }
+}
+
+void EconomyPlanner::PlanDonkeys()
+{
+    // Ein Träger, der auf seiner Straße mindestens 80 % der Zeit arbeitet, macht sie zur Eselstraße. Der Esel kommt aus
+    // einem Lager. Sind dort keine mehr, bleibt die Straße ohne ihn, und die Waren stauen sich an ihren Flaggen. Dann
+    // baut die KI eine Eselzucht, höchstens eine. Sie hält von selbst an, wenn genug Esel ohne Arbeit in den Lagern
+    // stehen (civ::isPausedByDistribution)
+    constexpr BuildingType bld = BuildingType::DonkeyBreeder;
+    const unsigned waitingRoads = player_.GetNumRoadsWithoutDonkey();
+    const unsigned freeDonkeys = player_.GetNumFreeDonkeys();
+    if(waitingRoads == 0)
+    {
+        goalNotes_.push_back("Esel: keine Straße wartet");
+        return;
+    }
+    const std::string why = std::to_string(waitingRoads) + " Straßen warten auf einen Esel";
+    const auto addNote = [&](const std::string& note) { goalNotes_.push_back("Esel: " + why + note); };
+    if(freeDonkeys > 0)
+        return addNote(", " + std::to_string(freeDonkeys) + " sind frei");
+    // Ohne Getreide oder Wasser steht sie nur da. Kann eins davon niemand herstellen (kein Weizen im Land), hilft weder
+    // die Forschung noch die Eselzucht
+    const civ::WareDistribution& distribution = player_.GetWareDistribution();
+    const auto isMade = [&](const GoodType good) {
+        const civ::WareDistState state = distribution.GetState(good);
+        // Ein Gebäude, das die Ware herstellen könnte, aber nicht an seinem Platz (kein Saatgut), zählt nicht
+        return IsProducerComing(good)
+               || (producible_[good] && state != civ::WareDistState::NoBuilding
+                   && state != civ::WareDistState::NotPossible);
+    };
+    const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
+    bool allMade = true;
+    for(const InputSlot& slot : inputs)
+    {
+        if(helpers::contains_if(slot.wares, isMade))
+            continue;
+        allMade = false;
+        if(!helpers::contains_if(slot.wares, [&](const GoodType good) {
+               if(good == GoodType::Nothing)
+                   return false;
+               const std::vector<WayCheck> ways = RankProducers(good, 0);
+               return !ways.empty() && !ways.front().blocked;
+           }))
+            return addNote("; " + shortWares(slot.wares) + " kann hier niemand herstellen");
+    }
+    if(!player_.IsBuildingEnabled(bld))
+    {
+        const int distance = GetResearchDistance(bld);
+        if(distance < 1000000)
+            AddResearchNeed(bld, static_cast<double>(PlanGoal::Transport) * GOAL_URGENCY_STEP + distance);
+        return addNote("; die Eselzucht ist nicht erforscht, Forschung vorgemerkt");
+    }
+    if(helpers::contains_if(failedWays_, [&](const FailedWay& way) { return way.type == PlanType(bld); }))
+        return addNote("; kein Bauplatz für die Eselzucht");
+    // Je Esel ein Arbeitsschritt: höchstens so viele, wie sie schafft, sonst alle fehlenden in der Bilanzlänge
+    const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
+    const double perMinute = static_cast<double>(duration_to_gfs(std::chrono::minutes(1)))
+                             / std::max(1u, times.wait + times.work + times.waitAfter);
+    const double steps = std::min(perMinute, static_cast<double>(waitingRoads) / BALANCE_MINUTES);
+    for(const InputSlot& slot : inputs)
+    {
+        PlanDemand(slot.wares, steps * slot.amount / 100., PlanGoal::Transport,
+                   shortWares(slot.wares) + " für " + buildingName(bld) + " ← " + why, 1);
+    }
+    // Die Zulieferer zuerst: Die Eselzucht kommt, wenn es von jedem Eingang einen Erzeuger gibt (fertig oder im Bau)
+    if(!allMade)
+        return addNote("; zuerst ihre Zulieferer");
+    PlanLine& line = GetPlanLine(bld, PlanGoal::Transport, 0);
+    line.buildings = 1;
+    if(line.why.empty())
+        line.why = why;
+    addNote("");
 }
 
 void EconomyPlanner::PlanDisposal()
@@ -5505,6 +5622,7 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         // Ein neuer Sammler teilt sich die Quelle: das freie Vorkommen neu zählen (L2). Er ist nicht mehr der erste
         // Erzeuger seiner Ware (GetUnitsToPayOff)
         freeSourceCache_.clear();
+        longSourceCache_.clear();
         payOffCache_.clear();
         // Placed: its costs, tools and worker are planned if it was not counted at the start of the step. What it will
         // make and use is part of the forecast from now on (a site ordered)
@@ -5627,11 +5745,12 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     }
     // Zielplanung: kein Bauplatz für diesen Weg. Die Zielwirtschaft wählt einen anderen Erzeuger, dieser gilt wieder,
     // sobald sich Land oder Forschung ändern. Ein Militärgebäude holt Land für ihn (der Auftrag entfällt)
-    if(order->forWare != GoodType::Nothing && order->cause == OrderCause::Goal)
+    if((order->forWare != GoodType::Nothing || order->goal == PlanGoal::Transport) && order->cause == OrderCause::Goal)
     {
-        failedWays_.push_back({order->forWare, order->Type(), GetSituation()});
-        // Für einen Verwerter von Überschuss kein Militärgebäude
-        if(order->goal != PlanGoal::Disposal)
+        failedWays_.push_back({order->forWare, order->Type(), GetSituation(), order->longSource});
+        // Kein Militärgebäude für einen Verwerter von Überschuss, für eine Eselzucht und für einen Sammler nur für
+        // Wissen: Für die Wissenspunkte kommt ein anderes Gebäude
+        if(order->goal != PlanGoal::Disposal && order->goal != PlanGoal::Transport && !order->longSource)
             AddTerritoryOrder(TerritoryNeed::Place, 0, order->forWare, bld, noPlaceSource);
         Remove(id);
         return;
@@ -6308,21 +6427,20 @@ bool EconomyPlanner::IsFieldPlace(const MapPoint pt) const
 {
     // Plantations of lua plant only where their object grows: these places (and those with a plant on them) stay
     // free, also for the flag of a building. The fields of farms and charburners in their original way of working are
-    // kept free by the old AI (AIPlayerJH::SetFarmedNodes)
+    // kept free by the old AI (AIPlayerJH::SetFarmedNodes, SetCharburnerNodes)
+    return IsFieldNode(pt) || IsFieldNode(player_.GetGameWorld().GetNeighbour(pt, Direction::SouthEast));
+}
+
+bool EconomyPlanner::IsFieldNode(const MapPoint node) const
+{
     const GameWorldBase& world = player_.GetGameWorld();
     const civ::Content& content = civ::getActiveContent();
-    const MapPoint flagPt = world.GetNeighbour(pt, Direction::SouthEast);
     const auto isField = [&](const MapPoint center, const civ::LuaWork& building) {
-        for(const MapPoint node : {pt, flagPt})
-        {
-            if(world.CalcDistance(node, center) > building.plantRadius)
-                continue;
-            const auto* deposit = world.GetSpecObj<noDeposit>(node);
-            if((deposit && helpers::contains(building.plantObjects, deposit->GetObjectIdx()))
-               || nofCustomPlanter::CanPlantAnyAt(world, node, building))
-                return true;
-        }
-        return false;
+        if(world.CalcDistance(node, center) > building.plantRadius)
+            return false;
+        const auto* deposit = world.GetSpecObj<noDeposit>(node);
+        return (deposit && helpers::contains(building.plantObjects, deposit->GetObjectIdx()))
+               || nofCustomPlanter::CanPlantAnyAt(world, node, building);
     };
     // Werkstätten und eingebaute Gebäude mit plant = { object = ... } (rttr:SetBuilding), einmal bestimmt
     for(const BuildingType bld : planterTypes_)
@@ -6590,16 +6708,86 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     // Jäger teilen sich die Tiere (Nutzer, 2026-12-17): So viele, wie einer allein braucht, auch nach dem Teilen
     if(bld == BuildingType::Hunter && !content.GetLuaWork(bld) && GetAnimalsForHunter(pt) < ANIMALS_PER_HUNTER)
         return false;
+    // Plantagen und Köhler nehmen einander nicht den Platz: keine Felder im Umkreis eines Köhlers (F-209)
+    if(const civ::LuaWork* work = content.GetLuaWork(bld);
+       work && work->IsPlanter()
+       && aijh_.GetInterface().IsNearCharburner(pt, work->plantRadius + AIInterface::GetCharburnerRadius()))
+        return false;
     // The rules of the old AI that stay (hunter, quarry, fishery, storehouse, farm, charburner)
     if(!aijh_.IsPlaceAllowed(bld, pt))
+        return false;
+    // Köhler nur, wo genug Meiler gleichzeitig stehen können (F-209, Nutzer 2026-12-25)
+    if(bld == BuildingType::Charburner && !content.GetLuaWork(bld) && CountPilePlaces(pt) < MIN_PILE_PLACES)
         return false;
     // Enough units of the source for one more harvester (Nutzer, 2026-11-18): the nodes its worker can walk to, shared
     // with the other harvesters reaching them, at least UNITS_PER_HARVESTER, 1 if no other one reaches them. Not beside
     // its renewer (it plants the source)
+    // Nur für Wissen (longSource): so viele, dass das Vorkommen lange genug reicht
     if(recipe && recipe->reach > 0 && !order.besideRenewer && isMapResource(recipe->source)
-       && !HasUnitsForHarvester(*recipe, pt))
+       && !HasUnitsForHarvester(*recipe, pt, order.longSource ? GetLongSourceUnits(*recipe) : 0.))
         return false;
     return true;
+}
+
+unsigned EconomyPlanner::CountPilePlaces(const MapPoint pt) const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const unsigned radius = AIInterface::GetCharburnerRadius();
+    const MapPoint flagPt = world.GetNeighbour(pt, Direction::SouthEast);
+    // Was das Haus belegt
+    std::vector<MapPoint> house{pt, flagPt};
+    if(BUILDING_SIZE[BuildingType::Charburner] == BuildingQuality::Castle)
+    {
+        for(const Direction dir : {Direction::West, Direction::NorthWest, Direction::NorthEast})
+            house.push_back(world.GetNeighbour(pt, dir));
+    }
+    // Knoten im Umkreis, auf denen jetzt ein Meiler stehen könnte: im eigenen Land, kein Feld einer Plantage, zu Fuß
+    // erreichbar
+    std::vector<MapPoint> nodes;
+    for(const MapPoint node : world.GetPointsInRadius(pt, radius))
+    {
+        const bool nextToHouse =
+          helpers::contains_if(house, [&](const MapPoint other) { return world.CalcDistance(node, other) <= 1u; });
+        if(!nextToHouse && world.GetNode(node).owner == player_.GetPlayerId() + 1u
+           && nofCharburner::CanPlacePileAt(world, node) && !IsFieldNode(node) && world.FindHumanPath(flagPt, node, 20))
+            nodes.push_back(node);
+    }
+    // Zwischen zwei Meilern und neben der Straße bleibt je ein Knoten frei
+    const auto countPiles = [&](const std::vector<MapPoint>& road) {
+        std::vector<MapPoint> piles;
+        for(const MapPoint node : nodes)
+        {
+            const auto isNextTo = [&](const MapPoint other) { return world.CalcDistance(node, other) <= 1u; };
+            if(!helpers::contains_if(road, isNextTo) && !helpers::contains_if(piles, isNextTo))
+                piles.push_back(node);
+        }
+        return static_cast<unsigned>(piles.size());
+    };
+    if(world.GetSpecObj<noFlag>(flagPt) || world.IsOnRoad(flagPt))
+        return countPiles({});
+    // Die Straße, die ihn anschließt, führt durch seinen Umkreis hinaus. Wohin, steht erst mit ihr fest: die Richtung,
+    // die am meisten Platz kostet
+    const PathConditionRoad<GameWorldBase> roadCondition(world, false);
+    std::optional<unsigned> result;
+    for(const auto dir : helpers::EnumRange<Direction>{})
+    {
+        if(dir == Direction::NorthWest)
+            continue;
+        std::vector<MapPoint> road;
+        MapPoint cur = flagPt;
+        while(road.size() < radius && !(!road.empty() && world.GetSpecObj<noFlag>(cur)))
+        {
+            cur = world.GetNeighbour(cur, dir);
+            if(!world.GetSpecObj<noFlag>(cur) && !roadCondition.IsNodeOk(cur))
+                break;
+            road.push_back(cur);
+        }
+        if(road.empty() || (road.size() < radius && !world.GetSpecObj<noFlag>(road.back())))
+            continue;
+        const unsigned piles = countPiles(road);
+        result = result ? std::min(*result, piles) : piles;
+    }
+    return result.value_or(0u);
 }
 
 double EconomyPlanner::GetAnimalsForHunter(const MapPoint pt) const
@@ -6805,28 +6993,7 @@ const EconomyPlanner::FreeSourceInfo& EconomyPlanner::GetFreeSource(const Recipe
         return info;
     if(!isDone())
     {
-        // Der Umkreis eines Sammlers berührt höchstens die Regionen, die so weit nebeneinander liegen
-        const int steps = static_cast<int>((recipe.reach + MapProfile::REGION_SIZE - 1u) / MapProfile::REGION_SIZE);
-        for(const auto& entry : unitsOfRegion)
-        {
-            const Position origin(map.GetRegionOrigin(entry.first));
-            std::vector<unsigned> counted;
-            double sum = 0;
-            for(int dy = -steps; dy <= steps; ++dy)
-            {
-                for(int dx = -steps; dx <= steps; ++dx)
-                {
-                    const unsigned idx = map.GetRegionIdx(
-                      world.MakeMapPoint(origin + Position(dx, dy) * static_cast<int>(MapProfile::REGION_SIZE)));
-                    const auto it = unitsOfRegion.find(idx);
-                    if(it == unitsOfRegion.end() || helpers::contains(counted, idx))
-                        continue;
-                    counted.push_back(idx);
-                    sum += it->second;
-                }
-            }
-            info.bestUnits = std::max(info.bestUnits, sum);
-        }
+        info.bestUnits = std::max(info.bestUnits, GetBestUnitsInReach(recipe, unitsOfRegion));
     }
     info.free = info.bestUnits >= payOff;
     return info;
@@ -6914,7 +7081,104 @@ void EconomyPlanner::CollectTechsToward(const ResearchTarget& target, std::vecto
 // ---------------------------------------------------------------------------------------------------------------------
 // Sackgassen erkennen und ausweichen (Konzept „Problemlösung" vom 2026-12-05, DESIGN.md „Sackgassen")
 
-bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint pt) const
+double EconomyPlanner::GetLongSourceUnits(const Recipe& recipe)
+{
+    // Je Arbeitsschritt nimmt der Sammler eine Einheit. Beispiel Quarry: 60 Minuten mal seine Schritte je Minute
+    const auto isFinite = [&recipe]() {
+        switch(recipe.source.kind)
+        {
+            case SourceKind::StonePiles:
+            case SourceKind::Ore: return true;
+            case SourceKind::MapObject:
+            {
+                // Gäste und nachwachsende Vorkommen füllen sich wieder
+                const civ::CustomMapObject* object = civ::getActiveContent().GetMapObject(recipe.source.index);
+                return object && !object->guest && object->regrowGFs == 0;
+            }
+            default: return false;
+        }
+    };
+    return isFinite() ? KNOWLEDGE_SOURCE_MINUTES * PlanStepsPerBuilding(recipe) : 0.;
+}
+
+bool EconomyPlanner::HasLongSource(const Recipe& recipe) const
+{
+    const double needed = GetLongSourceUnits(recipe);
+    if(needed <= 0)
+        return true;
+    // Die Platzsuche fand keinen (gilt, bis sich Land oder Forschung ändern)
+    if(helpers::contains_if(failedWays_,
+                            [&](const FailedWay& way) { return way.longSource && way.type == TypeOf(recipe); }))
+        return false;
+    const PlanType type = TypeOf(recipe);
+    const auto cached = longSourceCache_.find(type);
+    if(cached != longSourceCache_.end())
+        return cached->second;
+    // Obere Grenze ohne Platzsuche: die Anteile je Region, zusammengezählt über die Regionen, die ein Umkreis berührt
+    const GameWorldBase& world = player_.GetGameWorld();
+    const MapProfile& map = civAI_.GetMap();
+    const std::vector<std::pair<MapPoint, unsigned>> harvesters = GetHarvesters(recipe.source);
+    std::map<unsigned, double> unitsOfRegion;
+    for(unsigned idx = 0; idx < map.GetNumRegions(); ++idx)
+    {
+        if(map.GetRegionOwned(idx).GetAmount(recipe.source) == 0)
+            continue;
+        const MapPoint origin = map.GetRegionOrigin(idx);
+        const unsigned x1 = std::min<unsigned>(origin.x + MapProfile::REGION_SIZE, world.GetWidth());
+        const unsigned y1 = std::min<unsigned>(origin.y + MapProfile::REGION_SIZE, world.GetHeight());
+        double units = 0;
+        for(unsigned y = origin.y; y < y1; ++y)
+        {
+            for(unsigned x = origin.x; x < x1; ++x)
+            {
+                const MapPoint pt(static_cast<MapCoord>(x), static_cast<MapCoord>(y));
+                const unsigned amount = getSourceUnits(world, pt, recipe.source);
+                if(amount == 0)
+                    continue;
+                const auto reachedBy = std::count_if(harvesters.begin(), harvesters.end(), [&](const auto& harvester) {
+                    return world.CalcDistance(harvester.first, pt) <= harvester.second;
+                });
+                units += static_cast<double>(amount) / static_cast<double>(reachedBy + 1);
+            }
+        }
+        unitsOfRegion.emplace(idx, units);
+    }
+    const bool result = GetBestUnitsInReach(recipe, unitsOfRegion) >= needed;
+    longSourceCache_.emplace(type, result);
+    return result;
+}
+
+double EconomyPlanner::GetBestUnitsInReach(const Recipe& recipe, const std::map<unsigned, double>& unitsOfRegion) const
+{
+    // Der Umkreis eines Sammlers berührt höchstens die Regionen, die so weit nebeneinander liegen
+    const GameWorldBase& world = player_.GetGameWorld();
+    const MapProfile& map = civAI_.GetMap();
+    const int steps = static_cast<int>((recipe.reach + MapProfile::REGION_SIZE - 1u) / MapProfile::REGION_SIZE);
+    double best = 0;
+    for(const auto& entry : unitsOfRegion)
+    {
+        const Position origin(map.GetRegionOrigin(entry.first));
+        std::vector<unsigned> counted;
+        double sum = 0;
+        for(int dy = -steps; dy <= steps; ++dy)
+        {
+            for(int dx = -steps; dx <= steps; ++dx)
+            {
+                const unsigned idx = map.GetRegionIdx(
+                  world.MakeMapPoint(origin + Position(dx, dy) * static_cast<int>(MapProfile::REGION_SIZE)));
+                const auto it = unitsOfRegion.find(idx);
+                if(it == unitsOfRegion.end() || helpers::contains(counted, idx))
+                    continue;
+                counted.push_back(idx);
+                sum += it->second;
+            }
+        }
+        best = std::max(best, sum);
+    }
+    return best;
+}
+
+bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint pt, const double minUnits) const
 {
     const GameWorldBase& world = player_.GetGameWorld();
     // The other harvesters of the source and their reach: buildings, building sites and sites ordered by the planner
@@ -6943,7 +7207,7 @@ bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint p
       true);
     // No other harvester reaches them: 1 unit suffices, otherwise UNITS_PER_HARVESTER. In jedem Fall so viele, dass sie
     // die Kosten einbringen (F-122, Nutzer 2026-12-22)
-    const double needed = std::max(shared ? UNITS_PER_HARVESTER : 1e-9, GetUnitsToPayOff(recipe));
+    const double needed = std::max({shared ? UNITS_PER_HARVESTER : 1e-9, GetUnitsToPayOff(recipe), minUnits});
     if(upperBound < needed)
         return false;
     // Workers walk to trees, stone piles and map objects (at most 20 steps like nofFarmhand): only those count. Fish
@@ -8066,6 +8330,7 @@ std::string EconomyPlanner::GetReport() const
                 case civ::WareDistState::Valued: state = ""; break;
                 case civ::WareDistState::Surplus: state = " Überschuss"; break;
                 case civ::WareDistState::Paused: state = " angehalten"; break;
+                case civ::WareDistState::SavesInputs: state = " wartet auf übrige Eingänge"; break;
             }
             out << " " << wareName(good) << " "
                 << num(static_cast<double>(distribution.GetScarcity(good)) / civ::SCARCITY_UNIT) << " ("

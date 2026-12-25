@@ -10,7 +10,11 @@
 #include "PointOutput.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
+#include "ai/AIPlayer.h"
+#include "ai/aijh/AIPlayerJH.h"
+#include "ai/civ/CivAI.h"
 #include "ai/civ/EconomyGraph.h"
+#include "ai/civ/EconomyPlanner.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -22,6 +26,7 @@
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
+#include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "helpers/containerUtils.h"
@@ -474,6 +479,31 @@ BOOST_FIXTURE_TEST_CASE(FarmAsksOnlyForSeedItCanGet, SeveralSourcesFixture)
     BOOST_TEST(farm.IsInputNeeded(1));
     BOOST_TEST((distribution.GetState(OAT) == civ::WareDistState::Valued));
     BOOST_TEST(countAsked() == 6u - getNumSeeds(farm));
+}
+
+BOOST_FIXTURE_TEST_CASE(AINeedsSeedOfEachPlant, SeveralSourcesFixture)
+{
+    // Die Farm baut seit 5 Minuten Roggen an. Hafersaat gibt es nicht, also hat sie auch keine verbraucht: Ein leeres
+    // Lager reicht trotzdem nicht. Vorher baute die KI Farmen für Hafer, auf denen nie Hafer wuchs
+    init(seedFarmLua);
+    add(RYE_SEED, 60);
+    placeShop();
+    RTTR_SKIP_GFS(6000);
+    BOOST_TEST_REQUIRE(inInventory(RYE) > 0u);
+    world.InitAfterLoad();
+    const auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), 0, world);
+    for(unsigned gf = 0; gf < 15; ++gf)
+    {
+        em.ExecuteNextGF();
+        ai->RunGF(em.GetCurrentGF(), gf % 5 == 0);
+    }
+    auto& aijh = static_cast<AIJH::AIPlayerJH&>(*ai);
+    BOOST_TEST_REQUIRE(aijh.GetEconomyPlanner());
+    civai::EconomyPlanner& planner = *aijh.GetEconomyPlanner();
+    planner.Step();
+    const civai::EconomyGraph& graph = aijh.GetCivAI()->GetGraph();
+    BOOST_TEST(!planner.NeedsPlantsToStart(*graph.FindPlanRecipe(civai::PlanType(SHOP, 0))));
+    BOOST_TEST(planner.NeedsPlantsToStart(*graph.FindPlanRecipe(civai::PlanType(SHOP, 1))));
 }
 
 BOOST_FIXTURE_TEST_CASE(SeedsOfAllPlantsShareTheSpace, SeveralSourcesFixture)

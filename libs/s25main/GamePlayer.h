@@ -161,6 +161,10 @@ public:
     /// Versucht für einen Esel eine Straße zu finden, in goal wird die Zielflagge zurückgegeben,
     /// sofern eine Straße gefunden wurde, ansonsten ist das ein Lagerhaus oder 0, falls auch das nich gefunden wurde
     RoadSegment* FindRoadForDonkey(noRoadNode& start, noRoadNode** goal);
+    /// Viel genutzte Straßen (RoadType::Donkey), die einen Esel haben wollen und keinen haben
+    unsigned GetNumRoadsWithoutDonkey() const;
+    /// Esel, die ohne Arbeit in den Lagern stehen
+    unsigned GetNumFreeDonkeys() const;
 
     /// Sucht für eine (neuproduzierte) Ware einen Abnehmer (wenns keinen gibt, wird ein Lagerhaus gesucht, wenn
     /// es auch dorthin keinen Weg gibt, wird 0 zurückgegeben

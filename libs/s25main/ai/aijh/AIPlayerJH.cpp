@@ -777,6 +777,20 @@ void AIPlayerJH::SetFarmedNodes(const MapPoint pt, bool set)
         aiMap[curPt].farmed = set;
 }
 
+void AIPlayerJH::SetCharburnerNodes(const MapPoint pt, const bool set)
+{
+    SetFarmedNodes(pt, set);
+    if(!civ::isEnabled(gwb))
+        return;
+    // Auch die Plätze, deren Fahne in seinem Umkreis stünde. Straßen hält AIInterface::FindFreePathForNewRoad fern
+    const unsigned radius = AIInterface::GetCharburnerRadius();
+    for(const MapPoint& curPt : gwb.GetPointsInRadius(pt, radius + 1u))
+    {
+        if(gwb.CalcDistance(gwb.GetNeighbour(curPt, Direction::SouthEast), pt) <= radius)
+            aiMap[curPt].farmed = set;
+    }
+}
+
 MapPoint AIPlayerJH::FindBestPosition(const MapPoint& pt, AIResource res, BuildingQuality size, unsigned radius,
                                       int minimum, unsigned borderReserve)
 {
@@ -1515,7 +1529,14 @@ void AIPlayerJH::HandleBuilingDestroyed(MapPoint pt, BuildingType bld)
     switch(bld)
     {
         case BuildingType::Charburner:
-        case BuildingType::Farm: SetFarmedNodes(pt, false); break;
+        case BuildingType::Farm:
+            if(bld == BuildingType::Charburner)
+                SetCharburnerNodes(pt, false);
+            else
+                SetFarmedNodes(pt, false);
+            // Die Umkreise anderer können sich damit überschneiden
+            KeepFieldsFree(pt);
+            break;
         case BuildingType::HarborBuilding:
         {
             // destroy all other buildings around the harborspot in range 2 so we can rebuild the harbor ...
@@ -2705,16 +2726,23 @@ bool AIPlayerJH::AnimalsInRange(const MapPoint pt, unsigned min)
     return false;
 }
 
-void AIPlayerJH::InitStoreAndMilitarylists()
+void AIPlayerJH::KeepFieldsFree(const MapPoint except)
 {
     for(const nobUsual* farm : aii.GetBuildings(BuildingType::Farm))
     {
-        SetFarmedNodes(farm->GetPos(), true);
+        if(farm->GetPos() != except)
+            SetFarmedNodes(farm->GetPos(), true);
     }
     for(const nobUsual* charburner : aii.GetBuildings(BuildingType::Charburner))
     {
-        SetFarmedNodes(charburner->GetPos(), true);
+        if(charburner->GetPos() != except)
+            SetCharburnerNodes(charburner->GetPos(), true);
     }
+}
+
+void AIPlayerJH::InitStoreAndMilitarylists()
+{
+    KeepFieldsFree();
     // find the upgrade building
     UpdateUpgradeBuilding();
 }

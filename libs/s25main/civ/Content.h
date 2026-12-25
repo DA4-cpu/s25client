@@ -582,6 +582,9 @@ public:
     /// A worker puts his product at the flag only if not more than this many wares lie there afterwards
     /// (rttr:SetFlagWorkLimit). 8: all places of the flag
     unsigned GetFlagWorkLimit() const { return flagWorkLimit_; }
+    /// Eine Ware, die länger als so viele GF an einer Flagge liegt, nehmen Träger vor allen anderen mit
+    /// (rttr:SetFlagWaitLimit). Nichts: Es zählt nur die Transportpriorität, wie im Original
+    std::optional<unsigned> GetFlagWaitLimit() const { return flagWaitLimit_; }
     /// Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo in Prozent, wenn beim Pflanzen Dünger verbraucht
     /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
@@ -681,6 +684,7 @@ private:
     unsigned toolReorderPercent_ = 10;
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
+    std::optional<unsigned> flagWaitLimit_;
     unsigned fertilizedGrowthSpeed_ = 100;
     unsigned fishRegrowGFs_ = 0;
     std::vector<BuildingType> plantations_;

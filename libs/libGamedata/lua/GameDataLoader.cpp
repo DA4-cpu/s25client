@@ -57,6 +57,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
+        .addFunction("SetFlagWaitLimit", &GameDataLoader::SetFlagWaitLimit)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
         .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
@@ -437,6 +438,13 @@ void GameDataLoader::SetFlagWorkLimit(const unsigned numWares)
     if(numWares < 1 || numWares > 8)
         throw GameDataError("rttr:SetFlagWorkLimit: the value must be in [1, 8] (a flag holds 8 wares)");
     worldDesc_.flagWorkLimit = numWares;
+}
+
+void GameDataLoader::SetFlagWaitLimit(const unsigned seconds)
+{
+    if(seconds < 1 || seconds > 3600)
+        throw GameDataError("rttr:SetFlagWaitLimit: the value must be in [1, 3600] (seconds)");
+    worldDesc_.flagWaitLimit = seconds;
 }
 
 void GameDataLoader::SetAIStartStockNoSurplus(const kaguya::LuaTable& data)

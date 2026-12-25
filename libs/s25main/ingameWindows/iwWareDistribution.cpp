@@ -316,6 +316,10 @@ iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good
             result.state = _("A: surplus");
             result.stateColor = flat::GOOD;
             break;
+        case civ::WareDistState::SavesInputs:
+            result.state = _("A: saves input");
+            result.stateColor = flat::TEXT_DIM;
+            break;
         case civ::WareDistState::NoBuilding:
             result.state = _("no building");
             result.stateColor = flat::TEXT_DIM;
@@ -436,6 +440,8 @@ std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const u
         return "";
     switch(gwv_.GetPlayer().GetWareDistribution().GetState(rows_[row].good))
     {
+        case civ::WareDistState::SavesInputs:
+            return _("No building needs this tool now, and its inputs are missing for other wares. Click: set by you");
         case civ::WareDistState::NoBuilding: return _("None of your buildings makes it. Click: set by you");
         case civ::WareDistState::NotPossible:
             return _("You have a building for it, but none can make it at its place, for example because the deposit "

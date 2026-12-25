@@ -491,6 +491,102 @@ BOOST_FIXTURE_TEST_CASE(WorseToolsStopWithEnoughBetterOnes, ToolWorldFixture)
     BOOST_TEST(!distribution.IsUnwanted(TEST_SAW));
 }
 
+namespace {
+/// Die Copperworks (Werkstatt 0) macht TestSaw aus Coal, der Smelter (Werkstatt 1) verbraucht auch Coal
+WorldDescription makeToolMakerDesc()
+{
+    WorldDescription desc = makeDesc();
+    WorkshopDesc copperworks;
+    copperworks.name = "Copperworks";
+    copperworks.title = "CopperworksTitle";
+    copperworks.size = "small";
+    copperworks.cost = {{{"Boards"}, 2}};
+    copperworks.look = "Metalworks";
+    copperworks.worker.title = "CopperworksWorker";
+    copperworks.worker.look = "Metalworker";
+    copperworks.inputs = {InputDesc{{"Coal"}}};
+    copperworks.outputs = {{"TestSaw"}};
+    copperworks.workTime = 200;
+    desc.workshops.push_back(copperworks);
+    WorkshopDesc smelter = copperworks;
+    smelter.name = "Smelter";
+    smelter.title = "SmelterTitle";
+    smelter.outputs = {{"Iron"}};
+    desc.workshops.push_back(smelter);
+    return desc;
+}
+const BuildingType COPPERWORKS = getCustomBuilding(0);
+const BuildingType SMELTER = getCustomBuilding(1);
+
+struct ToolReserveFixture : public ToolWorldFixture
+{
+    nobUsual* copperworks;
+
+    ToolReserveFixture() : ToolWorldFixture(makeToolMakerDesc())
+    {
+        copperworks = &placeConnectedBuilding(COPPERWORKS);
+        placeConnectedBuilding(SMELTER, Position(-5, 2));
+        hq().AddToInventory(GoodCounts::make(TEST_SAW, 3), true);
+        BOOST_TEST_REQUIRE(countInHQ(GoodType::Coal) == 0u);
+    }
+    /// Die Knappheit ist ein Mittel über mehrere Rechnungen
+    void updateAll()
+    {
+        for(unsigned i = 0; i < 20; i++)
+            civ::updateDistribution(world, 0);
+    }
+    const civ::WareDistribution& distribution() { return world.GetPlayer(0).GetWareDistribution(); }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(ToolReserveOnlyFromSpareInputs, ToolReserveFixture)
+{
+    // F-210 „Werkzeugvorrat nur aus übriger Kohle“ (Nutzer 2026-12-25): 3 Sägen liegen im Lager, kein Gebäude braucht
+    // eine. Dem Smelter fehlt Coal: Die Copperworks hält an und fragt keine an
+    updateAll();
+    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
+    BOOST_TEST(distribution().IsUnwanted(TEST_SAW));
+    BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::SavesInputs));
+    BOOST_TEST(copperworks->IsProductionStopped());
+    // Eine Bestellung des Spielers geht vor
+    this->ChangeWareOrders(TEST_SAW, 1);
+    updateAll();
+    BOOST_TEST(!copperworks->IsProductionStopped());
+    this->ChangeWareOrders(TEST_SAW, -1);
+    updateAll();
+    BOOST_TEST(copperworks->IsProductionStopped());
+    // Genug Coal für alle: Der Vorrat wächst wieder
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 100), true);
+    updateAll();
+    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) <= civ::SCARCITY_UNIT);
+    BOOST_TEST(!distribution().IsUnwanted(TEST_SAW));
+    BOOST_TEST(!copperworks->IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(NeededToolIsMadeFromLackingInputs, ToolReserveFixture)
+{
+    // Gegenprobe: Ein Sägewerk fragt eine Säge an, im Lager liegt keine. Die Copperworks arbeitet, auch wenn Coal knapp
+    // ist
+    hq().TakeWares(TEST_SAW, 3, WareUse::Lost);
+    updateAll();
+    BOOST_TEST_REQUIRE(copperworks->IsProductionStopped());
+    MapPoint pos = MapPoint::Invalid();
+    for(const MapPoint pt : world.GetPointsInRadius(hqPos, 7))
+    {
+        if(world.GetBQ(pt, 0) >= BuildingQuality::House && world.GetNode(pt).owner == 1u)
+            pos = pt;
+    }
+    BOOST_TEST_REQUIRE(pos.isValid());
+    BuildingFactory::CreateBuilding(world, BuildingType::Sawmill, pos, 0, Nation::Romans);
+    this->BuildRoadForBlds(pos, hqPos);
+    RTTR_SKIP_GFS(400);
+    updateAll();
+    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
+    BOOST_TEST(countInHQ(TEST_SAW) == 0u);
+    BOOST_TEST(!distribution().IsUnwanted(TEST_SAW));
+    BOOST_TEST(!copperworks->IsProductionStopped());
+}
+
 BOOST_FIXTURE_TEST_CASE(WorkerBringsToolsBackFromDemolishedBuilding, ToolWorldFixture)
 {
     civ::startNewGame(world);

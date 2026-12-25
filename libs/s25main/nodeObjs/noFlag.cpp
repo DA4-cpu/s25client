@@ -10,6 +10,8 @@
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "buildings/noBuilding.h"
+#include "civ/Content.h"
+#include "civ/Research.h"
 #include "enum_cast.hpp"
 #include "figures/nofCarrier.h"
 #include "helpers/EnumRange.h"
@@ -19,6 +21,7 @@
 #include "world/GameWorld.h"
 #include "gameData/TerrainDesc.h"
 #include <algorithm>
+#include <optional>
 
 noFlag::noFlag(const MapPoint pos, const unsigned char player)
     : noRoadNode(NodalObjectType::Flag, pos, player), ani_offset(rand() % 20000)
@@ -156,8 +159,20 @@ std::unique_ptr<Ware> noFlag::SelectWare(const Direction roadDir, const bool swa
     // Index merken, damit wir die enstprechende Ware dann entfernen können
     int best_ware_index = -1;
 
+    // Zivilisationsmodus (rttr:SetFlagWaitLimit, F-207, Nutzer 2026-12-25): Wer hier schon länger wartet als erlaubt,
+    // kommt zuerst dran, die älteste Ware zuerst. Die Waren liegen in der Reihenfolge, in der sie ankamen. Sonst
+    // bleiben Waren mit niedriger Priorität auf vollen Straßen für immer liegen und belegen die Plätze der Flagge
+    const std::optional<unsigned> waitLimit =
+      civ::isEnabled(*world) ? civ::getActiveContent().GetFlagWaitLimit() : std::nullopt;
+    for(unsigned i = 0; waitLimit && i < wares.size() && best_ware_index < 0; ++i)
+    {
+        if(wares[i]->GetNextDir() == toRoadPathDirection(roadDir) && wares[i]->GetWaitingGFsAtFlag() > *waitLimit)
+            best_ware_index = static_cast<int>(i);
+    }
+    const bool waitedTooLong = best_ware_index >= 0;
+
     // Die mit der niedrigsten, d.h. höchsten Priorität wird als erstes transportiert
-    for(unsigned i = 0; i < wares.size(); ++i)
+    for(unsigned i = 0; !waitedTooLong && i < wares.size(); ++i)
     {
         if(wares[i]->GetNextDir() == toRoadPathDirection(roadDir))
         {

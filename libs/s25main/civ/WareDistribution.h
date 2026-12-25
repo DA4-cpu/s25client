@@ -56,11 +56,14 @@ enum class WareDistState : uint8_t
     /// Surplus (automatic stop): its buildings stop making it
     Surplus,
     /// Stopped by the player (manual stop)
-    Paused
+    Paused,
+    /// Ein Werkzeug, das gerade kein Gebäude braucht, und seine Eingänge fehlen anderen (F-210): Es wird erst wieder
+    /// hergestellt, wenn sie reichen oder jemand es braucht
+    SavesInputs
 };
 constexpr auto maxEnumValue(WareDistState)
 {
-    return WareDistState::Paused;
+    return WareDistState::SavesInputs;
 }
 
 /// What the player sets for a ware
@@ -147,6 +150,9 @@ public:
 
 private:
     void UpdateValues(const GameWorldBase& world, unsigned playerId, const EconomyForecast& forecast);
+    /// Werkzeuge, die gerade kein Gebäude braucht und deren Eingänge anderen fehlen (F-210)
+    helpers::EnumArray<bool, GoodType> GetToolsWaitingForInputs(const GameWorldBase& world, unsigned playerId,
+                                                                const EconomyForecast& forecast) const;
 
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};

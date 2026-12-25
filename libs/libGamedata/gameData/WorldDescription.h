@@ -49,6 +49,8 @@ struct WorldDescription
     /// Civilization mode: a worker puts his product at the flag only if not more than this many wares lie there
     /// afterwards (rttr:SetFlagWorkLimit). 8: every place of the flag is used (like the original)
     unsigned flagWorkLimit = 8;
+    /// Sekunden, nach denen eine Ware an einer Flagge vor allen anderen mitgenommen wird (rttr:SetFlagWaitLimit)
+    std::optional<unsigned> flagWaitLimit;
     /// New wares of the civilization mode in order of definition
     std::vector<WareDesc> wares;
     /// Waren der Rekrutierung (rttr:SetRecruitment): Ein Soldat braucht von jedem Eintrag 1 Ware, die zu seiner

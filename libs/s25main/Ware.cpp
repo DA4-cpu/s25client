@@ -57,6 +57,7 @@ void Ware::Serialize(SerializedGameData& sgd) const
     sgd.PushEnum<uint16_t>(type);
     sgd.PushObject(goal);
     helpers::pushPoint(sgd, next_harbor);
+    sgd.PushUnsignedInt(atFlagSinceGF_);
 }
 
 static RoadPathDirection PopRoadPathDirection(SerializedGameData& sgd)
@@ -98,7 +99,8 @@ Ware::Ware(SerializedGameData& sgd, const unsigned obj_id)
           }
           return ware;
       }()),
-      goal(sgd.PopObject<noBaseBuilding>()), next_harbor(sgd.PopMapPoint())
+      goal(sgd.PopObject<noBaseBuilding>()), next_harbor(sgd.PopMapPoint()),
+      atFlagSinceGF_(sgd.GetGameDataVersion() >= 50 ? sgd.PopUnsignedInt() : 0u)
 {}
 
 void Ware::SetGoal(noBaseBuilding* newGoal)
@@ -250,6 +252,12 @@ void Ware::WaitAtFlag(noFlag* flag)
     RTTR_Assert(flag);
     state = State::WaitAtFlag;
     location = flag;
+    atFlagSinceGF_ = GetEvMgr().GetCurrentGF();
+}
+
+unsigned Ware::GetWaitingGFsAtFlag() const
+{
+    return IsWaitingAtFlag() ? GetEvMgr().GetCurrentGF() - atFlagSinceGF_ : 0u;
 }
 
 void Ware::WaitInWarehouse(nobBaseWarehouse* wh)

@@ -1730,6 +1730,8 @@ void nobUsual::OnOutOfResources()
         error = _("No more stones in range");
     else if(GetBuildingType() == BuildingType::Fishery)
         error = _("No more fish in range");
+    else if(GetBuildingType() == BuildingType::Charburner)
+        error = _("No space for a charcoal pile in range");
     else
         return;
 

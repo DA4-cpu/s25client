@@ -102,6 +102,11 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-24 | **Saatgut und Unerreichbares** (F-203, Nutzer: „Ja“): Farmen bauen nur Pflanzen an, deren Ware gebraucht wird; das eigene Saatgut zählt nicht. Sie fragen nur Saatgut an, das der Spieler bekommen kann, und davon 6 zusammen statt 6 je Pflanze. Farmen, Sammler, Minen, Holzfäller und Jäger halten an, wenn an ihrem Platz nur Überschuss zu holen ist. |
 | 2026-12-24 | **Wert nach Bedarf** (F-204, Nutzer: „Ja aber das mit den Prozenten macht dann auch keinen Sinn mehr“): Der Wert in der Gesamtverteilung ist Bedarf ÷ Angebot der nächsten 10 Minuten (x0.10 bis x10) statt eines Vergleichs der Stückzahlen (0 bis 1000, in Prozent). Der Schalter „Prognose oder Warenzahlen“ entfällt. Dabei korrigiert: die Arbeitszeit in den Warenwerten und die Prognose der zusammengelegten Gebäude. |
 | 2026-12-25 | **Neue Oberfläche des Zivilisationsmodus** (Nutzer: „Ich weiß nicht, welches Gebäude welche Ware braucht, wenn ich spiele. Das steht nur im Code“, „Du musst dich nicht an das Original UI halten“): Nachschlagefenster „Wares and buildings“, Warenleiste am oberen Rand, neue Fenster für Bestand, Gesamtverteilung, Inputverteilung, Lager, Gebäude und Baustellen, Baumenü als Liste mit Suche. Abschnitt „Oberfläche“. |
+| 2026-12-25 | **Älteste Ware zuerst** (T65, F-207, Nutzer: „Du kannst mit Punkt 1, 2, 3 und 4 anfangen“): Eine Ware, die länger als 60 Sekunden an einer Flagge liegt, geht vor allen anderen, die älteste zuerst. Darunter zählt die Transportpriorität. Gilt für alle Spieler, einstellbar mit `rttr:SetFlagWaitLimit` (`storage.lua`). |
+| 2026-12-25 | **KI baut Eselzucht** (T65, F-208): höchstens einen DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekommt und Wheat und Water möglich sind. Für alle Spieler hält er an, wenn mehr als 16 Esel ohne Arbeit da sind. |
+| 2026-12-25 | **Platz für Meiler** (T66, F-209): Die KI setzt einen Charburner nur dorthin, wo 3 Meiler gleichzeitig Platz haben, und hält seinen Umkreis von 3 Knoten frei. Ein Charburner ohne Platz für einen Meiler meldet das dem Spieler. |
+| 2026-12-25 | **Werkzeugvorrat nur aus übrigen Eingängen** (T67, F-210): Ein Werkzeug, das gerade kein Gebäude braucht, entsteht nur, wenn seine Eingänge (z. B. Coal) keinem anderen fehlen. |
+| 2026-12-25 | **Sammler nur für Wissen** (T68, F-211): nur an einem Vorkommen, das mindestens 60 Minuten reicht. Keine Fishery nur für Wissen, solange Fish Überschuss ist. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -2574,6 +2579,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 | Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
+| Esel (seit 2026-12-25) | höchstens ein DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekommt, mit seinen Zulieferern für Wheat und Water (Abschnitt „Eselzucht, Platz für Meiler, Sammler nur für Wissen“) | 2 Straßen wollen einen Esel, kein Esel ist frei: GrainFarm und Well, danach der DonkeyBreeder |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
 | Wissen (Wahl der Gebäude ersetzt 2026-12-22) | für die Technologie, die die Zielwirtschaft braucht, sonst für die laufende Forschung (seit 2026-12-23, vorher bekam sie keine und manche KI blieb stehen): ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 
@@ -3231,6 +3237,91 @@ keine Soldaten her (Getreidefarmen noch im Bau, die Brauerei wartet), in Seed 5 
 Mittlere Walddichte der ganzen Karte etwa 9 %, im Startgebiet 27 bis 31 %. Weniger Gebäude und etwas weniger Land: Gebäude
 ohne Eingang werden nicht mehr gebaut. Offen: Setzlinge stauen sich weiter (145 bis 322 je KI nach 2 Stunden), weil der
 Composter nur bis zur Schwelle max(16, 10 × Verbrauch) verwertet und Setzlinge wenig verbraucht werden.
+
+### Eselzucht, Platz für Meiler, Sammler nur für Wissen (Stand 2026-12-25)
+
+Freigabe des Nutzers vom 25.12. zu T65 bis T68 nach den Testpartien (`claude/analyse-2026-12-25-testpartien.md` im
+Projekt). Zwei weitere Regeln daraus gelten für alle Spieler: „Älteste Ware zuerst“ (Abschnitt „Lagerkapazität“) und
+„Werkzeugvorrat nur aus übrigen Eingängen“ (Abschnitt „Gesamtverteilung“, Regel 4).
+
+#### Eselzucht (F-208, `EconomyPlanner::PlanDonkeys`, Ziel `Transport` zwischen Soldaten und Forschung)
+
+1. Eine Straße will einen Esel, sobald ihr Träger mindestens 80 % der Zeit arbeitet (Regel des Originals). Bekommt
+   mindestens eine Straße keinen, weil in keinem Lager einer frei ist, plant die KI einen DonkeyBreeder.
+2. Er braucht Wheat und Water. Kann eins davon niemand herstellen, geschieht nichts, auch keine Forschung.
+3. Fehlt die Technologie `pack_animals`, wird sie vorgemerkt.
+4. Zuerst kommen die Zulieferer (GrainFarm mit Wheat, Well), der DonkeyBreeder erst, wenn es von jedem Eingang einen
+   Erzeuger gibt (fertig oder im Bau). Höchstens einer.
+5. **Für alle Spieler:** Der DonkeyBreeder hält von selbst an, wenn mehr als 16 Esel ohne Arbeit in den Lagern stehen und
+   keine Straße wartet (`isPausedByDistribution`). Vorher züchtete er ohne Ende und verbrauchte das Getreide.
+
+**Grenze:** Der DonkeyBreeder nimmt in den Spieldaten nur Wheat, kein anderes Getreide. Wo es kein WheatSeed und keine
+wilden Weizenfelder gibt, kommt deshalb keine Eselzucht.
+
+**Dabei behoben (`EconomyPlanner::NeedsPlantsToStart`):** Eine GrainFarm, die nur KangarooGrass anbaut, verbraucht kein
+WheatSeed. Die KI schloss daraus, dass ein leeres Lager für „0 je Minute“ reicht, und baute GrainFarms für Wheat, auf
+denen nie Weizen wuchs. Jetzt muss mindestens 1 Saatgut dieser Pflanze im Lager liegen, sonst braucht die Farm wilde
+Pflanzen dieser Art in Reichweite. Test: `AINeedsSeedOfEachPlant`.
+
+Tests: `DonkeyBreederForABusyRoad`, `NoDonkeyBreederWithoutGrain`, `NoDonkeyBreederWithADonkeyInStock`,
+`DonkeyBreederStopsWithEnoughDonkeys`.
+
+#### Platz für Meiler (F-209)
+
+Ein Meiler braucht einen freien Knoten im Umkreis von 3 um den Charburner, dessen 6 Nachbarn auch frei sind (keine Gebäude,
+Fahnen, Straßen, Bäume, Felder, anderen Meiler; `nofCharburner::CanPlacePileAt`).
+
+1. Die KI setzt einen Charburner nur dorthin, wo mindestens 3 Meiler gleichzeitig stehen können
+   (`EconomyPlanner::CountPilePlaces`, `MIN_PILE_PLACES`). Haus, Fahne und die Straße, die ihn anschließt, sind dabei
+   abgezogen; wohin sie führt, steht vorher nicht fest, also zählt die ungünstigste Richtung. Freies Land hat Platz für 7.
+2. Danach hält die KI seinen Umkreis frei: keine Straßen hindurch (`AIInterface::FindFreePathForNewRoad`), keine zweite
+   Straße für ihn selbst, keine Gebäude oder Fahnen (`AIPlayerJH::SetCharburnerNodes`), keine Felder einer neuen Plantage.
+   Gebäude, die schon vorher dort standen, dürfen angeschlossen werden.
+3. **Für alle Spieler:** Hat ein Charburner alle Eingänge, aber im Umkreis weder einen Meiler noch Platz für einen,
+   meldet er einmal „No space for a charcoal pile in range“. Die KI reißt ihn daraufhin ab und plant neu. Ein schwelender
+   Meiler oder ein Feuer sind kein Grund für die Meldung, sie verschwinden von selbst.
+
+Tests: `CharburnerNeedsSpaceForPiles`, `RoadsKeepAwayFromACharburner`, `CivCharburnerSuite` (3 Fälle).
+
+#### Sammler nur für Wissen (F-211)
+
+Ein Sammler, den die KI nur wegen seiner Wissenspunkte baut (Quarry, DiggingPit, OreCollector, Mine), kommt nur an ein
+Vorkommen, das ihm mindestens 60 Minuten reicht (`KNOWLEDGE_SOURCE_MINUTES`, `GetLongSourceUnits`). Beispiel: Die Quarry
+nimmt je Arbeitsschritt einen Stein. Ist das Vorkommen leer, reißt die KI sie ab, und ihre Punkte sind weg. Gibt es keinen
+solchen Platz, wählt die KI ein anderes Gebäude, ein Militärgebäude kommt dafür nicht. Wird die Ware gebraucht, darf der
+Sammler wie bisher auch an ein kleines Vorkommen. Nachwachsende Vorkommen reichen immer. Tests:
+`KnowledgeHarvesterNeedsALongSource`, `NoKnowledgeHarvesterAtASmallSource`, `SmallSourceIsGoodEnoughForWares`.
+
+Eine Fishery nur für Wissen baut die KI nicht, solange Fish Überschuss ist: Sie stünde von Anfang an still. Damit nicht
+statt jeder Fishery ein ebenso stiller Jäger kommt, ist ein Hunter, von dessen Waren genug da ist, die letzte Wahl
+(`KnowledgeOption::standsStill`): nur, wenn kein anderes Gebäude die Punkte bringt. Gebäude, die Wissensmedien
+herstellen, sind von diesen Regeln nicht betroffen. Tests: `KnowledgeFisheryWhileFishIsNeeded`,
+`NoKnowledgeFisheryWhileFishIsSurplus`.
+
+#### Ergebnis der fünf Regeln (F-207 bis F-211)
+
+Vorher `ad2271a`, nachher mit allen fünf Regeln. 10 Zufallskarten (Seeds 21, 31, 41, 42, 44, 51 bis 55; Startwaren viel, bei
+Seed 31 sehr wenig; Seed 41 Inseln, Seed 42 heiß und trocken, Seed 44 256 × 256, sonst 512 × 512), je 4 KI, 2 Stunden, je Stand
+eine Partie je Karte. Summen über alle 40 KI:
+
+| Wert | vorher | nachher |
+| --- | --- | --- |
+| KI, bei denen irgendwann mindestens 10 Waren über 10 Minuten an Flaggen lagen (ohne KI mit vollem Lager) | 7 | 1 |
+| Höchstwert solcher Waren bei einer KI | 51 | 11 |
+| Eselzuchten bestellt / fertig seit 15 Minuten / davon ohne Weizen | 0 / 0 / 0 | 10 / 9 / 0 |
+| Charburner mit mindestens 30 Minuten Arbeit, die nie Kohle machten | 15 von 55 | 0 von 48 |
+| Kohle je Charburner und Stunde mit Eingängen | 16,3 | 22,8 |
+| Kupfer- und Bronzewerkzeuge hergestellt / nie benutzt | 1 672 / 1 365 | 1 006 / 715 |
+| Waffen und Schilde hergestellt | 2 559 | 3 062 |
+| Waffen und Schilde je 100 Kohle | 34 | 47 |
+| Quarry nur für Wissen gebaut / wieder abgerissen | 300 / 270 | 93 / 66 |
+| Fishery gebaut / ohne einen Fang | 446 / 160 | 80 / 2 |
+| Militärstärke | 4 530 | 4 775 |
+| Land | 317 000 | 318 273 |
+| Technologien | 1 068 | 1 080 |
+
+Land und Technologien sind damit gleich geblieben (gepaarter Unterschied je KI nach 2 Stunden: Land +3 % ± 3 %, Technologien
++0,3 ± 0,7). Tests: kein neuer Fehlschlag, bekannt sind 9.
 
 ## Notizen aus den Lua-Dateien, Schritt 1 (Stand 2026-11-24)
 
@@ -4064,6 +4155,18 @@ können? Das passt nicht zum Spiel.“
    BronzeAxe oder ObsidianAxe mehr. Umgekehrt ersetzen 17 CopperAxe keine IronAxe. IronHammer, IronShovel und Bow braucht
    der Spieler genau so für Bauarbeiter, Planierer, Geologen und Späher, sie zählen allein. Tests:
    `BetterToolsMakeWorseOnesSurplus`, `WorseToolsStopWithEnoughBetterOnes`.
+   **Werkzeugvorrat nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25, nach seiner Regel vom 12.12. zu F-96: „Der
+   Vorrat ist kein Bedarf, sondern Überschuss!“): Ein Werkzeug, das gerade kein Gebäude braucht, ist unerwünscht, solange
+   einem anderen Abnehmer ein Eingang fehlt, aus dem es entsteht (`WareDistribution::GetToolsWaitingForInputs`).
+   - *Gebraucht:* Jemand fragt es an (allein oder als eines von mehreren), eine Baustelle oder ein Auftrag der KI plant es,
+     oder es wird in den nächsten 10 Minuten verbraucht (so viel wie in den letzten 10), und im Lager und auf dem Weg
+     dorthin liegt dafür nicht genug. Der Werkzeugvorrat (`TOOLS_IN_STOCK`) zählt nicht als gebraucht.
+   - *Ein Eingang fehlt:* Von jeder seiner Waren wird mehr gebraucht, als da ist und kommt (Wert über x1).
+   - Zustand `SavesInputs`, im Fenster „A: saves input“. Eine Bestellung des Spielers geht vor.
+   - Beispiel: 3 CopperSaw liegen im Lager, kein Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die
+     Copperworks macht keine CopperSaw mehr, nur noch Waffen. Reicht die Coal wieder, füllt sie den Vorrat bis 16 auf.
+   - Nicht für Waren der Rekrutierung (Speere). Tests: `ToolReserveOnlyFromSpareInputs`,
+     `NeededToolIsMadeFromLackingInputs`.
    **Wissensmedien** (F-152, Nutzer, 2026-12-23): Ein Medium ist Überschuss, wenn für jede Art von Wissenspunkten, die es
    bringt, die freien Punkte des Spielers mindestens so hoch sind wie die Kosten aller Technologien zusammen, die er
    noch erforschen kann (`getOpenKnowledge`; ohne erforschte, ohne von anderen genommene und ohne solche, die nur über
@@ -4075,7 +4178,8 @@ können? Das passt nicht zum Spiel.“
    da ist. x0.10: Niemand braucht die Ware. Bis dahin verglich ein Wert von 0 bis 1000 (im Fenster in Prozent) die Stückzahl
    aller Waren miteinander. Beispiel: OldWorldCottonSeed stand bei 0 Stück auf 100 %, obwohl niemand es brauchte.
    Zustände: `Valued` (hat einen Wert), `Surplus`, `Paused`, `NoBuilding` (kein Gebäude des Spielers stellt sie her) und
-   `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“).
+   `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“)
+   und `SavesInputs` (Werkzeugvorrat, dessen Eingänge anderen fehlen, F-210).
    Der Spieler kann den Wert selbst festlegen (`WareSetting::manualScarcity`).
 6. **Gebäude, die ein Produkt wählen** (`outputs` mit mehreren Produkten, Schlosserei, Waffenschmiede; Gebäude mit
    Gruppen siehe „Gruppen aus Eingängen und Produkten“) wählen bei jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
@@ -4505,6 +4609,14 @@ Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellunge
 - **Arbeitsstopp an der Flagge:** `rttr:SetFlagWorkLimit(7)`. Ein Arbeiter legt sein Produkt nur ab, wenn danach
   höchstens 7 Waren an der Flagge liegen; sonst wartet er im Gebäude. So bleibt ein Platz für durchlaufendes
   Baumaterial frei.
+- **Älteste Ware zuerst** (F-207, Nutzer 2026-12-25): `rttr:SetFlagWaitLimit(60)`. Ein Träger nimmt von einer Flagge die
+  Ware mit der höchsten Transportpriorität. Liegt eine Ware dort schon länger als 60 Sekunden (1200 GF), geht sie vor
+  allen anderen, die älteste zuerst. Gilt für alle Spieler und für Esel. Beispiel: Boards liegen seit 5 Sekunden an der
+  Flagge, eine CopperSaw seit 70 Sekunden: Der Träger nimmt die CopperSaw, danach die Boards. Vorher kam auf vollen
+  Straßen ständig Wichtigeres nach, Werkzeuge, Setzlinge und Fasern lagen bis zu 49 Minuten dort und belegten die 8
+  Plätze der Flagge. Ohne diese Zeile in `storage.lua` und ohne Zivilisationsmodus zählt nur die Transportpriorität. Die
+  Wartezeit steht in der Ware (`Ware::GetWaitingGFsAtFlag`) und im Spielstand (Version 50). Tests:
+  `OldestWaitingWareFirst`, `OldestOfSeveralWaitingWares`, `TransportPriorityWithoutWaitLimit`.
 - **Anzeige:** Die Belegung steht im Titel des Lagerfensters, z. B. „Lagerhaus 120/200“.
 - **Lager aus Lua:** `rttr:AddWorkshop{ ..., warehouse = { wares = { "Wood", "Stones" }, capacity = 100 } }`.
   - Es nimmt nur die genannten Waren auf (Tag-Abfragen) und keine Personen, erzeugt keine Gehilfen, hat keinen

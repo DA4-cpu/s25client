@@ -158,7 +158,8 @@
 ///     Vorkommen im eigenen Land
 /// 49: Gesamtverteilung nach Bedarf ÷ Angebot statt Werten von 0 bis 1000, je Gebäude die Vorkommen, Pflanzen, Bäume
 ///     oder Tiere an seinem Platz, Warenwerte mit dem Grundwert für den Abnehmer
-static const unsigned currentGameDataVersion = 49;
+/// 50: Seit wann eine Ware an ihrer Flagge liegt (rttr:SetFlagWaitLimit)
+static const unsigned currentGameDataVersion = 50;
 /// Oldest game data that can still be loaded (ab 49 gibt es die alten Werte der Gesamtverteilung nicht mehr)
 static const unsigned minGameDataVersion = 49;
 // clang-format on

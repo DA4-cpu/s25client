@@ -702,6 +702,8 @@ Content::Content(const WorldDescription& desc) : Content()
     }
     resolveMediaFactors(desc);
     flagWorkLimit_ = desc.flagWorkLimit;
+    if(desc.flagWaitLimit)
+        flagWaitLimit_ = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(*desc.flagWaitLimit)));
 
     // Output ratio of built-in buildings (workshops have it in rttr:AddWorkshop)
     for(const auto& entry : desc.buildingOutputRatios)

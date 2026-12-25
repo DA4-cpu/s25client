@@ -121,6 +121,8 @@ struct ForecastStatus
     /// Forecast: requested, open (asked for by the game, not sent yet) and planned (tools and workers of building
     /// sites, sites ordered, orders of the AI, tools kept in stock), and the part of the AI orders not placed yet
     Amount openDemand = 0, planned = 0, plannedByOrders = 0;
+    /// Der Teil von planned, der nur der Werkzeugvorrat ist (TOOLS_IN_STOCK): Niemand braucht ihn (F-96)
+    Amount reserve = 0;
     /// stock + onTheWay - openDemand - planned
     Amount free = 0;
     /// Of open, planned and consumption: what the entries asking for exactly these wares get from none of them
@@ -257,7 +259,7 @@ private:
 
     struct Shares
     {
-        Amount open = 0, consumption = 0, planned = 0, plannedByOrders = 0;
+        Amount open = 0, consumption = 0, planned = 0, plannedByOrders = 0, reserve = 0;
     };
     helpers::EnumArray<ForecastStatus, GoodType> wares_;
     /// Per ware: what the entries gave it (forecast) and what the open requests gave it (number of wares)

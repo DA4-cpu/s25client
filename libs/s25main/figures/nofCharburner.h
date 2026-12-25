@@ -7,6 +7,7 @@
 #include "nofFarmhand.h"
 #include <cstdint>
 
+class GameWorldBase;
 class SerializedGameData;
 class nobUsual;
 
@@ -33,6 +34,7 @@ private:
     /// Returns the quality of this working point or determines if the worker can work here at all
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
     using nofFarmhand::GetPointQuality;
+    bool WaitsFor(MapPoint pt) const override;
 
     /// Inform derived class about the start of the whole working process (at the beginning when walking out of the
     /// house)
@@ -54,4 +56,8 @@ public:
     void Serialize(SerializedGameData& sgd) const override;
 
     GO_Type GetGOT() const final { return GO_Type::NofCharburner; }
+
+    /// Ein neuer Meiler kann dort stehen: Der Knoten und seine 6 Nachbarn sind frei (keine Gebäude, Fahnen, Straßen,
+    /// Bäume, Felder und anderen Meiler)
+    static bool CanPlacePileAt(const GameWorldBase& world, MapPoint pt);
 };

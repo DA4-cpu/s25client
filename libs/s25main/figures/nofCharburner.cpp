@@ -145,36 +145,42 @@ nofFarmhand::PointQuality nofCharburner::GetPointQuality(const MapPoint pt, cons
     if(isBeforeWork && !workplace->WaresAvailable())
         return PointQuality::NotPossible;
 
-    // Der Platz muss frei sein
-    BlockingManner bm = world->GetNO(pt)->GetBM();
+    return CanPlacePileAt(*world, pt) ? PointQuality::Class3 : PointQuality::NotPossible;
+}
 
-    if(bm != BlockingManner::None)
-        return PointQuality::NotPossible;
+bool nofCharburner::CanPlacePileAt(const GameWorldBase& world, const MapPoint pt)
+{
+    // Der Platz muss frei sein
+    if(world.GetNO(pt)->GetBM() != BlockingManner::None)
+        return false;
 
     // Kein Grenzstein darf da stehen
-    if(world->GetNode(pt).boundary_stones[BorderStonePos::OnPoint])
-        return PointQuality::NotPossible;
+    if(world.GetNode(pt).boundary_stones[BorderStonePos::OnPoint])
+        return false;
 
-    for(const MapPoint nb : world->GetNeighbours(pt))
+    for(const MapPoint nb : world.GetNeighbours(pt))
     {
         // Don't set it next to buildings and other charburner piles and grain fields
-        BlockingManner bm = world->GetNO(nb)->GetBM();
-        if(bm != BlockingManner::None)
-            return PointQuality::NotPossible;
+        if(world.GetNO(nb)->GetBM() != BlockingManner::None)
+            return false;
         // darf außerdem nicht neben einer Straße liegen
         for(const auto dir2 : helpers::EnumRange<Direction>{})
         {
-            if(world->GetPointRoad(nb, dir2) != PointRoad::None)
-                return PointQuality::NotPossible;
+            if(world.GetPointRoad(nb, dir2) != PointRoad::None)
+                return false;
         }
     }
 
     // Terrain untersuchen (need walkable land)
-    if(world->IsOfTerrain(
-         pt, [](const auto& desc) { return desc.Is(ETerrain::Walkable) && desc.kind == TerrainKind::Land; }))
-        return PointQuality::Class3;
-    else
-        return PointQuality::NotPossible;
+    return world.IsOfTerrain(
+      pt, [](const auto& desc) { return desc.Is(ETerrain::Walkable) && desc.kind == TerrainKind::Land; });
+}
+
+bool nofCharburner::WaitsFor(const MapPoint pt) const
+{
+    // Ein Meiler, der noch schwelt, und ein Feuer verschwinden von selbst: Dann ist dort wieder Platz
+    const GO_Type got = world->GetNO(pt)->GetGOT();
+    return got == GO_Type::Charburnerpile || got == GO_Type::Fire;
 }
 
 /// Inform derived class about the start of the whole working process (at the beginning when walking out of the house)

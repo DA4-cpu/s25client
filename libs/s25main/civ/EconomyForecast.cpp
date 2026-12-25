@@ -923,6 +923,7 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         Amount amount;
         Part part;
         bool byOrder;
+        bool reserve = false;
     };
     std::vector<Entry> entries;
     const auto addEntry = [&entries](std::vector<GoodType> wares, const Amount amount, const Part part,
@@ -975,7 +976,10 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
     for(const auto tool : helpers::enumRange<Tool>())
     {
         if(!toolKinds[tool].empty())
+        {
             addEntry(toolKinds[tool], static_cast<Amount>(TOOLS_IN_STOCK) * AMOUNT_UNIT, Part::Planned, false);
+            entries.back().reserve = true;
+        }
     }
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
         if(lhs.wares.size() != rhs.wares.size())
@@ -1039,6 +1043,8 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
                 shares.planned += amount;
                 if(entry.byOrder)
                     shares.plannedByOrders += amount;
+                if(entry.reserve)
+                    shares.reserve += amount;
                 break;
         }
     };
@@ -1099,6 +1105,7 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares) con
         shares.consumption += given_[good].consumption;
         shares.planned += given_[good].planned;
         shares.plannedByOrders += given_[good].plannedByOrders;
+        shares.reserve += given_[good].reserve;
         countGiven += givenCount_[good];
         countAvailable += availableCount_[good];
     }
@@ -1110,11 +1117,13 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares) con
         shares.consumption += lack.consumption;
         shares.planned += lack.planned;
         shares.plannedByOrders += lack.plannedByOrders;
+        shares.reserve += lack.reserve;
         status.missing = lack.open + lack.consumption + lack.planned;
     }
     status.openDemand = shares.open;
     status.planned = shares.planned;
     status.plannedByOrders = shares.plannedByOrders;
+    status.reserve = shares.reserve;
     status.consumption = shares.consumption;
     status.free =
       static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay - status.openDemand - status.planned;

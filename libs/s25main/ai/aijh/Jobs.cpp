@@ -283,7 +283,7 @@ void BuildJob::BuildMainRoad()
     switch(followType)
     {
         case BuildingType::Forester: aijh.AddBuildJob(BuildingType::Woodcutter, target); break;
-        case BuildingType::Charburner:
+        case BuildingType::Charburner: aijh.SetCharburnerNodes(target, true); break;
         case BuildingType::Farm: aijh.SetFarmedNodes(target, true); break;
         case BuildingType::Mill: aijh.AddBuildJob(BuildingType::Bakery, target); break;
         case BuildingType::PigFarm: aijh.AddBuildJob(BuildingType::Slaughterhouse, target); break;

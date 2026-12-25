@@ -45,6 +45,8 @@ private:
     noBaseBuilding* goal;
     /// Nächster Hafenpunkt, der ggf. angesteuert werden soll
     MapPoint next_harbor;
+    /// Seit diesem GF liegt sie an der Flagge, an der sie wartet
+    unsigned atFlagSinceGF_ = 0;
 
 public:
     Ware(GoodType type, noBaseBuilding* goal, noRoadNode* location);
@@ -73,6 +75,8 @@ public:
     void GoalDestroyed();
     /// Changes the state of the ware
     void WaitAtFlag(noFlag* flag);
+    /// So viele GF wartet sie schon an ihrer Flagge
+    unsigned GetWaitingGFsAtFlag() const;
     void WaitInWarehouse(nobBaseWarehouse* wh);
     void Carry(noRoadNode* nextGoal);
     /// Gibt dem Ziel der Ware bekannt, dass diese nicht mehr kommen kann

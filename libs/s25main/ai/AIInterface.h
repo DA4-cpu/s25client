@@ -89,6 +89,12 @@ public:
     /// Return building quality on a given spot
     BuildingQuality GetBuildingQuality(MapPoint pt) const;
     BuildingQuality GetBuildingQualityAnyOwner(MapPoint pt) const;
+    /// Zivilisationsmodus: die Köhler des Spielers, auch ihre Baustellen (F-209, Nutzer 2026-12-25). In ihrem Umkreis
+    /// (GetCharburnerRadius) baut die KI keine Straßen und setzt keine Fahnen, dort stehen die Meiler
+    std::vector<MapPoint> GetCharburners() const;
+    static unsigned GetCharburnerRadius();
+    /// Einer dieser Köhler steht höchstens so weit entfernt
+    bool IsNearCharburner(MapPoint pt, unsigned distance) const;
     /// Tries to find a free path for a road and return length and the route
     bool FindFreePathForNewRoad(MapPoint start, MapPoint target, std::vector<Direction>* route = nullptr,
                                 unsigned* length = nullptr) const;

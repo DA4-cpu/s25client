@@ -338,6 +338,9 @@ private:
             const BuildingProducts& all = data.products[bld];
             if(makesNoWare(sample, all))
             {
+                // Eine angehaltene Eselzucht bekommt nichts
+                if(isPausedByDistribution(world_, sample))
+                    continue;
                 noWareConsumers_.push_back(static_cast<unsigned>(plan.consumers.size()));
                 AddBuildingConsumer(group, 0, {});
                 continue;
