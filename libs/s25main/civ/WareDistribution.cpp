@@ -587,6 +587,10 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     const BuildingType bld = building.GetBuildingType();
     if((bld == BuildingType::Woodcutter || bld == BuildingType::Forester) && !content.GetLuaWork(bld))
     {
+        // Ein rodender Holzfäller macht Land frei: Er hält nie an, auch wenn das Holz Überschuss ist (F-205)
+        if(bld == BuildingType::Woodcutter
+           && world.GetPlayer(building.GetPlayer()).IsClearingWoodcutter(building.GetPos()))
+            return false;
         const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
         for(unsigned species = 0; species < content.GetTreeSpecies().size(); ++species)
         {

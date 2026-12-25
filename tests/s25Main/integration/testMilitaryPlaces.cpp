@@ -276,4 +276,30 @@ BOOST_FIXTURE_TEST_CASE(PlacesNearAMilitaryBuildingAreSkipped, MilitaryPlacesFix
     BOOST_TEST(!world.IsMilitaryBuildingNearNode(result, curPlayer));
 }
 
+BOOST_FIXTURE_TEST_CASE(ForestAtTheBorderIsCleared, MilitaryPlacesFixture)
+{
+    // F-205: Dichter Wald an der Grenze versperrt jeden Platz für ein Militärgebäude, und Holz wird nicht gebraucht
+    // (die Säge ist gesperrt). Rodende Holzfäller fällen ihn, danach findet die KI einen Platz und wächst weiter
+    world.GetPlayer(curPlayer).DisableBuilding(BuildingType::Sawmill);
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 10), true);
+    plantTrees([&](const MapPoint pt) { return isInStrip(pt, 10, 13); });
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner().GetReport());
+    BOOST_TEST_REQUIRE(!findMilitarySite());
+    BOOST_TEST_REQUIRE(isExpansionWithoutPlace());
+    bool hasClearing = false;
+    for(unsigned gf = 0; gf < 40000 && !findMilitarySite(); gf++)
+    {
+        em.ExecuteNextGF();
+        ai->RunGF(em.GetCurrentGF(), gf % 5 == 0);
+        if(gf % 5 == 4)
+            executeCommands();
+        hasClearing |= !world.GetPlayer(curPlayer).GetClearingWoodcutters().empty();
+    }
+    BOOST_TEST_INFO(planner().GetReport());
+    BOOST_TEST(hasClearing);
+    BOOST_TEST(findMilitarySite());
+}
+
 BOOST_AUTO_TEST_SUITE_END()

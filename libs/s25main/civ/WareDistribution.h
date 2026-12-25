@@ -257,8 +257,9 @@ void wakeBuildingsFor(GameWorld& world, unsigned playerId, GoodType good);
 /// Is the building stopped by the distribution? All its products are not wanted and none is ordered. Produkte, deren
 /// Technologie fehlt, zählen nicht; fehlt sie für alle, steht das Gebäude auch. Waren, die nur zurückkommen
 /// (BuildingProducts::IsOnlyReturned), zählen auch nicht: Die Kitchen steht, sobald Meal Überschuss ist, auch wenn
-/// WoodenBucket gebraucht wird. Holzfäller: Er steht, wenn kein Baum gefällt werden darf (isTreeWanted), Setzlinge
-/// allein halten ihn nicht am Laufen. Förster: Er steht, wenn keine Baumart gepflanzt werden soll (Nutzer 2026-12-23)
+/// WoodenBucket gebraucht wird. Holzfäller: Er steht, wenn kein Baum gefällt werden darf (isTreeWanted), ein rodender
+/// nie. Setzlinge allein halten ihn nicht am Laufen. Förster: Er steht, wenn keine Baumart gepflanzt werden soll
+/// (Nutzer 2026-12-23)
 bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building);
 /// A building with one product started a work step: as many orders of its product are processed as the step makes
 /// of it (nobUsual::GetNumMadeInStep, 0 if the step only saves for it). Gebäude mit Gruppen (recipes) nicht: Dort

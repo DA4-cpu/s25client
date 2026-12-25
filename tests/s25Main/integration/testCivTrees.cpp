@@ -480,6 +480,36 @@ BOOST_FIXTURE_TEST_CASE(WoodcutterFellsOnlyWantedSpecies, TreeWorldFixture)
     BOOST_TEST(!world.GetSpecObj<noTree>(birchPt));
 }
 
+BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterFellsEveryTree, TreeWorldFixture)
+{
+    // Roden (F-205): Der Holzfäller macht Land frei. Er fällt auch die Birke, deren Holz und Rinde angehalten sind, und
+    // hält nicht an. Ohne die Markierung bleibt sie stehen (WoodcutterFellsOnlyWantedSpecies)
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
+    for(const GoodType good : {GoodType::Wood, BIRCH_LOG, BIRCH_BARK, LINDEN_LOG})
+    {
+        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+        setting.autoPause = false;
+        setting.paused = true;
+        this->SetWareDistribution({{good, setting}});
+    }
+    civ::updateDistribution(world, 0);
+    const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(6, 2));
+    const MapPoint birchPt = world.MakeMapPoint(bldPos + Position(2, 2));
+    placeTree(birchPt, BIRCH);
+    placeConnectedBuilding(BuildingType::Woodcutter, Position(6, 2));
+    const auto& woodcutter = *world.GetSpecObj<nobUsual>(bldPos);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(woodcutter.IsProductionStopped());
+    RTTR_SKIP_GFS(5000);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noTree>(birchPt));
+
+    this->SetClearingWoodcutter(bldPos, true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!woodcutter.IsProductionStopped());
+    RTTR_EXEC_TILL(30000, countInHQ(BIRCH_LOG) == 1u);
+    BOOST_TEST(!world.GetSpecObj<noTree>(birchPt));
+}
+
 BOOST_FIXTURE_TEST_CASE(ForesterPlantsOnlyWantedSpecies, TreeWorldFixture)
 {
     // Der Förster bestellt nur Setzlinge der Arten, deren Holz gebraucht wird (Nutzer 2026-12-23)

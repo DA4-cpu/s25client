@@ -2898,13 +2898,80 @@ Bauplatz.
 
 - **Wald versperrt die Grenze** (Seed 21, Spieler 3, und Seed 23, Spieler 0; fast alle der 186 Minuten): Die KI sitzt auf einer
   Halbinsel. Der einzige Weg zum freien Land führt durch dichten Wald, Bäume verhindern dort Gebäude und Straßen. Es gibt also
-  wirklich keinen Platz. **Offen (F-205):** Soll die KI dann einen rodenden Holzfäller an die Grenze setzen?
+  wirklich keinen Platz. Behoben am 2026-12-25: Rodende Holzfäller machen die Grenze frei (nächster Abschnitt).
 - **Baumaterial ganz aufgebraucht** (Seed 6, Spieler 1, ab Minute 64): andere Ursache. Alle Steinhaufen sind abgebaut, die
   Holzfäller haben keine Bäume in Reichweite, die Förster keine Setzlinge, und jeder neue Erzeuger kostet selbst Baumaterial.
-  **Offen (F-206):** Soll Claude die Ursache untersuchen?
+  Behoben am 2026-12-25 (nächster Abschnitt).
 
 Tests: `MilitaryPlacesSuite` (5 Fälle). 4 davon schlagen mit dem alten Verhalten fehl, der fünfte prüft den Straßenanschluss vor dem
 Bauauftrag.
+
+#### Roden als eigener Auftrag, Baumaterial ganz aufgebraucht (Stand 2026-12-25, F-205 „Holzfäller schlägt die Grenze frei“ und F-206 „Baumaterial ganz aufgebraucht“)
+
+**Ursache F-205:** Bis 2026-12-15 gab es einen eigenen Auftrag für rodende Holzfäller. Mit der Zielplanung fiel er weg: Die KI baute
+nur noch Holzfäller, wenn Holz fehlte. Wälder an der Grenze blieben stehen und versperrten den Weg zum freien Land.
+
+**Ursache F-206:** Die KI maß die Leistung ihrer Holzfäller an allen, auch an denen ohne einen Baum in Reichweite. 3 untätige
+halbierten den Wert (0,26 statt 0,53 Bäume je Minute). Jeder neue Holzfäller schien sich damit nicht zu lohnen, obwohl 500 Bäume im
+Land standen. Dazu baute sie Förster und Holzfäller als Paar auf kahles Land, ohne einen Setzling zu haben: Keiner von beiden arbeitete je.
+
+**Regeln:**
+
+1. **Jeder Wald im eigenen Land wird gerodet** (`OrderCause::Clearing`, im Log „Roden“), auch wenn gerade kein Holz gebraucht wird.
+   Es gibt keine Höchstzahl gleichzeitiger rodender Holzfäller (Nutzer, 2026-12-24). In der Liste steht immer nur ein offener Auftrag;
+   ist er platziert, folgt im nächsten Planungsschritt (alle 20 GF) der nächste. Findet die Suche keinen Wald mehr, sucht die KI nach
+   1 Minute wieder (`CLEARING_RETRY_GFS`).
+2. **Ab 12 Bäumen** in der Reichweite (6 Knoten) des Holzfällers (`CLEARING_MIN_TREES`). Bäume, die schon ein anderer Holzfäller erreicht,
+   zählen nicht. 12 davon muss er zu Fuß erreichen. Ein Platz, von dem aus das nicht geht (Wald auf einer Insel), kommt 5 Minuten lang nicht
+   mehr dran.
+3. **Wo zuerst:** Gibt es keinen Bauplatz an der Grenze, kommt der Platz zuerst dran, von dem aus der Holzfäller die Bäume auf den meisten
+   verdeckten Militärplätzen erreicht. Ein verdeckter Militärplatz ist ein Knoten, auf dem ohne Bäume ein Militärgebäude stehen könnte, das
+   neues Land bringt (`GetMilitaryPlacesUnderTrees`). Erreicht kein Holzfäller einen, der nächste daran: Sie arbeiten sich vom Waldrand vor.
+   Sonst der Platz mit den meisten Bäumen.
+4. **Abstand zu Förstern:** Zwischen einem rodenden Holzfäller und einem Förster liegen mehr als 12 Knoten (Reichweite 6 + 6,
+   `GetClearingForesterDistance`), in beide Richtungen: Der Förster würde nachpflanzen, und der rodende würde nie fertig. Denselben Abstand
+   hält ein rodender zu einem dauerhaften Holzfäller mit weniger als 12 Bäumen, weil der einen Förster braucht.
+5. **Rodende fällen jeden Baum**, auch wenn sein Holz nach der Gesamtverteilung Überschuss ist, und halten nie an.
+6. **Rang in der Liste:** nach dem Baumaterial und den Förstern, vor der Ausdehnung (`CLEARING_URGENCY`). Bei vollem Lager rodet die KI nur,
+   wenn der Wald die Grenze versperrt.
+7. **Aufstieg zum dauerhaften Holzfäller** nur, wenn kein anderer rodender in 12 Knoten steht (Nutzer, 2026-12-25; ganze Regel im
+   Abschnitt „Holzfäller: rodend und dauerhaft“).
+8. **Leistung messen:** Ein Sammler, bei dem nichts mehr in Reichweite ist, zählt nur mit der Zeit, in der er gearbeitet hat.
+9. **Förster nur mit Setzlingen** (`HasSaplings`): Im Lager liegen mindestens 6 Setzlinge (`MIN_SAPLINGS`), oder ein Holzfäller hat Bäume in
+   Reichweite (jeder gefällte Baum bringt Setzlinge). Das gilt auch für das Paar aus Förster und Holzfäller auf kahlem Land.
+
+Beispiel: Eine KI besitzt eine Halbinsel, der Weg zum freien Land ist dichter Wald. In Minute 30 findet sie keinen Bauplatz an der Grenze.
+Sie setzt einen rodenden Holzfäller an den Waldrand, der den verdeckten Militärplätzen am nächsten ist, 20 GF später den zweiten mit Abstand
+dazu, und so weiter, bis kein Wald mit 12 unerreichten Bäumen übrig ist. Nach einigen Minuten ist der erste Platz frei, dort entsteht eine
+Barracks. Ist der Wald gefällt, reißt die KI die Holzfäller ab. Braucht sie Holz und ist der letzte im Umkreis übrig, wird dieser dauerhaft
+und bekommt einen Förster.
+
+**Ergebnis** (Karte 512 × 512, 4 KI, 3 Stunden, `--wares alot`, Seeds 3, 5, 6, 9, 21, 23, Summe aller 24 KI; je Stand eine Partie je Karte):
+
+| | vorher (`2574fa9`) | nachher |
+|---|---|---|
+| Land | 260 542 | 356 473 |
+| Militärstärke | 3 865 | 6 381 |
+| Gebäude | 2 713 | 3 583 |
+| Technologien | 736 | 799 |
+| Spielminuten mit „kein Bauplatz an der Grenze“ | 440 | 278 |
+| KI unter 5 000 Land | 1 | 0 |
+| Holzfäller für den Holzbedarf / zum Roden platziert | 407 / 0 | 84 / 1 899 |
+| rodende zu dauerhaften Holzfällern aufgestiegen | 123 | 126 |
+| mittlere Zeit vom Aufstieg bis zum Auftrag für den Förster | 2,8 Minuten (höchstens 47,8) | 0,3 Minuten (höchstens 8,9) |
+
+- **Kein doppelter Bau:** Nur 5 der 84 Holzfäller für den Holzbedarf entstanden höchstens 6 Knoten neben einem, der in den 30 Minuten davor
+  abgerissen worden war.
+- **Eingeschlossene KI:** Auf der kleinen Karte 256 × 256 mit Seed 44 blieb Spieler 0 vorher bei 662 Land, jetzt hat er 9 001. Spieler 3 wird
+  dort jetzt im Krieg fast ganz erobert (804 Land).
+- **Harz, Honig und Obst:** Gefällte Wälder schaden den Sammlern im Wald nicht. Am Ende standen 35 statt 37 ResinTapper, 17 statt 9
+  HoneyCollector und 83 statt 39 FruitPicker (die KI besitzt mehr Land).
+- **Rechenzeit:** Eine Suche nach Wald dauert im Mittel 7,5 ms, höchstens 18 ms (Release-Version, Seed 5), höchstens eine je Planungsschritt und
+  KI. Ein ganzer Planungsschritt dauert im Mittel 8 statt 5 ms, die KI besitzen dabei 37 % mehr Land.
+
+Tests: `EconomyPlannerSuite` (`EveryForestIsCleared`, `NoClearingBesideAForester`, `NoPromotionBesideAnotherClearingWoodcutter`,
+`IdleWoodcuttersDoNotLowerTheExpectedOutput`, `NoForesterWithoutSaplings`, `ForestOnAnIslandDoesNotStopTheClearing`), `MilitaryPlacesSuite/ForestAtTheBorderIsCleared`,
+`CivTreesSuite/ClearingWoodcutterFellsEveryTree`. Jeder schlägt fehl, wenn man seine Regel zurücknimmt.
 
 #### Förster
 
@@ -2978,13 +3045,17 @@ Größe):
 
 - **Neuer Holzfäller:** Stehen an seinem Platz mindestens 12 Bäume in seiner Reichweite, ist er rodend (die KI setzt die
   Markierung „rodend“ gleich nach dem Platzieren). Mit weniger ist er dauerhaft. Ein Holzfäller, der neben seinem
-  Förster gebaut wird (es gab keinen Platz mit genug Bäumen), ist immer dauerhaft.
+  Förster gebaut wird (es gab keinen Platz mit genug Bäumen), ist immer dauerhaft, seit 2026-12-25 auch jeder andere im
+  Abstand von höchstens 12 Knoten zu einem Förster: Der pflanzt nach, ein rodender würde dort nie fertig.
 - **Aufstieg rodend → dauerhaft** (`PromoteClearingWoodcutters`, alle 400 GF): Ein fertiger rodender Holzfäller wird
-  dauerhaft, wenn alle drei Bedingungen gelten:
+  dauerhaft, wenn alle vier Bedingungen gelten:
   1. In seiner Reichweite stehen weniger als 12 Bäume (sein Wald ist bald gefällt).
   2. Die Zielwirtschaft braucht mehr Holzfäller (Soll der Zeile Woodcutter), als dauerhafte da sind (fertig, Baustelle
      oder bestellt).
-  3. Ein Förster steht schon in 8 Feldern, oder ein Platz für einen Förster passt in seine Reichweite (dieselbe Suche
+  3. Kein anderer rodender Holzfäller (fertig, Baustelle oder bestellt) steht im Abstand von höchstens 12 Knoten (Nutzer,
+     2026-12-25). Neben einem rodenden darf kein Förster stehen, der dauerhafte bekäme also keinen, solange dort gerodet
+     wird. Vorher wurden mehrere benachbarte dauerhaft und warteten bis zu 19 Minuten auf einen Förster.
+  4. Ein Förster steht schon in 8 Feldern, oder ein Platz für einen Förster passt in seine Reichweite (dieselbe Suche
      wie für einen Förster, siehe unten).
 
   Mehrere Kandidaten: der nächste an einem Lager zuerst; höchstens 2 Platzsuchen je Prüfung. Log:
@@ -2992,9 +3063,10 @@ Größe):
   Holzfäller, dauerhaft 4`. Gilt eine Bedingung nicht, bleibt er rodend und wird abgerissen, wenn nichts mehr da ist.
 
 Beispiel: Die Zielwirtschaft braucht 6 Holzfäller. Die KI baut 6 in einen großen Wald, alle rodend (je 20 bis 40
-Bäume), keiner bekommt einen Förster. Nach 20 Minuten hat der erste nur noch 10 Bäume: Er wird dauerhaft (0 von 6
-dauerhaft) und bekommt einen Förster. So geht es weiter, bis 6 dauerhaft sind. Sinkt der Bedarf auf 4, werden die
-beiden letzten nicht mehr dauerhaft und nach dem Fällen ihres Walds abgerissen.
+Bäume), keiner bekommt einen Förster. Nach 20 Minuten hat der erste nur noch 10 Bäume, aber 2 andere rodende stehen in
+seinem Umkreis: Er bleibt rodend, fällt den Rest und wird abgerissen. Der letzte im Umkreis hat noch 10 Bäume, und kein
+anderer rodet dort mehr: Er wird dauerhaft (0 von 6 dauerhaft) und bekommt sofort einen Förster. So geht es in jedem Wald
+weiter, bis 6 dauerhaft sind. Danach wird keiner mehr dauerhaft, auch der letzte im Umkreis wird abgerissen.
 
 #### Förster
 
@@ -3004,7 +3076,8 @@ beiden letzten nicht mehr dauerhaft und nach dem Fällen ihres Walds abgerissen.
   entfällt, solange er nicht platziert ist, wenn um seinen Holzfäller wieder mindestens 12 Bäume stehen. Höchstens 2
   Förster-Aufträge warten gleichzeitig; ohne Platz neuer Versuch nach 5 Minuten, kein Militärgebäude dafür (wie bisher).
 - **Wo:** in der Reichweite seines Holzfällers, der Platz mit der besten Pflanzfläche (alte Regel
-  `AIPlayerJH::FindForesterPosition`), nicht in der Reichweite eines Köhlers, und **nur, wo in der Reichweite des
+  `AIPlayerJH::FindForesterPosition`), nicht in der Reichweite eines Köhlers, mehr als 12 Knoten von jedem rodenden
+  Holzfäller entfernt (seit 2026-12-25), nur wenn es Setzlinge gibt (seit 2026-12-25), und **nur, wo in der Reichweite des
   Försters weniger als `FORESTER_MAX_TREES` = 20 Bäume stehen** (in einen dichten Wald pflanzt er nichts Nützliches).
 - **Anhalten:** entfernt am 2026-12-22 (Nutzer: kein manuelles Anhalten). Die Zahl der Förster folgt aus den Raten (siehe
   „KI plant nach Warenwerten“).

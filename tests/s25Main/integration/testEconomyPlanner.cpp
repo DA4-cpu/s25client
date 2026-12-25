@@ -6,6 +6,7 @@
 #include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
@@ -29,6 +30,7 @@
 #include "helpers/containerUtils.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "worldFixtures/terrainHelpers.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noGranite.h"
@@ -590,6 +592,8 @@ MapPoint placeWoodcutter(PlannerFixture& fixture)
         {
             BuildingFactory::CreateBuilding(fixture.world, BuildingType::Woodcutter, pt, fixture.curPlayer,
                                             Nation::Romans);
+            // Der nächste kommt woanders hin
+            fixture.world.RecalcBQAroundPointBig(pt);
             return pt;
         }
     }
@@ -1158,6 +1162,211 @@ BOOST_FIXTURE_TEST_CASE(ClearingWoodcutterInAForestStaysClearing, PlannerFixture
     BOOST_TEST(findOrder(BuildingType::Forester) == -1);
 }
 
+BOOST_FIXTURE_TEST_CASE(NoPromotionBesideAnotherClearingWoodcutter, PlannerFixture)
+{
+    // Wie ClearingWoodcutterBecomesPermanentWhenNeeded, aber im Umkreis steht ein zweiter rodender Holzfäller: Neben
+    // ihm darf kein Förster stehen, der dauerhafte bekäme also keinen (Nutzer, 2026-12-25). Beide bleiben rodend, bis
+    // einer weg ist. Der andere wird dann dauerhaft
+    WorldDescription desc = makeDesc();
+    addHut(desc, 60, "Boards");
+    startGame(desc, 3);
+    const BuildingType hut = getCustomBuilding(2);
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 3), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 2), true);
+    // Ein Förster für den ersten steht schon am linken Rand, weit genug vom anderen: Nur die Regel hält den Aufstieg
+    // auf
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(-4, -1));
+    const MapPoint other = world.MakeMapPoint(hqPos + Position(6, 2));
+    for(const MapPoint pt : {pos, other})
+    {
+        BOOST_TEST_REQUIRE((world.GetBQ(pt, curPlayer) >= BuildingQuality::Hut));
+        BuildingFactory::CreateBuilding(world, BuildingType::Woodcutter, pt, curPlayer, Nation::Romans);
+        world.RecalcBQAroundPointBig(pt);
+    }
+    const MapPoint forester = world.MakeMapPoint(hqPos + Position(-7, -2));
+    BOOST_TEST_REQUIRE((world.GetBQ(forester, curPlayer) >= BuildingQuality::Hut));
+    BuildingFactory::CreateBuilding(world, BuildingType::Forester, forester, curPlayer, Nation::Romans);
+    placeTrees(Position(-5, 3), 5);
+    BOOST_TEST_REQUIRE(world.CalcDistance(pos, other) <= 12u);
+    BOOST_TEST_REQUIRE(world.CalcDistance(forester, pos) <= 6u);
+    BOOST_TEST_REQUIRE(world.CalcDistance(forester, other) > 12u);
+    this->SetClearingWoodcutter(pos, true);
+    this->SetClearingWoodcutter(other, true);
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST_REQUIRE(planLine(BuildingType::Woodcutter));
+    BOOST_TEST(world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
+    BOOST_TEST(world.GetPlayer(curPlayer).IsClearingWoodcutter(other));
+
+    this->DestroyBuilding(other);
+    // Der Aufstieg wird nicht in jedem Schritt geprüft
+    for(unsigned gf = 0; gf < 400; ++gf)
+        em.ExecuteNextGF();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!world.GetPlayer(curPlayer).IsClearingWoodcutter(pos));
+}
+
+BOOST_FIXTURE_TEST_CASE(EveryForestIsCleared, PlannerFixture)
+{
+    // Roden (F-205): Holz wird nicht gebraucht (die Säge ist gesperrt, sonst braucht es hier niemand). In jeden Wald
+    // kommt trotzdem ein rodender Holzfäller, mehrere gleichzeitig (keine Höchstzahl), und keiner bekommt einen Förster
+    startGame(makeDesc(), 400, 10);
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 6), true);
+    world.GetPlayer(curPlayer).DisableBuilding(BuildingType::Sawmill);
+    placeTrees(Position(-6, 3), FOREST);
+    placeTrees(Position(3, -4), FOREST);
+    startAI();
+    for(unsigned i = 0; i < 6; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::PlanLine* line = planLine(BuildingType::Woodcutter);
+    BOOST_TEST((!line || line->target == 0u));
+    unsigned numClearing = 0;
+    for(const noBuildingSite* site : world.GetPlayer(curPlayer).GetBuildingRegister().GetBuildingSites())
+    {
+        if(site->GetBuildingType() != BuildingType::Woodcutter)
+            continue;
+        BOOST_TEST(world.GetPlayer(curPlayer).IsClearingWoodcutter(site->GetPos()));
+        ++numClearing;
+    }
+    BOOST_TEST(numClearing >= 2u);
+    BOOST_TEST(findOrder(BuildingType::Forester) == -1);
+    BOOST_TEST(countSites(BuildingType::Forester) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ForestOnAnIslandDoesNotStopTheClearing, PlannerFixture)
+{
+    // Der größere Wald steht auf einer Insel (Ring aus Wasser): Kein Holzfäller kommt zu Fuß hin. Die KI prüft je Suche
+    // nur einige Plätze und merkt sich die erfolglosen, sonst käme der andere Wald nie dran
+    startGame(makeDesc(), 400, 10);
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 6), true);
+    world.GetPlayer(curPlayer).DisableBuilding(BuildingType::Sawmill);
+    const MapPoint island = world.MakeMapPoint(hqPos + Position(-6, 3));
+    const auto water = GetWaterTerrain(world.GetDescription());
+    for(const MapPoint pt : world.GetPointsInRadius(island, 5))
+    {
+        if(world.CalcDistance(island, pt) < 4)
+            continue;
+        MapNode& node = world.GetNodeWriteable(pt);
+        node.t1 = node.t2 = water;
+    }
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        world.RecalcBQ(pt);
+    BOOST_TEST_REQUIRE(placeTreesAround(island, 3, 37) >= 30u);
+    const MapPoint mainland = world.MakeMapPoint(hqPos + Position(3, -4));
+    placeTrees(Position(3, -4), 13);
+    BOOST_TEST_REQUIRE(!world.FindHumanPath(world.GetNeighbour(hqPos, Direction::SouthEast), island, 40));
+    startAI();
+    for(unsigned i = 0; i < 40; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const auto& clearing = world.GetPlayer(curPlayer).GetClearingWoodcutters();
+    BOOST_TEST_REQUIRE(clearing.size() == 1u);
+    BOOST_TEST(world.CalcDistance(clearing.front(), mainland) <= 6u);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoClearingBesideAForester, PlannerFixture)
+{
+    // Der Förster pflanzt nach: Im selben Wald würde ein rodender Holzfäller nie fertig. Die Umkreise beider
+    // überschneiden sich nicht
+    startGame(makeDesc(), 400, 10);
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 6), true);
+    world.GetPlayer(curPlayer).DisableBuilding(BuildingType::Sawmill);
+    placeTrees(Position(-6, 3), FOREST);
+    const MapPoint forester = world.MakeMapPoint(hqPos + Position(-3, -3));
+    BOOST_TEST_REQUIRE((world.GetBQ(forester, curPlayer) >= BuildingQuality::Hut));
+    BuildingFactory::CreateBuilding(world, BuildingType::Forester, forester, curPlayer, Nation::Romans);
+    startAI();
+    for(unsigned i = 0; i < 4; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    for(const MapPoint pos : world.GetPlayer(curPlayer).GetClearingWoodcutters())
+        BOOST_TEST(world.CalcDistance(pos, forester) > 12u);
+}
+
+namespace {
+/// Zwei Welten in einem Testfall: Die Straßen baut die Vorrichtung selbst
+struct RoadPlannerFixture : public PlannerFixture
+{
+    void connect(const MapPoint pos) { this->BuildRoadForBlds(pos, hqPos); }
+};
+} // namespace
+
+BOOST_AUTO_TEST_CASE(IdleWoodcuttersDoNotLowerTheExpectedOutput)
+{
+    // F-206: 3 Holzfäller stehen seit 5 Minuten ohne Bäume da. Wie viele Holzfäller die KI für die Hütte braucht, hängt
+    // nicht von ihnen ab: Ein neuer kommt dorthin, wo Bäume stehen. Früher rechnete die KI mit der halben Leistung,
+    // also mit doppelt so vielen
+    std::vector<double> buildings;
+    for(const bool withIdle : {false, true})
+    {
+        RoadPlannerFixture fixture;
+        WorldDescription desc = makeDesc();
+        const BuildingType hut = addHut(desc, 60, "Wood");
+        fixture.startGame(desc);
+        fixture.hq().AddToInventory(GoodCounts::make(GoodType::Axe, 6), true);
+        if(withIdle)
+        {
+            for(unsigned i = 0; i < 3; ++i)
+            {
+                const MapPoint pos = placeWoodcutter(fixture);
+                BOOST_TEST_REQUIRE(pos.isValid());
+                fixture.connect(pos);
+            }
+        }
+        for(unsigned gf = 0; gf < 5 * EconomyStatistics::GetGFsPerMinute(); ++gf)
+            fixture.em.ExecuteNextGF();
+        fixture.placeTrees(Position(3, -4), FOREST);
+        BOOST_TEST_REQUIRE(fixture.placeSite(hut).isValid());
+        fixture.startAI();
+        fixture.step();
+        BOOST_TEST_INFO(fixture.planner()->GetReport());
+        const civai::PlanLine* line = fixture.planLine(BuildingType::Woodcutter);
+        BOOST_TEST_REQUIRE(line);
+        buildings.push_back(line->buildings / line->perMinute);
+    }
+    BOOST_TEST(buildings[1] == buildings[0], boost::test_tools::tolerance(0.05));
+}
+
+BOOST_FIXTURE_TEST_CASE(NoForesterWithoutSaplings, PlannerFixture)
+{
+    // F-206: Der Förster braucht Setzlinge, und die bringt nur ein gefällter Baum. Auf der Karte steht kein Baum, im
+    // Lager liegt kein Setzling: Weder ein Förster noch ein Holzfäller neben ihm würde je arbeiten. Mit Setzlingen im
+    // Lager kommt der Förster
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("PineSapling"));
+    const GoodType sapling = getCustomGood(2);
+    BuiltinBuildingDesc forester;
+    forester.name = "Forester";
+    forester.fields = {"inputs"};
+    forester.inputs = std::vector<InputDesc>{InputDesc{{"PineSapling"}}};
+    desc.builtinBuildings.push_back(forester);
+    const BuildingType hut = addHut(desc, 60, "Wood");
+    startGame(desc, 100);
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 6), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Forester, 3), true);
+    const MapPoint woodcutter = placeWoodcutter(*this);
+    BOOST_TEST_REQUIRE(woodcutter.isValid());
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    startAI();
+    for(unsigned i = 0; i < 4; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(findOrder(BuildingType::Forester) == -1);
+    BOOST_TEST(countSites(BuildingType::Forester) == 0u);
+    BOOST_TEST(countSites(BuildingType::Woodcutter) == 0u);
+
+    hq().AddToInventory(GoodCounts::make(sapling, 10), true);
+    for(unsigned i = 0; i < 4; ++i)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST((findOrder(BuildingType::Forester) >= 0 || countSites(BuildingType::Forester) > 0u));
+}
+
 BOOST_FIXTURE_TEST_CASE(NoBuildingIsStoppedByThePlanner, PlannerFixture)
 {
     // Der Planer hält kein Gebäude an (Nutzer, 2026-12-17: „Im Idealfall sollte kein Gebäude jemals manuell angehalten
@@ -1518,8 +1727,9 @@ BOOST_FIXTURE_TEST_CASE(NoPlaceOrdersAMilitaryBuilding, PlannerFixture)
 BOOST_FIXTURE_TEST_CASE(HarvestersShareTheUnitsOfTheirSource, PlannerFixture)
 {
     // Viel Ton für die Hütte: Die Zielwirtschaft will mehrere Gruben. 3 Vorkommen mit je 2 Waren: 6 Einheiten. Die
-    // erste Grube darf kommen (kein anderer Sammler erreicht sie: 1 Einheit reicht). Eine zweite teilte sie: 3 Einheiten
-    // je Grube, weniger als UNITS_PER_HARVESTER (Nutzer, 2026-11-18). Sie bekommt keinen Platz und keinen Auftrag
+    // erste Grube darf kommen (kein anderer Sammler erreicht sie: 1 Einheit reicht). Eine zweite teilte sie: 3
+    // Einheiten je Grube, weniger als UNITS_PER_HARVESTER (Nutzer, 2026-11-18). Sie bekommt keinen Platz und keinen
+    // Auftrag
     WorldDescription desc = makeDesc();
     const BuildingType hut = addHut(desc, 60);
     startGame(desc);

@@ -121,8 +121,11 @@ nofFarmhand::PointQuality nofWoodcutter::GetPointQuality(const MapPoint pt, cons
     {
         const auto* tree = static_cast<const noTree*>(no);
         // Zivilisationsmodus: keine Bäume mit einem verschonten Gast (collect = { spare = ... }) und nur Arten, deren
-        // Holz die Gesamtverteilung will (Nutzer 2026-12-23). Das zählt beim Losgehen, danach fällt er den Baum
-        if(CanFell(*tree) && (!isBeforeWork || civ::isTreeWanted(*world, player, tree->GetSpecies())))
+        // Holz die Gesamtverteilung will (Nutzer 2026-12-23). Das zählt beim Losgehen, danach fällt er den Baum. Ein
+        // rodender Holzfäller macht Land frei: Er fällt jede Art, auch wenn ihr Holz Überschuss ist (F-205)
+        if(CanFell(*tree)
+           && (!isBeforeWork || world->GetPlayer(player).IsClearingWoodcutter(workplace->GetPos())
+               || civ::isTreeWanted(*world, player, tree->GetSpecies())))
             return PointQuality::Class1;
     }
 

@@ -10,20 +10,28 @@
 
 struct BQCalculator
 {
-    BQCalculator(const World& world) : world(world) {}
+    /// ignoreTrees: rechnen, als stünden keine Bäume da (was dort gebaut werden könnte, wenn sie gefällt sind)
+    BQCalculator(const World& world, const bool ignoreTrees = false) : world(world), ignoreTrees(ignoreTrees) {}
 
     template<typename T_IsOnRoad>
     BuildingQuality operator()(MapPoint pt, T_IsOnRoad isOnRoad, bool flagOnly = false) const;
 
 private:
     const World& world;
+    const bool ignoreTrees;
+
+    BlockingManner GetBM(const MapPoint pt) const
+    {
+        const noBase* obj = world.GetNO(pt);
+        return ignoreTrees && obj->GetType() == NodalObjectType::Tree ? BlockingManner::None : obj->GetBM();
+    }
 };
 
 template<typename T_IsOnRoad>
 BuildingQuality BQCalculator::operator()(const MapPoint pt, T_IsOnRoad isOnRoad, const bool flagOnly /*= false*/) const
 {
     // Cannot build on blocking objects
-    if(world.GetNO(pt)->GetBM() != BlockingManner::None)
+    if(GetBM(pt) != BlockingManner::None)
         return BuildingQuality::Nothing;
 
     //////////////////////////////////////////////////////////////////////////
@@ -130,7 +138,7 @@ BuildingQuality BQCalculator::operator()(const MapPoint pt, T_IsOnRoad isOnRoad,
     // Blocking manners of neighbours (cache for reuse)
     helpers::EnumArray<BlockingManner, Direction> neighbourBlocks;
     for(const auto dir : helpers::EnumRange<Direction>{})
-        neighbourBlocks[dir] = world.GetNO(neighbours[dir])->GetBM();
+        neighbourBlocks[dir] = GetBM(neighbours[dir]);
 
     // Don't build anything around charburner piles
     if(helpers::contains(neighbourBlocks, BlockingManner::NothingAround))

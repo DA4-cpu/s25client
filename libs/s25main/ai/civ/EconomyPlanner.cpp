@@ -34,6 +34,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
+#include "world/BQCalculator.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
@@ -45,6 +46,7 @@
 #include "gameData/GoodConsts.h"
 #include "gameData/JobConsts.h"
 #include "gameData/MilitaryConsts.h"
+#include "gameData/TerrainDesc.h"
 #include "gameData/ToolConsts.h"
 #include "s25util/Log.h"
 #include <algorithm>
@@ -82,6 +84,12 @@ namespace {
     constexpr unsigned PROMOTION_CHECK_GFS = 400;
     /// Höchstens so viele Förster-Aufträge warten gleichzeitig auf ihren Platz
     constexpr unsigned MAX_OPEN_FORESTERS = 2;
+    /// Platz des Rodens in der Liste zwischen den Zielen (GetUrgency): nach dem Baumaterial und den Förstern (0,2), vor
+    /// der Ausdehnung (0,5)
+    constexpr double CLEARING_URGENCY = 0.3;
+    /// Ein Förster braucht so viele Setzlinge im Lager, wenn kein Holzfäller neue bringt: Bis sein erster Baum groß ist
+    /// und gefällt wird, kommt keiner nach
+    constexpr unsigned MIN_SAPLINGS = 6;
     /// Ausdehnung: höchstens so viele Militärbaustellen gleichzeitig (alle Anlässe zusammen)
     constexpr unsigned MAX_EXPANSION_SITES = 2;
     /// Schneller wachsen, wenn Baumaterial übrig ist (F-125, Nutzer 2026-12-22). Der Rest ist gemessen in
@@ -288,6 +296,7 @@ namespace {
             case OrderCause::Helpers: return "für Gehilfen";
             case OrderCause::Storage: return "Lager voll";
             case OrderCause::Renewal: return "erneuert";
+            case OrderCause::Clearing: return "Roden";
             case OrderCause::Goal: return "Ziel";
         }
         return "-";
@@ -1586,8 +1595,10 @@ const Order* EconomyPlanner::Find(const unsigned id) const
 
 Order* EconomyPlanner::AddOrder(Order order)
 {
-    // Alle Aufträge sind benötigt (Zielplanung). Wie viele es je Gebäudetyp gibt, gleicht PlanGoals ab. Not more than MAX_ORDERS_PER_TYPE of a building type at the same time
-    if(BuildingProperties::IsUsual(order.building) && CountOrders(order.building) >= MAX_ORDERS_PER_TYPE)
+    // Alle Aufträge sind benötigt (Zielplanung). Wie viele es je Gebäudetyp gibt, gleicht PlanGoals ab. Not more than
+    // MAX_ORDERS_PER_TYPE of a building type at the same time. Roden hat keine Höchstzahl (Nutzer, 2026-12-24)
+    if(order.cause != OrderCause::Clearing && BuildingProperties::IsUsual(order.building)
+       && CountOrders(order.building) >= MAX_ORDERS_PER_TYPE)
         return nullptr;
     order.id = nextId_++;
     order.sequence = nextSequence_++;
@@ -1598,8 +1609,10 @@ Order* EconomyPlanner::AddOrder(Order order)
 
 unsigned EconomyPlanner::CountOrders(const BuildingType bld) const
 {
-    return static_cast<unsigned>(
-      std::count_if(orders_.begin(), orders_.end(), [bld](const Order& order) { return order.building == bld; }));
+    // Ohne die Aufträge zum Roden: Sie nehmen den anderen Holzfällern keinen Platz in der Liste
+    return static_cast<unsigned>(std::count_if(orders_.begin(), orders_.end(), [bld](const Order& order) {
+        return order.building == bld && order.cause != OrderCause::Clearing;
+    }));
 }
 
 void EconomyPlanner::Remove(const unsigned id)
@@ -1677,6 +1690,8 @@ double EconomyPlanner::GetUrgency(const Order& root) const
         case OrderCause::Storage: return -1e12;
         // Förster gehören zum Baumaterial: nach den Holzfällern des Ziels, vor der Ausdehnung
         case OrderCause::Renewal: return GOAL_URGENCY_BASE + 0.2 * GOAL_URGENCY_STEP;
+        // Roden bringt schnell Baumaterial und Bauplätze: vor der Ausdehnung
+        case OrderCause::Clearing: return GOAL_URGENCY_BASE + CLEARING_URGENCY * GOAL_URGENCY_STEP;
         // Ausdehnung und Vorkommen außerhalb: nach dem Baumaterial, vor den anderen Zielen
         case OrderCause::Territory: return GOAL_URGENCY_BASE + 0.5 * GOAL_URGENCY_STEP;
         // Zielplanung: das wichtigere Ziel zuerst, in einer Kette der Zulieferer vor dem Abnehmer
@@ -1983,6 +1998,8 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
         // The forecast of the helpers leaves none for one more building
         case OrderCause::Helpers: return helpers_.forecast < 1;
         case OrderCause::Storage: return IsStorageFull();
+        // Bei vollem Lager nur, wenn der Wald die Grenze versperrt
+        case OrderCause::Clearing: return !IsStorageFull() || noMilitaryPlace_;
         case OrderCause::Renewal:
         {
             // For a harvester without a place (it is placed beside this one): as long as that order is there
@@ -2208,7 +2225,9 @@ double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodTyp
        || !BuildingProperties::IsUsual(recipe.building))
         return nominal;
     // Gemessen: nur die Zeit, in der die Gebäude arbeiten sollten und Eingänge hatten. Pausen (Überschuss) und Warten
-    // auf Eingänge sagen nichts darüber, was sie schaffen
+    // auf Eingänge sagen nichts darüber, was sie schaffen. Ein Sammler, bei dem nichts mehr in Reichweite ist, zählt
+    // nur mit der Zeit, in der er gearbeitet hat: Ein neuer kommt dorthin, wo etwas steht (F-206: 3 Holzfäller ohne
+    // Bäume halbierten die erwartete Leistung jedes neuen, die KI baute keinen, obwohl 500 Bäume in ihrem Land standen)
     const auto cached = outputMinutesCache_.find(recipe.building);
     double minutes = 0;
     if(cached != outputMinutesCache_.end())
@@ -2218,8 +2237,11 @@ double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodTyp
         for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
         {
             const WorkTimeMeasure::Totals totals = building->GetWorkTotals();
-            minutes += static_cast<double>(totals.targetGFs - std::min(totals.inputWaitGFs, totals.targetGFs))
-                       / EconomyStatistics::GetGFsPerMinute();
+            std::vector<GoodType> missing;
+            const bool exhausted = recipe.reach > 0 && GetDiagnosis(*building, recipe, missing) == Diagnosis::Exhausted;
+            const unsigned gfs =
+              exhausted ? totals.workedGFs : totals.targetGFs - std::min(totals.inputWaitGFs, totals.targetGFs);
+            minutes += static_cast<double>(gfs) / EconomyStatistics::GetGFsPerMinute();
         }
         outputMinutesCache_.emplace(recipe.building, minutes);
     }
@@ -4928,8 +4950,9 @@ void EconomyPlanner::CreateOrders()
     // 3. Gehilfen: Die Prognose lässt keinen für ein weiteres Gebäude übrig: ein Lager (es erzeugt Gehilfen)
     if(helpers_.forecast < 1)
         AddHelpersOrder(0);
-    // 4. Förster für die Holzfäller, Lager voll, Ausdehnung des Landes
+    // 4. Förster für die Holzfäller, Roden, Lager voll, Ausdehnung des Landes
     AddRenewalOrders();
+    AddClearingOrder();
     AddStorageOrder();
     AddExpandingTerritoryOrder();
 }
@@ -5075,6 +5098,9 @@ void EconomyPlanner::AddRenewalOrders()
                 const auto tried = noRenewerPlace_.find(pos);
                 if(tried != noRenewerPlace_.end() && currentGF_ < tried->second + RENEWER_RETRY_GFS)
                     continue;
+                // Ohne Setzlinge arbeitet er nicht (F-206)
+                if(recipe.source.kind == SourceKind::Trees && !HasSaplings())
+                    continue;
                 Order order;
                 order.building = renewer.building;
                 order.cause = OrderCause::Renewal;
@@ -5160,10 +5186,12 @@ std::vector<double> EconomyPlanner::ShareRenewers(const std::vector<std::vector<
 
 void EconomyPlanner::PromoteClearingWoodcutters()
 {
-    // Aufstieg (Stand 2026-12-16): Ein fertiger rodender Holzfäller wird dauerhaft, wenn
+    // Aufstieg (Stand 2026-12-25): Ein fertiger rodender Holzfäller wird dauerhaft, wenn
     // 1. in seiner Reichweite weniger als WOOD_LOW_TREES Bäume stehen (sein Wald ist bald gefällt),
-    // 2. die Zielwirtschaft mehr Holzfäller braucht, als dauerhafte da sind (fertig, Baustelle, bestellt), und
-    // 3. ein Förster für ihn da ist (in FORESTER_COVER_DISTANCE) oder in seine Reichweite passt.
+    // 2. die Zielwirtschaft mehr Holzfäller braucht, als dauerhafte da sind (fertig, Baustelle, bestellt),
+    // 3. kein anderer rodender Holzfäller in seinem Umkreis steht (GetClearingForesterDistance; Nutzer, 2026-12-25):
+    //    Neben einem rodenden darf kein Förster stehen, der dauerhafte bekäme also nie einen, und
+    // 4. ein Förster für ihn da ist (in FORESTER_COVER_DISTANCE) oder in seine Reichweite passt.
     // Der nächste an einem Lager zuerst (kurze Wege). Sonst bleibt er rodend und wird abgerissen, wenn nichts mehr da
     // ist
     const civ::Content& content = civ::getActiveContent();
@@ -5201,6 +5229,12 @@ void EconomyPlanner::PromoteClearingWoodcutters()
            && !IsClearingWoodcutter(pos))
             ++permanent;
     }
+    const std::vector<MapPoint> clearing = GetClearingPositions();
+    helpers::erase_if(candidates, [&](const MapPoint pos) {
+        return helpers::contains_if(clearing, [&](const MapPoint other) {
+            return other != pos && world.CalcDistance(pos, other) <= GetClearingForesterDistance();
+        });
+    });
     if(permanent >= wanted || candidates.empty())
         return;
     const auto toWarehouse = [&](const MapPoint pt) {
@@ -5234,6 +5268,16 @@ void EconomyPlanner::PromoteClearingWoodcutters()
         for(const nobUsual* charburner : buildings.GetBuildings(BuildingType::Charburner))
             avoid.emplace_back(charburner->GetPos(), distance);
     }
+    // Und die der rodenden Holzfäller
+    const auto avoidClearing = [&](const MapPoint except) {
+        std::vector<std::pair<MapPoint, unsigned>> result = avoid;
+        for(const MapPoint other : clearing)
+        {
+            if(other != except)
+                result.emplace_back(other, GetClearingForesterDistance());
+        }
+        return result;
+    };
     // Höchstens 2 Platzsuchen je Schritt
     unsigned searches = 2;
     for(const MapPoint pos : candidates)
@@ -5247,7 +5291,7 @@ void EconomyPlanner::PromoteClearingWoodcutters()
         {
             --searches;
             aijh_.UpdateNodesAround(pos, reach + 2u);
-            const MapPoint place = aijh_.FindForesterPosition(pos, avoid, 0u);
+            const MapPoint place = aijh_.FindForesterPosition(pos, avoidClearing(pos), 0u);
             if(!place.isValid() || IsFieldPlace(place)
                || CountTrees(player_, place, nofFarmhand::GetWorkRadius(BuildingType::Forester)) >= FORESTER_MAX_TREES)
                 continue;
@@ -5431,9 +5475,12 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
             return;
         earlyPlaced_.insert(earlyPlaced_.end(), earlyWares.begin(), earlyWares.end());
         // Ein neuer Holzfäller im Wald (mindestens WOOD_LOW_TREES Bäume in Reichweite) ist rodend: Er bekommt keinen
-        // Förster. Neben seinem Förster (besideRenewer) oder mit weniger Bäumen ist er dauerhaft
+        // Förster. Neben einem Förster oder mit weniger Bäumen ist er dauerhaft: Der Förster pflanzt nach, dort würde
+        // er nie fertig
         if(bld == BuildingType::Woodcutter && !civ::getActiveContent().GetLuaWork(bld) && !order->besideRenewer
-           && CountTrees(player_, pos, nofFarmhand::GetWorkRadius(bld)) >= WOOD_LOW_TREES)
+           && (order->cause == OrderCause::Clearing
+               || (CountTrees(player_, pos, nofFarmhand::GetWorkRadius(bld)) >= WOOD_LOW_TREES
+                   && !IsNearAny(GetForesterPositions(), pos, GetClearingForesterDistance()))))
         {
             aijh_.GetInterface().SetClearingWoodcutter(pos, true);
             clearingPending_.push_back(pos);
@@ -5496,6 +5543,10 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
                     case TerritoryNeed::Expansion: text += "Ausdehnung"; break;
                     case TerritoryNeed::None: text += "-"; break;
                 }
+            } else if(order->cause == OrderCause::Clearing)
+            {
+                text += "Roden: " + std::to_string(CountTrees(player_, pos, nofFarmhand::GetWorkRadius(bld)))
+                        + " Bäume in Reichweite" + (noMilitaryPlace_ ? ", der Wald versperrt die Grenze" : "");
             } else if(order->cause == OrderCause::Renewal)
             {
                 text += "Förster für " + buildingName(order->forBuilding)
@@ -5535,6 +5586,13 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         order->retry = noPlace;
         return;
     }
+    // Roden: kein Wald, der sich lohnt. AddClearingOrder sucht nach CLEARING_RETRY_GFS wieder
+    if(order->cause == OrderCause::Clearing)
+    {
+        noClearingPlaceGF_ = currentGF_;
+        Remove(id);
+        return;
+    }
     // Zielplanung: Ein Förster für einen vorhandenen Holzfäller ohne Platz bekommt kein Militärgebäude. Bäume werden
     // gefällt, dann wird Platz frei: AddRenewalOrders versucht es nach RENEWER_RETRY_GFS wieder
     if(order->cause == OrderCause::Renewal && order->parent == 0 && order->near.isValid())
@@ -5549,7 +5607,8 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     {
         const Recipe* recipe = FindRecipe(order->Type());
         const Renewer* renewerOfSource = recipe && recipe->reach > 0 ? FindRenewer(recipe->source) : nullptr;
-        if(renewerOfSource)
+        // Bäume: nur mit Setzlingen, sonst arbeitete keiner von beiden je (F-206)
+        if(renewerOfSource && (recipe->source.kind != SourceKind::Trees || HasSaplings()))
         {
             const std::string reason = "kein Bauplatz mit " + std::to_string(GetMinSourceInReach(*recipe)) + " "
                                        + civAI_.GetGraph().GetSourceName(recipe->source)
@@ -6295,6 +6354,13 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         --searchBudget;
         return SearchMilitaryPlace(order, searchedAll);
     }
+    if(order.cause == OrderCause::Clearing)
+    {
+        if(searchBudget == 0)
+            return MapPoint::Invalid();
+        --searchBudget;
+        return SearchClearingPlace(searchedAll);
+    }
     const Recipe* recipe = FindRecipe(order.Type());
     const bool renewal = order.cause == OrderCause::Renewal;
     const bool warehouse = BuildingProperties::IsWareHouse(order.building);
@@ -6360,9 +6426,10 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
     const bool originalCharburner = !content.GetLuaWork(BuildingType::Charburner);
     if(renewal && originalForester)
     {
-        // A forester never where its reach overlaps that of a charburner (its piles need the space). Zielplanung: Es
-        // gibt keine rodenden Holzfäller mehr (AddRenewalOrders macht jeden dauerhaft), sie nehmen keinem Förster den
-        // Platz
+        // A forester never where its reach overlaps that of a charburner (its piles need the space) or of a clearing
+        // woodcutter (he would fell what the forester plants and never be finished)
+        for(const MapPoint pos : GetClearingPositions())
+            avoid.emplace_back(pos, GetClearingForesterDistance());
         const unsigned foresterReach = nofFarmhand::GetWorkRadius(BuildingType::Forester);
         const BuildingRegister& buildings = player_.GetBuildingRegister();
         if(originalCharburner)
@@ -7408,6 +7475,46 @@ bool EconomyPlanner::CanConnect(const MapPoint pt)
     return false;
 }
 
+std::vector<uint16_t> EconomyPlanner::GetDistancesToFreeLand(const unsigned maxDistance,
+                                                             std::vector<MapPoint>* const border) const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const uint8_t owner = player_.GetPlayerId() + 1u;
+    std::vector<uint16_t> result(prodOfComponents(world.GetSize()), 0u);
+    std::vector<MapPoint> ring;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(world.GetNode(pt).owner != owner)
+            continue;
+        const auto neighbours = world.GetNeighbours(pt);
+        if(std::any_of(neighbours.begin(), neighbours.end(),
+                       [&](const MapPoint nb) { return world.GetNode(nb).owner == 0; }))
+        {
+            result[world.GetIdx(pt)] = 1;
+            ring.push_back(pt);
+        }
+    }
+    if(border)
+        *border = ring;
+    for(unsigned distance = 2; distance <= maxDistance && !ring.empty(); ++distance)
+    {
+        std::vector<MapPoint> next;
+        for(const MapPoint pt : ring)
+        {
+            for(const MapPoint nb : world.GetNeighbours(pt))
+            {
+                uint16_t& value = result[world.GetIdx(nb)];
+                if(value != 0 || world.GetNode(nb).owner != owner)
+                    continue;
+                value = static_cast<uint16_t>(distance);
+                next.push_back(nb);
+            }
+        }
+        ring = std::move(next);
+    }
+    return result;
+}
+
 MapPoint EconomyPlanner::SearchAllMilitaryPlaces(Order& order, const std::vector<unsigned>& regions,
                                                  const std::function<bool(MapPoint)>& condition, bool& searchedAll)
 {
@@ -7422,7 +7529,6 @@ MapPoint EconomyPlanner::SearchAllMilitaryPlaces(Order& order, const std::vector
     const AIInterface& aii = aijh_.GetInterface();
     const AIJH::AIConstruction& construction = aijh_.GetConstruction();
     const MapProfile& map = civAI_.GetMap();
-    const uint8_t owner = player_.GetPlayerId() + 1u;
 
     std::vector<BuildingType> types;
     unsigned maxRadius = 0;
@@ -7438,38 +7544,8 @@ MapPoint EconomyPlanner::SearchAllMilitaryPlaces(Order& order, const std::vector
                < civ::getActiveContent().GetMilitaryValues(rhs).radius;
     });
 
-    // Abstand jedes eigenen Knotens zum Land ohne Besitzer (0: weiter als der größte Radius)
-    std::vector<uint16_t> toFreeLand(prodOfComponents(world.GetSize()), 0u);
-    std::vector<MapPoint> border, ring;
-    RTTR_FOREACH_PT(MapPoint, world.GetSize())
-    {
-        if(world.GetNode(pt).owner != owner)
-            continue;
-        const auto neighbours = world.GetNeighbours(pt);
-        if(std::any_of(neighbours.begin(), neighbours.end(),
-                       [&](const MapPoint nb) { return world.GetNode(nb).owner == 0; }))
-        {
-            toFreeLand[world.GetIdx(pt)] = 1;
-            border.push_back(pt);
-        }
-    }
-    ring = border;
-    for(unsigned distance = 2; distance <= maxRadius && !ring.empty(); ++distance)
-    {
-        std::vector<MapPoint> next;
-        for(const MapPoint pt : ring)
-        {
-            for(const MapPoint nb : world.GetNeighbours(pt))
-            {
-                uint16_t& value = toFreeLand[world.GetIdx(nb)];
-                if(value != 0 || world.GetNode(nb).owner != owner)
-                    continue;
-                value = static_cast<uint16_t>(distance);
-                next.push_back(nb);
-            }
-        }
-        ring = std::move(next);
-    }
+    std::vector<MapPoint> border;
+    const std::vector<uint16_t> toFreeLand = GetDistancesToFreeLand(maxRadius, &border);
 
     // Alle Plätze, auf denen das Spiel ein Militärgebäude erlaubt
     const std::vector<MapPoint> pendingSites = construction.GetPendingSitePositions();
@@ -7610,6 +7686,231 @@ MapPoint EconomyPlanner::SearchAllMilitaryPlaces(Order& order, const std::vector
     }
     if(!placesLeft)
         noMilitaryPlace_ = RetryCondition{RetryCondition::Kind::NoPlace, GetSituation(), currentGF_};
+    return MapPoint::Invalid();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Roden (F-205, Nutzer 2026-12-25): Jeder Wald im eigenen Land wird gefällt. Er versperrt Bauplätze und die Grenze, und
+// sein Holz ist das schnellste Baumaterial. Bis 2026-12-15 war das ein eigener Auftrag, die Zielplanung baute danach
+// nur noch Holzfäller, wenn Holz fehlte
+
+unsigned EconomyPlanner::GetClearingForesterDistance()
+{
+    return nofFarmhand::GetWorkRadius(BuildingType::Woodcutter) + nofFarmhand::GetWorkRadius(BuildingType::Forester);
+}
+
+std::vector<MapPoint> EconomyPlanner::GetClearingPositions() const
+{
+    std::vector<MapPoint> result;
+    if(civ::getActiveContent().GetLuaWork(BuildingType::Woodcutter))
+        return result;
+    for(const auto& harvester : GetHarvesters(Source{SourceKind::Trees, 0}))
+    {
+        if(IsClearingWoodcutter(harvester.first))
+            result.push_back(harvester.first);
+    }
+    return result;
+}
+
+std::vector<MapPoint> EconomyPlanner::GetForesterPositions() const
+{
+    std::vector<MapPoint> result;
+    if(civ::getActiveContent().GetLuaWork(BuildingType::Forester))
+        return result;
+    const BuildingRegister& buildings = player_.GetBuildingRegister();
+    for(const nobUsual* forester : buildings.GetBuildings(BuildingType::Forester))
+        result.push_back(forester->GetPos());
+    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    {
+        if(site->GetBuildingType() == BuildingType::Forester)
+            result.push_back(site->GetPos());
+    }
+    for(const auto& [pos, placement] : placements_)
+    {
+        if(placement.building == BuildingType::Forester && !player_.GetGameWorld().GetSpecObj<noBaseBuilding>(pos))
+            result.push_back(pos);
+    }
+    return result;
+}
+
+bool EconomyPlanner::IsNearAny(const std::vector<MapPoint>& positions, const MapPoint pt, const unsigned distance) const
+{
+    return helpers::contains_if(
+      positions, [&](const MapPoint other) { return player_.GetGameWorld().CalcDistance(pt, other) <= distance; });
+}
+
+bool EconomyPlanner::HasSaplings() const
+{
+    const std::vector<InputSlot>& inputs = BLD_WORK_DESC[BuildingType::Forester].inputs;
+    // Wie im Original: Er pflanzt ohne Eingänge
+    if(inputs.empty())
+        return true;
+    unsigned saplings = 0;
+    for(const InputSlot& slot : inputs)
+    {
+        for(const GoodType good : slot.wares)
+            saplings += snapshot_.inWarehouses[good];
+    }
+    if(saplings >= MIN_SAPLINGS)
+        return true;
+    return helpers::contains_if(GetHarvesters(Source{SourceKind::Trees, 0}), [this](const auto& harvester) {
+        return CountTrees(player_, harvester.first, harvester.second) > 0;
+    });
+}
+
+void EconomyPlanner::AddClearingOrder()
+{
+    const BuildingType bld = BuildingType::Woodcutter;
+    // Nur in der Arbeitsweise des Originals fällt er Bäume
+    if(civ::getActiveContent().GetLuaWork(bld) || !managed_[bld] || !player_.IsBuildingEnabled(bld))
+        return;
+    // Einer nach dem anderen: Der nächste kommt, sobald dieser platziert ist, also im nächsten Schritt
+    if(helpers::contains_if(orders_, [](const Order& order) {
+           return order.cause == OrderCause::Clearing && order.state != OrderState::Placed;
+       }))
+        return;
+    if(noClearingPlaceGF_ && currentGF_ < *noClearingPlaceGF_ + CLEARING_RETRY_GFS)
+        return;
+    noClearingPlaceGF_.reset();
+    Order order;
+    order.building = bld;
+    order.cause = OrderCause::Clearing;
+    if(IsCauseValid(order))
+        AddOrder(std::move(order));
+}
+
+std::vector<MapPoint> EconomyPlanner::GetMilitaryPlacesUnderTrees() const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const unsigned player = player_.GetPlayerId();
+    std::vector<MapPoint> result;
+    const auto type = aijh_.GetConstruction().GetSmallestAllowedMilBuilding();
+    if(!type)
+        return result;
+    const unsigned radius = civ::getActiveContent().GetMilitaryValues(*type).radius;
+    const std::vector<uint16_t> toFreeLand = GetDistancesToFreeLand(radius);
+    const BQCalculator calcBQ(world, true);
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const unsigned distance = toFreeLand[world.GetIdx(pt)];
+        if(distance == 0 || distance > radius || canUseBq(world.GetBQ(pt, player), BuildingQuality::Hut)
+           || world.IsOnRoad(pt) || world.IsMilitaryBuildingNearNode(pt, player))
+            continue;
+        const BuildingQuality bq = calcBQ(pt, [&world](const MapPoint other) { return world.IsOnRoad(other); });
+        if(!canUseBq(world.AdjustBQ(pt, player, bq), BuildingQuality::Hut))
+            continue;
+        unsigned newLand = 0;
+        for(const MapPoint other : world.GetPointsInRadius(pt, radius))
+        {
+            if(world.GetNode(other).owner == 0
+               && world.IsOfTerrain(other, [](const TerrainDesc& desc) { return desc.Is(ETerrain::Walkable); }))
+                ++newLand;
+        }
+        if(newLand >= MIN_NEW_LAND)
+            result.push_back(pt);
+    }
+    return result;
+}
+
+MapPoint EconomyPlanner::SearchClearingPlace(bool& searchedAll)
+{
+    searchedAll = true;
+    const GameWorldBase& world = player_.GetGameWorld();
+    const AIInterface& aii = aijh_.GetInterface();
+    const unsigned reach = nofFarmhand::GetWorkRadius(BuildingType::Woodcutter);
+    for(auto it = noTreesOnFoot_.begin(); it != noTreesOnFoot_.end();)
+        it = it->second <= currentGF_ ? noTreesOnFoot_.erase(it) : std::next(it);
+    // Bäume, die schon ein Holzfäller erreicht, zählen nicht
+    std::vector<bool> reached(prodOfComponents(world.GetSize()), false);
+    const std::vector<std::pair<MapPoint, unsigned>> woodcutters = GetHarvesters(Source{SourceKind::Trees, 0});
+    for(const auto& [pos, radius] : woodcutters)
+    {
+        for(const MapPoint pt : world.GetPointsInRadiusWithCenter(pos, radius))
+            reached[world.GetIdx(pt)] = true;
+    }
+    // Nicht in den Umkreis eines Försters. Auch nicht neben einen dauerhaften Holzfäller, der einen braucht: Er bekäme
+    // keinen, solange hier gerodet wird
+    std::vector<MapPoint> keepAway = GetForesterPositions();
+    for(const auto& harvester : woodcutters)
+    {
+        const MapPoint pos = harvester.first;
+        if(!IsClearingWoodcutter(pos) && CountTrees(player_, pos, reach) < WOOD_LOW_TREES)
+            keepAway.push_back(pos);
+    }
+    const std::vector<MapPoint> militaryPlaces =
+      noMilitaryPlace_ ? GetMilitaryPlacesUnderTrees() : std::vector<MapPoint>{};
+
+    struct Candidate
+    {
+        MapPoint pos;
+        unsigned trees;
+        /// Militärplätze, deren Bäume er erreicht, und der Abstand zum nächsten
+        unsigned freed = 0, toMilitaryPlace = 0;
+    };
+    std::vector<Candidate> candidates;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(!aii.IsOwnTerritory(pt) || !canUseBq(aii.GetBuildingQuality(pt), BuildingQuality::Hut)
+           || aijh_.GetAINode(pt).farmed || aijh_.GetAINode(pt).siteOrdered || aii.isHarborPosClose(pt, 2, true))
+            continue;
+        Candidate candidate{pt, 0u};
+        for(const MapPoint other : world.GetPointsInRadius(pt, reach))
+        {
+            if(!reached[world.GetIdx(other)] && isTreeForWoodcutter(world.GetNO(other)))
+                ++candidate.trees;
+        }
+        if(candidate.trees < CLEARING_MIN_TREES || IsNearAny(keepAway, pt, GetClearingForesterDistance())
+           || IsKnownUnconnected(pt) || IsNoRoadPlace(pt) || IsFieldPlace(pt)
+           || noTreesOnFoot_.find(pt) != noTreesOnFoot_.end())
+            continue;
+        candidate.toMilitaryPlace = std::numeric_limits<unsigned>::max();
+        for(const MapPoint place : militaryPlaces)
+        {
+            const unsigned distance = world.CalcDistance(pt, place);
+            candidate.toMilitaryPlace = std::min(candidate.toMilitaryPlace, distance);
+            if(distance <= reach)
+                ++candidate.freed;
+        }
+        candidates.push_back(candidate);
+    }
+    // Versperrt der Wald die Grenze: zuerst, wer die meisten Militärplätze freimacht. Erreicht keiner einen (der Wald
+    // ist dicht, darin ist kein Bauplatz), der nächste: Die Holzfäller arbeiten sich vom Rand vor. Sonst die meisten
+    // Bäume
+    std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& lhs, const Candidate& rhs) {
+        if(lhs.freed != rhs.freed)
+            return lhs.freed > rhs.freed;
+        if(lhs.freed == 0 && lhs.toMilitaryPlace != rhs.toMilitaryPlace)
+            return lhs.toMilitaryPlace < rhs.toMilitaryPlace;
+        return lhs.trees > rhs.trees;
+    });
+    // Höchstens so viele Plätze je Suche auf Straßenanschluss und Fußwege prüfen, der Rest folgt im nächsten Schritt
+    constexpr unsigned MAX_CONNECT_CHECKS = 5;
+    constexpr unsigned NO_TREES_ON_FOOT_GFS = 6000;
+    unsigned checks = 0;
+    for(const Candidate& candidate : candidates)
+    {
+        if(checks++ >= MAX_CONNECT_CHECKS)
+        {
+            searchedAll = false;
+            return MapPoint::Invalid();
+        }
+        // Er geht zu Fuß zu den Bäumen, höchstens 20 Schritte (nofFarmhand). Jenseits von Wasser erreicht er sie nicht
+        unsigned trees = 0;
+        for(const MapPoint pt : world.GetPointsInRadius(candidate.pos, reach))
+        {
+            if(!reached[world.GetIdx(pt)] && isTreeForWoodcutter(world.GetNO(pt))
+               && world.FindHumanPath(candidate.pos, pt, 20) && ++trees >= CLEARING_MIN_TREES)
+                break;
+        }
+        if(trees < CLEARING_MIN_TREES)
+        {
+            // Beim nächsten Mal kommt ein anderer Platz dran, sonst prüfte jede Suche dieselben
+            noTreesOnFoot_[candidate.pos] = currentGF_ + NO_TREES_ON_FOOT_GFS;
+            continue;
+        }
+        if(CanConnect(candidate.pos))
+            return candidate.pos;
+    }
     return MapPoint::Invalid();
 }
 

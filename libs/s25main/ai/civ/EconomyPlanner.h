@@ -132,6 +132,9 @@ enum class OrderCause : uint8_t
     /// A military building for more land: for an order without a place, for a source only outside the territory, or for
     /// the expansion toward the region the scarcest wares come from (Order::territory)
     Territory,
+    /// Roden (F-205, Nutzer 2026-12-25): ein rodender Holzfäller für einen Wald im eigenen Land, den noch kein
+    /// Holzfäller erreicht. Unabhängig davon, ob Holz gebraucht wird
+    Clearing,
     /// Zielplanung (2026-12-15): Das Gebäude fehlt in der Zielwirtschaft (EconomyPlanner::PlanGoals). Jedes Gebäude der
     /// Zielwirtschaft dient einem Ziel (Baumaterial, Werkzeuge, Soldaten, Forschung, Wissen), direkt oder als
     /// Zulieferer eines anderen Gebäudes der Zielwirtschaft. Order::forWare: die Ware, für die es gebaut wird,
@@ -391,6 +394,12 @@ public:
     /// So viele neue Knoten Land, die von dort aus zu Fuß erreichbar sind, muss ein Militärgebäude bei der Suche über
     /// alle Plätze bringen (etwa 3 Bauplätze, 7 Knoten sind 1 Bauplatz)
     static constexpr unsigned MIN_NEW_LAND = 20;
+    /// Roden (F-205): Ein rodender Holzfäller kommt nur, wo mindestens so viele Bäume stehen, die noch kein anderer
+    /// Holzfäller erreicht. Er kostet 6 Baumaterial und bringt so mindestens 12 Holz
+    static constexpr unsigned CLEARING_MIN_TREES = 12;
+    /// Wald zum Roden wird nach einer Suche ohne Ergebnis erst nach so vielen GF wieder gesucht (1 Minute): Bäume und
+    /// Land ändern sich langsam, und die Suche geht über das ganze Land
+    static constexpr unsigned CLEARING_RETRY_GFS = 1200;
 
     EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI);
 
@@ -410,8 +419,7 @@ public:
     const std::vector<WareGroup>& GetGroups() const { return groups_; }
     /// Soldiers in the warehouses, recruited and sent to military buildings, asked for by military buildings
     const WareStatus& GetSoldierStatus() const { return soldiers_; }
-    /// The woodcutter at the point clears land (mark of the game, from older savegames; the planner makes it one for
-    /// good)
+    /// The woodcutter at the point clears land (mark of the game): no forester, torn down when his trees are gone
     bool IsClearingWoodcutter(MapPoint pt) const;
     /// The planner decides about this building type (the old AI does not build it). Werften baut der Planer für Boote,
     /// die alte KI weiter für Schiffe
@@ -923,6 +931,9 @@ private:
     /// Militärplatz, wenn SearchMilitaryPlace an den besten Regionen keinen fand: Geprüft werden alle Plätze des
     /// eigenen Landes, auf denen das Spiel ein Militärgebäude erlaubt, zuerst für das kleinste, dann für größere mit
     /// größerem Radius. `regions`: die Regionen in ihrer Rangfolge. `condition`: weitere Bedingung an den Platz
+    /// Abstand jedes eigenen Knotens zum Land ohne Besitzer (0: weiter als maxDistance oder nicht eigen). border: die
+    /// Knoten mit Abstand 1
+    std::vector<uint16_t> GetDistancesToFreeLand(unsigned maxDistance, std::vector<MapPoint>* border = nullptr) const;
     MapPoint SearchAllMilitaryPlaces(Order& order, const std::vector<unsigned>& regions,
                                      const std::function<bool(MapPoint)>& condition, bool& searchedAll);
     /// Der Platz lässt sich nicht an das Straßennetz anschließen (CanConnect hat es vor höchstens UNCONNECTED_GFS
@@ -1104,9 +1115,30 @@ private:
     /// Ziel „Überschuss verwerten“: Gebäude mit einem Eingang „nur Überschuss“ (Recipe::surplusInputs, z. B. der
     /// Composter) für Waren, die sich im Lager stauen
     void PlanDisposal();
-    /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt ist
-    /// und ein Förster in ihre Reichweite passt (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)
+    /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
+    /// ist, kein anderer rodender in ihrem Umkreis steht und ein Förster in ihre Reichweite passt
+    /// (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)
     void PromoteClearingWoodcutters();
+    /// Auftrag „Roden“: ein rodender Holzfäller, solange es Wald gibt, den noch keiner erreicht. Keine Höchstzahl:
+    /// Sobald einer platziert ist, kommt der nächste
+    void AddClearingOrder();
+    /// Der Platz für einen rodenden Holzfäller. Findet die KI keinen Platz für ein Militärgebäude: der, von dem aus er
+    /// die meisten Militärplätze an der Grenze freimacht. Sonst der mit den meisten Bäumen, die noch keiner erreicht
+    MapPoint SearchClearingPlace(bool& searchedAll);
+    /// Knoten des eigenen Landes, auf denen nur Bäume ein kleines Militärgebäude verhindern, das neues Land brächte
+    std::vector<MapPoint> GetMilitaryPlacesUnderTrees() const;
+    /// Rodende Holzfäller und Förster stehen mindestens so weit auseinander, dass sich ihre Umkreise nicht
+    /// überschneiden (Nutzer 2026-11-18 und 2026-12-25): Der eine fällte sonst, was der andere pflanzt
+    static unsigned GetClearingForesterDistance();
+    /// Alle rodenden Holzfäller: fertig, Baustellen und bestellte
+    std::vector<MapPoint> GetClearingPositions() const;
+    /// Alle Förster in der Arbeitsweise des Originals: fertig, Baustellen und bestellte
+    std::vector<MapPoint> GetForesterPositions() const;
+    /// Eine der Positionen ist höchstens so weit weg
+    bool IsNearAny(const std::vector<MapPoint>& positions, MapPoint pt, unsigned distance) const;
+    /// Ein Förster kann arbeiten: Setzlinge liegen im Lager, oder ein Holzfäller hat Bäume in Reichweite (jeder
+    /// gefällte Baum bringt einen Setzling). Sonst warten beide aufeinander, und keiner arbeitet je (F-206)
+    bool HasSaplings() const;
     /// Bäume je Minute, die ein Förster nach den Spieldaten pflanzt (mit dem Wirkungsgrad der Sammler)
     static double GetPlantRate(BuildingType renewer);
     /// Der Holzfäller ist dauerhaft (nicht rodend): fertig oder Baustelle des Spielers, ohne Markierung „rodend“
@@ -1171,6 +1203,8 @@ private:
     helpers::EnumArray<std::vector<unsigned>, GoodType> consumers_;
     /// The planner decides about these buildings. Military buildings, harbor, shipyard ... stay with the old AI
     helpers::EnumArray<bool, BuildingType> managed_{};
+    /// Wann SearchClearingPlace zuletzt keinen Wald zum Roden fand (CLEARING_RETRY_GFS)
+    std::optional<unsigned> noClearingPlaceGF_;
     /// Clearing woodcutters made woodcutters for good whose command is not executed yet
     std::vector<MapPoint> unclearingPending_;
     /// Gebäudetypen mit plant = { object = ... } (Werkstätten und eingebaute Gebäude), einmal bestimmt (IsFieldPlace)
@@ -1238,6 +1272,9 @@ private:
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
     /// Plätze ohne Anschluss an das Straßennetz (CanConnect) und der GF, ab dem sie wieder geprüft werden
     std::map<MapPoint, unsigned, MapPointLess> unconnectedPlaces_;
+    /// Plätze, von denen ein rodender Holzfäller zu wenige Bäume zu Fuß erreicht (Wasser dazwischen), und der GF, ab
+    /// dem sie wieder geprüft werden
+    std::map<MapPoint, unsigned, MapPointLess> noTreesOnFoot_;
     /// Im ganzen Land war kein Platz für ein Militärgebäude (SearchAllMilitaryPlaces). Solange das gilt (höchstens
     /// MILITARY_RETRY_GFS), suchen auch die anderen Militäraufträge nicht: Die Suche kostet Rechenzeit
     std::optional<RetryCondition> noMilitaryPlace_;
