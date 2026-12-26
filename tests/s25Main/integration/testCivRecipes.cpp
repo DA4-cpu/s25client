@@ -766,6 +766,34 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
               return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 9) == 50u;
           }));
     }
+    // RodAndLine und Bow brauchen Rope, für die anderen Werkzeuge bleibt es trotzdem einer von mehreren "fastener"
+    const auto rope = content.FindGood("Rope"), resin = content.FindGood("Resin");
+    BOOST_TEST_REQUIRE((rope && resin));
+    const auto takes = [&](const std::string& product, const GoodType ware) {
+        const auto good = content.FindGood(product);
+        BOOST_TEST_REQUIRE(good.has_value());
+        const auto& recipes = content.GetProducts(*woodWorkshop)->recipes;
+        for(unsigned r = 0; r < recipes.size(); ++r)
+        {
+            if(recipes[r].products.front().ware != *good)
+                continue;
+            return helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs,
+                                        [&](const InputSlot& slot) {
+                                            return slot.IsUsedBy(r) && helpers::contains(slot.wares, ware);
+                                        });
+        }
+        return false;
+    };
+    for(const std::string product : {"RodAndLine", "Bow"})
+    {
+        BOOST_TEST_INFO(product);
+        BOOST_TEST((takes(product, *rope) && !takes(product, *resin)));
+    }
+    for(const std::string product : {"WoodenSpindle", "WoodenHammer", "WoodenPress", "CarryingFrame", "Handcart"})
+    {
+        BOOST_TEST_INFO(product);
+        BOOST_TEST((takes(product, *rope) && takes(product, *resin)));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

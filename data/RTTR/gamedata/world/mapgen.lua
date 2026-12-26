@@ -332,6 +332,25 @@ rttr:AddMapZone{
 --   Bei Pflanzen, die eine Plantage anbauen kann, ist der Faktor auch ihr Wachstum: Faktor 0.48 heißt, sie wächst dort
 --   mit 48 %. Das verlängert die Zeit und verkleinert die Ernte (civ/workshops.lua, rttr:SetPlantGrowth).
 --
+-- Klimawerte der 33 Feldpflanzen (2026-12-26): Jede Pflanze hat je fünf Stufen für Temperatur und Feuchtigkeit. 1 heißt bestes
+-- Wachstum, 0 heißt, sie wächst dort nicht. So sind die Stufen zu lesen:
+--   temperature    0-20  Tundra, Polargebiet   rund  5 Grad im Mittel der Wachstumszeit
+--                 20-40  Nadelwald             rund 11 Grad
+--                 40-60  Mitteleuropa          rund 17 Grad
+--                 60-80  Mittelmeerraum        rund 23 Grad
+--                 80-100 Tropen                rund 29 Grad
+--   humidity       0-20  Wüste                 unter 250 mm Regen im Jahr
+--                 20-40  Steppe                250 bis 550 mm
+--                 40-60  mäßig feucht          550 bis 1000 mm
+--                 60-80  feucht                1000 bis 1700 mm
+--                 80-100 Regenwald             über 1700 mm, dazu alles Land direkt an Seen und Flüssen
+--   Grundlage ist die Datenbank EcoCrop der FAO (beste und äußerste Temperatur und Regenmenge je Art). Bewusst anders:
+--   1. Feuchtigkeit 80 bis 100 ist auch das Land an Seen und Flüssen (waterHumidity). Getreide und Gemüse, die Menschen dort
+--      schon früh angebaut haben, wachsen da mit 0.5, obwohl ihnen so viel Regen zu viel wäre.
+--   2. Mehrjährige Pflanzen ohne Schutz vor Frost (Banana, Cassava, Coca, Taro, Yam, Agave, Papyrus) wachsen im gemäßigten
+--      Klima schlechter, als die Wärme im Sommer erwarten lässt.
+--   3. Agave: EcoCrop nennt die Regenmenge für Faserplantagen. Hier gilt die wilde Agave der Trockengebiete.
+--
 -- Mögliche Objekte:
 --   "trees"        Bäume. Die Baumart kommt aus dem Paket der Zone (siehe oben).
 --   "stones"       Steinhaufen (Granit an der Oberfläche, für den Steinbruch)
@@ -462,33 +481,34 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "Papyrusvorkommen",
 	object = "PapyrusDeposit",
-	amount = 25, 
+	amount = 32,
 	terrain = { "shore_fresh" },
-	temperature = {50, 100},
 	zones = { "Africa" },
 	cluster = 1, 
 	density = 100, 
 	weights = {
 		{ humidity = {67, 100}, factor = 1 }, 
 		{ humidity = {33, 67}, factor = 0.5 },                           
-		{ humidity = {0, 33}, factor = 0 }                            
+		{ humidity = {0, 33}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 0.25 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "HempDeposit",
 	object = "HempDeposit",
-	amount = 1.5, 
+	amount = 1.1,
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Asia" },
 	cluster = 4, 
 	density = 70, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.25 }, 		{ humidity = {60, 80}, factor = 0.5}, 		{ humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 1 },  	{ humidity = {0, 20}, factor = 0.75 },       
-		{ temperature = {80, 100}, factor = 0.75 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },                          
-		{ temperature = {20, 40}, factor = 0.5 },  { temperature = {0, 20}, factor = 0.25 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0.25 },
 	}
 }
 
@@ -512,200 +532,518 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "OldWorldCottonDeposit",
 	object = "OldWorldCottonDeposit",
-	amount = 1.5, 
+	amount = 2.9,
 	terrain = { "land" },
 	height = {0, 50},
 	zones = { "Africa", "Asia" }, -- wild in Afrika und Südasien; in den Orient brachten sie erst Menschen
 	cluster = 5, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.66 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.66 },                           
-		{ humidity = {20, 40}, factor = 0.33 },  	{ humidity = {0, 20}, factor = 0 },       
-		{ temperature = {80, 100}, factor = 0.66 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
-		{ temperature = {20, 40}, factor = 0.33 },  { temperature = {0, 20}, factor = 0 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.66 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.33 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.66 }, { temperature = {40, 60}, factor = 0.1 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "NewWorldCottonDeposit",
 	object = "NewWorldCottonDeposit",
-	amount = 1.5, 
+	amount = 2,
 	terrain = { "land" },
 	height = {0, 50},
 	zones = { "Northamerica", "Southamerica" },
 	cluster = 5, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.66 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.66 },                           
-		{ humidity = {20, 40}, factor = 0.33 },  	{ humidity = {0, 20}, factor = 0 },       
-		{ temperature = {80, 100}, factor = 0.66 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
-		{ temperature = {20, 40}, factor = 0.33 },  { temperature = {0, 20}, factor = 0 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.66 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.33 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.33 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "WheatDeposit",
 	object = "WheatDeposit",
-	amount = 2, 
+	amount = 2.8,
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Orient" },
 	cluster = 5, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
-		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },                          
-		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0.25 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.5 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.25 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0.25 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "CabbageDeposit",
 	object = "CabbageDeposit",
-	amount = 1.5, 
+	amount = 1.6,
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Europa" },
 	cluster = 3, 
 	density = 90, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
-		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },                          
-		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "WarrigalGreensDeposit",
 	object = "WarrigalGreensDeposit",
-	amount = 1.5, 
+	amount = 1.7,
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Australia", "Ozeanien", "Asia" },
 	cluster = 2, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75}, { humidity = {40, 60}, factor = 0.5 },                           
-		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },       
-		{ temperature = {80, 100}, factor = 0.33 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },                          
-		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.5 },
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.66 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.66 },
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "CornDeposit",
 	object = "CornDeposit",
-	amount = 2, 
+	amount = 2.1,
 	terrain = { "land" },
 	height = {0, 60},
 	zones = { "Northamerica" },
 	cluster = 3, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
-		{ temperature = {80, 100}, factor = 0.67 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },                          
-		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "TomatoDeposit",
 	object = "TomatoDeposit",
-	amount = 1.5, 
+	amount = 1.8,
 	terrain = { "land" },
 	height = {0, 90},
 	zones = { "Southamerica" },
 	cluster = 4, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
-		{ temperature = {80, 100}, factor = 0.67 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },                          
-		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },                          
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.67 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.67 },
+		{ temperature = {20, 40}, factor = 0.33 }, { temperature = {0, 20}, factor = 0 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "PotatoDeposit",
 	object = "PotatoDeposit",
-	amount = 1.5, 
+	amount = 0.5,
 	terrain = { "land" },
-	height = {20, 90},
 	zones = { "Southamerica" },
 	cluster = 4, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 1}, { humidity = {40, 60}, factor = 0.75 },                           
-		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },       
-		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },                          
-		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },                          
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.5 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.2 }, { temperature = {60, 80}, factor = 0.6 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.6 }, { temperature = {0, 20}, factor = 0.2 },
+		{ height = {0, 20}, factor = 0.75 }, { height = {80, 100}, factor = 0.5 },
 	}
 }
 
 rttr:AddMapResource{
 	name = "KangarooGrassDeposit",
 	object = "KangarooGrassDeposit",
-	amount = 2, 
+	amount = 1.1,
 	terrain = { "land" },
 	zones = { "Australia", "Africa", "Asia" },
 	cluster = 4, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0 }, { humidity = {60, 80}, factor = 0.33}, { humidity = {40, 60}, factor = 0.66 },                           
-		{ humidity = {20, 40}, factor = 1 }, { humidity = {0, 20}, factor = 0.66 },       
-		{ temperature = {80, 100}, factor = 0 }, { temperature = {60, 80}, factor = 0 }, { temperature = {40, 60}, factor = 0.5 },                          
-		{ temperature = {20, 40}, factor = 1 }, { temperature = {0, 20}, factor = 1 },  
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.75 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0.25 },
 		{ height = {80, 100}, factor = 0 }, { height = {60, 80}, factor = 0 }, {height = {40, 60}, factor = 0.5}, 
 		{ height = {20, 40}, factor = 1}, {height = {0, 20}, factor = 1}
 	}
 }
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- Feldpflanzen der Zonen. Reis und Taro stehen am Süßwasser. Die Klimagrenzen gelten auch für die Plantagen, die Zone nicht
+-- Feldpflanzen der Zonen. Reis und Taro stehen am Süßwasser. Die Klimawerte gelten auch für die Plantagen, die Zone nicht
 -- ---------------------------------------------------------------------------------------------------------------------
-rttr:AddMapResource{ name = "BarleyDeposit", object = "BarleyDeposit", amount = 1.5, terrain = { "land" }, zones = { "Orient" }, -- Gerste
-	temperature = {30, 90}, humidity = {10, 60}, height = {0, 80}, cluster = 5, density = 80 } -- Grenzen sind doof, lieber wie die anderen Pflanzen mit weights festlegen
-rttr:AddMapResource{ name = "RyeDeposit", object = "RyeDeposit", amount = 1.5, terrain = { "land" }, zones = { "Orient" }, -- Roggen
-	temperature = {10, 60}, humidity = {30, 85}, height = {0, 70}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "ChickpeaDeposit", object = "ChickpeaDeposit", amount = 1, terrain = { "land" }, zones = { "Orient" }, -- Kichererbse
-	temperature = {35, 90}, humidity = {10, 55}, height = {0, 60}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "SorghumDeposit", object = "SorghumDeposit", amount = 1.5, terrain = { "land" }, zones = { "Africa" }, -- Mohrenhirse
-	temperature = {50, 100}, humidity = {15, 65}, height = {0, 60}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "PearlMilletDeposit", object = "PearlMilletDeposit", amount = 1.5, terrain = { "land" }, zones = { "Africa" }, -- Perlhirse
-	temperature = {50, 100}, humidity = {5, 40}, height = {0, 60}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "YamDeposit", object = "YamDeposit", amount = 1, terrain = { "land" }, zones = { "Africa" }, -- Yams
-	temperature = {55, 100}, humidity = {45, 100}, height = {0, 50}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "RiceDeposit", object = "RiceDeposit", amount = 15, terrain = { "near_fresh" }, zones = { "Asia" }, -- Reis
-	temperature = {45, 100}, humidity = {50, 100}, height = {0, 30}, cluster = 4, density = 80 }
-rttr:AddMapResource{ name = "FoxtailMilletDeposit", object = "FoxtailMilletDeposit", amount = 1.5, terrain = { "land" }, zones = { "Asia" }, -- Kolbenhirse
-	temperature = {25, 75}, humidity = {10, 50}, height = {0, 70}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "SoybeanDeposit", object = "SoybeanDeposit", amount = 1, terrain = { "land" }, zones = { "Asia" }, -- Sojabohne
-	temperature = {30, 85}, humidity = {35, 85}, height = {0, 60}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "BambooDeposit", object = "BambooDeposit", amount = 1.5, terrain = { "land" }, zones = { "Asia" }, -- Bambus
-	temperature = {45, 100}, humidity = {50, 100}, height = {0, 70}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "TeaDeposit", object = "TeaDeposit", amount = 1, terrain = { "land" }, zones = { "Asia" }, -- Tee
-	temperature = {45, 90}, humidity = {55, 100}, height = {10, 80}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "SquashDeposit", object = "SquashDeposit", amount = 1, terrain = { "land" }, zones = { "Northamerica" }, -- Kürbis
-	temperature = {30, 90}, humidity = {30, 85}, height = {0, 60}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "BeanDeposit", object = "BeanDeposit", amount = 1, terrain = { "land" }, zones = { "Northamerica" }, -- Bohne
-	temperature = {30, 85}, humidity = {30, 80}, height = {0, 70}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "AgaveDeposit", object = "AgaveDeposit", amount = 1.5, terrain = { "land" }, zones = { "Northamerica" }, -- Agave
-	temperature = {50, 100}, humidity = {5, 45}, height = {0, 80}, cluster = 4, density = 80 }
-rttr:AddMapResource{ name = "QuinoaDeposit", object = "QuinoaDeposit", amount = 1.5, terrain = { "land" }, zones = { "Southamerica" }, -- Quinoa
-	temperature = {5, 60}, humidity = {15, 70}, height = {0, 100}, cluster = 5, density = 80 }
-rttr:AddMapResource{ name = "CassavaDeposit", object = "CassavaDeposit", amount = 1.5, terrain = { "land" }, zones = { "Southamerica" }, -- Maniok
-	temperature = {60, 100}, humidity = {35, 100}, height = {0, 50}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "CocaDeposit", object = "CocaDeposit", amount = 1, terrain = { "land" }, zones = { "Southamerica" }, -- Koka
-	temperature = {50, 90}, humidity = {50, 100}, height = {10, 80}, cluster = 3, density = 80 }
-rttr:AddMapResource{ name = "TaroDeposit", object = "TaroDeposit", amount = 15, terrain = { "near_fresh" }, zones = { "Ozeanien" }, -- Taro
-	temperature = {50, 100}, humidity = {55, 100}, height = {0, 40}, cluster = 4, density = 80 }
-rttr:AddMapResource{ name = "BananaDeposit", object = "BananaDeposit", amount = 2, terrain = { "land" }, zones = { "Ozeanien" }, -- Banane
-	temperature = {65, 100}, humidity = {55, 100}, height = {0, 50}, cluster = 4, density = 80 }
-rttr:AddMapResource{ name = "YamDaisyDeposit", object = "YamDaisyDeposit", amount = 1.5, terrain = { "land" }, zones = { "Australia" }, -- Murnong
-	temperature = {20, 70}, humidity = {25, 75}, height = {0, 60}, cluster = 3, density = 80 }
+-- Gerste: verträgt von allen Getreiden am meisten Kälte und Trockenheit
+rttr:AddMapResource{
+	name = "BarleyDeposit",
+	object = "BarleyDeposit",
+	amount = 0.8,
+	terrain = { "land" },
+	zones = { "Orient" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.75 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.5 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.75 }, { temperature = {0, 20}, factor = 0.25 },
+		{ height = {60, 80}, factor = 0.75 }, { height = {80, 100}, factor = 0.5 },
+	}
+}
+
+-- Roggen: kühl und mäßig feucht
+rttr:AddMapResource{
+	name = "RyeDeposit",
+	object = "RyeDeposit",
+	amount = 1.1,
+	terrain = { "land" },
+	zones = { "Orient" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.25 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.75 }, { temperature = {0, 20}, factor = 0.25 },
+		{ height = {60, 80}, factor = 0.75 }, { height = {80, 100}, factor = 0.5 },
+	}
+}
+
+-- Kichererbse: warm und eher trocken, verträgt keine nassen Böden
+rttr:AddMapResource{
+	name = "ChickpeaDeposit",
+	object = "ChickpeaDeposit",
+	amount = 0.6,
+	terrain = { "land" },
+	zones = { "Orient" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.5 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Mohrenhirse: heiß, verträgt Trockenheit
+rttr:AddMapResource{
+	name = "SorghumDeposit",
+	object = "SorghumDeposit",
+	amount = 1.1,
+	terrain = { "land" },
+	zones = { "Africa" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.75 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 0.5 },
+		{ temperature = {20, 40}, factor = 0.25 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Perlhirse: heiß, das Getreide für die trockensten Gebiete
+rttr:AddMapResource{
+	name = "PearlMilletDeposit",
+	object = "PearlMilletDeposit",
+	amount = 0.8,
+	terrain = { "land" },
+	zones = { "Africa" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0 }, { humidity = {60, 80}, factor = 0.5 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 1 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 0.5 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Yams: tropisch und feucht
+rttr:AddMapResource{
+	name = "YamDeposit",
+	object = "YamDeposit",
+	amount = 1.6,
+	terrain = { "land" },
+	zones = { "Africa" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 0.25 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Reis: warm und nass, im flachen Land am Süßwasser
+rttr:AddMapResource{
+	name = "RiceDeposit",
+	object = "RiceDeposit",
+	amount = 16.5,
+	terrain = { "near_fresh" },
+	zones = { "Asia" },
+	cluster = 4,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {20, 40}, factor = 0.5 }, { height = {40, 100}, factor = 0 },
+	}
+}
+
+-- Kolbenhirse: gemäßigt bis warm, braucht wenig Regen
+rttr:AddMapResource{
+	name = "FoxtailMilletDeposit",
+	object = "FoxtailMilletDeposit",
+	amount = 0.6,
+	terrain = { "land" },
+	zones = { "Asia" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.75 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.75 }, { height = {60, 80}, factor = 0.5 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Sojabohne: warm und mäßig bis gut feucht
+rttr:AddMapResource{
+	name = "SoybeanDeposit",
+	object = "SoybeanDeposit",
+	amount = 0.8,
+	terrain = { "land" },
+	zones = { "Asia" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },
+		{ temperature = {20, 40}, factor = 0.25 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Bambus: warm und feucht
+rttr:AddMapResource{
+	name = "BambooDeposit",
+	object = "BambooDeposit",
+	amount = 1.5,
+	terrain = { "land" },
+	zones = { "Asia" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },
+		{ temperature = {20, 40}, factor = 0.25 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.75 }, { height = {60, 80}, factor = 0.5 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Tee: warm, viel Regen, am besten im Hügelland
+rttr:AddMapResource{
+	name = "TeaDeposit",
+	object = "TeaDeposit",
+	amount = 0.8,
+	terrain = { "land" },
+	zones = { "Asia" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 0 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.75 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.75 },
+		{ temperature = {20, 40}, factor = 0.25 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {0, 10}, factor = 0.5 }, { height = {60, 80}, factor = 0.75 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Kürbis: warm bis heiß, mäßig bis gut feucht
+rttr:AddMapResource{
+	name = "SquashDeposit",
+	object = "SquashDeposit",
+	amount = 0.7,
+	terrain = { "land" },
+	zones = { "Northamerica" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.5 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Bohne: gemäßigt bis warm, verträgt keine große Hitze
+rttr:AddMapResource{
+	name = "BeanDeposit",
+	object = "BeanDeposit",
+	amount = 0.6,
+	terrain = { "land" },
+	zones = { "Northamerica" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.5 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.5 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.75 }, { height = {60, 80}, factor = 0.5 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Agave: warm und trocken, speichert Wasser in den Blättern
+rttr:AddMapResource{
+	name = "AgaveDeposit",
+	object = "AgaveDeposit",
+	amount = 0.9,
+	terrain = { "land" },
+	zones = { "Northamerica" },
+	cluster = 4,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0 }, { humidity = {60, 80}, factor = 0.25 }, { humidity = {40, 60}, factor = 0.75 },
+		{ humidity = {20, 40}, factor = 1 }, { humidity = {0, 20}, factor = 0.5 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.5 },
+		{ temperature = {20, 40}, factor = 0.25 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {60, 80}, factor = 0.5 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Quinoa: kühles Hochland der Anden, wächst in jeder Höhe
+rttr:AddMapResource{
+	name = "QuinoaDeposit",
+	object = "QuinoaDeposit",
+	amount = 1.1,
+	terrain = { "land" },
+	zones = { "Southamerica" },
+	cluster = 5,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.75 }, { humidity = {0, 20}, factor = 0.25 },
+		{ temperature = {80, 100}, factor = 0.25 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.75 }, { temperature = {0, 20}, factor = 0.25 },
+	}
+}
+
+-- Maniok: tropisch, übersteht auch Trockenzeiten
+rttr:AddMapResource{
+	name = "CassavaDeposit",
+	object = "CassavaDeposit",
+	amount = 1.7,
+	terrain = { "land" },
+	zones = { "Southamerica" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.5 },
+		{ humidity = {20, 40}, factor = 0.25 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.25 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Koka: feuchte, warme Berghänge ohne Frost und ohne große Hitze
+rttr:AddMapResource{
+	name = "CocaDeposit",
+	object = "CocaDeposit",
+	amount = 1.5,
+	terrain = { "land" },
+	zones = { "Southamerica" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.75 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0.25 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.25 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {0, 10}, factor = 0.5 }, { height = {60, 80}, factor = 0.75 }, { height = {80, 100}, factor = 0 },
+	}
+}
+
+-- Taro: tropisch und nass, am Süßwasser
+rttr:AddMapResource{
+	name = "TaroDeposit",
+	object = "TaroDeposit",
+	amount = 17,
+	terrain = { "near_fresh" },
+	zones = { "Ozeanien" },
+	cluster = 4,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.5 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.5 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {20, 40}, factor = 0.75 }, { height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Banane: tropisch und feucht
+rttr:AddMapResource{
+	name = "BananaDeposit",
+	object = "BananaDeposit",
+	amount = 1.7,
+	terrain = { "land" },
+	zones = { "Ozeanien" },
+	cluster = 4,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.25 },
+		{ humidity = {20, 40}, factor = 0 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 1 }, { temperature = {60, 80}, factor = 0.75 }, { temperature = {40, 60}, factor = 0.25 },
+		{ temperature = {20, 40}, factor = 0 }, { temperature = {0, 20}, factor = 0 },
+		{ height = {40, 60}, factor = 0.5 }, { height = {60, 100}, factor = 0 },
+	}
+}
+
+-- Murnong: gemäßigtes Südaustralien, verträgt Frost, aber keine Hitze
+rttr:AddMapResource{
+	name = "YamDaisyDeposit",
+	object = "YamDaisyDeposit",
+	amount = 1.4,
+	terrain = { "land" },
+	zones = { "Australia" },
+	cluster = 3,
+	density = 80,
+	weights = {
+		{ humidity = {80, 100}, factor = 0.25 }, { humidity = {60, 80}, factor = 0.75 }, { humidity = {40, 60}, factor = 1 },
+		{ humidity = {20, 40}, factor = 0.5 }, { humidity = {0, 20}, factor = 0 },
+		{ temperature = {80, 100}, factor = 0 }, { temperature = {60, 80}, factor = 0.5 }, { temperature = {40, 60}, factor = 1 },
+		{ temperature = {20, 40}, factor = 0.75 }, { temperature = {0, 20}, factor = 0.25 },
+		{ height = {40, 60}, factor = 0.75 }, { height = {60, 80}, factor = 0.5 }, { height = {80, 100}, factor = 0 },
+	}
+}
 
 -- Meeresschildkröten an warmen Küsten (SealHunter)
 rttr:AddMapResource{ name = "SeaTurtleColony", object = "SeaTurtleColony", amount = 8, terrain = { "shore_salt" }, zones = { "Ozeanien" },
@@ -778,12 +1116,16 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "ReedDeposit",
 	object = "ReedDeposit",
-	amount = 35, 
+	amount = 14.5,
     terrain = { "shore_fresh" },
 	cluster = 2, 
 	density = 80, 
 	weights = {
-		{ humidity = {80, 100}, factor = 0.25 }, 		{ humidity = {60, 80}, factor = 1}, 		{ humidity = {40, 60}, factor = 0.75 },                           
+		-- Im Regenwald (sehr heiß und sehr feucht) wächst kein Schilf. Am Ufer ist die Feuchtigkeit überall hoch, weil das Wasser sie
+		-- um rund 67 Punkte hebt (waterHumidity). 95 bis 100 heißt dort: Das Land ringsum hat mindestens etwa 28. In einer heißen
+		-- Wüste ist es trockener, an ihren Flüssen wächst Schilf wie am Nil und am Euphrat
+		{ temperature = {80, 100}, humidity = {95, 100}, factor = 0 },
+		{ humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 1 }, { humidity = {40, 60}, factor = 0.75 },
 		{ humidity = {20, 40}, factor = 0.5 },  	{ humidity = {0, 20}, factor = 0.25 },       
 		{ temperature = {80, 100}, factor = 0.8 },  { temperature = {60, 80}, factor = 1 }, { temperature = {40, 60}, factor = 0.8 },                          
 		{ temperature = {20, 40}, factor = 0.6 },  { temperature = {0, 20}, factor = 0.4 },                          

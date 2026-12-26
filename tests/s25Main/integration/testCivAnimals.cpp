@@ -42,6 +42,7 @@
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <set>
@@ -791,6 +792,58 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
         if(obj.CanBePlanted() && obj.name != "SealColony")
             BOOST_TEST(planted.count(i) == 1u);
     }
+}
+
+BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateSteps)
+{
+    // Die Daten des Spiels (F-242): Jede Feldpflanze hat Stufen statt fester Grenzen für Temperatur und Feuchtigkeit. Irgendwo
+    // wächst sie voll, irgendwo schlechter
+    WorldDescription worldDesc;
+    loadGameData(worldDesc);
+    WorldDescription civDesc;
+    GameDataLoader loader(civDesc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+    BOOST_TEST_REQUIRE(loader.Load());
+    const civ::TechTree techTree(civDesc);
+    const civ::Content& content = techTree.GetContent();
+    const MapResourceDesc* reed = nullptr;
+    unsigned numPlants = 0;
+    for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
+    {
+        const auto idx = content.FindMapObject(rule.object);
+        if(!idx || !content.GetMapObjects()[*idx].CanBePlanted() || rule.object == "SealColony")
+            continue;
+        ++numPlants;
+        if(rule.object == "ReedDeposit")
+            reed = &rule;
+        BOOST_TEST_CONTEXT(rule.name)
+        {
+            BOOST_TEST(rule.climate.matches(0, 0, 30));
+            BOOST_TEST(rule.climate.matches(100, 100, 30));
+            double best = 0., worst = 1.;
+            for(unsigned temperature = 10; temperature < 100; temperature += 20)
+            {
+                for(unsigned humidity = 10; humidity < 100; humidity += 20)
+                {
+                    for(const unsigned height : {15u, 30u})
+                    {
+                        const double weight = rule.getWeight(temperature, humidity, height);
+                        best = std::max(best, weight);
+                        worst = std::min(worst, weight);
+                    }
+                }
+            }
+            BOOST_TEST(best == 1.);
+            BOOST_TEST(worst < 0.25);
+        }
+    }
+    BOOST_TEST(numPlants == 33u);
+    // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut
+    BOOST_TEST_REQUIRE(reed);
+    BOOST_TEST(reed->getWeight(70, 100, 10) == 1.);
+    BOOST_TEST(reed->getWeight(70, 70, 10) == 1.);
+    BOOST_TEST(reed->getWeight(50, 100, 10) == 0.8);
+    BOOST_TEST(reed->getWeight(90, 100, 10) == 0.);
+    BOOST_TEST(reed->getWeight(90, 85, 10) == 0.8);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

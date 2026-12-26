@@ -703,10 +703,8 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 
 
 1. **Wachstumswert:** das Produkt der Faktoren in `weights` der Regel dieser Pflanze in `world/mapgen.lua`, für Temperatur,
    Feuchtigkeit und Höhe des Knotens. Außerhalb der Grenzen der Regel wächst sie nicht. Beispiel Corn: Temperatur 50 (Faktor
-   0,67) und Feuchtigkeit 70 (Faktor 1) sind 67 %. Temperatur 30 (0,33) und Feuchtigkeit 85 (0,75) sind 25 %.
-   - 13 Pflanzen haben `weights`: Reed, Hemp, Lin, Papyrus, Wheat, Cabbage, Corn, Tomato, Potato, KangarooGrass, WarrigalGreens,
-     OldWorldCotton und NewWorldCotton. Die übrigen 20 haben nur Grenzen und wachsen innerhalb davon überall mit 100 %. Der
-     Nutzer hat am 26.12. entschieden, dass Claude keine `weights` für sie einträgt (F-242).
+   0,67) und Feuchtigkeit 50 (Faktor 1) sind 67 %. Temperatur 30 (0,33) und Feuchtigkeit 70 (0,75) sind 25 %.
+   - Alle 33 Feldpflanzen haben `weights` (F-242), siehe „Klimawerte der 33 Feldpflanzen“.
    - Karten ohne Klima (nicht mit dem Kartengenerator erzeugt): überall 100 %.
 2. **Zeit:** `growTime` ÷ Wachstumswert. Beispiel Corn: 100 Sekunden bei 100 %, 400 Sekunden bei 25 %. Wilde Pflanzen wachsen nach
    derselben Regel nach (`regrow` ÷ Wachstumswert).
@@ -772,8 +770,8 @@ steht, und alle, für die der Spieler Saatgut hat. So sieht er vor dem Bau, was 
 | Militärstärke aller KI | 3 185 | 3 170 |
 
 Die 10 % sind gewollt: Der bessere Knoten liegt dort so weit weg, dass der Weg mehr kostet, als er bringt. Hat ein Spieler für einen
-Farmtyp nur Saatgut einer Pflanze, muss jede dieser Farmen sie anbauen, auch an einem schlechten Ort. Das trifft vor allem Reed: Es wächst
-nur am Ufer, dort liegt die Feuchtigkeit meist über 80, und dafür steht in `mapgen.lua` der Faktor 0,25.
+Farmtyp nur Saatgut einer Pflanze, muss jede dieser Farmen sie anbauen, auch an einem schlechten Ort. Die Messung
+entstand vor den neuen Klimawerten im nächsten Abschnitt. Damals wuchs Reed am nassen Ufer nur mit höchstens 25 %.
 
 **Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen.
 
@@ -782,6 +780,88 @@ nur am Ufer, dort liegt die Feuchtigkeit meist über 80, und dafür steht in `ma
 (`civ/SourcesAtPlace.*`); `civ::calcPlaceWorth`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`, `GetPlantShare`;
 `EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
 `CivSeveralSourcesSuite/CivPlantGrowthSuite`, `CivFertilizerSuite/FertilizedFieldBringsMore`.
+
+### Klimawerte der 33 Feldpflanzen (Stand 2026-12-26, F-242 „Abstufung“)
+
+**Auftrag des Nutzers (26.12.):** „Prüfe auch die anderen Pflanzen auf ihre optimalen und suboptimalen Wachstumsbedingungen passe
+die Pflanzen an.“ Dazu seine Notiz in `mapgen.lua`: „Grenzen sind doof, lieber wie die anderen Pflanzen mit weights festlegen“.
+
+**Regeln**
+
+1. Jede Pflanze hat für Temperatur und Feuchtigkeit je fünf Stufen. Beide Faktoren werden malgenommen. Beispiel Wheat bei Temperatur
+   70 (0,75) und Feuchtigkeit 50 (1): 75 %.
+2. Feste Grenzen für Temperatur und Feuchtigkeit gibt es nicht mehr. 0 heißt: Dort wächst sie nicht.
+3. Die Stufen bedeuten:
+
+   | Stufe | Temperatur | mittlere Wachstumszeit | Feuchtigkeit | Regen im Jahr |
+   | --- | --- | --- | --- | --- |
+   | 0 bis 20 | Tundra, Polargebiet | 5 °C | Wüste | unter 250 mm |
+   | 20 bis 40 | Nadelwald | 11 °C | Steppe | 250 bis 550 mm |
+   | 40 bis 60 | Mitteleuropa | 17 °C | mäßig feucht | 550 bis 1000 mm |
+   | 60 bis 80 | Mittelmeerraum | 23 °C | feucht | 1000 bis 1700 mm |
+   | 80 bis 100 | Tropen | 29 °C | Regenwald, dazu Land an Seen und Flüssen | über 1700 mm |
+4. **Quelle:** Datenbank EcoCrop der FAO (Welternährungsorganisation): je Art die beste und die äußerste Temperatur und Regenmenge.
+   Zwischen beiden fällt der Faktor gleichmäßig, meist auf Viertel gerundet. Für Papyrus und YamDaisy (Microseris walteri) nennt
+   EcoCrop nichts, dort gilt ihr Verbreitungsgebiet. Werte des Nutzers bleiben, wenn sie höchstens rund eine Stufe abweichen: Lin ganz,
+   bei Cabbage, Potato, Tomato und Reed die Temperatur. Lin, Cabbage und Potato bleiben bei Wärme (60 bis 80) bei 0,6, obwohl EcoCrop
+   dort fast 1 ergibt: In der Wärme bilden Kartoffeln weniger Knollen und Kohl schlechtere Köpfe.
+5. **Bewusste Abweichungen von EcoCrop:**
+   - Feuchtigkeit 80 bis 100 ist zu einem großen Teil Land an Seen und Flüssen (39 % allen Landes, `waterHumidity`). Getreide und
+     Gemüse aus Flusstälern bekommen dort 0,5 statt 0.
+   - Mehrjährige Pflanzen, die keinen Frost vertragen (Banana, Cassava, Coca, Taro, Yam, Agave, Papyrus), wachsen im gemäßigten Klima
+     schlechter, als der Sommer erwarten lässt.
+   - Agave: EcoCrop nennt die Regenmenge für Faserplantagen, hier gilt die wilde Agave der Trockengebiete.
+6. **Reed** wächst bei Feuchtigkeit 60 bis 100 voll. Ausnahme ist der Regenwald (Nutzer: „nur weiß ich, dass Reed im Regenwald (sehr hohe
+   Humidity und Temperatur) nicht wächst“): Temperatur ab 80 und Feuchtigkeit ab 95 zusammen ergeben 0. Warum 95 und nicht 80: Am Ufer
+   liegt die Feuchtigkeit rund 67 Punkte über der des Landes ringsum, höchstens bei 100. Ab 95 hat das Umland mindestens etwa 28. An
+   einem Fluss in einer heißen Wüste (Nil, Euphrat) liegt sie darunter, dort wächst Reed mit 80 %. **Grenze dieser Regel:** Auch am Ufer
+   einer heißen Savanne (Umland 28 bis 60) wächst kein Reed, weil das Spiel dort denselben Wert 100 speichert wie im Regenwald.
+7. **Zahl der wilden Pflanzen:** `amount` ist so angepasst, dass auf der Karte so viele stehen wie vorher. Beispiel Reed: 35 mit den alten
+   und 14,5 mit den neuen Faktoren ergeben auf 8 Karten im Mittel 316 und 343 Pflanzen je Karte.
+
+Reihenfolge der Faktoren: Stufe 0–20 / 20–40 / 40–60 / 60–80 / 80–100.
+
+| Pflanze | Temperatur | Feuchtigkeit |
+| --- | --- | --- |
+| Wheat | 0,25 / 0,5 / 1 / 0,75 / 0,25 | 0,25 / 0,5 / 1 / 0,5 / 0,5 |
+| Barley | 0,25 / 0,75 / 1 / 0,75 / 0,5 | 0,25 / 0,75 / 1 / 0,75 / 0,5 |
+| Rye | 0,25 / 0,75 / 1 / 0,75 / 0,25 | 0 / 0,5 / 1 / 0,75 / 0,5 |
+| Corn | 0 / 0,33 / 0,67 / 1 / 1 | 0,25 / 0,5 / 1 / 0,75 / 0,5 |
+| Sorghum | 0 / 0,25 / 0,5 / 0,75 / 1 | 0 / 0,75 / 1 / 0,75 / 0,25 |
+| PearlMillet | 0 / 0 / 0,5 / 0,75 / 1 | 0,25 / 1 / 1 / 0,5 / 0 |
+| FoxtailMillet | 0 / 0,5 / 1 / 1 / 0,75 | 0 / 0,75 / 1 / 0,75 / 0,5 |
+| Rice | 0 / 0 / 0,75 / 1 / 1 | 0 / 0 / 0,25 / 0,75 / 1 |
+| Quinoa | 0,25 / 0,75 / 1 / 0,75 / 0,25 | 0,25 / 0,75 / 1 / 0,75 / 0,25 |
+| KangarooGrass | 0,25 / 0,5 / 1 / 1 / 0,75 | 0,25 / 0,75 / 1 / 0,75 / 0,25 |
+| Cabbage | 0,2 / 0,6 / 1 / 0,6 / 0,2 | 0,25 / 0,5 / 1 / 1 / 0,5 |
+| Potato | 0,2 / 0,6 / 1 / 0,6 / 0,2 | 0,25 / 0,5 / 1 / 0,5 / 0,25 |
+| Tomato | 0 / 0,33 / 0,67 / 1 / 0,67 | 0,25 / 0,5 / 1 / 0,75 / 0,5 |
+| Bean | 0 / 0,5 / 1 / 1 / 0,5 | 0 / 0,5 / 1 / 1 / 0,75 |
+| Chickpea | 0 / 0,5 / 1 / 1 / 0,75 | 0 / 0,5 / 1 / 0,5 / 0,25 |
+| Soybean | 0 / 0,25 / 0,75 / 1 / 1 | 0 / 0,25 / 1 / 1 / 0,5 |
+| Squash | 0 / 0,5 / 1 / 1 / 1 | 0 / 0,25 / 1 / 1 / 0,5 |
+| WarrigalGreens | 0 / 0,33 / 0,66 / 1 / 0,66 | 0 / 0,25 / 0,5 / 1 / 0,5 |
+| YamDaisy | 0,25 / 0,75 / 1 / 0,5 / 0 | 0 / 0,5 / 1 / 0,75 / 0,25 |
+| Yam | 0 / 0 / 0,25 / 0,75 / 1 | 0 / 0 / 0,25 / 1 / 0,75 |
+| Cassava | 0 / 0 / 0,25 / 1 / 1 | 0 / 0,25 / 0,5 / 1 / 0,75 |
+| Taro | 0 / 0 / 0,5 / 1 / 1 | 0 / 0 / 0,25 / 0,5 / 1 |
+| Banana | 0 / 0 / 0,25 / 0,75 / 1 | 0 / 0 / 0,25 / 1 / 1 |
+| Reed | 0,4 / 0,6 / 0,8 / 1 / 0,8 | 0,25 / 0,5 / 0,75 / 1 / 1 |
+| Lin | 0,2 / 0,6 / 1 / 0,6 / 0,2 | 0,2 / 0,6 / 1 / 0,6 / 0,2 |
+| Hemp | 0,25 / 0,5 / 1 / 1 / 0,75 | 0,25 / 0,5 / 1 / 1 / 0,5 |
+| OldWorldCotton | 0 / 0 / 0,1 / 0,66 / 1 | 0 / 0,33 / 1 / 0,66 / 0,5 |
+| NewWorldCotton | 0 / 0 / 0,33 / 1 / 1 | 0 / 0,33 / 1 / 0,66 / 0,5 |
+| Papyrus | 0 / 0 / 0,25 / 0,75 / 1 | 0 / 0 / 0,5 / 1 / 1 |
+| Agave | 0 / 0,25 / 0,5 / 1 / 1 | 0,5 / 1 / 0,75 / 0,25 / 0 |
+| Bamboo | 0 / 0,25 / 0,75 / 1 / 1 | 0 / 0 / 0,25 / 1 / 1 |
+| Tea | 0 / 0,25 / 0,75 / 1 / 0,75 | 0 / 0 / 0 / 0,75 / 1 |
+| Coca | 0 / 0 / 0,25 / 1 / 0,25 | 0 / 0 / 0,25 / 1 / 0,75 |
+
+Dazu Höhenstufen (100 = höchster Punkt der Karte): Rice und Taro am besten ganz unten, Tea und Coca am besten im Hügelland, Potato im
+Hochland etwas besser als im Tal. Bei den übrigen liegen Einschränkungen über Höhe 40; dort liegen nur 2 % des Landes.
+
+**Geprüft** (Karten 3, 5, 9 und 21, 512 × 512, je 4 KI, 3 Stunden): Keine KI bleibt stehen. Land je KI 17 354 mit den alten und 16 776 mit
+den neuen Werten; zwischen Karten schwankt es um bis zu 20 %, der Unterschied ist also nicht gesichert.
 
 ### Dünger: Kompost (Stand 2026-12-22, T31, F-66)
 
@@ -1434,8 +1514,10 @@ Treibstoff* = Ware, die ein Transportmittel oder Werkzeug beim Benutzen verbrauc
 | 2026-12-26 | **Das Tragegestell ist eine eigene Ware** (F-236, „Ja, eigene Ware“). |
 | 2026-12-26 | **Manche Transportmittel und Werkzeuge brauchen zusätzlichen Input** (Nutzer: „wie zB. Grain oder Treibstoff für jeden Transportschritt“). |
 | 2026-12-26 | **Gänge bündeln** (F-237, „Ja“): Ein Träger eines Gebäudes wartet, bis seine Ladung voll ist oder der Vorrat nur noch für die Gehzeit reicht. So lange hilft er im Haus. |
-| 2026-12-26 | **Pflanzen wachsen nach Klima** (T9, Schritt A, F-241 „Ernte nach Klima“: „Ja“, F-242 „Abstufung für 20 Pflanzen eintragen“: „Nein“, F-243 „Kompost erhöht die Ernte“: „Ja“): Der Wert aus den Klimaregeln (1 bis 100 %) bestimmt Wachstumszeit und Ernte. Farmen säen dort, wo ein Schritt samt Weg am meisten bringt, bauen bevorzugt an, was bei ihnen besser wächst als bei den anderen Farmen, und lassen knappes Saatgut der Farm, die mehr daraus macht. Die Klimawerte in `mapgen.lua` bleiben unverändert. Abschnitt „Wachstum nach Klima“. Spielstand-Version 55. |
+| 2026-12-26 | **Pflanzen wachsen nach Klima** (T9, Schritt A, F-241 „Ernte nach Klima“: „Ja“, F-242 „Abstufung für 20 Pflanzen eintragen“: „Nein“, F-243 „Kompost erhöht die Ernte“: „Ja“): Der Wert aus den Klimaregeln (1 bis 100 %) bestimmt Wachstumszeit und Ernte. Farmen säen dort, wo ein Schritt samt Weg am meisten bringt, bauen bevorzugt an, was bei ihnen besser wächst als bei den anderen Farmen, und lassen knappes Saatgut der Farm, die mehr daraus macht. Abschnitt „Wachstum nach Klima“. Spielstand-Version 55. |
 | 2026-12-26 | **Wilde Pflanzen verhindern keinen Bau** (T58, F-169 „Wer darf überbauen“, Nutzer 24.12.: „Pflanzen und Treibholz haben in Realität nie einen Bau verhindert und können einfach überbaut werden“, 26.12.: „Ja“ zu „nur Gebäude, Fahnen und Straßen, gesäte Felder bleiben geschützt“): Feld `overbuild` in `rttr:AddMapObject`, gesetzt bei den 33 wilden Feldpflanzen. Abschnitt „Wilde Pflanzen überbauen“. |
+| 2026-12-26 | **Klimawerte für alle Feldpflanzen** (F-242, jetzt „Ja“; das „Nein“ davor galt nur Reed): `weights` statt Grenzen, Werte nach den besten und schlechtesten Bedingungen jeder Art. Reed wächst bei Feuchtigkeit bis 100 voll, nur im Regenwald nicht. Abschnitt „Klimawerte der 33 Feldpflanzen“. |
+| 2026-12-26 | **WoodWorkshop** (Nutzer, in `workshops.lua`): Rollingpin, RodAndLine, Bow und Torch brauchen 0,3 Wood, RodAndLine und Bow nur noch Rope, WoodenBucket 0,5 Boards, WoodenPress, Handcart und Bellows Boards statt Wood. |
 
 ### Volumen
 
