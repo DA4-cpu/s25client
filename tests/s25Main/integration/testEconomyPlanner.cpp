@@ -937,37 +937,63 @@ BOOST_FIXTURE_TEST_CASE(SmallSourceIsGoodEnoughForWares, KnowledgeHarvesterFixtu
     BOOST_TEST(countSites(PIT) == 1u);
 }
 
-BOOST_FIXTURE_TEST_CASE(CarryingMoreForBusyPorters, PlannerFixture)
+BOOST_FIXTURE_TEST_CASE(TransportGearForBusyPorters, PlannerFixture)
 {
-    // T84 „Transport und Träger“: Ist mindestens die Hälfte der Stellen für Lagerträger besetzt, erforscht die KI, was
-    // jeden Träger mehr tragen lässt
+    // T85 „Transportmittel“: Hat die KI 45 Lagerträger, und ist mindestens die Hälfte der Stellen besetzt, plant sie
+    // Körbe für sie. Der Korbflechter ist noch gesperrt: Sie erforscht ihn
     WorldDescription desc = makeDesc();
-    TechnologyDesc frames;
-    frames.name = "frames";
-    frames.title = "Frames";
-    frames.cost = {{{"Clay"}, 5}};
-    frames.transportCapacity = 2;
-    desc.technologies.add(frames);
+    WareDesc basketWare = desc.wares.front();
+    basketWare.name = basketWare.title = "Basket";
+    desc.wares.push_back(basketWare);
+    TransportGearDesc gear;
+    gear.ware = "Basket";
+    gear.capacity = 100;
+    gear.durability = 500;
+    desc.transportGear.push_back(gear);
+    WorkshopDesc weaver = desc.workshops.back();
+    weaver.name = "Weaver";
+    weaver.title = "WeaverTitle";
+    weaver.inputs.clear();
+    weaver.outputs = {{"Basket"}};
+    desc.workshops.push_back(weaver);
+    const BuildingType WEAVER = getCustomBuilding(static_cast<unsigned>(desc.workshops.size()) - 1u);
+    TechnologyDesc weaving;
+    weaving.name = "weaving";
+    weaving.title = "Weaving";
+    weaving.cost = {{{"Clay"}, 5}};
+    weaving.unlockedBuildings = {"Weaver"};
+    desc.technologies.add(weaving);
     BuiltinBuildingDesc headquarters;
     headquarters.name = "Headquarters";
-    headquarters.porters = 1;
+    headquarters.porters = 90;
     desc.builtinBuildings.push_back(headquarters);
     startGame(desc);
     hq().AddToInventory(GoodCounts::make(CLAY, 20), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Helper, 60), true);
     startAI();
+    // Eine Ladung passte nicht in die Hände, aber noch gibt es zu wenige Träger
+    for(unsigned i = 0; i < 44; i++)
+        hq().HireOwnPorter();
+    hq().GetPorterCrew()->GearWasMissing(em.GetCurrentGF());
     planner()->Step();
     BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(planner()->GetReport().find("Transport: 0 von 1 Lagerträgern, 1 Ware je Gang") != std::string::npos);
-    BOOST_TEST(planner()->GetReport().find("Waren je Gang vorgemerkt") == std::string::npos);
+    BOOST_TEST(planner()->GetReport().find("Transport: 44 von 90 Lagerträgern") != std::string::npos);
+    BOOST_TEST(planner()->GetReport().find("Basket fehlen") == std::string::npos);
     executeCommands();
-    // Eine Baustelle bekommt Material: Das Hauptquartier stellt seinen Träger ein
-    const MapPoint sitePos = placeSite(KILN);
-    BOOST_TEST_REQUIRE(sitePos.isValid());
-    this->BuildRoadForBlds(sitePos, hqPos);
-    RTTR_EXEC_TILL(400, hq().GetPorterCrew()->GetNumHired() == 1u);
+    hq().HireOwnPorter();
     step();
     BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(planner()->GetReport().find("Forschung für 2 Waren je Gang vorgemerkt") != std::string::npos);
+    BOOST_TEST(planner()->GetReport().find("Transport: 45 von 90 Lagerträgern; 1 Basket fehlen") != std::string::npos);
+    BOOST_TEST(
+      planner()->GetReport().find("Weaver nicht erforscht; Forschung vorgemerkt – für Basket für den Transport")
+      != std::string::npos);
+    BOOST_TEST(planner()->GetReport().find("Forschung: weaving") != std::string::npos);
+    // Danach baut sie ihn
+    civ::completeResearch(world, curPlayer, *world.GetTechTree().find("weaving"));
+    for(unsigned i = 0; i < 6 && countSites(WEAVER) == 0; i++)
+        step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(countSites(WEAVER) == 1u);
 }
 
 namespace {

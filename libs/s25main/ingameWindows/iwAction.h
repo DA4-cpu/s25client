@@ -12,6 +12,7 @@
 #include <string>
 
 class GameInterface;
+class GamePlayer;
 class GameWorldView;
 class ctrlGroup;
 class Ware;
@@ -85,7 +86,7 @@ public:
 
     /// Zivilisationsmodus: Zeile für eine Ware an der Fahne: wer sie holt, für wen sie bestimmt ist oder wie lange sie
     /// schon wartet. Beispiele: „Boards: fetched by Headquarters“, „Boards: waits 0:12“
-    static std::string GetFlagWareText(const Ware& ware);
+    static std::string GetFlagWareText(const GamePlayer& player, const Ware& ware);
 
 private:
     void Msg_Group_ButtonClick(unsigned group_id, unsigned ctrl_id) override;

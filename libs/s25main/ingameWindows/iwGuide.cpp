@@ -6,6 +6,8 @@
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
+#include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -537,6 +539,15 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
         }
     }
 
+    // Transportmittel, die dem Gebäude nützen (T85)
+    if(const std::vector<GoodType>& gear = civ::getUsefulGear(gwv_.GetWorld(), bld); !gear.empty())
+    {
+        AddHeading(_("Transport gear, the best one first"));
+        NewLine(INDENT);
+        for(const GoodType good : gear)
+            AddWare(good, 2u * INDENT);
+    }
+
     if(building.stepGFs > 0)
     {
         AddHeading(_("Duration of a work step"));
@@ -547,6 +558,39 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
                 INDENT);
     }
     AddGroups(bld);
+}
+
+void iwGuide::AddTransport(const GoodType good)
+{
+    const civ::Content& content = civ::getActiveContent();
+    const unsigned hands = content.GetTransport().capacity;
+    AddHeading(_("Transport"));
+    if(const civ::TransportGear* gear = content.GetTransportGear(good))
+    {
+        NewLine(INDENT);
+        AddText(std::string(_("With it a person carries")) + " " + civ::formatHundredths(hands + gear->capacity) + " "
+                  + _("instead of") + " " + civ::formatHundredths(hands) + ", " + _("lasts") + " "
+                  + helpers::toString(gear->durability) + " " + _("nodes"),
+                flat::TEXT, INDENT);
+    }
+    NewLine(INDENT);
+    if(content.IsWalking(good))
+    {
+        AddText(_("Walks along on a rope, one per person"), flat::TEXT, INDENT);
+        return;
+    }
+    const unsigned volume = content.GetVolume(good);
+    AddText(std::string(_("Volume")) + " " + civ::formatHundredths(volume) + ",", flat::TEXT, INDENT);
+    AddText(_("carried at once:"), flat::TEXT_DIM, INDENT);
+    const std::vector<civ::TransportGear>& gears = content.GetTransportGear();
+    const auto addNumber = [&](const std::string& title, const unsigned capacity, const bool isLast) {
+        const unsigned num = capacity / volume;
+        AddText(title + " " + helpers::toString(num) + (isLast ? "" : ","), num > 0 ? flat::TEXT : flat::BAD,
+                2u * INDENT);
+    };
+    addNumber(_("by hand"), hands, gears.empty());
+    for(const civ::TransportGear& gear : gears)
+        addNumber(civ::getWareTitle(gear.ware), hands + gear.capacity, &gear == &gears.back());
 }
 
 void iwGuide::MakeWarePage(const GoodType good)
@@ -579,9 +623,24 @@ void iwGuide::MakeWarePage(const GoodType good)
         AddRecipe(recipe, 3u * INDENT);
     }
 
+    const civ::Content& content = civ::getActiveContent();
+    const civ::TransportGear* gear = content.GetTransportGear(good);
+    if(civ::usesPorters(gwv_.GetWorld()))
+        AddTransport(good);
+
     const std::vector<civ::GuideUse>& consumers = guide_->GetConsumers(good);
     AddHeading(_("Needed by"));
-    if(consumers.empty())
+    if(gear)
+    {
+        NewLine(INDENT);
+        AddText(_("Transport gear for the porters of all warehouses and for:"), flat::TEXT_HEAD, INDENT);
+        for(const BuildingType bld : guide_->GetBuildings())
+        {
+            if(helpers::contains(civ::getUsefulGear(gwv_.GetWorld(), bld), good))
+                AddBuildingLink(bld, 2u * INDENT);
+        }
+    }
+    if(consumers.empty() && !gear)
     {
         NewLine(INDENT);
         AddText(_("Nobody needs it"), flat::TEXT_DIM, INDENT);

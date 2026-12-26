@@ -115,6 +115,8 @@ private:
     void AddGroups(BuildingType bld);
     void MakeBuildingPage(BuildingType bld);
     void MakeWarePage(GoodType good);
+    /// Wie viele Stück eine Person auf einmal trägt, ohne und mit jedem Transportmittel (T85)
+    void AddTransport(GoodType good);
 
     const GameWorldViewer& gwv_;
     std::shared_ptr<const civ::WareGuide> guide_;

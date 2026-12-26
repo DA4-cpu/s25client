@@ -248,7 +248,10 @@ namespace {
     /// Zeitraum, für den der Planer mit dem Nachwuchs nachwachsender Vorkommen und Fischgründe rechnet: 30 Minuten
     constexpr unsigned REGROW_HORIZON_GFS = 36000;
     /// Einheiten, die in diesem Zeitraum an einem Knoten nachwachsen (regrowGFs je Einheit, 0: keine)
-    unsigned getRegrownUnits(const unsigned regrowGFs) { return regrowGFs > 0 ? REGROW_HORIZON_GFS / regrowGFs : 0u; }
+    unsigned getRegrownUnits(const unsigned regrowGFs)
+    {
+        return regrowGFs > 0 ? REGROW_HORIZON_GFS / regrowGFs : 0u;
+    }
 
     /// Units of the source at the node: a tree 1, a stone pile its stones, a map object of lua its wares, ore and fish
     /// their amount in the ground. Nachwachsende Vorkommen und Fischgründe: ihre volle Menge und dazu, was in
@@ -365,7 +368,7 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const auto good : civ::getActiveContent().GetGoods())
     {
-        if(IsTool(good))
+        if(IsTool(good) || content.GetTransportGear(good))
             hasUse_[good] = true;
     }
     for(const std::vector<GoodType>& wares : civ::getActiveContent().GetRecruitmentWares())
@@ -557,6 +560,20 @@ void EconomyPlanner::RegisterGroups()
     }
     for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
         GetGroupIdx(wares, true);
+    // Transportmittel: für die Lagerträger jedes, für die Gebäude die nützlichen
+    if(!content.GetTransportGear().empty())
+    {
+        std::vector<GoodType> gears;
+        for(const civ::TransportGear& gear : content.GetTransportGear())
+            gears.push_back(gear.ware);
+        GetGroupIdx(gears, true);
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            const std::vector<GoodType>& useful = civ::getUsefulGear(player_.GetGameWorld(), bld);
+            if(!useful.empty())
+                GetGroupIdx(useful, true);
+        }
+    }
     for(const GoodType good : getMilitaryWares())
         GetGroupIdx({good}, true);
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
@@ -1436,8 +1453,9 @@ EconomyPlanner::WayCheck EconomyPlanner::CheckWay(const unsigned recipeIdx, cons
             for(const GoodType good : input.wares)
             {
                 const auto [possible, numNew, lacks] = inputCost(good);
-                if(possible && (best == std::numeric_limits<unsigned>::max() || (bestLacks && !lacks)
-                                || (bestLacks == lacks && numNew < best)))
+                if(possible
+                   && (best == std::numeric_limits<unsigned>::max() || (bestLacks && !lacks)
+                       || (bestLacks == lacks && numNew < best)))
                 {
                     best = numNew;
                     bestLacks = lacks;
@@ -2062,7 +2080,8 @@ namespace {
     /// Baumaterial: Was Baustellen und Aufträge noch brauchen, soll in so vielen Minuten hergestellt sein
     constexpr double MATERIAL_HORIZON_MINUTES = 10.;
     /// Soldaten, Werkzeuge und Forschung: so viel mehr wird geplant, als das Ziel verlangt. Ketten laufen selten voll
-    /// (Wege, Träger, Gebäude mit mehreren Produkten teilen ihre Zeit), und was zu viel ist, hält die Gesamtverteilung an
+    /// (Wege, Träger, Gebäude mit mehreren Produkten teilen ihre Zeit), und was zu viel ist, hält die Gesamtverteilung
+    /// an
     constexpr double PLAN_SAFETY = 1.0;
     /// So viele Gebäude hat eine Kette für Baumaterial ohne Holz: Lehmgrube, Faserfarm, AdobeProducer. Ihr Baumaterial
     /// bekommen Gebäude nur für Wissen nicht, solange die eigene Herstellung die Ausdehnung nicht deckt
@@ -2119,6 +2138,10 @@ namespace {
     constexpr unsigned MAX_PLAN_ROUNDS = 8;
     /// Felder einer Farm, eines Weinbauern oder Köhlers (sie stehen allein auf ihrem Platz)
     constexpr double LAND_FIELD_NODES = 12.;
+    /// So viele Lagerträger muss die KI haben, bevor sie Transportmittel plant (das Hauptquartier und ein Lagerhaus
+    /// voll besetzt). Ihre Kette (BasketWeaver, WoodWorkshop und ein Klebstoff) braucht Baumaterial. Fing die KI früher
+    /// an, hatte sie nach 1 Stunde 13 % weniger Land (4 Karten mit je 4 KI, 2026-12-26)
+    constexpr unsigned MIN_PORTERS_FOR_GEAR = 45;
     /// Leere Werkzeugplätze: in so vielen Minuten gefüllt
     constexpr double TOOL_FILL_MINUTES = 30.;
     /// Materialvorrang der Werkzeuge: alle so viele GF geprüft (1 Spielminute)
@@ -2193,8 +2216,7 @@ void EconomyPlanner::LogDecision(const std::string& text) const
 
 double EconomyPlanner::PlanStepsPerBuilding(const Recipe& recipe)
 {
-    const double efficiency =
-      recipe.source.kind == SourceKind::None ? WORKSHOP_EFFICIENCY : HARVESTER_EFFICIENCY;
+    const double efficiency = recipe.source.kind == SourceKind::None ? WORKSHOP_EFFICIENCY : HARVESTER_EFFICIENCY;
     return std::max(0.01, recipe.nominalStepsPerMinute * efficiency);
 }
 
@@ -2363,13 +2385,9 @@ std::vector<civ::TechIdx> EconomyPlanner::GetTechsFor(const ResearchTarget& targ
     for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
     {
         const civ::Technology& technology = techTree.get(tech);
-        if(target.carryCapacity > 0)
-        {
-            if(technology.transportCapacity >= target.carryCapacity)
-                result.push_back(tech);
-        } else if(target.product == GoodType::Nothing ?
-                    helpers::contains(technology.unlockedBuildings, target.building) :
-                    helpers::contains(technology.unlockedProducts, std::make_pair(target.building, target.product)))
+        if(target.product == GoodType::Nothing ?
+             helpers::contains(technology.unlockedBuildings, target.building) :
+             helpers::contains(technology.unlockedProducts, std::make_pair(target.building, target.product)))
             result.push_back(tech);
     }
     return result;
@@ -2386,8 +2404,6 @@ std::optional<ResearchTarget> EconomyPlanner::GetLockedTarget(const Recipe& reci
 
 std::string EconomyPlanner::GetTargetName(const ResearchTarget& target)
 {
-    if(target.carryCapacity > 0)
-        return std::to_string(target.carryCapacity) + " Waren je Gang";
     return buildingName(target.building)
            + (target.product == GoodType::Nothing ? std::string() : " (" + wareName(target.product) + ")");
 }
@@ -3210,7 +3226,8 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
             // Bei mehreren Gruppen reicht eine: die mit den geringsten Kosten je Punkt
             std::optional<KnowledgeOption> bestGroup;
             const auto consider = [&bestGroup](KnowledgeOption group) {
-                if(group.ownPoints > 0 && (!bestGroup || group.cost / group.points < bestGroup->cost / bestGroup->points))
+                if(group.ownPoints > 0
+                   && (!bestGroup || group.cost / group.points < bestGroup->cost / bestGroup->points))
                     bestGroup = std::move(group);
             };
             for(const unsigned idx : GetRecipesOf(planType))
@@ -3985,7 +4002,8 @@ void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const doub
     if(wares.empty())
         return;
     // Ein Kreis: eine der Waren wird weiter oben in dieser Kette schon geplant
-    if(std::any_of(wares.begin(), wares.end(), [this](const GoodType good) { return helpers::contains(planning_, good); }))
+    if(std::any_of(wares.begin(), wares.end(),
+                   [this](const GoodType good) { return helpers::contains(planning_, good); }))
         return;
     // Was die Abnehmer weiter oben in der Kette zurückgeben, muss niemand neu herstellen (F-131). Beispiel: Die Kitchen
     // braucht 1 Water je Schritt, der Well dafür 1 WoodenBucket, und die Kitchen gibt 0,9 zurück: Die WoodWorkshop muss
@@ -4559,12 +4577,13 @@ void EconomyPlanner::PlanGoals()
             return order.state == OrderState::Blocked && order.retry.kind == RetryCondition::Kind::Builder;
         }));
         const GoodType builderTool = JOB_CONSTS[Job::Builder].tool.value_or(GoodType::Nothing);
-        if(buildersMissing > 0 && builderTool != GoodType::Nothing
-           && !content.IsRecruitedWithoutTool(Job::Builder) && GetToolStock(builderTool) == 0)
+        if(buildersMissing > 0 && builderTool != GoodType::Nothing && !content.IsRecruitedWithoutTool(Job::Builder)
+           && GetToolStock(builderTool) == 0)
         {
             const auto kind = getToolOf(builderTool);
             const unsigned group = kind ? toolKindGroup_[*kind] : NO_GROUP;
-            const std::vector<GoodType> wares = group != NO_GROUP ? groups_[group].wares : std::vector<GoodType>{builderTool};
+            const std::vector<GoodType> wares =
+              group != NO_GROUP ? groups_[group].wares : std::vector<GoodType>{builderTool};
             lacking[sorted(wares)] += buildersMissing;
         }
         std::ostringstream out;
@@ -4675,7 +4694,8 @@ void EconomyPlanner::PlanGoals()
         }
     }
 
-    // Mehr Waren je Gang der Träger
+    // Transportmittel: mehr Waren je Gang
+    supplyCache_.clear();
     PlanTransport();
 
     // 4. Forschung: die Warenkosten der gewünschten Technologie, die noch nicht bezahlt sind
@@ -4738,8 +4758,8 @@ void EconomyPlanner::PlanGoals()
         {
             const unsigned sites = snapshot_.buildings[bld].numSites + aijh_.GetConstruction().GetNumPendingSites(bld);
             for(const auto type : helpers::enumRange<civ::KnowledgeType>())
-                coming[type] += static_cast<int>(sites) * world.GetTechTree().GetBuildingKnowledge(bld)[type]
-                                * civ::KNOWLEDGE_SCALE;
+                coming[type] +=
+                  static_cast<int>(sites) * world.GetTechTree().GetBuildingKnowledge(bld)[type] * civ::KNOWLEDGE_SCALE;
         }
         // Und was die Zielwirtschaft ohnehin noch baut
         for(const PlanLine& line : plan_)
@@ -4873,7 +4893,8 @@ void EconomyPlanner::PlanGoals()
         std::ostringstream out;
         for(const auto good : helpers::enumRange<GoodType>())
         {
-            if(good == GoodType::Nothing || !isMaterial_[good] || producible_[good] || snapshot_.inWarehouses[good] == 0)
+            if(good == GoodType::Nothing || !isMaterial_[good] || producible_[good]
+               || snapshot_.inWarehouses[good] == 0)
                 continue;
             const unsigned reserve = std::min(MATERIAL_RESERVE, snapshot_.inWarehouses[good]);
             materialReserve_[good] = reserve;
@@ -4935,35 +4956,49 @@ void EconomyPlanner::PlanGoals()
 
 void EconomyPlanner::PlanTransport()
 {
-    // Sind mindestens die Hälfte der Stellen für Lagerträger besetzt, lohnt es sich, dass jeder mehr trägt: Jeder Gang
-    // bringt dann mehr, und auch die Arbeitsgebäude verlieren weniger Zeit mit dem Holen
+    // Transportmittel lohnen sich, wenn mindestens die Hälfte der Stellen für Lagerträger besetzt ist und genug Träger
+    // sie benutzen (MIN_PORTERS_FOR_GEAR): Dann bringt jeder Gang mehr, und auch die Arbeitsgebäude verlieren weniger
+    // Zeit mit dem Holen
+    const civ::Content& content = civ::getActiveContent();
+    if(content.GetTransportGear().empty())
+        return;
     unsigned hired = 0, places = 0;
     for(nobBaseWarehouse* wh : player_.GetBuildingRegister().GetStorehouses())
     {
         hired += wh->GetPorterCrew()->GetNumHired();
         places += civ::getNumPorterPlaces(player_.GetGameWorld(), wh->GetBuildingType());
     }
-    const unsigned capacity = player_.GetHaulage().GetCapacity(player_);
-    std::string note = "Transport: " + std::to_string(hired) + " von " + std::to_string(places) + " Lagerträgern, "
-                       + std::to_string(capacity) + (capacity == 1u ? " Ware" : " Waren") + " je Gang";
-    if(places > 0 && hired * 2u >= places)
+    std::string note = "Transport: " + std::to_string(hired) + " von " + std::to_string(places) + " Lagerträgern";
+    if(hired >= MIN_PORTERS_FOR_GEAR && hired * 2u >= places)
     {
-        unsigned next = 0;
-        for(const auto& [tech, techCapacity] : player_.GetGameWorld().GetTechTree().GetTransportTechs())
+        // Was fehlt, soll in TOOL_FILL_MINUTES da sein. Ein gesperrtes Transportmittel (Handcart) wird dadurch
+        // erforscht
+        std::map<std::vector<GoodType>, unsigned> missing;
+        for(const OpenDemand& demand : snapshot_.openDemand)
         {
-            if(techCapacity > capacity && (next == 0 || techCapacity < next))
-                next = techCapacity;
+            if(demand.purpose == WareUse::Tool && !demand.wares.empty()
+               && std::all_of(demand.wares.begin(), demand.wares.end(),
+                              [&](const GoodType good) { return content.GetTransportGear(good) != nullptr; }))
+                missing[sorted(demand.wares)] += demand.amount;
         }
-        if(next > 0)
+        for(const auto& [wares, amount] : missing)
         {
-            ResearchTarget target(BuildingType::Headquarters);
-            target.carryCapacity = next;
-            const int distance = GetResearchDistance(target);
-            if(distance < 1000000)
-            {
-                AddResearchNeed(target, static_cast<double>(PlanGoal::Transport) * GOAL_URGENCY_STEP + distance);
-                note += "; Forschung für " + std::to_string(next) + " Waren je Gang vorgemerkt";
-            }
+            unsigned stock = 0;
+            for(const GoodType good : wares)
+                stock += snapshot_.inWarehouses[good];
+            if(stock >= amount)
+                continue;
+            note += "; " + std::to_string(amount - stock) + " " + shortWares(wares) + " fehlen";
+            PlanDemand(wares, (amount - stock) / TOOL_FILL_MINUTES, PlanGoal::Transport,
+                       shortWares(wares) + " für den Transport", 0);
+        }
+        // Der Verschleiß: was in den letzten 10 Minuten in Gebrauch kam
+        for(const civ::TransportGear& gear : content.GetTransportGear())
+        {
+            const double perMinute = GetWareStatus(gear.ware).consumptionPerMinute;
+            if(perMinute <= 0 || snapshot_.inWarehouses[gear.ware] >= perMinute * BALANCE_MINUTES)
+                continue;
+            PlanDemand({gear.ware}, perMinute, PlanGoal::Transport, wareName(gear.ware) + " als Ersatz", 0);
         }
     }
     goalNotes_.push_back(note);
@@ -5086,7 +5121,9 @@ bool EconomyPlanner::IsTransportOverloaded() const
     unsigned waitingLong = 0;
     for(const Ware* ware : player_.GetWares())
     {
+        // Zu schwer für die Hände: Ihr fehlt ein Transportmittel, kein Lager
         if(!ware->GetHauler() && ware->IsWaitingAtFlag()
+           && civ::getActiveContent().GetVolume(ware->type) <= rules.capacity
            && ware->GetWaitingGFs() > rules.collectDelay + rules.assistDelay)
             ++waitingLong;
     }
@@ -5914,12 +5951,14 @@ std::string EconomyPlanner::CheckRules(const Order& order, RetryCondition& retry
         {
             std::vector<GoodType> wares = entry.wares;
             helpers::erase(wares, GoodType::Nothing);
-            if(wares.empty()
-               || !std::all_of(wares.begin(), wares.end(), [&](const GoodType good) { return materialReserve_.count(good); }))
+            if(wares.empty() || !std::all_of(wares.begin(), wares.end(), [&](const GoodType good) {
+                   return materialReserve_.count(good);
+               }))
                 continue;
-            const bool inChain = line != plan_.end() && std::any_of(wares.begin(), wares.end(), [&](const GoodType good) {
-                                     return helpers::contains(line->forMaterial, good);
-                                 });
+            const bool inChain =
+              line != plan_.end() && std::any_of(wares.begin(), wares.end(), [&](const GoodType good) {
+                  return helpers::contains(line->forMaterial, good);
+              });
             if(inChain)
                 continue;
             int available = 0;
@@ -6436,9 +6475,8 @@ bool EconomyPlanner::MayPlaceBeforeMaterial(const BuildingType bld) const
             continue;
         lacking = true;
         // Ein Gebäude stellt eine Ware der Gruppe her
-        if(std::none_of(entry.wares.begin(), entry.wares.end(), [this](const GoodType good) {
-               return good != GoodType::Nothing && producible_[good];
-           }))
+        if(std::none_of(entry.wares.begin(), entry.wares.end(),
+                        [this](const GoodType good) { return good != GoodType::Nothing && producible_[good]; }))
             return false;
         // Keine Baustelle wartet schon auf eine Ware der Gruppe
         for(const OpenDemand& demand : snapshot_.openDemand)
@@ -7117,9 +7155,8 @@ void EconomyPlanner::CollectTechsToward(const ResearchTarget& target, std::vecto
                 for(const std::vector<civ::TechIdx>& group : techTree.get(tech).requirements)
                 {
                     // Eine Gruppe ist erfüllt, wenn eine ihrer Technologien erforscht ist; sonst die erste, die geht
-                    if(helpers::contains_if(group, [&](const civ::TechIdx req) {
-                           return player_.GetResearch().IsResearched(req);
-                       }))
+                    if(helpers::contains_if(
+                         group, [&](const civ::TechIdx req) { return player_.GetResearch().IsResearched(req); }))
                         continue;
                     for(const civ::TechIdx req : group)
                     {
@@ -8327,8 +8364,8 @@ std::string EconomyPlanner::GetReport() const
         }
         const civ::KnowledgePoints total = civ::calcTotalKnowledge(player_);
         const civ::KnowledgePoints available = civ::calcAvailableKnowledge(player_);
-        out << "  STAND: Land " << player_.GetStatisticCurrentValue(StatisticType::Country) << ", Gebäude " << numEconomy
-            << ", Militärgebäude " << buildings.GetMilitaryBuildings().size() << ", Baustellen "
+        out << "  STAND: Land " << player_.GetStatisticCurrentValue(StatisticType::Country) << ", Gebäude "
+            << numEconomy << ", Militärgebäude " << buildings.GetMilitaryBuildings().size() << ", Baustellen "
             << buildings.GetBuildingSites().size() << ", Militärstärke "
             << player_.GetStatisticCurrentValue(StatisticType::Military) << ", Soldaten im Lager " << soldiers_.stock
             << ", Soldaten erzeugt (10 min) "
@@ -8617,6 +8654,56 @@ std::string EconomyPlanner::GetReport() const
             << " von " << buildingPlaces << " Trägern in Gebäuden, " << ownerless << " Waren ohne Ziel an Fahnen, "
             << waiting << " Aufträge warten, am längsten "
             << num(static_cast<double>(longest) / EconomyStatistics::GetGFsPerMinute()) << " min";
+    }
+    // Gänge seit Beginn: wie viele Waren je Gang, wie oft mit Transportmittel
+    {
+        out << "\n  Gänge:";
+        using civ::Carrier;
+        for(const auto& [carrier, name] :
+            {std::make_pair(Carrier::Warehouse, "Lagerträger"), std::make_pair(Carrier::Building, "Träger in Gebäuden"),
+             std::make_pair(Carrier::Craftsman, "Arbeiter")})
+        {
+            const civ::Haulage::TripStatistic& trips = player_.GetHaulage().GetTripStatistic(carrier);
+            const double count = std::max(1u, trips.trips);
+            out << (carrier == Carrier::Warehouse ? " " : ", ") << name << " " << trips.trips << " zu "
+                << num(trips.wares / count) << " Waren und " << num(trips.nodes / count) << " Knoten, "
+                << num(trips.tripsWithGear * 100. / count) << "% mit Transportmittel";
+        }
+    }
+    // Transportmittel in Gebrauch, je Art, und wie viele fehlen
+    if(!civ::getActiveContent().GetTransportGear().empty())
+    {
+        std::map<GoodType, unsigned> gears;
+        unsigned missing = 0;
+        const auto addCrew = [&gears](const PorterCrew& crew) {
+            for(const GearItem& item : crew.GetAllGear())
+                ++gears[item.ware];
+        };
+        for(nobBaseWarehouse* wh : player_.GetBuildingRegister().GetStorehouses())
+        {
+            const PorterCrew& crew = *wh->GetPorterCrew();
+            addCrew(crew);
+            missing += crew.GetNumMissingGear(crew.GetNumHired(), currentGF_);
+        }
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            if(!BuildingProperties::IsUsual(bld))
+                continue;
+            for(nobUsual* building : player_.GetBuildingRegister().GetBuildings(bld))
+            {
+                addCrew(*building->GetPorterCrew());
+                missing += building->GetNumMissingGear();
+            }
+        }
+        out << "\n  Transportmittel in Gebrauch:";
+        for(const auto& [good, count] : gears)
+            out << " " << count << " " << wareName(good) << ",";
+        out << " " << missing << " fehlen; verbraucht seit Beginn:";
+        for(const civ::TransportGear& gear : civ::getActiveContent().GetTransportGear())
+        {
+            out << " " << player_.GetEconomyStatistics().GetTotalUsed(gear.ware, WareUse::Tool) << " "
+                << wareName(gear.ware);
+        }
     }
     out << "\n  Liste:\n";
     unsigned pos = 0;

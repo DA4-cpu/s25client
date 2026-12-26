@@ -97,8 +97,8 @@ protected:
     /// Wares of the inputs (same order as BldWorkDescription::inputs)
     std::vector<InputStock> inputs_;
     /// Zivilisationsmodus: die hier angestellten Träger und der Arbeiter, während er selbst etwas holt
+    /// (PorterCrew::GetCraftsman)
     PorterCrew porters_;
-    nofPorter* craftsman_ = nullptr;
     /// Wofür der Arbeiter gerade gehen darf (nur während einer Bestellung geändert, nicht gespeichert)
     WorkerFetches workerFetches_ = WorkerFetches::NextStep;
     /// Messung der Arbeitszeit, die das Holen kostet: Beginn der Messung, GFs seitdem, Beginn des laufenden Holens
@@ -177,6 +177,8 @@ protected:
     bool CanYieldProducts() const;
     /// Tool reform: Slot a tool is ordered for right now (not serialized), -1: none
     int orderingToolSlot_ = -1;
+    /// Bestellt gerade ein Transportmittel (not serialized)
+    bool orderingGear_ = false;
     /// GF the building was finished and since which its worker is there (NO_GF: none). For the measured values per
     /// building of the forecast (civ::EconomyForecast)
     unsigned finishedGF_ = 0, workerSinceGF_ = 0xFFFFFFFF;
@@ -268,13 +270,19 @@ public:
     /// Träger holen, was Platz hat. Der Arbeiter geht nur nach einem Arbeitsschritt und nur, wenn für den nächsten
     /// etwas fehlt, das niemand gerade bringt
     PorterCrew* GetPorterCrew() override { return &porters_; }
-    /// Für die Ware, die das Gebäude gerade bestellt, kann jemand losgehen
-    bool HasHandsForOrder() const { return HasHandsFor(orderingInput_, orderingToolSlot_); }
-    /// Kann für diese Bestellung nur jemand mitgehen, der gerade losgehen will: der Ort, an den er geht. Sonst nullptr
-    const noRoadNode* GetStopOfStartingTrip() const;
-    /// Wer die Ware holt, die das Gebäude gerade an diesem Ort bestellt (nur wenn HasHandsForOrder). Geht der Arbeiter
-    /// selbst, ist er danach unterwegs (State::Fetching)
-    nofPorter& ChooseHauler(const noRoadNode& source);
+    /// Bestellt das Gebäude gerade diese Ware: Kann jemand losgehen, der sie tragen kann?
+    bool HasHandsForOrder(GoodType good) const;
+    /// Kann diese Ware nur jemand mitnehmen, der gerade losgehen will: der Ort, an den er geht. Sonst nullptr
+    const noRoadNode* GetStopOfStartingTrip(GoodType good) const;
+    /// Wer diese Ware holt, die das Gebäude gerade an diesem Ort bestellt (nur wenn HasHandsForOrder). Geht der
+    /// Arbeiter selbst, ist er danach unterwegs (State::Fetching)
+    nofPorter& ChooseHauler(const noRoadNode& source, GoodType good);
+    /// Plätze für Transportmittel (T85): 1 je Person, die zum Holen losgehen kann, also 1 für den Arbeiter und 1 je
+    /// Stelle für Träger. 0: Dem Gebäude nützt keins (civ::getUsefulGear)
+    unsigned GetNumGearPlaces() const;
+    /// So viele Transportmittel fehlen: höchstens eins für jede Person, die da ist (der Arbeiter und die eingestellten
+    /// Träger), und nur, wenn jemand mehr hätte tragen können (PorterCrew::GetNumMissingGear)
+    unsigned GetNumMissingGear() const;
     /// Der Arbeiter ist mit einem Arbeitsschritt fertig: Fehlt etwas für den nächsten? Dann geht jemand los
     void FetchForNextStep(WorkerFetches workerFetches);
     /// Ein Träger ist wieder frei: Er holt, was Platz hat
@@ -286,7 +294,7 @@ public:
     /// Der Arbeiter kommt nicht zurück (die Straße unter ihm wurde abgerissen)
     void CraftsmanLost();
     /// Der Arbeiter auf dem Weg, um etwas zu holen (sonst nullptr)
-    const nofPorter* GetFetchingCraftsman() const { return craftsman_; }
+    const nofPorter* GetFetchingCraftsman() const { return porters_.GetCraftsman(); }
     /// So viele GF Arbeitszeit hat das Holen in den letzten 10 Minuten gekostet (seit dem letzten neuen Träger)
     unsigned GetFetchLoss() const;
     void ResetFetchLoss();
@@ -450,11 +458,14 @@ private:
     WorkTimeMeasure::Mode GetNotWorkingMode(bool flagFull) const;
     /// Library: Order a knowledge medium from a warehouse if there is space left
     void OrderLibraryMedium();
-    /// Zivilisationsmodus: Jemand kann für diesen Eingang oder diesen Werkzeugplatz losgehen (-1: keiner davon)
-    bool HasHandsFor(int input, int toolSlot) const;
+    /// Zivilisationsmodus: Jemand kann für diesen Eingang oder diesen Werkzeugplatz (-1: keiner davon) losgehen und
+    /// diese Ware tragen
+    bool HasHandsFor(int input, int toolSlot, GoodType good) const;
+    /// Dasselbe für irgendeine Ware des Eingangs
+    bool HasHandsForInput(unsigned input) const;
     /// Der Arbeiter wartet im Gebäude und dürfte für diesen Eingang oder Werkzeugplatz gehen, weil der nächste
-    /// Arbeitsschritt ihn braucht
-    bool CanWorkerFetch(int input, int toolSlot) const;
+    /// Arbeitsschritt ihn braucht. Er kann diese Ware tragen
+    bool CanWorkerFetch(int input, int toolSlot, GoodType good) const;
     /// Ohne weitere Waren in diesem Eingang (auch auf dem Weg) kann der nächste Arbeitsschritt nicht beginnen. Mehrere
     /// Gruppen (recipes): der nächste Schritt der besten Gruppe, deren Waren es gibt. Beispiel: Milk ist mehr wert als
     /// Cattle und braucht einen Bucket, im Lager liegt einer: Er holt ihn, obwohl das Futter für Cattle schon da ist
@@ -465,10 +476,15 @@ private:
     bool IsMissingOnTheWay() const;
     /// Alle Waren, die für den nächsten Arbeitsschritt fehlen, sind auf dem Weg (mit Gruppen: für eine gewollte Gruppe)
     bool AreMissingWaresComing() const;
-    /// Bestellt alles, wofür jemand gehen kann: Werkzeuge, dann Eingänge
+    /// Bestellt alles, wofür jemand gehen kann: Werkzeuge, Transportmittel, dann Eingänge
     void OrderAll();
-    /// Der, der gerade losgehen will und noch eine Ware mitnehmen kann. Zuerst einer, der schon an diesen Ort geht
-    nofPorter* FindStarting(const noRoadNode* location) const;
+    /// Bestellt fehlende Transportmittel und Ersatz für fast abgenutzte
+    void OrderGear();
+    /// Geht gerade jemand los, der mit einem Transportmittel noch mehr für die Eingänge holen könnte, und keins ist
+    /// frei? Dann fehlt eins (PorterCrew::GearWasMissing)
+    void CheckIfGearIsMissing();
+    /// Der, der gerade losgehen will und diese Ware noch mitnehmen kann. Zuerst einer, der schon an diesen Ort geht
+    nofPorter* FindStarting(const noRoadNode* location, GoodType good) const;
     void SetWorkMode(WorkTimeMeasure::Mode mode);
     /// Tempo eines Arbeitsschritts mit den Trägern, die beim Beginn im Haus sind und helfen
     unsigned AddHelp(unsigned speed);

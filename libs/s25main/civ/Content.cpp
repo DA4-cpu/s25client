@@ -293,6 +293,7 @@ Content::Content()
     // Regulator "Wissen": all knowledge types equal unless set in lua
     std::fill(defaultKnowledgeDistribution_.begin(), defaultKnowledgeDistribution_.end(), static_cast<uint8_t>(5));
     std::fill(outputRatios_.begin(), outputRatios_.end(), static_cast<uint16_t>(100));
+    std::fill(volumes_.begin(), volumes_.end(), 100u);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         if(isUsableBuiltinGood(good))
@@ -714,6 +715,7 @@ Content::Content(const WorldDescription& desc) : Content()
     transport_.hireDelay = toGFs(desc.transport.hireDelay);
     transport_.lossLimit = toGFs(desc.transport.lossLimit);
     transport_.assistDelay = toGFs(desc.transport.assistDelay);
+    applyTransport(desc);
     for(unsigned i = 0; i < desc.workshops.size(); ++i)
         numPorters_[getCustomBuilding(i)] = desc.workshops[i].porters;
     for(const BuiltinBuildingDesc& bldDesc : desc.builtinBuildings)
@@ -738,6 +740,7 @@ Content::Content(const WorldDescription& desc) : Content()
         outputRatios_[*bld] = static_cast<uint16_t>(entry.second);
     }
 
+    toolReorderPercent_ = desc.toolReorderPercent;
     // Tool reform: materials, tools and the tools of the buildings
     if(desc.toolMaterials.empty())
     {
@@ -750,7 +753,6 @@ Content::Content(const WorldDescription& desc) : Content()
         }
         return;
     }
-    toolReorderPercent_ = desc.toolReorderPercent;
     for(const ToolMaterialDesc& materialDesc : desc.toolMaterials)
     {
         ToolMaterial material;
@@ -874,6 +876,91 @@ Content::Content(const WorldDescription& desc) : Content()
         buildingTools_[getCustomBuilding(i)] = resolveTools(
           wsDesc.tools ? *wsDesc.tools : makeDefaultTools(GoodType::Nothing), "Workshop '" + wsDesc.name + "'");
     }
+}
+
+void Content::applyTransport(const WorldDescription& desc)
+{
+    // Volumen: erst volume an der Ware, dann der erste passende Eintrag aus rttr:SetVolumes, dann der Wert für
+    // Werkzeuge, sonst der Standard
+    const WareVolumesDesc volumes = desc.wareVolumes ? *desc.wareVolumes : WareVolumesDesc();
+    for(const auto& entry : volumes.entries)
+    {
+        if(FindWares(entry.first).empty())
+            throw GameDataError("rttr:SetVolumes: no ware has the tags of the entry '" + entry.first.front() + "'");
+    }
+    const auto setVolume = [this](const GoodType good, const std::optional<unsigned>& volume, const bool walks) {
+        if(volume)
+            volumes_[good] = *volume;
+        walks_[good] = walks;
+    };
+    std::fill(volumes_.begin(), volumes_.end(), volumes.defaultVolume);
+    if(volumes.tools)
+    {
+        for(const ToolDesc& tool : desc.tools)
+        {
+            if(const auto good = FindGood(tool.ware))
+                volumes_[*good] = *volumes.tools;
+        }
+    }
+    for(const GoodType good : GetGoods())
+    {
+        if(good == GoodType::Nothing)
+            continue;
+        const auto itEntry =
+          helpers::find_if(volumes.entries, [&](const auto& entry) { return Matches(good, entry.first); });
+        if(itEntry != volumes.entries.end())
+            volumes_[good] = itEntry->second;
+    }
+    for(unsigned i = 0; i < desc.wares.size(); ++i)
+        setVolume(getCustomGood(i), desc.wares[i].volume, desc.wares[i].walks);
+    for(const auto& entry : desc.builtinWares)
+    {
+        const auto good = goodFromIdentifier(entry.first);
+        RTTR_Assert(good);
+        setVolume(*good, entry.second.volume, entry.second.walks);
+    }
+
+    for(const TransportGearDesc& gearDesc : desc.transportGear)
+    {
+        const std::string context = "Transport gear '" + gearDesc.ware + "'";
+        const auto good = FindGood(gearDesc.ware);
+        if(!good)
+            throw GameDataError(context + ": unknown ware");
+        // Sonst könnte niemand das erste Stück holen
+        if(volumes_[*good] > transport_.capacity || walks_[*good])
+            throw GameDataError(context
+                                + ": its volume must not be higher than the capacity of a person "
+                                  "(rttr:SetTransport), otherwise nobody could fetch the first one");
+        transportGear_.push_back({*good, gearDesc.capacity, gearDesc.durability});
+    }
+    std::stable_sort(transportGear_.begin(), transportGear_.end(),
+                     [](const TransportGear& lhs, const TransportGear& rhs) { return lhs.capacity < rhs.capacity; });
+    // Baumaterial muss jeder ohne Transportmittel tragen können, sonst käme ein Spieler ohne sie nicht mehr weiter
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        for(const CostEntry& entry : costs_[bld])
+        {
+            for(const GoodType good : entry.wares)
+            {
+                if(good != GoodType::Nothing && volumes_[good] > transport_.capacity)
+                    throw GameDataError("Construction material '" + getIdentifierOf(good)
+                                        + "': its volume must not be higher than the capacity of a person "
+                                          "(rttr:SetTransport)");
+            }
+        }
+    }
+}
+
+const TransportGear* Content::GetTransportGear(const GoodType good) const
+{
+    const auto it = helpers::find_if(transportGear_, [good](const TransportGear& gear) { return gear.ware == good; });
+    return it == transportGear_.end() ? nullptr : &*it;
+}
+
+unsigned Content::GetGearReorderNodes(const GoodType gear) const
+{
+    const TransportGear* info = GetTransportGear(gear);
+    return info ? info->durability * toolReorderPercent_ / 100u : 0u;
 }
 
 const std::vector<std::vector<GoodType>>& Content::GetCostEntriesWith(const GoodType good) const

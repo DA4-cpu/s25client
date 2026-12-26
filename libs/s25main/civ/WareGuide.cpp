@@ -30,9 +30,18 @@
 namespace civ {
 
 namespace {
-    bool isUpper(const char c) { return c >= 'A' && c <= 'Z'; }
-    bool isLower(const char c) { return c >= 'a' && c <= 'z'; }
-    bool isDigit(const char c) { return c >= '0' && c <= '9'; }
+    bool isUpper(const char c)
+    {
+        return c >= 'A' && c <= 'Z';
+    }
+    bool isLower(const char c)
+    {
+        return c >= 'a' && c <= 'z';
+    }
+    bool isDigit(const char c)
+    {
+        return c >= '0' && c <= '9';
+    }
 
     /// Kleinbuchstaben für die Suche. Nur A bis Z, Umlaute bleiben, wie sie sind
     std::string toLower(std::string text)
@@ -565,7 +574,7 @@ void WareGuide::FindCategories(const GameWorldBase& world)
             add(WareCategory::Seed);
         if(hasTag(good, "Animal") || hasTag(good, "SkinAnimal"))
             add(WareCategory::Animal);
-        if(content.GetTool(good) || content.GetToolTypeOf(good))
+        if(content.IsEquipment(good) || content.GetToolTypeOf(good))
             add(WareCategory::Tool);
         if(hasTag(good, "Weapon") || hasTag(good, "Shield") || hasTag(good, "Armor") || good == GoodType::Sword
            || good == GoodType::ShieldRomans || good == GoodType::Armor || good == GoodType::Coins

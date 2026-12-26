@@ -115,6 +115,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-25 | **Schmale Fenster zum Spielen, alles auf einmal sehen** (Nutzer: „Mach bitte für die Fenster zusätzlich schmale Versionen (so hoch wie das Fenster, sodass man die obere Warenleiste noch erkennen kann)“, „Generell gilt für jedes UI-Fenster: Alles auf einmal sehen können (oder halt so viel wie möglich) und beim Draufklicken oder Hovern genaue Infos bekommen“): Jede Übersicht hat eine breite und eine schmale Fassung. Warenleiste mit Sortierung und „All wares“, Baumenü ohne Blättern, neues Forschungsfenster mit Technologiebaum. Abschnitt „Oberfläche“. |
 | 2026-12-25 | **Befehle in der Pause, Bildschirm bleibt hell** (T74, Nutzer: „Ich will während Pause (P) auch alle Aktionen machen können“, „Der Screen soll bei Pause nicht dunkler werden“): Spielt nur ein Mensch, wirkt jeder Befehl in der Pause sofort. Mit mehreren Menschen (F-216, Nutzer: „Sammeln“) werden sie gemerkt und wirken in ihrer Reihenfolge, sobald das Spiel weiterläuft. Gilt für alle Spiele, nicht nur im Zivilisationsmodus. Abschnitt „Pause“. |
+| 2026-12-26 | **Volumen und Transportmittel** (T85, Schritt A, Nutzer: „Träger haben nun Standardmäßig 2 Kapazität. Waren bauchen diese Kapazität, wenn sie getragen sind durch ihren Tragewert/Volumen“): Jede Person trägt 2, jede Ware hat ein Volumen (Stamm 2, Kohlkopf 0,6). Korb + 1, Tragegestell + 1,5 und Handkarren + 2 sind Waren mit eigenen Plätzen und nutzen sich je gelaufenem Knoten ab (F-231 bis F-236). Abschnitt „Volumen und Transportmittel“. Spielstand-Version 53. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -133,7 +134,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | Religion | Tempel-Addon als Ausgangspunkt | später |
 | Diplomatie, Handel | Bündnis/Nichtangriffspakt und Handels-Addon existieren bereits | später |
 | Ereignisse | Lua-Scripting | später |
-| Straßen-Fortschritt | Tragegestell → Packtiere → Trägerstationen → Karren auf befestigten Straßen → Flussboote → Eisenbahn über Technologien | Tragegestell fertig, der Rest als Konzept |
+| Straßen-Fortschritt | Korb, Tragegestell, Handkarren → Esel mit Futter → Trägerstationen → Ochsenkarren auf befestigten Straßen → Flussboote → Eisenbahn über Technologien | Korb, Tragegestell und Handkarren fertig (T85), der Rest als Konzept |
 
 ## Technologiebaum (Fundament)
 
@@ -774,8 +775,8 @@ rttr:SetBuilding{ name = "Farm", enabled = false }
 
 | Neu | Ersetzt | Werkzeuge |
 |-----|---------|-----------|
-| OreCollector | CopperCollector, TinCollector, IronCollector, LimeCollector, ObsidianCollector | PickAxe, Wheelbarrows |
-| DiggingPit | LoamPit, PeatCollector | Shovel, Wheelbarrows |
+| OreCollector | CopperCollector, TinCollector, IronCollector, LimeCollector, ObsidianCollector | PickAxe, Cart |
+| DiggingPit | LoamPit, PeatCollector | Shovel, Cart |
 | Mine | GraniteMine, CoalMine, IronMine, GoldMine, CopperMine, TinMine, LimeMine | PickAxe, Light |
 | GrainFarm | Farm, CornFarm, KangarooGrassFarm | Scythe |
 | VegetableFarm | CabbageFarm, WarrigalGreensFarm, TomatoFarm, PotatoFarm | Knife |
@@ -1165,8 +1166,9 @@ Siehe Abschnitt „Transport: Träger in Gebäuden“ (keine Fron, keine Dauertr
 ## Transport: Träger in Gebäuden (T84, Schritt 1 und 2 umgesetzt, Stand 2026-12-25)
 
 Im Zivilisationsmodus steht kein Träger mehr auf der Straße. Wer Waren trägt, ist in einem Gebäude angestellt. Wer etwas
-braucht, holt es selbst. Das vollständige Konzept mit den späteren Schritten (Packtiere, Trägerstationen, Karren,
-Flussboote, Eisenbahn) steht im Projekt unter `claude/konzept-transport.md`. Ohne den Zivilisationsmodus gilt der
+braucht, holt es selbst. Das vollständige Konzept mit den späteren Schritten (Esel, Trägerstationen, Ochsenkarren,
+Flussboote, Eisenbahn) steht im Projekt unter `claude/konzept-transport.md`. Wie viel jemand auf einmal trägt, steht im
+nächsten Abschnitt „Volumen und Transportmittel“. Ohne den Zivilisationsmodus gilt der
 Transport des Originals unverändert (`civ::usesPorters`). Tests: `CivTransportSuite` (`testCivTransport.cpp`).
 
 Begriffe: *Facharbeiter* = der Arbeiter mit dem Beruf des Gebäudes, z. B. Baker. *Träger* = Beruf `Porter`, braucht kein
@@ -1203,13 +1205,12 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
    Inputverteilung. Die Quelle ist die über die Straßen nächste, egal ob Lager oder Fahne (`civ::Haulage::Order`). Ab da
    ist die Ware reserviert. *Beispiel:* Zwei Bakeries brauchen Flour, eins liegt an der Fahne der Mill: Genau ein Baker
    geht los.
-3. **Der Facharbeiter** geht nur, wenn für den nächsten Arbeitsschritt etwas fehlt, das niemand gerade bringt. Er holt je
-   Gang eine Ware. Hat das Gebäude mehrere Gruppen (`recipes`), holt er für die wertvollste, deren fehlende Waren es gibt.
-   *Beispiel Bakery, Quellen 18 Knoten entfernt:* Ein Gang dauert 36 Sekunden, ein Arbeitsschritt 54 Sekunden und 1,8
-   Waren. Allein schafft der Baker ein Brot in 54 + 1,8 × 36 = 119 Sekunden, das sind 45 % der vollen Leistung.
+3. **Der Facharbeiter** geht nur, wenn für den nächsten Arbeitsschritt etwas fehlt, das niemand gerade bringt. Wenn er
+   geht, füllt er seine Tragkraft auch mit Vorrat. Hat das Gebäude mehrere Gruppen (`recipes`), holt er für die wertvollste, deren fehlende Waren es gibt.
 4. **Träger des Gebäudes** holen auf Vorrat, solange ein Eingang Platz hat. Stellen: `porters` in Lua, sonst
-   aufgerundet(Waren je Arbeitsschritt × 760 GF ÷ Dauer des Arbeitsschritts), höchstens 3 (`civ::getNumPorterPlaces`).
-   Eigenes Saatgut, Dünger, Zuchttiere und Eingänge „nur Überschuss“ zählen nicht.
+   aufgerundet(Gänge je Arbeitsschritt × 760 GF ÷ Dauer des Arbeitsschritts), höchstens 3 (`civ::getNumPorterPlaces`).
+   Ein Gang bringt so viele Stück, wie in zwei Hände passen. *Beispiel:* 1,8 Waren mit Volumen 0,6 je Schritt sind 0,6
+   Gänge, denn 3 Stück passen in einen Gang. Eigenes Saatgut, Dünger, Zuchttiere und Eingänge „nur Überschuss“ zählen nicht.
 5. **Einstellen:** Ein Arbeitsgebäude stellt einen Träger ein, sobald das Holen in 10 Minuten mindestens 30 Sekunden
    Arbeitszeit gekostet hat. Ein Lager stellt den ersten sofort ein, weitere, wenn ein Auftrag 30 Sekunden überfällig ist,
    höchstens einen alle 10 Sekunden. Träger sind Gehilfen (`Helper`), die den Beruf wechseln.
@@ -1220,20 +1221,19 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
    beliefern, einsammeln (erst 30 Sekunden nach dem Ablegen, damit Käufer Zeit haben; Fahnen mit mindestens 6 Waren
    zuerst), in andere Lager bringen. Wartet ein Auftrag 2 Minuten, hilft ein freier Träger eines anderen Lagers.
 9. **Kein leerer Weg:** Auf dem Rückweg nimmt ein Lagerträger eine herrenlose Ware mit, wenn der Umweg höchstens 8 Knoten
-   beträgt. Wer aus einem Arbeitsgebäude zu einem Lager geht, nimmt ein Produkt seiner eigenen Fahne mit.
+   beträgt. Wer aus einem Arbeitsgebäude zu einem Lager geht, nimmt Produkte seiner eigenen Fahne mit. Beides, so viel er
+   tragen kann.
 10. **Niemand geht weiter als 100 Knoten** (einfache Strecke). Liegt eine Ware weiter weg oder jenseits des Meeres, bestellt
     sie das Lager beim Abnehmer, sie kommt in Etappen von Lager zu Lager oder mit dem Schiff (`Haulage::Restock`,
     `Haulage::FindNextStop`), höchstens 6 Stück einer Ware zugleich.
 11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
     Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
     oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
-12. **Tragegestelle:** Die Technologie `carrying_frames` (Ära 0, nach `storage`, 5 IWP) lässt jeden 2 Waren je Gang tragen
-    (`unlocks = { transport = { capacity = 2 } }`).
 
 ### Was entfallen ist
 
 - Träger, Esel und Bootsträger auf Straßen, die Eselstraße, Wasserstraßen und das Fenster für die Transportreihenfolge.
-- DonkeyBreeder (`enabled = false`) und die Technologie `pack_animals`, bis die Packtiere kommen (Schritt 3).
+- DonkeyBreeder (`enabled = false`) und die Technologie `pack_animals`, bis die Esel kommen (T85, Schritt B).
 - `rttr:SetFlagWaitLimit` („Älteste Ware zuerst“, F-207) und die Eselzucht der KI (F-208): Waren wandern nicht mehr von
   Fahne zu Fahne, also staut sich dort nichts. `rttr:SetFlagWorkLimit` steht auf 8, weil kein Platz für durchreisende
   Waren frei bleiben muss.
@@ -1243,15 +1243,12 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
 | Datei | Aufgabe |
 |---|---|
 | `figures/nofPorter.*` | Eine Figur auf einem Gang: ein Träger oder der Facharbeiter selbst. Geht der Facharbeiter, bleibt seine eigentliche Figur im Gebäude im Zustand `Fetching` |
-| `buildings/PorterCrew.*` | Die Träger eines Gebäudes, in `nobUsual` und `nobBaseWarehouse` |
+| `buildings/PorterCrew.*` | Die Träger eines Gebäudes und seine Transportmittel, in `nobUsual` und `nobBaseWarehouse` |
 | `civ/Haulage.*` | Je Spieler: nächste Quelle, Aufträge der Lagerträger, Einstellen, Entlassen, Etappen |
 | `buildings/WorkTimeMeasure.*` | Neue Art `Fetching`: Arbeitszeit, die das Holen kostet. Sie zählt nicht als fehlender Eingang, sonst baute die KI weitere Zulieferer, obwohl nur der Weg zu lang ist |
 | `gamedata/civ/transport.lua` | `rttr:SetTransport{ ... }`, alle Zahlen von oben |
 
-Spielstände haben die Version 52, ältere lassen sich nicht laden.
-
-**KI (`EconomyPlanner::PlanTransport`, `IsTransportOverloaded`):** Ist mindestens die Hälfte der Stellen für Lagerträger
-besetzt, erforscht sie, was jeden mehr tragen lässt. Sind alle Stellen eines Lagers besetzt und warteten seine Aufträge in
+**KI (`EconomyPlanner::IsTransportOverloaded`):** Sind alle Stellen eines Lagers besetzt und warteten seine Aufträge in
 den letzten 10 Minuten im Mittel mindestens 2 Minuten, oder liegen mindestens 16 Waren länger als 2,5 Minuten an Fahnen,
 ohne dass jemand sie holt, baut sie ein Lagerhaus dort, wo die Waren warten, mindestens 15 Knoten vom nächsten Lager.
 
@@ -1287,6 +1284,132 @@ Waren an Fahnen. Die 30 Sekunden, die sie für Käufer liegen bleiben, sind dari
   Inka, die Proviantwidmung für den steirischen Erzberg.
 - Landtransport war sehr teuer: Weizen 100 römische Meilen über Land kostete etwa 55 % seines Werts, über See etwa 1,3 %
   (nach Duncan-Jones).
+
+## Volumen und Transportmittel (T85, Schritt A umgesetzt, Stand 2026-12-26)
+
+Jede Person trägt auf einem Gang Waren mit zusammen höchstens 2 Volumen. Mit einem Transportmittel, z. B. einem Korb, trägt
+sie mehr. Das vollständige Konzept steht im Projekt unter `claude/konzept-2026-12-26-transportmittel.md`. Schritt B (Esel und
+Verbrauch von Futter oder Treibstoff) ist noch nicht im Spiel. Tests: `CivTransportSuite`, `CivWindowsSuite`
+(`WindowsShowTransportGear`) und `EconomyPlannerSuite` (`TransportGearForBusyPorters`).
+
+Begriffe: *Tragkraft* = so viel Volumen trägt eine Person auf einem Gang. *Volumen* = so viel Tragkraft braucht 1 Stück einer
+Ware. *Transportmittel* = Ware, die die Tragkraft einer Person erhöht (Basket, CarryingFrame, Handcart).
+
+### Entscheidungen
+
+| Datum      | Entscheidung |
+|------------|--------------|
+| 2026-12-26 | **Tragkraft 2, Volumen je Ware** (Nutzer): Holzstämme 2, Kohlköpfe 0,6. Waren mit hohem Volumen lassen sich nur mit Transportmitteln tragen. |
+| 2026-12-26 | **Eigene Plätze und Abnutzung je gelaufenem Knoten** (F-231, „Ja“). |
+| 2026-12-26 | **Korb nur aus flechtbarem Material** (F-232, „Ja, nur flechbares“). |
+| 2026-12-26 | **WoodenWheelbarrows wird zum Handcart** (F-233, „Ja, Schubkarren werden aber historisch gesehen erst im Mittelalter erfunden“). |
+| 2026-12-26 | **Tragegestell + 1,5** (F-234). „Wie genau die einzelnen Werte sind, muss ich sowieso durch tests und balancing herausfinden“: Jede Zahl steht in Lua. |
+| 2026-12-26 | **Das Tragegestell ist eine eigene Ware** (F-236, „Ja, eigene Ware“). |
+
+### Volumen
+
+| Volumen | Waren | in die Hände (2) | Basket (3) | CarryingFrame (3,5) | Handcart (4) |
+|---|---|---|---|---|---|
+| 0,2 | Saatgut, Setzlinge, Coins, Pfeile, Feathers, Beeswax, Genussmittel, Wissensmedien | 10 | 15 | 17 | 20 |
+| 0,6 | Nahrung, Getreide und Futter, Flour, Fasern, Yarn, Häute, Leather, Klebstoffe, Quicklime, Werkzeuge, Waffen, Schilde, Rüstungen, Poultry, GuineaPig | 3 | 5 | 5 | 6 |
+| 1 | alles ohne eigenen Wert, z. B. Boards, Erze, Coal, Water, Beer, Adobe | 2 | 3 | 3 | 4 |
+| 1,7 | Steine (Tag `Stones`) | 1 | 1 | 2 | 2 |
+| 2 | Stämme (Tag `Wood`), Boat, Handcart | 1 | 1 | 1 | 2 |
+| 4 | WoodenPress, BronzePlough, IronPlough | 0 | 0 | 0 | 1 |
+
+- **Große Tiere** (Cow, Pig, Sheep, Goat, Llama, Seal) laufen am Strick mit (`walks = true`): Jeder führt genau eins und
+  trägt dabei nichts anderes.
+- **Baumaterial und Transportmittel** haben höchstens das Volumen, das eine Person ohne Transportmittel trägt. Alles andere
+  ist ein Ladefehler: Sonst könnte ein Spieler nichts mehr bauen oder das erste Transportmittel nicht holen.
+- Fahnen (8 Waren) und Lager zählen weiter Stück.
+- Der Code rechnet in Hundertsteln (0,6 → 60). Kommazahlen könnten im Mehrspieler auf zwei Computern verschieden gerundet
+  werden.
+
+### Transportmittel
+
+| Ware | Tragkraft | Haltbarkeit | Herstellung | ab wann |
+|---|---|---|---|---|
+| Basket | + 1 | 2 000 Knoten | BasketWeaver (kleines Gebäude): 2 `Wicker` (Reed, PapyrusPlant, Thatch, LindenBast, Agave, Bamboo) | Spielbeginn |
+| CarryingFrame | + 1,5 | 3 000 Knoten | WoodWorkshop: 1 Wood, 0,5 `fastener` | Technologie `carrying_frames` (Ära 0, nach `storage`, 5 IWP) |
+| Handcart | + 2 | 4 000 Knoten | WoodWorkshop: 2 Wood, 1 `fastener` | Technologie `handcarts` (Ära 0, nach `carrying_frames`, 8 IWP) |
+
+Der Handcart ist auch ein Werkzeug (Werkzeugplatz `Cart`) in DiggingPit und OreCollector: 50 Arbeitsschritte, + 10 % Tempo.
+
+### Regeln
+
+1. **Plätze:** Ein Arbeitsgebäude hat 1 Platz für den Facharbeiter und 1 je Stelle für Träger. Ein Lager hat 1 je
+   eingestelltem Träger. In jeden Platz passt jedes Transportmittel. Gebäude, denen keins Gänge spart, haben keine Plätze.
+2. **Bestellt wird erst bei Bedarf:** Ein Transportmittel fehlt, wenn in den letzten 10 Minuten jemand losging, der damit
+   mehr hätte mitnehmen können, und keins frei war (`PorterCrew::GearWasMissing`). Dazu kommt Ersatz, sobald eins nur noch
+   15 % seiner Haltbarkeit hat (derselbe Anteil wie bei Werkzeugen). *Beispiel:* Von 30 Lagerträgern tragen höchstens 8
+   zugleich mehr, als in zwei Hände passt: Das Lager holt sich 8.
+3. **Welches?** Ein Arbeitsgebäude will das kleinste Transportmittel, das ihm mindestens ein Zehntel der Gänge spart. Ein
+   größeres will es lieber, wenn es damit noch einmal mindestens ein Fünftel weniger Gänge braucht. Gibt es sein liebstes
+   nicht, nimmt es ein anderes nützliches (`civ::getUsefulGear`). *Beispiele:* Mill Basket, Bakery und Kitchen Handcart,
+   LimeKiln CarryingFrame, Sawmill und WoodWorkshop nur Handcart, weil ein Stamm in Korb und Tragegestell nicht öfter passt
+   als in die Hände. Ein Lager nimmt das mit der größten Tragkraft zuerst.
+4. **Holen:** Träger des Gebäudes holen ein fehlendes Transportmittel auch allein. Der Facharbeiter bringt es mit, wenn er
+   ohnehin zu diesem Lager geht. Auf dem Heimweg trägt er die anderen Waren schon darin.
+5. **Benutzen:** Passt die Ladung in die Hände, bleibt das Transportmittel im Haus. Sonst nimmt die Person das kleinste, das
+   reicht, von gleichen das am stärksten abgenutzte. Niemand benutzt zwei zugleich.
+6. **Abnutzung:** Jeder gelaufene Knoten zählt, hin und zurück. Ist die Haltbarkeit unterwegs zu Ende, geht die Person den
+   Gang noch fertig. Danach ist es weg.
+7. **Zu schwer für das Gebäude:** Kann niemand im Gebäude eine Ware tragen (Volumen 4 ohne Handcart), bringt sie ein
+   Lagerträger mit seinem Transportmittel, wie Baumaterial zu einer Baustelle. *Beispiel:* der IronPlough für die GrainFarm.
+   Hat kein Lager ein passendes, wird nichts reserviert. Liegt so eine Ware an einer Fahne, holt sich das zuständige Lager
+   zuerst einen Handcart. Hat kein Lager einen, steht an der Fahne „too heavy, needs a Handcart“.
+8. **Abriss:** Transportmittel mit mindestens halber Haltbarkeit kommen ins Lager zurück, wie Werkzeuge. Der Rest ist
+   verloren.
+9. **Inventar:** Transportmittel in Gebrauch zählen nicht zum Inventar, wie Werkzeuge in Gebäuden.
+
+### In Lua
+
+`transport.lua`: `rttr:SetTransport{ capacity = 2, ... }`, `rttr:SetVolumes{ default = 1, tools = 0.6, { tags = "Wood",
+volume = 2 }, ... }` (zuerst zählt `volume` an der Ware, dann der erste passende Eintrag, dann `tools`, sonst `default`) und
+`rttr:AddTransportGear{ ware = "Basket", capacity = 1, durability = 2000 }`. `wares.lua`: `volume` und `walks` an
+`rttr:AddWare` und `rttr:SetWare`. Welche Technologie ein Transportmittel freischaltet, steht am Produkt
+(`technology = "handcarts"`, `workshops.lua`). `unlocks = { transport = ... }` in `techtree.lua` gibt es nicht mehr.
+
+### Im Code
+
+| Datei | Aufgabe |
+|---|---|
+| `civ/Content.*` | `GetVolume`, `IsWalking`, `GetTransportGear`, `IsEquipment` (Werkzeug oder Transportmittel) |
+| `buildings/PorterCrew.*` | Transportmittel des Gebäudes mit Resthaltbarkeit (`GearItem`), bestellte, `GetNumMissingGear` |
+| `figures/nofPorter.*` | `CanTake`: Passt eine Ware noch in die Ladung? `gear_`: das Transportmittel in der Hand; Abnutzung in `Walked`, Rückgabe in `TripDone` |
+| `civ/Haulage.*` | `getUsefulGear`, `SupplyGear` (Lager), schwere Waren in `Order` und `AssignJobs`, `GetMissingGearFor` (Grund an der Fahne) |
+| `buildings/nobUsual.*` | `OrderGear`, `CheckIfGearIsMissing` |
+| `EconomySnapshot`, `WareDistribution`, `WareValues` | Fehlende Transportmittel sind Bedarf wie Werkzeuge |
+
+Spielstände haben die Version 53, ältere lassen sich nicht laden.
+
+**KI (`EconomyPlanner::PlanTransport`):** Arbeiten mindestens 45 Lagerträger und ist mindestens die Hälfte ihrer Stellen
+besetzt, plant sie fehlende Transportmittel für die nächsten 30 Minuten und Ersatz für den Verschleiß. Gesperrte erforscht
+sie. Vorher sind Holz und Bauplätze in neuen Gebäuden mehr wert (gemessen, siehe unten). Der Bericht nennt je Spieler die
+Gänge seit Beginn, die Waren je Gang, den Anteil mit Transportmittel und die Zahl je Art.
+
+**Oberfläche:** Arbeitsgebäude: „Transport gear 1/2“, darunter je Stück eine Zeile mit Balken, bestellte und fehlende. Lager:
+„Transport gear 5/12: 2 Basket, 3 Handcart“. Nachschlagefenster (Taste G): bei jeder Ware Volumen und Stück je Gang, bei
+jedem Gebäude die nützlichen Transportmittel.
+
+### Gemessen (4 Karten 512 × 512, je 4 KI, 3 Stunden, Mittel je KI, 2026-12-26)
+
+„Vorher“ ist `354d81f`: jeder trägt 1 Stück, nach der Technologie `carrying_frames` 2 Stück, auch 2 Stämme.
+
+| | vorher | nur Volumen, ohne Transportmittel | jetzt |
+|---|---|---|---|
+| Land nach 1 / 2 / 3 Stunden | 4 581 / 11 440 / 20 930 | 4 695 / 10 533 / 17 812 | 4 666 / 10 443 / 18 412 |
+| Gebäude ohne Militär nach 1 / 2 / 3 Stunden | 53 / 140 / 200 | 53 / 116 / 176 | 52 / 131 / 204 |
+| Waren je Gang der Lagerträger | – | 1,45 | 1,63 |
+
+- **Das Volumen bremst, nicht die Transportmittel.** Nach 3 Stunden hat die KI 12 % weniger Land als vorher. Ohne
+  Transportmittel ist es genauso (der Unterschied von 3 % liegt in der Schwankung zwischen den Karten), sie hat dann aber
+  weniger Gebäude. Grund: Ein Stamm oder ein Stein füllt jetzt einen ganzen Gang, vorher trug jeder zwei.
+- **Transportmittel nutzen vor allem die Lagerträger,** auf 12 % ihrer Gänge (Träger in Gebäuden 10 %, Facharbeiter 3 %).
+  Mehr werden es nicht, weil jeder losgeht, sobald etwas zu holen ist, und dann oft nur 1 oder 2 Stück bereitliegen.
+- **Verbrauch je KI in 3 Stunden:** 54 Basket, 62 CarryingFrame, 171 Handcart.
+- **Zu früh lohnt es sich nicht:** Plante die KI Transportmittel, sobald die Hälfte der Stellen besetzt war (Minute 7), hatte
+  sie nach 1 Stunde 13 % weniger Land. Deshalb die Grenze von 45 Lagerträgern.
 
 ## Gebiet und Klima im Spiel (Notizen des Nutzers, 2026-11-09)
 
@@ -2674,7 +2797,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 | Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
-| Transport (seit T84, 2026-12-25) | die nächste Technologie, die jeden mehr Waren je Gang tragen lässt, sobald mindestens die Hälfte der Stellen für Lagerträger besetzt ist (Abschnitt „Transport: Träger in Gebäuden“) | 16 von 30 Stellen besetzt, 1 Ware je Gang: `carrying_frames` wird vorgemerkt |
+| Transport (seit T84, 2026-12-25; Transportmittel seit T85, 2026-12-26) | fehlende Transportmittel in 30 Minuten und Ersatz für den Verschleiß der letzten 10 Minuten, sobald mindestens 45 Lagerträger arbeiten und mindestens die Hälfte ihrer Stellen besetzt ist (Abschnitt „Volumen und Transportmittel“) | 48 von 75 Stellen besetzt, 4 Handcart fehlen: Die Technologie `handcarts` wird vorgemerkt, danach macht der WoodWorkshop sie |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
 | Wissen (Wahl der Gebäude ersetzt 2026-12-22) | für die Technologie, die die Zielwirtschaft braucht, sonst für die laufende Forschung (seit 2026-12-23, vorher bekam sie keine und manche KI blieb stehen): ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 

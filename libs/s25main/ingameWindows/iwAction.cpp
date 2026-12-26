@@ -13,6 +13,7 @@
 #include "addons/const_addons.h"
 #include "buildings/nobMilitary.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Research.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlBuildMenu.h"
@@ -91,7 +92,7 @@ constexpr unsigned FLAG_WARE_HEIGHT = 16;
 constexpr unsigned FLAG_WARES_WIDTH = 320;
 
 /// Wer holt die Ware, für wen ist sie bestimmt, oder wie lange liegt sie schon da?
-std::string getWareState(const Ware& ware)
+std::string getWareState(const GamePlayer& player, const Ware& ware)
 {
     if(const nofPorter* hauler = ware.GetHauler())
     {
@@ -100,6 +101,8 @@ std::string getWareState(const Ware& ware)
     }
     if(const noBaseBuilding* goal = ware.GetGoal())
         return _("ordered by") + (" " + civ::getBuildingTitle(goal->GetBuildingType()));
+    if(const GoodType gear = player.GetHaulage().GetMissingGearFor(player, ware.type); gear != GoodType::Nothing)
+        return _("too heavy, needs a") + (" " + civ::getWareTitle(gear));
     const unsigned seconds = ware.GetWaitingGFs() / 20u;
     return _("waits") + (" " + helpers::toString(seconds / 60u) + (seconds % 60u < 10u ? ":0" : ":"))
            + helpers::toString(seconds % 60u);
@@ -635,9 +638,9 @@ void iwAction::Msg_Group_TabChange(const unsigned /*group_id*/, const unsigned c
     }
 }
 
-std::string iwAction::GetFlagWareText(const Ware& ware)
+std::string iwAction::GetFlagWareText(const GamePlayer& player, const Ware& ware)
 {
-    return civ::getWareTitle(ware.type) + ": " + getWareState(ware);
+    return civ::getWareTitle(ware.type) + ": " + getWareState(player, ware);
 }
 
 void iwAction::UpdateFlagWares()
@@ -648,7 +651,7 @@ void iwAction::UpdateFlagWares()
     {
         std::string text;
         if(flag && i < flag->GetNumWares())
-            text = GetFlagWareText(*flag->GetWares()[i]);
+            text = GetFlagWareText(gwv.GetWorld().GetPlayer(flag->GetPlayer()), *flag->GetWares()[i]);
         group->GetCtrl<ctrlText>(ID_FIRST_FLAG_WARE + i)->SetText(text);
     }
 }

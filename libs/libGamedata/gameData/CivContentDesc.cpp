@@ -7,6 +7,7 @@
 #include "lua/CheckedLuaTable.h"
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 namespace {
 bool isValidIdentifier(const std::string& name)
@@ -45,6 +46,91 @@ std::vector<std::string> readTagList(CheckedLuaTable& luaData, const char* field
 }
 } // namespace
 
+unsigned parseHundredths(const double value, const double min, const double max, const std::string& context)
+{
+    // Kommazahlen nur hier: Das Spiel rechnet mit ganzen Hundertsteln, damit alle Computer dasselbe Ergebnis haben
+    const double hundredths = value * 100;
+    if(!(value >= min) || value > max || std::abs(hundredths - std::round(hundredths)) > 1e-6)
+    {
+        const auto toText = [](const double number) {
+            std::ostringstream text;
+            text << number;
+            return text.str();
+        };
+        throw GameDataError(context + " must be in [" + toText(min) + ", " + toText(max) + "] with at most 2 decimals");
+    }
+    return static_cast<unsigned>(std::lround(hundredths));
+}
+
+namespace {
+/// Größtes Volumen einer Ware und größte Tragkraft
+constexpr double MIN_VOLUME = 0.05, MAX_VOLUME = 100;
+
+/// volume und walks einer Ware
+template<class T_Desc>
+void readVolume(CheckedLuaTable& luaData, T_Desc& desc, const std::string& context)
+{
+    if(const auto volume = luaData.getOptional<double>("volume"))
+        desc.volume = parseHundredths(*volume, MIN_VOLUME, MAX_VOLUME, context + ": volume");
+    desc.walks = luaData.getOrDefault("walks", false);
+}
+} // namespace
+
+WareVolumesDesc::WareVolumesDesc(const kaguya::LuaTable& luaTable)
+{
+    const std::string context = "Volumes of the wares (rttr:SetVolumes)";
+    for(const kaguya::LuaRef& key : luaTable.keys())
+    {
+        if(key.type() == kaguya::LuaRef::TYPE_NUMBER)
+            continue;
+        if(key.type() != kaguya::LuaRef::TYPE_STRING)
+            throw GameDataError(context + ": every key must be default, tools or missing");
+        const std::string name = key.get<std::string>();
+        const kaguya::LuaRef value = luaTable[name];
+        if(name != "default" && name != "tools")
+            throw GameDataError(context + ": unknown field '" + name + "'");
+        if(value.type() != kaguya::LuaRef::TYPE_NUMBER)
+            throw GameDataError(context + ": " + name + " must be a number");
+        const unsigned volume = parseHundredths(value.get<double>(), MIN_VOLUME, MAX_VOLUME, context + ": " + name);
+        if(name == "default")
+            defaultVolume = volume;
+        else
+            tools = volume;
+    }
+    // Die Einträge der Reihe nach: Der erste passende gilt
+    for(int i = 1;; ++i)
+    {
+        const kaguya::LuaRef entry = luaTable[i];
+        if(entry.isNilref())
+            break;
+        const std::string entryContext = context + ", entry " + std::to_string(i);
+        if(entry.type() != kaguya::LuaRef::TYPE_TABLE)
+            throw GameDataError(entryContext + " must be a table like { tags = \"Wood\", volume = 2 }");
+        CheckedLuaTable data(entry.get<kaguya::LuaTable>());
+        const auto tags = data.getOptional<kaguya::LuaRef>("tags");
+        const auto volume = data.getOptional<double>("volume");
+        if(!tags || !volume)
+            throw GameDataError(entryContext + " needs tags and volume");
+        data.checkUnused();
+        entries.emplace_back(parseTagQuery(*tags, entryContext),
+                             parseHundredths(*volume, MIN_VOLUME, MAX_VOLUME, entryContext + ": volume"));
+    }
+}
+
+TransportGearDesc::TransportGearDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    luaData.getOrThrow(ware, "ware");
+    const std::string context = "Transport gear '" + ware + "'";
+    double value;
+    luaData.getOrThrow(value, "capacity");
+    capacity = parseHundredths(value, 0.1, MAX_VOLUME, context + ": capacity");
+    luaData.getOrThrow(durability, "durability");
+    if(durability == 0 || durability > 1000000)
+        throw GameDataError(context + ": durability must be in [1, 1000000] (nodes)");
+    luaData.checkUnused();
+}
+
 BuiltinWareDesc parseBuiltinWare(const kaguya::LuaTable& luaTable, const std::string& ware)
 {
     const std::string context = "Built-in ware '" + ware + "' (rttr:SetWare)";
@@ -62,6 +148,7 @@ BuiltinWareDesc parseBuiltinWare(const kaguya::LuaTable& luaTable, const std::st
     if(const auto kindValue = luaData.getOptional<kaguya::LuaRef>("kind"))
         result.kind = parseTagQuery(*kindValue, context + ", kind");
     result.properties = readTagList(luaData, "properties", context);
+    readVolume(luaData, result, context);
     luaData.checkUnused();
     return result;
 }
@@ -392,6 +479,7 @@ WareDesc::WareDesc(const kaguya::LuaTable& luaTable)
         if(mediaFactor.empty())
             throw GameDataError(context + ": mediaFactor is empty (e.g. { Storehouse = 1, Library = 0 })");
     }
+    readVolume(luaData, *this, context);
     luaData.checkUnused();
 }
 

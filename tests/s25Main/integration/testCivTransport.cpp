@@ -33,6 +33,7 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noShip.h"
+#include "gameData/BuildingConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
@@ -106,11 +107,33 @@ WorldDescription makeDesc(const unsigned porters)
     maker.outputs = {{"Raw"}};
     maker.porters = 0;
     desc.workshops.push_back(maker);
-    TechnologyDesc frames;
-    frames.name = "frames";
-    frames.title = "Frames";
-    frames.transportCapacity = 2;
-    desc.technologies.add(frames);
+    return desc;
+}
+
+const GoodType BASKET = getCustomGood(3);
+const GoodType CART = getCustomGood(4);
+constexpr unsigned BASKET_NODES = 200, CART_NODES = 1000;
+
+/// makeDesc mit Volumen und Transportmitteln (T85): Jeder trägt 2. Raw hat Volumen 0,6 (3 Stück in die Hände, 5 in den
+/// Basket mit + 1), Other 4 (nur mit dem Cart mit + 2). Alles andere hat 1
+WorldDescription makeGearDesc(const unsigned porters)
+{
+    WorldDescription desc = makeDesc(porters);
+    desc.wares.push_back(makeWare("Basket"));
+    desc.wares.push_back(makeWare("Cart"));
+    desc.wares[0].volume = 60;
+    desc.wares[2].volume = 400;
+    desc.transport.capacity = 200;
+    TransportGearDesc basket;
+    basket.ware = "Basket";
+    basket.capacity = 100;
+    basket.durability = BASKET_NODES;
+    TransportGearDesc cart;
+    cart.ware = "Cart";
+    cart.capacity = 200;
+    cart.durability = CART_NODES;
+    // Die Reihenfolge ist egal: Das Spiel sortiert sie nach der Tragkraft
+    desc.transportGear = {cart, basket};
     return desc;
 }
 
@@ -252,12 +275,12 @@ BOOST_AUTO_TEST_CASE(TransportFromLua)
 rttr:SetTransport{ capacity = 2, maxDistance = 50, collectDelay = 10, fullFlag = 5, hireDelay = 20, lossLimit = 40,
     assistDelay = 90, detour = 6, helpSpeed = 10 }
 rttr:SetBuilding{ name = "Headquarters", porters = 20 }
-rttr:SetBuilding{ name = "Sawmill", porters = 0 }
-rttr:AddTechnology{ name = "carts", title = "Carts", unlocks = { transport = { capacity = 4 } } })",
+rttr:SetBuilding{ name = "Sawmill", porters = 0 })",
                                desc));
     const civ::TechTree tree(desc);
     const civ::TransportRules& rules = tree.GetContent().GetTransport();
-    BOOST_TEST(rules.capacity == 2u);
+    // Tragkraft in Hundertsteln
+    BOOST_TEST(rules.capacity == 200u);
     BOOST_TEST(rules.maxDistance == 50u);
     // Zeiten in Lua in Sekunden, im Spiel in GFs
     BOOST_TEST(rules.collectDelay == 200u);
@@ -270,19 +293,18 @@ rttr:AddTechnology{ name = "carts", title = "Carts", unlocks = { transport = { c
     BOOST_TEST(tree.GetContent().GetNumPorters(BuildingType::Headquarters).value() == 20u);
     BOOST_TEST(tree.GetContent().GetNumPorters(BuildingType::Sawmill).value() == 0u);
     BOOST_TEST(!tree.GetContent().GetNumPorters(BuildingType::Mill));
-    BOOST_TEST_REQUIRE(tree.GetTransportTechs().size() == 1u);
-    BOOST_TEST(tree.GetTransportTechs().front().second == 4u);
 
     for(const std::string& invalid : {
           std::string("rttr:SetTransport{ capacity = 0 }"),
-          std::string("rttr:SetTransport{ capacity = 1.5 }"),
+          std::string("rttr:SetTransport{ capacity = 1.555 }"),
           std::string("rttr:SetTransport{ maxDistance = 5 }"),
           std::string("rttr:SetTransport{ fullFlag = 9 }"),
           std::string("rttr:SetTransport{ typo = 1 }"),
           std::string("rttr:SetTransport{ }\nrttr:SetTransport{ }"),
           std::string(R"(rttr:SetBuilding{ name = "Sawmill", porters = -1 })"),
           std::string(R"(rttr:SetBuilding{ name = "Sawmill", porters = 0.5 })"),
-          std::string(R"(rttr:AddTechnology{ name = "carts", title = "Carts", unlocks = { transport = { } } })"),
+          std::string(
+            R"(rttr:AddTechnology{ name = "carts", title = "Carts", unlocks = { transport = { capacity = 2 } } })"),
         })
     {
         WorldDescription invalidDesc;
@@ -291,19 +313,162 @@ rttr:AddTechnology{ name = "carts", title = "Carts", unlocks = { transport = { c
     }
 }
 
-BOOST_AUTO_TEST_CASE(ShippedTransport)
+BOOST_AUTO_TEST_CASE(VolumesAndGearFromLua)
 {
-    const civ::TechTree tree = civ::loadDefaultTechTree();
-    const civ::TransportRules& rules = tree.GetContent().GetTransport();
-    BOOST_TEST(rules.capacity == 1u);
+    const std::string wares = R"(
+rttr:AddWare{ name = "Log", title = "Log", kind = { "Timber", "Long" }, look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Stick", title = "Stick", kind = "Timber", look = "Wood", transport = "Wood", volume = 0.35 }
+rttr:AddWare{ name = "Knife", title = "Knife", look = "Cleaver", transport = "Cleaver" }
+rttr:AddWare{ name = "Ox", title = "Ox", look = "Ham", transport = "Ham", volume = 2, walks = true }
+rttr:AddWare{ name = "Basket", title = "Basket", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Cart", title = "Cart", look = "Wood", transport = "Wood", volume = 2 }
+rttr:SetWare{ Coins = { volume = 0.05 } }
+rttr:AddToolMaterial{ name = "Iron", title = "Iron" }
+rttr:AddTool{ ware = "Knife", material = "Iron", durability = 50, speed = 10 }
+rttr:SetTransport{ capacity = 2 }
+)";
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(wares + R"(
+rttr:SetVolumes{ default = 1.5, tools = 0.6, { tags = "Long", volume = 1.7 }, { tags = "Timber", volume = 1.2 },
+    { tags = "Beer", volume = 0.8 } }
+rttr:AddTransportGear{ ware = "Cart", capacity = 2, durability = 400 }
+rttr:AddTransportGear{ ware = "Basket", capacity = 1.5, durability = 200 })",
+                               desc));
+    const civ::TechTree tree(desc);
+    const civ::Content& content = tree.GetContent();
+    const auto volumeOf = [&](const std::string& ware) { return content.GetVolume(*content.FindGood(ware)); };
+    // Der erste passende Eintrag gilt, volume an der Ware vor allen
+    BOOST_TEST(volumeOf("Log") == 170u);
+    BOOST_TEST(volumeOf("Stick") == 35u);
+    BOOST_TEST(volumeOf("Beer") == 80u);
+    BOOST_TEST(volumeOf("Coins") == 5u);
+    BOOST_TEST(volumeOf("Knife") == 60u);
+    BOOST_TEST(volumeOf("Boards") == 150u);
+    BOOST_TEST(content.IsWalking(*content.FindGood("Ox")));
+    BOOST_TEST(!content.IsWalking(*content.FindGood("Log")));
+    // Das kleinste zuerst
+    BOOST_TEST_REQUIRE(content.GetTransportGear().size() == 2u);
+    const civ::TransportGear& basket = content.GetTransportGear().front();
+    BOOST_TEST((basket.ware == *content.FindGood("Basket")));
+    BOOST_TEST(basket.capacity == 150u);
+    BOOST_TEST(basket.durability == 200u);
+    BOOST_TEST(content.GetTransportGear(*content.FindGood("Cart"))->capacity == 200u);
+    BOOST_TEST(!content.GetTransportGear(*content.FindGood("Log")));
+    // Ersatz bei 10 % Rest (ohne rttr:SetToolReorder)
+    BOOST_TEST(content.GetGearReorderNodes(basket.ware) == 20u);
+
+    const auto isValid = [&](const std::string& code) {
+        WorldDescription other;
+        if(!loadLua(wares + code, other))
+            return false;
+        try
+        {
+            const civ::TechTree otherTree(other);
+        } catch(const GameDataError&)
+        {
+            return false;
+        }
+        return true;
+    };
+    BOOST_TEST(isValid("rttr:SetVolumes{ }"));
+    for(const std::string invalid : {
+          "rttr:SetVolumes{ default = 0 }",
+          "rttr:SetVolumes{ default = 0.123 }",
+          "rttr:SetVolumes{ typo = 1 }",
+          "rttr:SetVolumes{ { tags = \"Timber\" } }",
+          "rttr:SetVolumes{ { volume = 1 } }",
+          "rttr:SetVolumes{ { tags = \"Timber\", volume = 1, typo = 1 } }",
+          "rttr:SetVolumes{ { tags = \"NoSuchTag\", volume = 1 } }",
+          "rttr:SetVolumes{ }\nrttr:SetVolumes{ }",
+          "rttr:AddWare{ name = \"A\", title = \"A\", look = \"Wood\", transport = \"Wood\", volume = -1 }",
+          "rttr:AddTransportGear{ ware = \"Basket\", capacity = 1 }",
+          "rttr:AddTransportGear{ ware = \"Basket\", capacity = 0, durability = 10 }",
+          "rttr:AddTransportGear{ ware = \"Basket\", capacity = 1, durability = 0 }",
+          "rttr:AddTransportGear{ ware = \"NoSuchWare\", capacity = 1, durability = 10 }",
+          "rttr:AddTransportGear{ ware = \"Ox\", capacity = 1, durability = 10 }",
+          "rttr:AddTransportGear{ ware = \"Basket\", capacity = 1, durability = 10 }\n"
+          "rttr:AddTransportGear{ ware = \"Basket\", capacity = 1, durability = 10 }",
+          // Baumaterial, das niemand mit den Händen trägt: Der Spieler könnte nichts mehr bauen
+          "rttr:SetWare{ Boards = { volume = 2.1 } }",
+        })
+    {
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST(!isValid(invalid));
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
+{
+    ggs.setSelection(AddonId::CIVILIZATION, 1);
+    world.SetTechTree(std::make_unique<civ::TechTree>(civ::loadDefaultTechTree()));
+    civ::startGame(world);
+    const civ::TechTree& tree = world.GetTechTree();
+    const civ::Content& content = tree.GetContent();
+    const civ::TransportRules& rules = content.GetTransport();
+    // Tragkraft 2 (Nutzer, 2026-12-26)
+    BOOST_TEST(rules.capacity == 200u);
     // Obergrenze der Entfernung (Nutzer, 2026-12-25)
     BOOST_TEST(rules.maxDistance == 100u);
-    // Das Tragegestell: 2 Waren je Gang
-    const auto frames = tree.find("carrying_frames");
-    BOOST_TEST_REQUIRE(frames.has_value());
-    BOOST_TEST_REQUIRE(tree.GetTransportTechs().size() == 1u);
-    BOOST_TEST(tree.GetTransportTechs().front().first == *frames);
-    BOOST_TEST(tree.GetTransportTechs().front().second == 2u);
+    const auto ware = [&](const std::string& name) {
+        BOOST_TEST_INFO(name);
+        const auto good = content.FindGood(name);
+        BOOST_TEST_REQUIRE(good.has_value());
+        return *good;
+    };
+    // Volumen: ein Stamm 2, ein Kohlkopf 0,6 (Nutzer, 2026-12-26)
+    const std::vector<std::pair<std::string, unsigned>> volumes = {
+      {"PineLog", 200},   {"EucalyptusLog", 200}, {"Boat", 200},         {"Handcart", 200},     {"Cabbage", 60},
+      {"Wheat", 60},      {"Flour", 60},          {"Bread", 60},         {"IronAxe", 60},       {"IronSword", 60},
+      {"CowSkin", 60},    {"Reed", 60},           {"Rope", 60},          {"Poultry", 60},       {"Acorn", 60},
+      {"WheatSeed", 20},  {"PineSapling", 20},    {"Coins", 20},         {"IronArrow", 20},     {"Beeswax", 20},
+      {"TeaLeaves", 20},  {"QuipuLWP", 20},       {"ParchmentMWP", 20},  {"Boards", 100},       {"Coal", 100},
+      {"Water", 100},     {"Beer", 100},          {"Adobe", 100},        {"Cobblestones", 170}, {"LoamBrick", 170},
+      {"Limestone", 170}, {"WoodenPress", 400},   {"BronzePlough", 400}, {"IronPlough", 400}};
+    for(const auto& [name, volume] : volumes)
+    {
+        BOOST_TEST_INFO(name);
+        BOOST_TEST(content.GetVolume(ware(name)) == volume);
+    }
+    for(const char* name : {"Cow", "Pig", "Sheep", "Goat", "Llama", "Seal"})
+        BOOST_TEST(content.IsWalking(ware(name)));
+    BOOST_TEST(!content.IsWalking(ware("GuineaPig")));
+
+    // Korb + 1, Tragegestell + 1,5, Handkarren + 2 (Nutzer, 2026-12-26)
+    const auto& gears = content.GetTransportGear();
+    BOOST_TEST_REQUIRE(gears.size() == 3u);
+    BOOST_TEST((gears[0].ware == ware("Basket")));
+    BOOST_TEST(gears[0].capacity == 100u);
+    BOOST_TEST((gears[1].ware == ware("CarryingFrame")));
+    BOOST_TEST(gears[1].capacity == 150u);
+    BOOST_TEST((gears[2].ware == ware("Handcart")));
+    BOOST_TEST(gears[2].capacity == 200u);
+    // Den Korb gibt es von Beginn an, nur aus flechtbarem Material (F-232). Die anderen schaltet eine Technologie frei
+    const BuildingType weaver = *content.FindBuilding("BasketWeaver");
+    BOOST_TEST(world.GetPlayer(0).IsBuildingEnabled(weaver));
+    const std::vector<GoodType>& wicker = BLD_WORK_DESC[weaver].inputs.front().wares;
+    BOOST_TEST(wicker.size() == 6u);
+    for(const char* name : {"Reed", "PapyrusPlant", "Thatch", "LindenBast", "Agave", "Bamboo"})
+        BOOST_TEST(helpers::contains(wicker, ware(name)));
+    const BuildingType workshop = *content.FindBuilding("WoodWorkshop");
+    for(const auto& [name, tech] :
+        {std::make_pair("CarryingFrame", "carrying_frames"), std::make_pair("Handcart", "handcarts")})
+    {
+        const auto idx = tree.find(tech);
+        BOOST_TEST_REQUIRE(idx.has_value());
+        BOOST_TEST(helpers::contains(tree.get(*idx).unlockedProducts, std::make_pair(workshop, ware(name))));
+    }
+    BOOST_TEST(!content.FindGood("WoodenWheelbarrows"));
+
+    // Welches Transportmittel nützt wem? Stämme trägt man nur mit dem Handkarren zu zweit, bei Getreide reicht der Korb
+    const auto& sawmill = civ::getUsefulGear(world, BuildingType::Sawmill);
+    BOOST_TEST_REQUIRE(sawmill.size() == 1u);
+    BOOST_TEST((sawmill.front() == ware("Handcart")));
+    const auto& mill = civ::getUsefulGear(world, BuildingType::Mill);
+    BOOST_TEST_REQUIRE(!mill.empty());
+    BOOST_TEST((mill.front() == ware("Basket")));
+    // Wer nichts holt, braucht keins
+    BOOST_TEST(civ::getUsefulGear(world, BuildingType::Woodcutter).empty());
+    BOOST_TEST(civ::getUsefulGear(world, BuildingType::Headquarters).empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(CraftsmanFetchesAfterTheWholeWorkStep, TransportFixture)
@@ -486,21 +651,285 @@ BOOST_FIXTURE_TEST_CASE(CoinsReachTheMilitaryBuilding, TransportFixture)
     RTTR_EXEC_TILL(4000, hq().GetNumRealWares(GoodType::Coins) == 0u);
 }
 
-BOOST_FIXTURE_TEST_CASE(CarryingFramesDoubleTheLoad, TransportFixture)
+BOOST_FIXTURE_TEST_CASE(VolumeLimitsTheLoad, TransportFixture)
 {
-    WorldDescription desc = makeDesc(1);
-    init(desc);
+    // Tragkraft 2, Raw hat Volumen 0,6: Der Arbeiter füllt beide Hände und trägt 3 Raw auf einmal
+    init(makeGearDesc(0));
     stock(RAW, 6);
     const MapPoint pos = place(SHOP, FAR);
     nobUsual& shop = get(pos);
-    BOOST_TEST(player().GetHaulage().GetCapacity(player()) == 1u);
-    civ::completeResearch(world, 0, *world.GetTechTree().find("frames"));
-    BOOST_TEST(player().GetHaulage().GetCapacity(player()) == 2u);
-    RTTR_EXEC_TILL(3000, shop.GetPorterCrew()->GetNumHired() == 1u);
-    RTTR_EXEC_TILL(6000, shop.GetPorterCrew()->GetPorters().front()->GetCargo().size() == 2u);
-    RTTR_EXEC_TILL(20000, hq().GetNumRealWares(PRODUCT) == 6u);
+    RTTR_EXEC_TILL(3000, shop.GetFetchingCraftsman() && !shop.GetFetchingCraftsman()->GetCargo().empty());
+    BOOST_TEST(shop.GetFetchingCraftsman()->GetCargo().size() == 3u);
+    BOOST_TEST((shop.GetFetchingCraftsman()->GetGear().ware == GoodType::Nothing));
+    RTTR_EXEC_TILL(20000, inInventory(PRODUCT) == 6u);
+    checkInventory(RAW);
+}
+
+BOOST_FIXTURE_TEST_CASE(GearIsFetchedUsedAndWornOut, TransportFixture)
+{
+    init(makeGearDesc(0));
+    stock(RAW, 40);
+    stock(BASKET, 2);
+    const MapPoint pos = place(SHOP, FAR);
+    nobUsual& shop = get(pos);
+    const PorterCrew& crew = *shop.GetPorterCrew();
+    // Mit dem Basket trägt er 5 statt 3 Raw, mit dem Cart 6: Er will einen Basket, der Cart ginge auch
+    BOOST_TEST(shop.GetNumGearPlaces() == 1u);
+    const auto& useful = civ::getUsefulGear(world, SHOP);
+    BOOST_TEST_REQUIRE(useful.size() == 2u);
+    BOOST_TEST((useful.front() == BASKET));
+    BOOST_TEST((useful.back() == CART));
+    // Er geht ohnehin ins Hauptquartier und bringt ihn mit. Darin trägt er auf dem Heimweg gleich 5 Raw
+    RTTR_EXEC_TILL(3000, shop.GetFetchingCraftsman() && !shop.GetFetchingCraftsman()->GetCargo().empty());
+    BOOST_TEST(shop.GetFetchingCraftsman()->GetCargo().size() == 6u);
+    BOOST_TEST(crew.GetOrderedGear().size() == 1u);
+    BOOST_TEST(shop.GetNumMissingGear() == 0u);
+    RTTR_EXEC_TILL(1000, !shop.GetFetchingCraftsman());
+    // In Gebrauch zählt er nicht mehr zum Inventar, und auf diesem Weg nutzt er sich nicht ab
+    BOOST_TEST(inInventory(BASKET) == 1u);
+    BOOST_TEST_REQUIRE(crew.GetGear().size() == 1u);
+    BOOST_TEST(crew.GetGear().front().nodesLeft == BASKET_NODES);
+    // Der nächste Gang: auf dem Hinweg seine Products, auf dem Heimweg 5 Raw im Basket. Jeder Knoten nutzt ihn ab
+    RTTR_EXEC_TILL(4000, shop.GetFetchingCraftsman());
+    RTTR_EXEC_TILL(1000, !shop.GetFetchingCraftsman()->GetCargo().empty()
+                           && shop.GetFetchingCraftsman()->GetCargo().front()->type == RAW);
+    BOOST_TEST(shop.GetFetchingCraftsman()->GetCargo().size() == 5u);
+    BOOST_TEST((shop.GetFetchingCraftsman()->GetGear().ware == BASKET));
+    BOOST_TEST(crew.GetGear().empty());
+    BOOST_TEST(crew.GetAllGear().size() == 1u);
+    RTTR_EXEC_TILL(1000, !shop.GetFetchingCraftsman());
+    BOOST_TEST_REQUIRE(crew.GetGear().size() == 1u);
+    BOOST_TEST(crew.GetGear().front().nodesLeft == BASKET_NODES - 2u * NODES);
+    // Nach 200 Knoten ist er kaputt. Rechtzeitig vorher kommt der zweite
+    RTTR_EXEC_TILL(20000, inInventory(BASKET) == 0u);
+    BOOST_TEST(crew.GetAllGear().size() == 1u);
+    RTTR_EXEC_TILL(60000, inInventory(PRODUCT) == 40u);
     checkInventory(RAW);
     checkInventory(PRODUCT);
+}
+
+BOOST_FIXTURE_TEST_CASE(NoGearForASmallLoad, TransportFixture)
+{
+    // Passt alles in die Hände, bleibt der Basket im Haus und nutzt sich nicht ab
+    init(makeGearDesc(0));
+    stock(RAW, 5);
+    stock(BASKET, 1);
+    const MapPoint pos = place(SHOP, FAR);
+    nobUsual& shop = get(pos);
+    RTTR_EXEC_TILL(4000, shop.GetPorterCrew()->GetGear().size() == 1u);
+    // Alle Products sind im Lager, er nimmt auf dem Hinweg also auch nichts mit
+    RTTR_EXEC_TILL(20000, hq().GetNumRealWares(PRODUCT) == 5u);
+    stock(RAW, 2);
+    RTTR_EXEC_TILL(4000, shop.GetFetchingCraftsman());
+    BOOST_TEST((shop.GetFetchingCraftsman()->GetGear().ware == GoodType::Nothing));
+    RTTR_EXEC_TILL(4000, !shop.GetFetchingCraftsman());
+    BOOST_TEST_REQUIRE(shop.GetPorterCrew()->GetGear().size() == 1u);
+    BOOST_TEST(shop.GetPorterCrew()->GetGear().front().nodesLeft == BASKET_NODES);
+}
+
+BOOST_FIXTURE_TEST_CASE(GearIsOrderedWhenItIsMissing, TransportFixture)
+{
+    // Ein Platz für den Arbeiter und einer je Stelle für Träger. Bestellt wird erst, wenn jemand mehr tragen könnte
+    init(makeGearDesc(2));
+    const MapPoint pos = place(SHOP, FAR);
+    nobUsual& shop = get(pos);
+    BOOST_TEST(shop.GetNumGearPlaces() == 3u);
+    PorterCrew& crew = *shop.GetPorterCrew();
+    const unsigned now = em.GetCurrentGF();
+    BOOST_TEST(crew.GetNumMissingGear(3, now) == 0u);
+    crew.GearWasMissing(now);
+    BOOST_TEST(crew.GetNumMissingGear(3, now) == 1u);
+    BOOST_TEST(crew.GetNumMissingGear(0, now) == 0u); // Nie mehr als Plätze
+    // Nach 10 Minuten ist es vergessen, mit einem neuen Transportmittel sofort
+    BOOST_TEST(crew.GetNumMissingGear(3, now + 12000) == 1u);
+    BOOST_TEST(crew.GetNumMissingGear(3, now + 12001) == 0u);
+    crew.AddNewGear(BASKET);
+    BOOST_TEST(crew.GetNumMissingGear(3, now) == 0u);
+    crew.GearWasMissing(now);
+    BOOST_TEST(crew.GetNumMissingGear(3, now) == 1u);
+    BOOST_TEST(crew.GetNumMissingGear(1, now) == 0u);
+    // Fast kaputt (10 % von 200 Knoten): Der Ersatz wird schon bestellt
+    BOOST_TEST((crew.TakeGear(100).ware == BASKET));
+    crew.PutGear({BASKET, 20});
+    BOOST_TEST(crew.GetNumMissingGear(1, now) == 1u);
+    crew.TakeGear(100);
+    crew.PutGear({BASKET, 0}); // Kaputt
+    BOOST_TEST(crew.GetGear().empty());
+
+    // Im Betrieb nie mehr als eins je Person
+    stock(RAW, 100);
+    stock(BASKET, 10);
+    RTTR_EXEC_TILL(4000, !crew.GetAllGear().empty());
+    for(unsigned i = 0; i < 30; i++)
+    {
+        RTTR_SKIP_GFS(500);
+        BOOST_TEST(crew.GetAllGear().size() + crew.GetOrderedGear().size() <= 2u + crew.GetNumHired());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(HeavyWaresNeedACart, TransportFixture)
+{
+    init(makeGearDesc(0));
+    // Other hat Volumen 4: Ohne Cart holt es niemand, und die Fahne sagt, was fehlt
+    const MapPoint pos = place(MAKER, FAR);
+    Ware& ware = layDown(OTHER, flagOf(pos));
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(!ware.GetHauler());
+    BOOST_TEST((player().GetHaulage().GetMissingGearFor(player(), OTHER) == CART));
+    BOOST_TEST((player().GetHaulage().GetMissingGearFor(player(), RAW) == GoodType::Nothing));
+    // Dafür stellt das Lager auch niemanden ein
+    BOOST_TEST(player().GetHaulage().GetWaitingJobs(hq()).num == 0u);
+    // Ein Basket reicht nicht (3 von 4), ein Cart schon
+    stock(BASKET, 1);
+    RTTR_SKIP_GFS(500);
+    BOOST_TEST(!ware.GetHauler());
+    stock(CART, 1);
+    RTTR_EXEC_TILL(500, ware.GetHauler());
+    BOOST_TEST((ware.GetHauler()->GetGear().ware == CART));
+    BOOST_TEST((player().GetHaulage().GetMissingGearFor(player(), OTHER) == GoodType::Nothing));
+    RTTR_EXEC_TILL(3000, hq().GetNumRealWares(OTHER) == 1u);
+    RTTR_EXEC_TILL(3000, hq().GetPorterCrew()->GetGear().size() == hq().GetPorterCrew()->GetAllGear().size());
+    checkInventory(OTHER);
+    // Der Träger hat den Cart benutzt, hin und zurück. Die Ware lag an der Fahne, ein Knoten weniger als bis ins Haus
+    const auto& gear = hq().GetPorterCrew()->GetGear();
+    BOOST_TEST(helpers::contains_if(gear, [](const GearItem& item) {
+        return item.ware == CART && item.nodesLeft == CART_NODES - 2u * (NODES - 1u);
+    }));
+}
+
+BOOST_FIXTURE_TEST_CASE(WarehouseBringsWhatIsTooHeavyForTheBuilding, TransportFixture)
+{
+    // Die Werkstatt braucht Other (Volumen 4). Ihre Leute können es nicht tragen, ein Lagerträger bringt es mit dem
+    // Cart
+    WorldDescription desc = makeGearDesc(0);
+    desc.workshops[0].inputs = {InputDesc{{"Other"}}};
+    init(desc);
+    stock(OTHER, 2);
+    const MapPoint pos = place(SHOP, FAR);
+    nobUsual& shop = get(pos);
+    // Ohne Cart ist nichts reserviert
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(shop.HasWorker());
+    BOOST_TEST(shop.GetNumOrderedWares(0) == 0u);
+    BOOST_TEST(hq().GetNumRealWares(OTHER) == 2u);
+    stock(CART, 1);
+    RTTR_EXEC_TILL(1000, findLoadedPorter());
+    BOOST_TEST((findLoadedPorter()->GetWorkplace() == &hq()));
+    BOOST_TEST((findLoadedPorter()->GetGear().ware == CART));
+    RTTR_EXEC_TILL(10000, inInventory(PRODUCT) == 2u);
+    BOOST_TEST(inInventory(OTHER) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AnimalsWalkOnARope, TransportFixture)
+{
+    // Ein großes Tier führt man allein, egal mit welchem Transportmittel. Es braucht auch keins
+    WorldDescription desc = makeGearDesc(0);
+    desc.wares[2].walks = true;
+    init(desc);
+    stock(CART, 5);
+    const MapPoint pos = place(MAKER, FAR);
+    Ware& first = layDown(OTHER, flagOf(pos));
+    Ware& second = layDown(OTHER, flagOf(pos));
+    layDown(GoodType::Coal, flagOf(pos));
+    RTTR_EXEC_TILL(1000, first.GetHauler());
+    BOOST_TEST(first.GetHauler()->GetPlanned().size() == 1u);
+    BOOST_TEST((first.GetHauler()->GetGear().ware == GoodType::Nothing));
+    RTTR_EXEC_TILL(6000, hq().GetNumRealWares(OTHER) + (findLoadedPorter() ? 1u : 0u) >= 1u);
+    for(const nofPorter* porter : findPorters())
+        BOOST_TEST((porter->GetCargo().size() <= 1u
+                    || !world.GetTechTree().GetContent().IsWalking(porter->GetCargo().front()->type)));
+    BOOST_TEST((!second.GetHauler() || second.GetHauler() != first.GetHauler()));
+    RTTR_EXEC_TILL(6000, hq().GetNumRealWares(OTHER) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WarehousePortersGetGear, TransportFixture)
+{
+    // Lagerträger bekommen eins aus dem Bestand ihres Lagers, das mit der größten Tragkraft zuerst, sobald eine Ladung
+    // nicht in die Hände passt
+    init(makeGearDesc(0));
+    stock(CART, 1);
+    stock(BASKET, 3);
+    const MapPoint whPos = place(BuildingType::Storehouse, FAR);
+    auto& storehouse = get<nobStorehouse>(whPos);
+    // 2 Boards passen in die Hände
+    layDown(GoodType::Boards, *hq().GetFlag());
+    layDown(GoodType::Boards, *hq().GetFlag());
+    RTTR_EXEC_TILL(1000, hq().GetNumRealWares(GoodType::Boards) == 2u);
+    BOOST_TEST(inInventory(CART) == 1u);
+    // 3 nicht mehr. Der erste Träger geht noch ohne los
+    for(unsigned i = 0; i < 3; i++)
+        layDown(GoodType::Boards, *hq().GetFlag());
+    RTTR_EXEC_TILL(1000, hq().GetNumRealWares(GoodType::Boards) == 5u);
+    BOOST_TEST(inInventory(CART) == 0u);
+    BOOST_TEST(inInventory(BASKET) == 3u);
+    for(unsigned i = 0; i < 3; i++)
+        layDown(GoodType::Boards, *hq().GetFlag());
+    RTTR_EXEC_TILL(1000, findLoadedPorter());
+    BOOST_TEST(findLoadedPorter()->GetCargo().size() == 3u);
+    BOOST_TEST((findLoadedPorter()->GetGear().ware == CART));
+    // Ein anderes Lager ohne eigene: Ein Träger bringt eins
+    storehouse.AddToInventory(PeopleCounts::make(Job::Helper, 1), true);
+    for(unsigned i = 0; i < 3; i++)
+        layDown(GoodType::Boards, flagOf(whPos));
+    RTTR_EXEC_TILL(6000, storehouse.GetPorterCrew()->GetAllGear().size() == 1u);
+    BOOST_TEST((storehouse.GetPorterCrew()->GetAllGear().front().ware == BASKET));
+    checkInventory(BASKET);
+}
+
+BOOST_FIXTURE_TEST_CASE(GearOutlivesTheBuilding, TransportFixture)
+{
+    // Abriss: Was noch mindestens die Hälfte seiner Haltbarkeit hat, kommt ins Lager. Der Rest ist verloren
+    init(makeGearDesc(0));
+    stock(RAW, 40);
+    stock(BASKET, 1);
+    MapPoint pos = place(SHOP, FAR);
+    RTTR_EXEC_TILL(4000, get(pos).GetPorterCrew()->GetGear().size() == 1u);
+    BOOST_TEST(inInventory(BASKET) == 0u);
+    this->DestroyBuilding(pos);
+    RTTR_EXEC_TILL(4000, inInventory(BASKET) == 1u);
+    checkInventory(BASKET);
+    RTTR_SKIP_GFS(6000);
+    // Unterwegs mit dem Basket, bis weniger als die Hälfte übrig ist
+    this->DestroyFlag(world.GetNeighbour(pos, Direction::SouthEast));
+    pos = place(SHOP, FAR);
+    RTTR_EXEC_TILL(20000, get(pos).GetFetchingCraftsman() && get(pos).GetFetchingCraftsman()->GetGear().ware == BASKET
+                            && get(pos).GetFetchingCraftsman()->GetGear().nodesLeft < BASKET_NODES / 2u);
+    this->DestroyBuilding(pos);
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(BASKET) == 0u);
+    checkInventory(RAW);
+}
+
+BOOST_FIXTURE_TEST_CASE(SavedWithGear, TransportFixture)
+{
+    init(makeGearDesc(0));
+    stock(RAW, 60);
+    stock(BASKET, 6);
+    stock(CART, 2);
+    const MapPoint pos = place(SHOP, FAR);
+    // Bestellt, im Haus, in der Hand
+    RTTR_EXEC_TILL(4000, !get(pos).GetPorterCrew()->GetOrderedGear().empty());
+    saveAndLoad();
+    BOOST_TEST(get(pos).GetPorterCrew()->GetOrderedGear().size() == 1u);
+    RTTR_EXEC_TILL(4000, !get(pos).GetPorterCrew()->GetGear().empty());
+    saveAndLoad();
+    BOOST_TEST(get(pos).GetPorterCrew()->GetGear().front().nodesLeft == BASKET_NODES);
+    const auto findUser = [&]() -> const nofPorter* {
+        for(const nofPorter* porter : findPorters())
+        {
+            if(porter->GetWorkplace() == &get(pos) && porter->GetGear().ware == BASKET && !porter->GetCargo().empty())
+                return porter;
+        }
+        return nullptr;
+    };
+    RTTR_EXEC_TILL(8000, findUser());
+    const unsigned left = findUser()->GetGear().nodesLeft;
+    BOOST_TEST(left < BASKET_NODES);
+    saveAndLoad();
+    BOOST_TEST_REQUIRE(findUser());
+    BOOST_TEST(findUser()->GetGear().nodesLeft == left);
+    RTTR_EXEC_TILL(90000, inInventory(PRODUCT) == 60u);
+    checkInventory(RAW);
 }
 
 BOOST_FIXTURE_TEST_CASE(SavedOnTheWay, TransportFixture)

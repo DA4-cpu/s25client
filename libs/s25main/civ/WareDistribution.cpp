@@ -12,6 +12,7 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/InputDistribution.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
@@ -118,6 +119,11 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     FindCollectorsOfTrees(world);
     FindManagedInputs(world);
     FindPlants(world);
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!isUnused(bld))
+            usefulGear[bld] = calcUsefulGear(techTree.GetContent(), bld, products[bld]);
+    }
 }
 
 void DistributionData::FindOwnSeeds()
@@ -457,7 +463,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         hasEnough.push_back(isSurplus(forecast.GetGroup(wares)));
     for(const auto good : getActiveContent().GetGoods())
     {
-        if(good == GoodType::Nothing || data.consumersOf[good].empty() || getActiveContent().GetTool(good))
+        if(good == GoodType::Nothing || data.consumersOf[good].empty() || getActiveContent().IsEquipment(good))
             continue;
         const std::vector<unsigned>& consumers = data.consumersOf[good];
         surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; });
@@ -494,7 +500,8 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         else if(unwanted_[good])
         {
             states_[good] = !setting.autoPause ? WareDistState::Paused :
-                                                 surplus[good] ? WareDistState::Surplus : WareDistState::SavesInputs;
+                            surplus[good]      ? WareDistState::Surplus :
+                                                 WareDistState::SavesInputs;
         } else
             states_[good] = WareDistState::Valued;
     }
@@ -534,7 +541,7 @@ helpers::EnumArray<bool, GoodType> WareDistribution::GetToolsWaitingForInputs(co
     for(const GoodType good : content.GetGoods())
     {
         // Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug
-        if(good == GoodType::Nothing || needed[good] || !content.GetTool(good)
+        if(good == GoodType::Nothing || needed[good] || !content.IsEquipment(good)
            || helpers::contains_if(content.GetRecruitmentWares(), [good](const std::vector<GoodType>& wares) {
                   return helpers::contains(wares, good);
               }))

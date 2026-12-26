@@ -31,6 +31,7 @@
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "postSystem/PostMsgWithBuilding.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noFlag.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/CivContentDesc.h"
@@ -173,7 +174,6 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     }
     toolSlots_.resize(numSlots);
     porters_.Deserialize(sgd);
-    craftsman_ = sgd.PopObject<nofPorter>(GO_Type::NofPorter);
     lossSince_ = sgd.PopUnsignedInt();
     lossGFs_ = sgd.PopUnsignedInt();
     fetchSince_ = sgd.PopUnsignedInt();
@@ -257,7 +257,6 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     for(const bool isHere : sourcesHere_)
         sgd.PushBool(isHere);
     porters_.Serialize(sgd);
-    sgd.PushObject(craftsman_, true);
     sgd.PushUnsignedInt(lossSince_);
     sgd.PushUnsignedInt(lossGFs_);
     sgd.PushUnsignedInt(fetchSince_);
@@ -283,12 +282,19 @@ void nobUsual::DestroyBuilding()
             if(slot.spare != GoodType::Nothing)
                 tools.push_back(slot.spare);
         }
-        if(craftsman_)
+        // Ebenso die Transportmittel
+        for(const GearItem& item : porters_.GetGear())
+        {
+            const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(item.ware);
+            if(info && item.nodesLeft * 2u >= info->durability)
+                tools.push_back(item.ware);
+        }
+        if(nofPorter* const craftsman = porters_.GetCraftsman())
         {
             // Er ist unterwegs, um etwas zu holen: Die Figur auf der Straße ist er
-            craftsman_->TakeTools(std::move(tools));
-            craftsman_->LostWork();
-            craftsman_ = nullptr;
+            porters_.SetCraftsman(nullptr);
+            craftsman->TakeTools(std::move(tools));
+            craftsman->LostWork();
             worker->VanishWhileFetching();
         } else
         {
@@ -301,6 +307,12 @@ void nobUsual::DestroyBuilding()
         world->GetPlayer(player).JobNotWanted(this);
 
     // Bestellte Waren Bescheid sagen
+    const std::vector<Ware*> orderedGear = porters_.GetOrderedGear();
+    for(Ware* ware : orderedGear)
+    {
+        porters_.RemoveOrderedGear(*ware);
+        WareNotNeeded(ware);
+    }
     for(InputStock& input : inputs_)
     {
         for(Ware* ware : input.ordered)
@@ -520,6 +532,16 @@ void nobUsual::HandleEvent(const unsigned id)
 
 void nobUsual::AddWare(std::unique_ptr<Ware> ware)
 {
+    if(porters_.RemoveOrderedGear(*ware))
+    {
+        // Ein Transportmittel ist da. Wie Werkzeuge in Gebrauch zählt es nicht mehr zum Inventar
+        porters_.AddNewGear(ware->type);
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.DecreaseInventoryWare(ware->type, 1, WareUse::Tool);
+        owner.RemoveWare(*ware);
+        return;
+    }
+
     for(ToolSlot& slot : toolSlots_)
     {
         if(slot.ordered != ware.get())
@@ -584,6 +606,9 @@ bool nobUsual::FreePlaceAtFlag()
 
 void nobUsual::WareLost(Ware& ware)
 {
+    if(porters_.RemoveOrderedGear(ware))
+        return;
+
     for(ToolSlot& slot : toolSlots_)
     {
         if(slot.ordered == &ware)
@@ -1193,7 +1218,7 @@ bool nobUsual::CanTakeInput(const unsigned input, const GoodType good) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
     return HasSpaceInInput(input) && !IsProductionStopped() && helpers::contains(slot.wares, good)
-           && (!civ::usesPorters(*world) || HasHandsFor(static_cast<int>(input), -1)) && AcceptsWare(input, good);
+           && (!civ::usesPorters(*world) || HasHandsFor(static_cast<int>(input), -1, good)) && AcceptsWare(input, good);
 }
 
 Ware* nobUsual::OrderInputWare(const unsigned input, const GoodType good)
@@ -1281,6 +1306,11 @@ unsigned nobUsual::CalcDistributionPoints(const GoodType type)
 
 void nobUsual::TakeWare(Ware* ware)
 {
+    if(orderingGear_)
+    {
+        porters_.AddOrderedGear(*ware);
+        return;
+    }
     if(orderingToolSlot_ >= 0)
     {
         // Ordered tool (see OrderTools)
@@ -1809,7 +1839,7 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
     if(flagFull)
         return WorkTimeMeasure::Mode::WaitingOther;
     // Was fehlt, holt gerade jemand
-    if(craftsman_ || IsMissingOnTheWay())
+    if(porters_.GetCraftsman() || IsMissingOnTheWay())
         return WorkTimeMeasure::Mode::Fetching;
     // Die Waren für einen Arbeitsschritt fehlen (auch eine Plantage ohne Saatgut, die nichts zu ernten findet)
     if(!inputs_.empty() && !WaresAvailable())
@@ -1885,19 +1915,19 @@ unsigned nobUsual::AddHelp(const unsigned speed)
     return speed + help;
 }
 
-nofPorter* nobUsual::FindStarting(const noRoadNode* location) const
+nofPorter* nobUsual::FindStarting(const noRoadNode* location, const GoodType good) const
 {
     nofPorter* result = nullptr;
     const auto check = [&](nofPorter* porter) {
-        if(!porter || porter->GetState() != nofPorter::State::Starting || !porter->CanTakeMore()
-           || porter->GetPlanned().empty())
+        if(!porter || porter->GetState() != nofPorter::State::Starting || porter->GetPlanned().empty()
+           || !porter->CanTake(good, orderingGear_))
             return;
         if(!result || (location && porter->GetPlanned().front()->GetLocation() == location))
             result = porter;
     };
     for(nofPorter* porter : porters_.GetPorters())
         check(porter);
-    check(craftsman_);
+    check(porters_.GetCraftsman());
     return result;
 }
 
@@ -1987,10 +2017,16 @@ bool nobUsual::AreMissingWaresComing() const
     return false;
 }
 
-bool nobUsual::CanWorkerFetch(const int input, const int toolSlot) const
+bool nobUsual::CanWorkerFetch(const int input, const int toolSlot, const GoodType good) const
 {
-    if(!worker || craftsman_ || workerFetches_ == WorkerFetches::Nothing
+    // Für ein Transportmittel allein geht er nicht los, er nimmt es nur mit, wenn er ohnehin hingeht
+    if(!worker || porters_.GetCraftsman() || workerFetches_ == WorkerFetches::Nothing || orderingGear_
        || worker->GetState() != nofBuildingWorker::State::WaitingForWaresOrProductionStopped)
+        return false;
+    // Zu schwer, auch mit dem besten Transportmittel, das gerade im Gebäude ist?
+    const civ::Content& content = civ::getActiveContent();
+    if(!content.IsWalking(good)
+       && content.GetVolume(good) > content.GetTransport().capacity + porters_.GetBestFreeGear())
         return false;
     if(toolSlot >= 0)
         return toolSlots_[static_cast<unsigned>(toolSlot)].tool == GoodType::Nothing;
@@ -2002,30 +2038,43 @@ bool nobUsual::CanWorkerFetch(const int input, const int toolSlot) const
     return IsLibrary();
 }
 
-bool nobUsual::HasHandsFor(const int input, const int toolSlot) const
+bool nobUsual::HasHandsFor(const int input, const int toolSlot, const GoodType good) const
 {
-    return porters_.FindFree() || FindStarting(nullptr) || CanWorkerFetch(input, toolSlot);
+    return porters_.FindFreeFor(good) || FindStarting(nullptr, good) || CanWorkerFetch(input, toolSlot, good);
 }
 
-const noRoadNode* nobUsual::GetStopOfStartingTrip() const
+bool nobUsual::HasHandsForInput(const unsigned input) const
 {
-    if(porters_.FindFree() || CanWorkerFetch(orderingInput_, orderingToolSlot_))
+    return helpers::contains_if(BLD_WORK_DESC[bldType_].inputs[input].wares, [&](const GoodType good) {
+        return good != GoodType::Nothing && HasHandsFor(static_cast<int>(input), -1, good);
+    });
+}
+
+bool nobUsual::HasHandsForOrder(const GoodType good) const
+{
+    return HasHandsFor(orderingInput_, orderingToolSlot_, good);
+}
+
+const noRoadNode* nobUsual::GetStopOfStartingTrip(const GoodType good) const
+{
+    if(porters_.FindFreeFor(good) || CanWorkerFetch(orderingInput_, orderingToolSlot_, good))
         return nullptr;
-    const nofPorter* starting = FindStarting(nullptr);
+    const nofPorter* starting = FindStarting(nullptr, good);
     return starting ? starting->GetPlanned().front()->GetLocation() : nullptr;
 }
 
-nofPorter& nobUsual::ChooseHauler(const noRoadNode& source)
+nofPorter& nobUsual::ChooseHauler(const noRoadNode& source, const GoodType good)
 {
     // Wer schon an denselben Ort geht, nimmt sie mit. Sonst ein freier Träger, dann der Arbeiter selbst
-    nofPorter* hauler = FindStarting(&source);
+    nofPorter* hauler = FindStarting(&source, good);
     if(!hauler || hauler->GetPlanned().front()->GetLocation() != &source)
     {
         nofPorter* const starting = hauler;
-        hauler = porters_.FindFree();
-        if(!hauler && CanWorkerFetch(orderingInput_, orderingToolSlot_))
+        hauler = porters_.FindFreeFor(good);
+        if(!hauler && CanWorkerFetch(orderingInput_, orderingToolSlot_, good))
         {
-            hauler = craftsman_ = &world->AddFigure(pos, std::make_unique<nofPorter>(worker->GetJobType(), *this));
+            hauler = &world->AddFigure(pos, std::make_unique<nofPorter>(worker->GetJobType(), *this));
+            porters_.SetCraftsman(hauler);
             worker->StartFetching();
         }
         if(!hauler)
@@ -2035,13 +2084,78 @@ nofPorter& nobUsual::ChooseHauler(const noRoadNode& source)
     return *hauler;
 }
 
+unsigned nobUsual::GetNumGearPlaces() const
+{
+    return civ::getUsefulGear(*world, bldType_).empty() ? 0u : 1u + civ::getNumPorterPlaces(*world, bldType_);
+}
+
+unsigned nobUsual::GetNumMissingGear() const
+{
+    if(!worker || IsProductionStopped() || civ::getUsefulGear(*world, bldType_).empty())
+        return 0;
+    return porters_.GetNumMissingGear(1u + porters_.GetNumHired(), GetEvMgr().GetCurrentGF());
+}
+
+void nobUsual::CheckIfGearIsMissing()
+{
+    const std::vector<GoodType>& gears = civ::getUsefulGear(*world, bldType_);
+    if(gears.empty())
+        return;
+    const GamePlayer& owner = world->GetPlayer(player);
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    const auto check = [&](const nofPorter* porter) {
+        if(!porter || porter->GetState() != nofPorter::State::Starting || porter->GetPlanned().empty())
+            return false;
+        // Was gibt es dort noch, wohin er geht?
+        const noRoadNode* stop = porter->GetPlanned().front()->GetLocation();
+        const auto isThere = [&](const GoodType good) {
+            if(nobBaseWarehouse::isStorehouseGOT(stop->GetGOT()))
+                return static_cast<const nobBaseWarehouse*>(stop)->GetNumRealWares(good) > 0
+                       && owner.MayTakeFromWarehouses(good, *this);
+            return stop->GetGOT() == GO_Type::Flag
+                   && helpers::contains_if(static_cast<const noFlag*>(stop)->GetWares(), [good](const auto& ware) {
+                          return ware->type == good && ware->IsLostWare();
+                      });
+        };
+        for(unsigned i = 0; i < slots.size(); ++i)
+        {
+            if(slots[i].breeding || !HasSpaceInInput(i) || !IsInputNeeded(i))
+                continue;
+            if(helpers::contains_if(slots[i].wares, [&](const GoodType good) {
+                   return good != GoodType::Nothing && porter->LacksGearFor(good, gears) && isThere(good);
+               }))
+                return true;
+        }
+        return false;
+    };
+    if(helpers::contains_if(porters_.GetPorters(), check) || check(porters_.GetCraftsman()))
+        porters_.GearWasMissing(GetEvMgr().GetCurrentGF());
+}
+
+void nobUsual::OrderGear()
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    for(unsigned missing = GetNumMissingGear(); missing > 0; --missing)
+    {
+        // Das liebste zuerst, sonst eins der anderen nützlichen
+        orderingGear_ = true;
+        const bool isOrdered = helpers::contains_if(civ::getUsefulGear(*world, bldType_), [&](const GoodType good) {
+            return HasHandsForOrder(good) && owner.OrderWare(good, *this) != nullptr;
+        });
+        orderingGear_ = false;
+        if(!isOrdered)
+            return;
+    }
+}
+
 void nobUsual::OrderAll()
 {
     if(!worker || IsProductionStopped())
         return;
     if(IsLibrary())
     {
-        while(HasHandsFor(-1, -1))
+        const std::vector<GoodType>& media = civ::getActiveContent().GetKnowledgeMedia();
+        while(helpers::contains_if(media, [this](const GoodType medium) { return HasHandsFor(-1, -1, medium); }))
         {
             const unsigned before = GetNumOrderedLibraryMedia();
             OrderLibraryMedium();
@@ -2054,6 +2168,7 @@ void nobUsual::OrderAll()
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
     if(slots.empty())
         return;
+    OrderGear();
     // Eingänge, die das Gebäude selbst bestellt: immer den, der für die wenigsten Arbeitsschritte reicht
     const auto orderOwn = [&](const bool optional) {
         std::vector<bool> refused(slots.size(), false);
@@ -2067,7 +2182,7 @@ void nobUsual::OrderAll()
                    || !civ::ordersItself(*world, *this, i) || !HasSpaceInInput(i) || !IsInputNeeded(i))
                     continue;
                 const unsigned steps = GetStepsInStock(i);
-                if((best < 0 || steps < lowest) && HasHandsFor(static_cast<int>(i), -1))
+                if((best < 0 || steps < lowest) && HasHandsForInput(i))
                 {
                     best = static_cast<int>(i);
                     lowest = steps;
@@ -2080,10 +2195,19 @@ void nobUsual::OrderAll()
                 refused[input] = true;
         }
     };
-    orderOwn(false);
     GamePlayer& owner = world->GetPlayer(player);
-    if(civ::isDistributionActive(*world))
-        owner.GetWareDistribution().GetInputs().DeliverTo(owner, *this);
+    const auto orderInputs = [&]() {
+        orderOwn(false);
+        if(civ::isDistributionActive(*world))
+            owner.GetWareDistribution().GetInputs().DeliverTo(owner, *this);
+    };
+    orderInputs();
+    // Fehlt dem, der jetzt losgeht, ein Transportmittel, bringt er es mit. Darin passt auf dem Heimweg gleich mehr
+    CheckIfGearIsMissing();
+    const std::size_t numGear = porters_.GetOrderedGear().size();
+    OrderGear();
+    if(porters_.GetOrderedGear().size() > numGear)
+        orderInputs();
     orderOwn(true);
 }
 
@@ -2109,14 +2233,14 @@ void nobUsual::PorterArrived()
 
 void nobUsual::CraftsmanBack()
 {
-    craftsman_ = nullptr;
+    porters_.SetCraftsman(nullptr);
     RTTR_Assert(worker);
     worker->BackFromFetching();
 }
 
 void nobUsual::CraftsmanLost()
 {
-    craftsman_ = nullptr;
+    porters_.SetCraftsman(nullptr);
     nofBuildingWorker* const oldWorker = worker;
     WorkerLost();
     if(oldWorker)

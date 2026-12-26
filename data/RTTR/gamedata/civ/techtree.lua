@@ -32,8 +32,7 @@ Felder von rttr:AddTechnology{...}:
               Hunter Well Sawmill Slaughterhouse Mill Bakery Ironsmelter Metalworks Armory Mint Shipyard Brewery
               Storehouse Farm PigFarm Charburner GoldMine IronMine CoalMine GraniteMine
               HarborBuilding Vineyard Winery Temple Skinner Tannery LeatherWorks
-              transport = { capacity = N }: Danach trägt jeder Träger und jeder Arbeiter, der etwas holt, bis zu N Waren
-              auf einem Gang (transport.lua)
+              Einzelne Produkte schaltet technology in outputs frei (workshops.lua), z. B. den Handcart im WoodWorkshop
   exclusive   true: nur der Spieler, der sie zuerst erforscht, bekommt sie (Kulturen, Wunder)
   addon       Technologie existiert nur, wenn dieses Addon aktiv ist (z.B. "WINE", "LEATHER", "CHARBURNER")
   aiPriority  höher = die KI forscht sie früher
@@ -48,7 +47,7 @@ Ohne Forschung verfügbar (Grundwirtschaft): Holzfäller, Förster, Steinbruch, 
 Brunnen, Baracke, Wachstube, Spähturm.
 
 WP-Hinweis: Wissenspunkte werden nicht verbraucht, sondern "belegt". Um alle Technologien zu haben, braucht ein Spieler
-mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-22: LWP 118, IWP 201, MWP 137 mit allen
+mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-26: LWP 121, IWP 214, MWP 118 mit allen
 Addons). 
 ]]
 
@@ -72,13 +71,26 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "carrying_frames",
     title = "Carrying Frames",
-    description = "A wooden frame on the back lets everybody carry two wares at once.",
+    description = "The Wood Workshop makes carrying frames. With a wooden frame on the back, a person carries more than "
+        .. "with a basket.",
     era = 0,
     requires = { "storage" },
     knowledge = { IWP = 5 },
     time = 60,
-    unlocks = { transport = { capacity = 2 } },
     aiPriority = 95,
+}
+
+-- Räder: die ältesten Belege in Mitteleuropa stammen aus der Jungsteinzeit (um 3500 v. Chr., Topf von Bronocice).
+-- Die Schubkarre mit einem Rad kam in Europa erst im Mittelalter
+rttr:AddTechnology{
+    name = "handcarts",
+    title = "Handcarts",
+    description = "Two wheels carry what is too heavy for one person. The Wood Workshop makes handcarts.",
+    era = 0,
+    requires = { "carrying_frames" },
+    knowledge = { IWP = 8 },
+    time = 60,
+    aiPriority = 90,
 }
 
 rttr:AddTechnology{

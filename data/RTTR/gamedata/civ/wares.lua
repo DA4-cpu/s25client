@@ -22,6 +22,11 @@ rttr:AddWare{...} definiert eine neue Ware:
   mediaFactor optional, nur mit knowledge: eigener Wissenspunktefaktor in einzelnen Lagern und Bibliotheken, z.B.
               { Storehouse = 1, Library = 0 }. Er gilt vor dem Faktor des Gebäudes. Erlaubt sind 0 bis 10 mit höchstens
               einer Nachkommastelle. Nicht genannte Gebäude: ihr eigener Faktor
+  volume      optional: So viel Tragkraft braucht 1 Stück (0.05 bis 100, höchstens 2 Nachkommastellen). Ohne Angabe gilt
+              die Liste rttr:SetVolumes in transport.lua. Baumaterial (Waren in den Baukosten) und Transportmittel
+              höchstens so viel, wie eine Person ohne Transportmittel trägt (capacity in transport.lua)
+  walks       optional: walks = true für große Tiere, die am Strick mitlaufen. Jeder führt genau 1 davon und trägt dabei
+              nichts anderes, egal mit welchem Transportmittel
 
 rttr:SetWare{...} ändert eingebaute Waren (alle Felder optional):
   name        neuer Bezeichner, zugleich Anzeigename und Name-Tag. Nur A-Z, a-z, 0-9 und _. Danach heißt die Ware in
@@ -29,6 +34,7 @@ rttr:SetWare{...} ändert eingebaute Waren (alle Felder optional):
               look und transport nennen immer die Originalnamen (Originalgrafik, Original-Transportpriorität).
   kind        Warenarten wie bei rttr:AddWare
   properties  Eigenschafts-Tags wie bei rttr:AddWare
+  volume, walks  wie bei rttr:AddWare
   Beispiel: rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial" } } }
   Die Ware PineLog trägt dann die Tags PineLog, Wood, Softwood und BasicBuildingMaterial. Was sie im Spiel tut (der
   Holzfäller legt sie ab, das Sägewerk sägt sie), bleibt gleich.
@@ -71,7 +77,7 @@ rttr:SetWare{ Bread = { kind = { "Food" } } }
 -- Fodder: Futter der Tierzuchten (workshops.lua, z.B. PigFarm). Alle Getreide tragen den Tag, dazu die Eicheln (Acorn)
 rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain", "Fodder" } } }
 
-rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" } } }
+rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" }, volume = 2, walks = true } }
 rttr:SetWare{ Skins = { name = "CowSkin", kind = { "Skins" } } }
 
 -- Eingebaute Waren mit eindeutigem Namen: Der ursprüngliche Name ist ein Tag (kind), den auch die neuen Waren derselben
@@ -89,6 +95,8 @@ rttr:SetWare{ Cleaver = { name = "IronCleaver", kind = { "Cleaver" } } }
 rttr:SetWare{ Sword = { name = "IronSword", kind = { "Sword", "Weapon" } } }
 rttr:SetWare{ Shield = { name = "IronShield", kind = { "Shield" } } }
 rttr:SetWare{ Armor = { name = "LeatherArmor", kind = { "Armor" } } }
+-- Eine Person zieht ein kleines Boot allein. Mit mehr als 2 bekäme die Fishery ihr Boot erst mit einem Handkarren
+rttr:SetWare{ Boat = { volume = 2 } }
 
 
 rttr:AddWare{ name = "Loam", title = "Lehm", properties = { "muddy" }, look = "Leather", transport = "Boards" }
@@ -150,7 +158,7 @@ rttr:AddWare{name = "BronzeShovel", title = "Bronze Shovel", kind = "Shovel", lo
 rttr:AddWare{name = "BronzeCrucible", title = "Bronze Crucible", kind = "Crucible", look = "Crucible", transport = "Crucible"}
 rttr:AddWare{name = "BronzeScythe", title = "Bronze Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe"}
 rttr:AddWare{name = "BronzeCleaver", title = "Bronze Cleaver", kind = "Cleaver", look = "Cleaver", transport = "Cleaver"}
-rttr:AddWare{name = "BronzePlough", title = "Bronze Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "BronzePlough", title = "Bronze Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver", volume = 4}
 rttr:AddWare{name = "BronzeKnife", title = "Bronze Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
 rttr:AddWare{name = "Obsidian", title = "Obsidian", look = "Coal", transport = "Coal"}
@@ -168,14 +176,14 @@ rttr:AddWare{name = "ObsidianScythe", title = "Obsidian Scythe", kind = "Scythe"
 rttr:AddWare{name = "ObsidianCleaver", title = "Obsidian Cleaver", kind = "Cleaver", look = "Cleaver", transport = "Cleaver"}
 rttr:AddWare{name = "ObsidianKnife", title = "Obsidian Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
-rttr:AddWare{name = "IronPlough", title = "Iron Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver"}
+rttr:AddWare{name = "IronPlough", title = "Iron Plough", kind = "Plough", look = "Cleaver", transport = "Cleaver", volume = 4}
 rttr:AddWare{name = "IronKnife", title = "Iron Knife", kind = "Knife", look = "Cleaver", transport = "Cleaver"}
 
 rttr:AddWare{ name = "WoodenHammer", title = "Wooden Hammer", kind = "Hammer", look = "Hammer", transport = "Hammer" } 
 rttr:AddWare{ name = "WoodenSpindle", title = "Wooden Spindle", kind = "Spindle", look = "Bow", transport = "Bow" } 
 rttr:AddWare{ name = "WoodenBucket", title = "Wooden Bucket", kind = "Bucket", look = "Water", transport = "Water" } 
-rttr:AddWare{ name = "WoodenPress", title = "Wooden Press", kind = "Press", look = "Stones", transport = "Water" } 
-rttr:AddWare{ name = "WoodenWheelbarrows", title = "Wooden Wheelbarrows", kind = "Wheelbarrows", look = "Boards", transport = "Water" } 
+rttr:AddWare{ name = "WoodenPress", title = "Wooden Press", kind = "Press", look = "Stones", transport = "Water", volume = 4 }
+rttr:AddWare{ name = "Handcart", title = "Handcart", kind = "Cart", look = "Boards", transport = "Water", volume = 2 } -- zweirädriger Handkarren: Transportmittel (transport.lua) und Werkzeug in DiggingPit und OreCollector (tools.lua)
 
 rttr:AddWare{ name = "Yarn", title = "Yarn", look = "Flour", transport = "Flour"}
 rttr:AddWare{ name = "Rope", title = "Rope", kind ={"fastener"}, look = "Wood", transport = "Wood" } 
@@ -196,15 +204,16 @@ rttr:AddWare{ name = "KangarooGrassSeed", title = "KangarooGrassSeed", kind = "S
 rttr:AddWare{ name = "OldWorldCottonSeed", title = "OldWorldCottonSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 rttr:AddWare{ name = "NewWorldCottonSeed", title = "NewWorldCottonSeed", kind = "Seed", properties = { "compostable"}, look = "Grapes", transport = "Grain"}
 
--- pflanzliche Waren
-rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
-rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} 
-rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} 
+-- pflanzliche Waren. Wicker: Material, aus dem man Körbe flicht (BasketWeaver). Wolle, Baumwolle und Seide gehören nicht
+-- dazu, aus ihnen macht man Garn
+rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = { "Fibers", "Wicker" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
+rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "Wicker", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"}
+rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "Wicker", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Flax", title = "Flax", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Lin", title = "Lin", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}
 rttr:AddWare{ name = "Cotton", title = "Cotton", kind = {"Fibers", "Wool"}, look = "Grain", properties = { "compostable"}, transport = "Grain"}
-rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = "Fibers", properties = { "compostable"}, look = "Grain", transport = "Grain"} -- vom Holzfäller, wenn er eine Linde fällt (workshops.lua, recipes, tree = "Linden")
+rttr:AddWare{ name = "LindenBast", title = "LindenBast", kind = { "Fibers", "Wicker" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} -- vom Holzfäller, wenn er eine Linde fällt (workshops.lua, recipes, tree = "Linden")
 rttr:AddWare{ name = "BirchBark", title = "BirchBark", kind = "Bark", properties = { "compostable", "flammable" }, look = "Wood", transport = "Wood"} -- vom Holzfäller, wenn er eine Birke fällt (workshops.lua, recipes, tree = "Birch")
 
 rttr:AddWare{ name = "Beeswax", title = "Beeswax", kind = "Wax", properties = { "flammable" }, look = "Coins", transport = "Coins"} -- vom HoneyCollector, mit jedem Honig eins. Wilde Bienenstöcke (Gast Beehive in mapobjects.lua) sitzen in Laubbäumen, verteilt nach Klima (world/mapgen.lua, Wildbienen). Später soll ein Imker auch eigene Bienenstöcke "anbauen" können
@@ -222,12 +231,12 @@ rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain",
 rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", transport = "Meat"} 
 
 -- Tierprodukte
-rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham"} 
+rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "SheepWool", title = "SheepWool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
 rttr:AddWare{ name = "Ivory", title = "Ivory", kind = "CarvingMaterial", look = "Stones", transport = "Stones"} -- vom Jäger, wenn er einen Elefanten, ein Mammut oder ein Mastodon erlegt (workshops.lua, Hunter, animal). Der BoneCarver schnitzt daraus so viel wie aus 3 Bones. Das Horn des Nashorns ist kein Elfenbein
-rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = {"Skins"}, look = "Skins", transport = "Skins"}  
-rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "Cheese", title = "Cheese", kind = { "Food", "Ingredient" }, look = "Bread", transport = "Bread" } -- wird in der Kitchen aus Milch (Tag Milk) und Firewood hergestellt
 rttr:AddWare{ name = "CowMilk", title = "CowMilk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"}  
 
@@ -354,9 +363,9 @@ rttr:AddWare{ name = "BananaSeed", title = "Banana Seed", kind = "Seed", propert
 rttr:AddWare{ name = "YamDaisy", title = "Yam Daisy", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Murnong, essbare Wurzel, Australia
 rttr:AddWare{ name = "YamDaisySeed", title = "Yam Daisy Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
 -- Fasern und Baumaterial vom Feld
-rttr:AddWare{ name = "Agave", title = "Agave", kind = "Fibers", properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Northamerica
+rttr:AddWare{ name = "Agave", title = "Agave", kind = { "Fibers", "Wicker" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Northamerica
 rttr:AddWare{ name = "AgaveSeed", title = "Agave Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Bamboo", title = "Bamboo", kind = { "BasicBuildingMaterial", "BasicRoofMaterial" }, properties = { "compostable" }, look = "Wood", transport = "Wood" } -- Bambus, Asia: Baumaterial vom Feld statt aus dem Wald
+rttr:AddWare{ name = "Bamboo", title = "Bamboo", kind = { "BasicBuildingMaterial", "BasicRoofMaterial", "Wicker" }, properties = { "compostable" }, look = "Wood", transport = "Wood" } -- Bambus, Asia: Baumaterial vom Feld statt aus dem Wald
 rttr:AddWare{ name = "BambooSeed", title = "Bamboo Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
 -- Genussmittel (Tag Stimulant): Die Mine verbraucht sie als Werkzeug und arbeitet damit schneller (tools.lua)
 rttr:AddWare{ name = "TeaLeaves", title = "Tea Leaves", kind = "Stimulant", properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Tee, Asia
@@ -436,11 +445,15 @@ rttr:AddWare{ name = "CrocodileSkin", title = "Crocodile Skin", kind = "Skins", 
 rttr:AddWare{ name = "KangarooSkin", title = "Kangaroo Skin", kind = "Skins", look = "Skins", transport = "Skins" }
 rttr:AddWare{ name = "ThylacineSkin", title = "Thylacine Skin", kind = "Skins", look = "Skins", transport = "Skins" }
 -- Tiere der Höfe und was sie außer Fleisch bringen
-rttr:AddWare{ name = "Goat", title = "Goat", kind = "Animal", look = "Ham", transport = "Ham" } -- GoatFarm
+rttr:AddWare{ name = "Goat", title = "Goat", kind = "Animal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- GoatFarm
 rttr:AddWare{ name = "GoatMilk", title = "Goat Milk", kind = "Milk", properties = { "drinkable" }, look = "Ham", transport = "Ham" } -- GoatFarm
-rttr:AddWare{ name = "Llama", title = "Llama", kind = "Animal", look = "Ham", transport = "Ham" } -- LlamaFarm
+rttr:AddWare{ name = "Llama", title = "Llama", kind = "Animal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- LlamaFarm
 rttr:AddWare{ name = "LlamaWool", title = "Llama Wool", kind = { "Fibers", "Wool" }, look = "Stones", transport = "Stones" } -- LlamaFarm
 rttr:AddWare{ name = "Poultry", title = "Poultry", kind = "Animal", look = "Ham", transport = "Ham" } -- Perlhuhn, Huhn oder Truthahn, PoultryFarm
 rttr:AddWare{ name = "GuineaPig", title = "Guinea Pig", kind = "Animal", look = "Ham", transport = "Ham" } -- Meerschweinchen, GuineaPigFarm
 rttr:AddWare{ name = "Feathers", title = "Feathers", look = "Flour", transport = "Flour" } -- vom Jäger (Laufvögel, Hühnervögel) und von der PoultryFarm, für Pfeile
 rttr:AddWare{ name = "WoodenArrow", title = "Wooden Arrow", kind = "Arrow", look = "Bow", transport = "Bow" } -- Holzpfeil mit Federn, vom WoodWorkshop
+
+-- Transportmittel (transport.lua, rttr:AddTransportGear). Der Handcart steht oben bei den Holzwerkzeugen
+rttr:AddWare{ name = "Basket", title = "Basket", look = "Grapes", transport = "Water", volume = 1 } -- vom BasketWeaver aus Wicker
+rttr:AddWare{ name = "CarryingFrame", title = "Carrying Frame", look = "Boards", transport = "Water", volume = 1 } -- Tragegestell für den Rücken, vom WoodWorkshop

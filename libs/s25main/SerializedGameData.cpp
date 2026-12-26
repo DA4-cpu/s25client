@@ -163,9 +163,11 @@
 /// 51: Seit wann eine Baustelle steht und wie lange die letzten Gebäude eines Spielers gebaut wurden
 /// 52: Träger in Gebäuden statt auf Straßen (nofPorter, PorterCrew, civ::Haulage), Beruf Porter, je Ware der, der sie
 ///     holt, Messung „holt Waren“ in Gebäuden
-static const unsigned currentGameDataVersion = 52;
-/// Oldest game data that can still be loaded (ab 52 gibt es den Beruf Porter und keine Träger auf den Straßen mehr)
-static const unsigned minGameDataVersion = 52;
+/// 53: Transportmittel (T85): je Gebäude die vorhandenen mit ihrer Resthaltbarkeit und die bestellten, je Träger das in
+///     seiner Hand
+static const unsigned currentGameDataVersion = 53;
+/// Oldest game data that can still be loaded (ab 53 stehen in jedem Gebäude mit Trägern Transportmittel)
+static const unsigned minGameDataVersion = 53;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

@@ -836,6 +836,14 @@ void nobBaseWarehouse::HireOwnPorter()
     TryStopRecruiting();
 }
 
+void nobBaseWarehouse::UseGear(const GoodType gear)
+{
+    RTTR_Assert(inventory[gear] > 0);
+    inventory.Remove(gear);
+    world->GetPlayer(player).DecreaseInventoryWare(gear, 1, WareUse::Tool);
+    porters_.AddNewGear(gear);
+}
+
 unsigned nobBaseWarehouse::GetCapacity() const
 {
     return civ::getActiveContent().GetWarehouseCapacity(bldType_);

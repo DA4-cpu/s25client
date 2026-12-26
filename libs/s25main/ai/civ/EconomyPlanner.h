@@ -151,7 +151,7 @@ enum class PlanGoal : uint8_t
     Tools,
     /// Laufende Soldatenproduktion (Waffen und Bier für die Rekrutierung)
     Soldiers,
-    /// Technologien, mit denen Träger mehr Waren auf einmal tragen (T84 „Transport und Träger“)
+    /// Transportmittel für Träger und Arbeiter (T85), z. B. Körbe
     Transport,
     /// Warenkosten der gewünschten Forschung
     Research,
@@ -162,23 +162,19 @@ enum class PlanGoal : uint8_t
     Disposal
 };
 
-/// Wofür die KI forscht: ein gesperrtes Gebäude, ein Produkt, das ein Gebäude erst nach einer Technologie herstellt
-/// (technology in outputs, workshops.lua), oder mehr Waren je Gang der Träger (transport in unlocks, techtree.lua)
+/// Wofür die KI forscht: ein gesperrtes Gebäude oder ein Produkt, das ein Gebäude erst nach einer Technologie herstellt
+/// (technology in outputs, workshops.lua)
 struct ResearchTarget
 {
     BuildingType building;
     /// Nothing: das Gebäude selbst
     GoodType product;
-    /// Mehr als 0: Träger sollen so viele Waren auf einem Gang tragen. Gebäude und Produkt zählen dann nicht
-    unsigned carryCapacity = 0;
 
     // NOLINTNEXTLINE(google-explicit-constructor)
     ResearchTarget(BuildingType building, GoodType product = GoodType::Nothing) : building(building), product(product)
     {}
     bool operator<(const ResearchTarget& rhs) const
     {
-        if(carryCapacity != rhs.carryCapacity)
-            return carryCapacity < rhs.carryCapacity;
         return building != rhs.building ? building < rhs.building : product < rhs.product;
     }
 };
@@ -396,8 +392,8 @@ public:
     static constexpr unsigned PLACE_BAND = 2;
     /// Military buildings: regions whose center is at most this far from an own military building or warehouse
     static constexpr unsigned MAX_TERRITORY_DISTANCE = 24;
-    /// Zielplanung: Für eine Quelle, die die Zielwirtschaft braucht und die nur außerhalb liegt, auch Regionen bis zu so
-    /// weit weg (das Land wächst Schritt für Schritt dorthin)
+    /// Zielplanung: Für eine Quelle, die die Zielwirtschaft braucht und die nur außerhalb liegt, auch Regionen bis zu
+    /// so weit weg (das Land wächst Schritt für Schritt dorthin)
     static constexpr unsigned MAX_SOURCE_DISTANCE = 60;
     /// Ein Militärgebäude ohne Bauplatz wird nach so vielen GF wieder gesucht (1 Minute), auch wenn sich das Land nicht
     /// geändert hat: Plätze werden auch frei, wenn Bäume gefällt oder Vorkommen abgebaut werden, eine Straße wegfällt
@@ -689,9 +685,9 @@ private:
     void UpdateProducible();
     /// Baumaterial, das hergestellt wird, aber nicht ins Lager kommt (2026-12-15, Beispiel Rope: Die WoodWorkshop nimmt
     /// es als Eingang, sobald es fertig ist): Der Auftrag darf ohne das Material platziert werden, wenn jede fehlende
-    /// Kostengruppe eine Ware hat, die ein Gebäude herstellt, keine Baustelle des Spielers noch auf eine Ware der Gruppe
-    /// wartet und in diesem Schritt kein anderer Auftrag dafür früh platziert wurde. Die Baustelle fragt das Material an
-    /// und bekommt es wie ein Gebäude seinen Eingang. So wartet höchstens eine Baustelle je Ware
+    /// Kostengruppe eine Ware hat, die ein Gebäude herstellt, keine Baustelle des Spielers noch auf eine Ware der
+    /// Gruppe wartet und in diesem Schritt kein anderer Auftrag dafür früh platziert wurde. Die Baustelle fragt das
+    /// Material an und bekommt es wie ein Gebäude seinen Eingang. So wartet höchstens eine Baustelle je Ware
     bool MayPlaceBeforeMaterial(BuildingType bld) const;
 
     // Zielplanung (2026-12-15, DESIGN.md „Zielplanung")
@@ -848,7 +844,8 @@ private:
     /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab. Ebenso beim Jäger
     /// Waren von einzelnen Tierarten (Häute, Federn, Ivory)
     static bool DependsOnTheTree(const Recipe& recipe, const std::vector<GoodType>& wares);
-    /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte Baustellen
+    /// Vorhandene Gebäude des Typs für die Zielwirtschaft: fertige (außer erschöpften), Baustellen, bestellte
+    /// Baustellen
     unsigned CountPlanHave(const PlanType& type);
     /// Baumaterial-Ziel: je Kostengruppe Waren je Minute (Baustellen, Aufträge, Ausdehnung; abzüglich Lager)
     std::vector<std::pair<std::vector<GoodType>, double>> GetMaterialGoal(std::string& note);
@@ -1184,8 +1181,8 @@ private:
     bool IsPermanentWoodcutter(MapPoint pt) const;
     /// Work on the unmet rule (e.g. keep the material that is there for the order)
     void SolveRule(unsigned id, const RetryCondition& retry);
-    /// Order lacking material: the material that is there is kept for it (orders below and other buildings must not take
-    /// it)
+    /// Order lacking material: the material that is there is kept for it (orders below and other buildings must not
+    /// take it)
     void KeepMaterial(const Order& order);
     MapPoint SearchPlace(Order& order, unsigned& searchBudget, bool& searchedAll);
 

@@ -163,15 +163,26 @@ struct MilitaryValues
     unsigned look = 0;
 };
 
-/// Frames of the worker of a building: work per work step, waiting before the work and waiting after the work (before
-/// he carries out the product)
-/// Transport durch Träger in Gebäuden (rttr:SetTransport, siehe TransportDesc). Zeiten in GFs, Entfernungen in Knoten
+/// Transport durch Träger in Gebäuden (rttr:SetTransport, siehe TransportDesc). Zeiten in GFs, Entfernungen in Knoten,
+/// Tragkraft (capacity) in Hundertsteln
 struct TransportRules
 {
-    unsigned capacity = 1, maxDistance = 100, fullFlag = 6, detour = 8, helpSpeed = 25;
+    unsigned capacity = 100, maxDistance = 100, fullFlag = 6, detour = 8, helpSpeed = 25;
     unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
 };
 
+/// Transportmittel (rttr:AddTransportGear): Eine Person trägt damit mehr
+struct TransportGear
+{
+    GoodType ware = GoodType::Nothing;
+    /// So viel mehr trägt eine Person damit, in Hundertsteln
+    unsigned capacity = 0;
+    /// So viele Knoten kann man damit laufen, bis es kaputt ist
+    unsigned durability = 0;
+};
+
+/// Frames of the worker of a building: work per work step, waiting before the work and waiting after the work (before
+/// he carries out the product)
 struct WorkTimes
 {
     unsigned work = 0, wait = 0, waitAfter = 0;
@@ -591,6 +602,20 @@ public:
     unsigned GetFlagWorkLimit() const { return flagWorkLimit_; }
     /// Transport durch Träger in Gebäuden (rttr:SetTransport)
     const TransportRules& GetTransport() const { return transport_; }
+    /// Volumen der Ware in Hundertsteln (volume, rttr:SetVolumes): So viel der Tragkraft einer Person braucht 1 Stück
+    unsigned GetVolume(GoodType good) const { return volumes_[good]; }
+    /// Die Ware läuft am Strick mit (große Tiere): Jeder führt genau 1 davon, egal mit welchem Transportmittel
+    bool IsWalking(GoodType good) const { return walks_[good]; }
+    /// Alle Transportmittel (rttr:AddTransportGear), das mit der kleinsten Tragkraft zuerst
+    const std::vector<TransportGear>& GetTransportGear() const { return transportGear_; }
+    /// Die Ware als Transportmittel oder nullptr, wenn sie keins ist
+    const TransportGear* GetTransportGear(GoodType good) const;
+    /// Werkzeug oder Transportmittel: Es arbeitet in einem Gebäude, bis es kaputt ist, und zählt dort nicht zum
+    /// Inventar
+    bool IsEquipment(GoodType good) const { return GetTool(good) || GetTransportGear(good); }
+    /// Ersatz für ein Transportmittel wird bestellt, wenn man höchstens noch so viele Knoten damit laufen kann
+    /// (derselbe Anteil der Haltbarkeit wie bei Werkzeugen, rttr:SetToolReorder)
+    unsigned GetGearReorderNodes(GoodType gear) const;
     /// Stellen für Träger (porters in rttr:AddWorkshop und rttr:SetBuilding). Nichts: Das Spiel rechnet sie aus
     /// (civ::getNumPorterPlaces)
     std::optional<unsigned> GetNumPorters(BuildingType bld) const { return numPorters_[bld]; }
@@ -652,6 +677,8 @@ private:
     void resolveMediaFactors(const WorldDescription& desc);
     /// Waren der Rekrutierung aus rttr:SetRecruitment
     void applyRecruitment(const WorldDescription& desc);
+    /// Volumen der Waren und Transportmittel (volume, walks, rttr:SetVolumes, rttr:AddTransportGear)
+    void applyTransport(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
@@ -694,6 +721,9 @@ private:
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
     TransportRules transport_;
+    helpers::EnumArray<unsigned, GoodType> volumes_;
+    helpers::EnumArray<bool, GoodType> walks_{};
+    std::vector<TransportGear> transportGear_;
     helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
     unsigned fertilizedGrowthSpeed_ = 100;
     unsigned fishRegrowGFs_ = 0;

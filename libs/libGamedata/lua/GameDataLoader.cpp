@@ -59,6 +59,8 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
         .addFunction("SetTransport", &GameDataLoader::SetTransport)
+        .addFunction("SetVolumes", &GameDataLoader::SetVolumes)
+        .addFunction("AddTransportGear", &GameDataLoader::AddTransportGear)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
         .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
@@ -460,7 +462,8 @@ void GameDataLoader::SetTransport(const kaguya::LuaTable& data)
         }
         value = static_cast<unsigned>(*newValue);
     };
-    read(desc.capacity, "capacity", 1, 8);
+    if(const auto capacity = luaData.getOptional<double>("capacity"))
+        desc.capacity = parseHundredths(*capacity, 0.5, 100, context + ": capacity");
     read(desc.maxDistance, "maxDistance", 10, 1000);
     read(desc.collectDelay, "collectDelay", 0, 3600);
     read(desc.fullFlag, "fullFlag", 1, 8);
@@ -470,6 +473,24 @@ void GameDataLoader::SetTransport(const kaguya::LuaTable& data)
     read(desc.detour, "detour", 0, 100);
     read(desc.helpSpeed, "helpSpeed", 0, 1000);
     luaData.checkUnused();
+}
+
+void GameDataLoader::SetVolumes(const kaguya::LuaTable& data)
+{
+    if(worldDesc_.wareVolumes)
+        throw GameDataError("Volumes of the wares (rttr:SetVolumes) are defined twice");
+    worldDesc_.wareVolumes = WareVolumesDesc(data);
+}
+
+void GameDataLoader::AddTransportGear(const kaguya::LuaTable& data)
+{
+    TransportGearDesc gear(data);
+    for(const TransportGearDesc& other : worldDesc_.transportGear)
+    {
+        if(other.ware == gear.ware)
+            throw GameDataError("Transport gear '" + gear.ware + "' is defined twice");
+    }
+    worldDesc_.transportGear.push_back(std::move(gear));
 }
 
 void GameDataLoader::SetAIStartStockNoSurplus(const kaguya::LuaTable& data)

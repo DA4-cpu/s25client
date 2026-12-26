@@ -4,15 +4,18 @@
 
 #include "EconomySnapshot.h"
 #include "BuildingRegister.h"
+#include "EventManager.h"
 #include "GamePlayer.h"
 #include "LeatherLoader.h"
 #include "Ware.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -84,7 +87,7 @@ GoodType getRecruitTool(const GameWorld& world, const Job job)
     return JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
 }
 
-void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
+void addUsualBuilding(EconomySnapshot& snapshot, const GameWorld& world, const nobUsual& building)
 {
     const BuildingType bld = building.GetBuildingType();
     BuildingTypeState& state = snapshot.buildings[bld];
@@ -145,6 +148,10 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
                 addDemand(snapshot, slotDescs[i].wares, 1, WareUse::Tool);
         }
     }
+
+    // Transportmittel für die Leute des Gebäudes (T85)
+    if(const unsigned missing = building.GetNumMissingGear(); missing > 0)
+        addDemand(snapshot, civ::getUsefulGear(world, bld), missing, WareUse::Tool);
 
     if(!building.HasWorker())
     {
@@ -213,7 +220,25 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         if(!BuildingProperties::IsUsual(bld))
             continue;
         for(const nobUsual* building : buildings.GetBuildings(bld))
-            addUsualBuilding(snapshot, *building);
+            addUsualBuilding(snapshot, world, *building);
+    }
+
+    // Transportmittel für die Lagerträger: jede Art hilft (civ::Haulage::SupplyGear)
+    if(civ::usesPorters(world))
+    {
+        std::vector<GoodType> gears;
+        for(const civ::TransportGear& gear : civ::getActiveContent().GetTransportGear())
+            gears.push_back(gear.ware);
+        unsigned missing = 0;
+        for(nobBaseWarehouse* wh : buildings.GetStorehouses())
+        {
+            const PorterCrew& crew = *wh->GetPorterCrew();
+            unsigned missingHere = crew.GetNumMissingGear(crew.GetNumHired(), world.GetEvMgr().GetCurrentGF());
+            for(const GoodType good : gears)
+                missingHere -= std::min(missingHere, wh->CountWaresOnTheWay(good));
+            missing += missingHere;
+        }
+        addDemand(snapshot, gears, missing, WareUse::Tool);
     }
 
     // Workers no warehouse could send yet: the tool to recruit them

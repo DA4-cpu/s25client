@@ -763,7 +763,7 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
         BOOST_TEST_REQUIRE(good.has_value());
         BOOST_TEST(
           helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs, [&](const InputSlot& slot) {
-              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 8) == 50u;
+              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 9) == 50u;
           }));
     }
 }

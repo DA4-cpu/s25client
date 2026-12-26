@@ -15,7 +15,6 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Research.h"
-#include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
@@ -45,7 +44,10 @@ namespace {
     /// Ein Träger, der weniger als diesen Teil seiner Zeit unterwegs ist, kann entlassen werden
     constexpr unsigned DISMISS_BUSY_PERCENT = 10;
 
-    bool isWarehouse(const noRoadNode& node) { return nobBaseWarehouse::isStorehouseGOT(node.GetGOT()); }
+    bool isWarehouse(const noRoadNode& node)
+    {
+        return nobBaseWarehouse::isStorehouseGOT(node.GetGOT());
+    }
 
     std::optional<unsigned> getWalkingLength(GameWorld& world, const noRoadNode& start, const noRoadNode& goal,
                                              const unsigned max = std::numeric_limits<unsigned>::max())
@@ -73,7 +75,100 @@ namespace {
         return nullptr;
     }
 
-    bool isOwnerlessAtFlag(const Ware& ware) { return ware.IsLostWare() && ware.IsWaitingAtFlag(); }
+    bool isOwnerlessAtFlag(const Ware& ware)
+    {
+        return ware.IsLostWare() && ware.IsWaitingAtFlag();
+    }
+
+    /// Waren, die jemand mit dieser Tragkraft zusätzlich mitnimmt
+    struct Freight
+    {
+        explicit Freight(const unsigned capacity) : capacity(capacity) {}
+        bool HasSpaceFor(const GoodType good) const
+        {
+            const Content& content = getActiveContent();
+            // Ein Tier am Strick führt man allein
+            if(content.IsWalking(good))
+                return wares.empty();
+            return !walks && volume + content.GetVolume(good) <= capacity;
+        }
+        void Add(Ware& ware)
+        {
+            wares.push_back(&ware);
+            walks = getActiveContent().IsWalking(ware.type);
+            volume += getActiveContent().GetVolume(ware.type);
+        }
+        unsigned GetNeededCapacity() const { return walks ? 0u : volume; }
+
+        std::vector<Ware*> wares;
+        unsigned capacity, volume = 0;
+        bool walks = false;
+    };
+
+    /// Ein Gang in der Einheit von Trips: Zehntausendstel, damit alle Computer mit ganzen Zahlen rechnen
+    constexpr unsigned TRIP_UNIT = 10000;
+
+    /// Gänge, die ein Arbeitsgebäude je Arbeitsschritt für seine Eingänge braucht, wenn jede Ladung so voll wie möglich
+    /// ist und nur eine Ware enthält. Beispiel: 1 Schritt braucht 2 Grain (Volumen 0,6). Mit Tragkraft 2 passen 3 in
+    /// einen Gang, das sind 0,67 Gänge je Schritt
+    class Trips
+    {
+    public:
+        /// withSurplus: Eingänge nur für Überschuss zählen mit
+        Trips(const Content& content, const BuildingType bld, const BuildingProducts& products, const bool withSurplus)
+            : content_(content), inputs_(BLD_WORK_DESC[bld].inputs), products_(products), withSurplus_(withSurplus)
+        {
+            for(const InputSlot& slot : inputs_)
+                numRecipes_ = std::max<unsigned>(numRecipes_, static_cast<unsigned>(slot.recipeAmounts.size()));
+        }
+        /// Die Gruppe (recipes) mit den meisten Gängen
+        uint64_t GetMax(const unsigned capacity) const
+        {
+            uint64_t result = 0;
+            for(unsigned recipe = 0; recipe < numRecipes_; ++recipe)
+                result = std::max(result, GetTrips(recipe, capacity));
+            return result;
+        }
+        /// Je ein Arbeitsschritt jeder Gruppe
+        uint64_t GetSum(const unsigned capacity) const
+        {
+            uint64_t result = 0;
+            for(unsigned recipe = 0; recipe < numRecipes_; ++recipe)
+                result += GetTrips(recipe, capacity);
+            return result;
+        }
+
+    private:
+        uint64_t GetTrips(const unsigned recipe, const unsigned capacity) const
+        {
+            uint64_t result = 0;
+            for(const InputSlot& slot : inputs_)
+            {
+                if(!slot.IsUsedBy(recipe) || slot.fertilizer || slot.breeding || slot.wares.empty()
+                   || (slot.surplusOnly && !withSurplus_) || products_.IsOwnSeed(recipe, slot.wares.front()))
+                    continue;
+                uint64_t sum = 0;
+                for(unsigned w = 0; w < slot.wares.size(); ++w)
+                {
+                    const GoodType good = slot.wares[w];
+                    // Mehr als der Eingang fasst, trägt niemand auf einmal
+                    const unsigned pieces = content_.IsWalking(good) ?
+                                              1u :
+                                              std::clamp<unsigned>(capacity / content_.GetVolume(good), 1u,
+                                                                   std::max<unsigned>(1u, slot.storage));
+                    sum += static_cast<uint64_t>(slot.GetAmount(w, recipe)) * (TRIP_UNIT / 100u) / pieces;
+                }
+                result += sum / slot.wares.size();
+            }
+            return result;
+        }
+
+        const Content& content_;
+        const std::vector<InputSlot>& inputs_;
+        const BuildingProducts& products_;
+        bool withSurplus_;
+        unsigned numRecipes_ = 1;
+    };
 } // namespace
 
 bool usesPorters(const GameWorldBase& world)
@@ -92,32 +187,55 @@ unsigned getNumPorterPlaces(const GameWorldBase& world, const BuildingType bld)
         return bld == BuildingType::Headquarters ? 12u : 6u;
     if(!BuildingProperties::IsUsual(bld))
         return 0;
-    const BldWorkDescription& workDesc = BLD_WORK_DESC[bld];
-    unsigned numRecipes = 1;
-    for(const InputSlot& slot : workDesc.inputs)
-        numRecipes = std::max<unsigned>(numRecipes, static_cast<unsigned>(slot.recipeAmounts.size()));
-    // Hundertstel Waren je Arbeitsschritt, die jemand holen muss: die Gruppe mit den meisten
-    unsigned perStep = 0;
-    for(unsigned recipe = 0; recipe < numRecipes; ++recipe)
-    {
-        unsigned sum = 0;
-        for(const InputSlot& slot : workDesc.inputs)
-        {
-            if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer || slot.breeding || slot.wares.empty())
-                continue;
-            if(isDistributionActive(world) && getBuildingProducts(world, bld).IsOwnSeed(recipe, slot.wares.front()))
-                continue;
-            unsigned amount = 0;
-            for(unsigned w = 0; w < slot.wares.size(); ++w)
-                amount += slot.GetAmount(w, recipe);
-            sum += amount / static_cast<unsigned>(slot.wares.size());
-        }
-        perStep = std::max(perStep, sum);
-    }
+    const Trips trips(content, bld, getBuildingProducts(world, bld), false);
     const WorkTimes times = content.GetWorkTimes(bld);
-    const unsigned stepGFs = std::max(1u, times.work + times.wait + times.waitAfter);
-    const unsigned needed = perStep * REFERENCE_TRIP_GFS;
-    return std::min(MAX_PORTERS_IN_WORKSHOP, (needed + stepGFs * 100u - 1u) / (stepGFs * 100u));
+    const uint64_t stepGFs = std::max(1u, times.work + times.wait + times.waitAfter);
+    const uint64_t needed = trips.GetMax(content.GetTransport().capacity) * REFERENCE_TRIP_GFS;
+    return static_cast<unsigned>(
+      std::min<uint64_t>(MAX_PORTERS_IN_WORKSHOP, (needed + stepGFs * TRIP_UNIT - 1u) / (stepGFs * TRIP_UNIT)));
+}
+
+std::vector<GoodType> calcUsefulGear(const Content& content, const BuildingType bld, const BuildingProducts& products)
+{
+    if(!BuildingProperties::IsUsual(bld) || BLD_WORK_DESC[bld].inputs.empty())
+        return {};
+    const Trips trips(content, bld, products, true);
+    const unsigned hands = content.GetTransport().capacity;
+    const uint64_t withoutGear = trips.GetSum(hands);
+    struct Useful
+    {
+        GoodType ware;
+        uint64_t trips;
+    };
+    std::vector<Useful> useful;
+    // Das kleinste zuerst
+    for(const TransportGear& gear : content.GetTransportGear())
+    {
+        const uint64_t withGear = trips.GetSum(hands + gear.capacity);
+        if(withGear * 10u <= withoutGear * 9u)
+            useful.push_back({gear.ware, withGear});
+    }
+    if(useful.empty())
+        return {};
+    unsigned best = 0;
+    for(unsigned i = 1; i < useful.size(); ++i)
+    {
+        if(useful[i].trips * 10u <= useful[best].trips * 8u)
+            best = i;
+    }
+    std::vector<GoodType> result = {useful[best].ware};
+    useful.erase(useful.begin() + best);
+    std::stable_sort(useful.begin(), useful.end(),
+                     [](const Useful& lhs, const Useful& rhs) { return lhs.trips < rhs.trips; });
+    for(const Useful& entry : useful)
+        result.push_back(entry.ware);
+    return result;
+}
+
+const std::vector<GoodType>& getUsefulGear(const GameWorldBase& world, const BuildingType bld)
+{
+    static const std::vector<GoodType> none;
+    return usesPorters(world) ? world.GetDistributionData().usefulGear[bld] : none;
 }
 
 /// Ein Auftrag für Lagerträger
@@ -141,6 +259,8 @@ struct Haulage::Job
     /// So lange ist er überfällig (ohne die Zeit, die eine Ware für Käufer liegen bleibt)
     unsigned overdue;
     bool assigned = false;
+    /// Kein Transportmittel des zuständigen Lagers reicht für diese Ware
+    bool isTooHeavy = false;
 
     bool operator<(const Job& rhs) const
     {
@@ -154,16 +274,28 @@ struct Haulage::Job
     }
 };
 
-unsigned Haulage::GetCapacity(const GamePlayer& player) const
+bool Haulage::HasGearFor(const GamePlayer& player, const GoodType good)
 {
-    unsigned result = getActiveContent().GetTransport().capacity;
-    const TechTree& tree = player.GetGameWorld().GetTechTree();
-    for(const auto& [tech, capacity] : tree.GetTransportTechs())
-    {
-        if(player.GetResearch().IsResearched(tech))
-            result = std::max(result, capacity);
-    }
-    return result;
+    const Content& content = getActiveContent();
+    const unsigned hands = content.GetTransport().capacity;
+    return helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](nobBaseWarehouse* wh) {
+        return wh->GetPorterCrew()->CanCarry(good)
+               || helpers::contains_if(content.GetTransportGear(), [&](const TransportGear& gear) {
+                      return hands + gear.capacity >= content.GetVolume(good) && wh->GetNumRealWares(gear.ware) > 0;
+                  });
+    });
+}
+
+GoodType Haulage::GetMissingGearFor(const GamePlayer& player, const GoodType good) const
+{
+    const Content& content = getActiveContent();
+    const unsigned hands = content.GetTransport().capacity;
+    if(content.GetVolume(good) <= hands || content.IsWalking(good) || HasGearFor(player, good))
+        return GoodType::Nothing;
+    const auto& gears = content.GetTransportGear();
+    const auto it = helpers::find_if(
+      gears, [&](const TransportGear& gear) { return hands + gear.capacity >= content.GetVolume(good); });
+    return it == gears.end() ? GoodType::Nothing : it->ware;
 }
 
 const Haulage::NearestWarehouse* Haulage::GetNearestWarehouse(GamePlayer& player, const noRoadNode& node)
@@ -297,13 +429,30 @@ void Haulage::CancelOrder(GamePlayer& player, Ware& ware)
         ware.NotifyGoalAboutLostWare();
 }
 
-Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
+Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
                      const WarehouseFilter& filter)
 {
     if(!goal.IsConnected())
         return nullptr;
     auto* building = dynamic_cast<nobUsual*>(&goal);
-    if(building && !building->HasHandsForOrder())
+    std::vector<GoodType> wares = candidates;
+    helpers::erase(wares, GoodType::Nothing);
+    if(building)
+    {
+        const PorterCrew& crew = *building->GetPorterCrew();
+        if(helpers::contains_if(wares, [&crew](const GoodType good) { return crew.CanCarry(good); }))
+        {
+            // Nur, wofür gerade jemand losgehen kann, der es tragen kann
+            helpers::erase_if(wares, [building](const GoodType good) { return !building->HasHandsForOrder(good); });
+        } else
+        {
+            // Zu schwer für jeden im Gebäude: Ein Lagerträger bringt die Ware wie zu einer Baustelle. Hat kein Lager
+            // ein passendes Transportmittel, bliebe sie nur für das Gebäude reserviert liegen
+            helpers::erase_if(wares, [&player](const GoodType good) { return !HasGearFor(player, good); });
+            building = nullptr;
+        }
+    }
+    if(wares.empty())
         return nullptr;
     GameWorld& world = player.GetGameWorld();
     const TransportRules& rules = getActiveContent().GetTransport();
@@ -312,8 +461,6 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& wares, noB
     std::vector<GoodType> inWarehouses, atFlags;
     for(const GoodType good : wares)
     {
-        if(good == GoodType::Nothing)
-            continue;
         const bool isInStock =
           helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](const nobBaseWarehouse* wh) {
               return wh != &goal && wh->GetNumRealWares(good) > 0 && (!filter || filter(*wh));
@@ -329,8 +476,8 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& wares, noB
         return nullptr;
 
     // Wer noch nicht losgegangen ist, nimmt eine weitere Ware nur mit, wenn sie fast auf seinem Weg liegt
-    const noRoadNode* const firstStop = building ? building->GetStopOfStartingTrip() : nullptr;
-    const auto isOnTheWay = [&](const noRoadNode& node) {
+    const auto isOnTheWay = [&](const noRoadNode& node, const GoodType good) {
+        const noRoadNode* const firstStop = building ? building->GetStopOfStartingTrip(good) : nullptr;
         if(!firstStop || firstStop == &node)
             return true;
         return world.CalcDistance(firstStop->GetPos(), node.GetPos()) <= rules.detour / 2u
@@ -369,10 +516,11 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& wares, noB
         return nullptr;
     }
     const noRoadNode& source = warehouse ? static_cast<const noRoadNode&>(*warehouse) : *ware->GetLocation();
-    if(!isOnTheWay(source))
+    const GoodType taken = warehouse ? found : ware->type;
+    if(!isOnTheWay(source, taken))
         return nullptr;
     // Wer geht, steht fest, bevor die Ware als bestellt zählt: Danach fehlt dem Gebäude nichts mehr
-    nofPorter* const hauler = building ? &building->ChooseHauler(source) : nullptr;
+    nofPorter* const hauler = building ? &building->ChooseHauler(source, taken) : nullptr;
     if(warehouse)
         ware = warehouse->OrderWare(found, goal);
     else
@@ -464,8 +612,6 @@ void Haulage::Give(nofPorter& porter, Job& job)
 
 void Haulage::FillUp(GamePlayer& player, nofPorter& porter, const Job& first, std::vector<Job>& jobs) const
 {
-    if(!porter.CanTakeMore())
-        return;
     GameWorld& world = player.GetGameWorld();
     const unsigned maxLength = getActiveContent().GetTransport().detour / 2u;
     const auto isNear = [&](const noRoadNode& lhs, const noRoadNode& rhs) {
@@ -473,27 +619,31 @@ void Haulage::FillUp(GamePlayer& player, nofPorter& porter, const Job& first, st
                || (world.CalcDistance(lhs.GetPos(), rhs.GetPos()) <= maxLength
                    && getWalkingLength(world, lhs, rhs, maxLength).has_value());
     };
-    // Erst genau derselbe Weg, dann ein Umweg von höchstens zweimal der Entfernung zwischen den Orten
-    for(const bool exact : {true, false})
+    std::vector<GoodType> gears;
+    for(const TransportGear& gear : getActiveContent().GetTransportGear())
+        gears.push_back(gear.ware);
+    const bool isCollecting = first.kind == Job::Kind::Collect;
+    const noRoadNode& firstFrom = *first.ware->GetLocation();
+    // Genau derselbe Weg
+    for(Job& job : jobs)
     {
-        for(Job& job : jobs)
-        {
-            if(!porter.CanTakeMore())
-                return;
-            if(job.assigned || (job.kind == Job::Kind::Collect) != (first.kind == Job::Kind::Collect))
-                continue;
-            const noRoadNode& from = *job.ware->GetLocation();
-            const noRoadNode& firstFrom = *first.ware->GetLocation();
-            if(first.kind == Job::Kind::Collect)
-            {
-                if(job.responsible != first.responsible || (exact ? &from != &firstFrom : !isNear(from, firstFrom)))
-                    continue;
-            } else if(&from != &firstFrom
-                      || (exact ? job.ware->GetGoal() != first.ware->GetGoal() :
-                                  !isNear(*job.ware->GetGoal(), *first.ware->GetGoal())))
-                continue;
+        if(job.assigned || (job.kind == Job::Kind::Collect) != isCollecting || job.ware->GetLocation() != &firstFrom
+           || (isCollecting ? job.responsible != first.responsible : job.ware->GetGoal() != first.ware->GetGoal()))
+            continue;
+        if(porter.CanTake(job.ware->type))
             Give(porter, job);
-        }
+        else if(porter.LacksGearFor(job.ware->type, gears))
+            porter.GetWorkplace()->GetPorterCrew()->GearWasMissing(world.GetEvMgr().GetCurrentGF());
+    }
+    // Dann ein Umweg von höchstens zweimal der Entfernung zwischen den Orten
+    for(Job& job : jobs)
+    {
+        if(job.assigned || (job.kind == Job::Kind::Collect) != isCollecting || !porter.CanTake(job.ware->type)
+           || (isCollecting ?
+                 job.responsible != first.responsible || !isNear(*job.ware->GetLocation(), firstFrom) :
+                 job.ware->GetLocation() != &firstFrom || !isNear(*job.ware->GetGoal(), *first.ware->GetGoal())))
+            continue;
+        Give(porter, job);
     }
 }
 
@@ -505,19 +655,21 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
     const auto& warehouses = player.GetBuildingRegister().GetStorehouses();
     // Lager, deren Träger alle beschäftigt sind, in der Reihenfolge ihres längsten Auftrags
     std::vector<std::pair<nobBaseWarehouse*, unsigned>> busy;
+    tooHeavy_.clear();
     for(Job& job : jobs)
     {
         if(job.assigned)
             continue;
+        const GoodType good = job.ware->type;
         PorterCrew& crew = *job.responsible->GetPorterCrew();
-        nofPorter* porter = crew.FindFree();
+        nofPorter* porter = crew.FindFreeFor(good);
         if(!porter && job.overdue >= rules.assistDelay)
         {
             // Träger eines anderen Lagers helfen aus, der nächste zuerst
             unsigned bestLength = rules.maxDistance + 1u;
             for(nobBaseWarehouse* wh : warehouses)
             {
-                nofPorter* free = wh == job.responsible ? nullptr : wh->GetPorterCrew()->FindFree();
+                nofPorter* free = wh == job.responsible ? nullptr : wh->GetPorterCrew()->FindFreeFor(good);
                 if(!free || world.CalcDistance(wh->GetPos(), job.ware->GetLocation()->GetPos()) >= bestLength)
                     continue;
                 const auto length = getWalkingLength(world, *wh, *job.ware->GetLocation(), bestLength - 1u);
@@ -530,16 +682,28 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
         }
         if(porter)
         {
-            crew.AddWait(job.overdue, gf);
+            // Eine schwere Ware wartet auf ein Transportmittel, nicht auf einen Träger
+            if(getActiveContent().GetVolume(good) <= rules.capacity)
+                crew.AddWait(job.overdue, gf);
             Give(*porter, job);
             FillUp(player, *porter, job, jobs);
+        } else if(!crew.CanCarry(good))
+        {
+            // Ein weiterer Träger hilft nicht, das Lager braucht ein größeres Transportmittel (SupplyGear)
+            job.isTooHeavy = true;
+            const auto it =
+              helpers::find_if(tooHeavy_, [&job](const auto& entry) { return entry.first == job.responsible; });
+            if(it == tooHeavy_.end())
+                tooHeavy_.emplace_back(job.responsible, good);
+            else if(getActiveContent().GetVolume(good) > getActiveContent().GetVolume(it->second))
+                it->second = good;
         } else if(!helpers::contains_if(busy, [&job](const auto& entry) { return entry.first == job.responsible; }))
             busy.emplace_back(job.responsible, job.overdue);
     }
     waiting_.clear();
     for(const Job& job : jobs)
     {
-        if(job.assigned)
+        if(job.assigned || job.isTooHeavy)
             continue;
         WaitingJobs& waiting = waiting_[job.responsible];
         ++waiting.num;
@@ -556,6 +720,75 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
         if(Hire(player, *wh))
             crew.SetLastHireGF(gf);
     }
+}
+
+void Haulage::SupplyGear(GamePlayer& player, const unsigned gf, const bool fromOthers)
+{
+    const Content& content = getActiveContent();
+    const std::vector<TransportGear>& gears = content.GetTransportGear();
+    const unsigned hands = content.GetTransport().capacity;
+    for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+    {
+        PorterCrew& crew = *wh->GetPorterCrew();
+        const auto itHeavy = helpers::find_if(tooHeavy_, [wh](const auto& entry) { return entry.first == wh; });
+        if(itHeavy != tooHeavy_.end())
+        {
+            // Für eine schwere Ware auch dann, wenn schon jeder Träger ein kleineres hat: das kleinste, das reicht
+            const auto isEnough = [&](const TransportGear& gear) {
+                return hands + gear.capacity >= content.GetVolume(itHeavy->second);
+            };
+            const auto it = helpers::find_if(
+              gears, [&](const TransportGear& gear) { return isEnough(gear) && wh->GetNumRealWares(gear.ware) > 0; });
+            if(it != gears.end())
+                wh->UseGear(it->ware);
+            else if(fromOthers && !helpers::contains_if(gears, [&](const TransportGear& gear) {
+                        return isEnough(gear) && wh->CountWaresOnTheWay(gear.ware) > 0;
+                    }))
+            {
+                std::vector<GoodType> wares;
+                for(const TransportGear& gear : gears)
+                {
+                    if(isEnough(gear))
+                        wares.push_back(gear.ware);
+                }
+                TransferTo(player, wares, *wh);
+            }
+        }
+        // Was sonst fehlt: das mit der größten Tragkraft zuerst
+        unsigned missing = crew.GetNumMissingGear(crew.GetNumHired(), gf);
+        std::vector<GoodType> wares;
+        for(auto it = gears.rbegin(); it != gears.rend(); ++it)
+        {
+            for(; missing > 0 && wh->GetNumRealWares(it->ware) > 0; --missing)
+                wh->UseGear(it->ware);
+            missing -= std::min(missing, wh->CountWaresOnTheWay(it->ware));
+            wares.push_back(it->ware);
+        }
+        for(; fromOthers && missing > 0; --missing)
+        {
+            if(!TransferTo(player, wares, *wh))
+                break;
+        }
+    }
+}
+
+bool Haulage::TransferTo(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh) const
+{
+    for(const GoodType good : wares)
+    {
+        if(!FW::AcceptsWareButNoSend(good)(wh))
+            continue;
+        const WarehouseFilter hasGood = [&](const nobBaseWarehouse& other) {
+            return &other != &wh && other.GetNumRealWares(good) > 0;
+        };
+        nobBaseWarehouse* source = player.FindWarehouse(wh, hasGood, false, true);
+        if(source && FindNextStop(player, *source, wh))
+        {
+            source->OrderWare(good, wh);
+            return true;
+        }
+    }
+    return false;
 }
 
 Haulage::WaitingJobs Haulage::GetWaitingJobs(const nobBaseWarehouse& warehouse) const
@@ -645,6 +878,7 @@ void Haulage::Run(GamePlayer& player, const unsigned gf)
     nextRunGF_ = gf + INTERVAL;
     std::vector<Job> jobs = FindJobs(player);
     AssignJobs(player, jobs);
+    SupplyGear(player, gf, gf >= nextHireGF_);
     if(gf >= nextHireGF_)
     {
         nextHireGF_ = gf + HIRE_INTERVAL;
@@ -653,7 +887,7 @@ void Haulage::Run(GamePlayer& player, const unsigned gf)
     }
 }
 
-void Haulage::TakeOwnProducts(GamePlayer& player, nofPorter& porter)
+void Haulage::TakeOwnProducts(nofPorter& porter)
 {
     auto* building = dynamic_cast<nobUsual*>(porter.GetWorkplace());
     if(!building)
@@ -665,17 +899,19 @@ void Haulage::TakeOwnProducts(GamePlayer& player, nofPorter& porter)
        }))
         return;
     auto* wh = const_cast<nobBaseWarehouse*>(static_cast<const nobBaseWarehouse*>(target));
-    std::vector<Ware*> products;
+    // Reichen die Hände nicht, nimmt er ein freies Transportmittel des Gebäudes mit
+    Freight products(porter.GetMaxCapacity());
     for(const auto& ware : building->GetFlag()->GetWares())
     {
         // Was das Gebäude selbst braucht (eigenes Saatgut), bleibt liegen
-        if(products.size() < GetCapacity(player) && ware->IsLostWare() && FW::AcceptsWareButNoSend(ware->type)(*wh)
+        if(products.HasSpaceFor(ware->type) && ware->IsLostWare() && FW::AcceptsWareButNoSend(ware->type)(*wh)
            && building->FindInputFor(ware->type) < 0)
-            products.push_back(ware.get());
+            products.Add(*ware);
     }
-    for(Ware* ware : products)
+    for(Ware* ware : products.wares)
         ware->SetGoal(wh);
-    porter.PlanBefore(products);
+    porter.PrepareFor(products.GetNeededCapacity());
+    porter.PlanBefore(products.wares);
 }
 
 void Haulage::TakeReturnFreight(GamePlayer& player, nofPorter& porter, noRoadNode& here)
@@ -723,15 +959,18 @@ void Haulage::TakeReturnFreight(GamePlayer& player, nofPorter& porter, noRoadNod
         const auto toHome = getWalkingLength(world, *flag, wh, *direct + rules.detour - *toFlag);
         if(!toHome)
             continue;
-        std::vector<Ware*> freight;
+        Freight freight(porter.GetCapacity());
         for(const auto& ware : flag->GetWares())
         {
-            if(freight.size() < GetCapacity(player) && takes(*ware))
-                freight.push_back(ware.get());
+            if(freight.HasSpaceFor(ware->type) && takes(*ware))
+                freight.Add(*ware);
         }
-        for(Ware* ware : freight)
+        // Alles zu groß für das, was er in der Hand hat
+        if(freight.wares.empty())
+            continue;
+        for(Ware* ware : freight.wares)
             ware->SetGoal(&wh);
-        porter.PlanBefore(freight);
+        porter.PlanBefore(freight.wares);
         return;
     }
 }

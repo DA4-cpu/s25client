@@ -1231,7 +1231,7 @@ rttr:AddWorkshop{
         { object = "PeatDeposit", outputs = { { "Coal", steps = 1.5 } }, technology = "PeatCollector" }, -- Torf
     },
     outputRatio = 0.75,
-    tools = { baseSpeed = 100, tools = { "Shovel", "Wheelbarrows" } },
+    tools = { baseSpeed = 100, tools = { "Shovel", "Cart" } },
     workTime = 140,
     waitTime = 540,
     aiNearBorder = true,
@@ -1255,7 +1255,7 @@ rttr:AddWorkshop{
         { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 2 } } },
     },
     outputRatio = 0.6,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Wheelbarrows" } },
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Cart" } },
     workTime = 140,
     waitTime = 540,
     aiNearBorder = true,
@@ -1504,6 +1504,22 @@ rttr:AddWorkshop{
 }
 
 
+-- Korbflechter. Körbe sind Transportmittel (transport.lua): Mit einem Korb trägt eine Person mehr
+rttr:AddWorkshop{
+    name = "BasketWeaver",
+    title = "Basket Weaver",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Vineyard",
+    worker = { title = "Basket Weaver", look = "Farmer" },
+    inputs = { { tags = "Wicker", amount = 2 } }, -- nur Material, das man flechten kann
+    outputs = { "Basket" },
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Knife" } },
+    workTime = 700,
+    knowledge = { IWP = 1 },
+}
+
 -------------------------------------------------------------------------------
 -- Werkzeughersteller
 -------------------------------------------------------------------------------
@@ -1524,7 +1540,8 @@ rttr:AddWorkshop{
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenBucket" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenHammer" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenWheelbarrows", steps = 2 } } },
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "CarryingFrame", technology = "carrying_frames" } } }, -- Tragegestell
+        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "Handcart", steps = 2, technology = "handcarts" } } },
         -- 2 Fackeln aus 1 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
         { inputs = { "Wood", { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
         { inputs = { "Wood", "Leather" }, outputs = { "Bellows" } },

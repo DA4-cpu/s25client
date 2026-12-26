@@ -5,6 +5,7 @@
 #include "iwWorkplace.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "Ware.h"
 #include "WindowManager.h"
 #include "buildings/PorterCrew.h"
 #include "buildings/nobShipYard.h"
@@ -378,11 +379,68 @@ void iwWorkplace::AddPorters()
           _("Porters fetch the wares of this building. The first one is hired when fetching costs too much working "
             "time. A porter who is in the building when a work step begins helps and makes it faster");
     }
+    AddGear();
     const unsigned percent = building_->GetWorkTotals().GetFetchPercent();
     AddRow(RowType::Text,
            std::string(_("Fetching took")) + " " + helpers::toString(percent) + "% " + _("of the working time"),
            percent >= 20u ? flat::WARN : flat::TEXT);
     rows_.back().tooltip = _("Time in which the building could not work because its wares or tools were being fetched");
+}
+
+void iwWorkplace::AddGear()
+{
+    const unsigned places = building_->GetNumGearPlaces();
+    const PorterCrew& crew = *building_->GetPorterCrew();
+    const std::vector<GearItem> gear = crew.GetAllGear();
+    if(places == 0 && gear.empty())
+        return;
+    const civ::Content& content = civ::getActiveContent();
+    const unsigned hands = content.GetTransport().capacity;
+    AddRow(RowType::Text,
+           std::string(_("Transport gear")) + " " + helpers::toString(gear.size()) + "/" + helpers::toString(places),
+           flat::TEXT);
+    rows_.back().tooltip = _("With transport gear a person carries more at once. It is used when the load does not fit "
+                             "in two hands, and every "
+                             "node walked with it wears it out. One place for the worker and one for each porter");
+    const auto describe = [&](const GoodType good) {
+        const civ::TransportGear* info = content.GetTransportGear(good);
+        return civ::getWareTitle(good) + ": " + _("a person carries") + " "
+               + civ::formatHundredths(hands + (info ? info->capacity : 0u)) + " " + _("instead of") + " "
+               + civ::formatHundredths(hands);
+    };
+    for(const GearItem& item : gear)
+    {
+        const civ::TransportGear* info = content.GetTransportGear(item.ware);
+        AddRow(RowType::Tool, civ::getWareTitle(item.ware), flat::TEXT);
+        Row& row = rows_.back();
+        row.good = item.ware;
+        row.tooltip = describe(item.ware);
+        row.barWhole = info ? std::max(1u, info->durability) : 1u;
+        row.barPart = std::min(item.nodesLeft, row.barWhole);
+        row.barColor = getFillColor(row.barPart, row.barWhole);
+        row.barText = helpers::toString(row.barPart * 100u / row.barWhole) + "%";
+    }
+    for(const Ware* ware : crew.GetOrderedGear())
+    {
+        AddRow(RowType::Tool, civ::getWareTitle(ware->type), flat::TEXT_DIM);
+        Row& row = rows_.back();
+        row.good = ware->type;
+        row.isDim = true;
+        row.tooltip = describe(ware->type);
+        row.note = _("on the way");
+    }
+    // Was den Leuten fehlt, die schon da sind: am liebsten das erste der nützlichen
+    const std::vector<GoodType>& useful = civ::getUsefulGear(gwv_.GetWorld(), type_);
+    for(unsigned i = building_->GetNumMissingGear(); i > 0 && !useful.empty(); --i)
+    {
+        AddRow(RowType::Tool, civ::getWareTitle(useful.front()), flat::TEXT_DIM);
+        Row& row = rows_.back();
+        row.good = useful.front();
+        row.isDim = true;
+        for(const GoodType good : useful)
+            row.tooltip += (row.tooltip.empty() ? "" : "\n") + describe(good);
+        row.note = _("missing");
+    }
 }
 
 void iwWorkplace::UpdateRows()

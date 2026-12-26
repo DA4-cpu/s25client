@@ -219,6 +219,8 @@ struct DistributionData
     /// CopperAxe, BronzeAxe, ObsidianAxe, IronAxe; IronAxe: nur IronAxe. Leer: kein Werkzeug eines Gebäudes, oder ein
     /// Beruf braucht genau diese Ware (IronHammer der Bauarbeiter)
     helpers::EnumArray<std::vector<GoodType>, GoodType> replacingTools;
+    /// Je Gebäudetyp die Transportmittel, die ihm nützen, das liebste zuerst (getUsefulGear)
+    helpers::EnumArray<std::vector<GoodType>, BuildingType> usefulGear;
     /// Je Baumart die Sammler, die einen Gast von ihr holen (Regeln mit host in world/mapgen.lua): Gebäude und Nummer
     /// der Gruppe. Beispiel: CrabAppleTree: FruitPicker mit der Gruppe der Äpfel
     std::vector<std::vector<std::pair<BuildingType, unsigned>>> collectorsOfTree;

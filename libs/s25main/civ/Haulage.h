@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include <functional>
@@ -23,25 +24,54 @@ class Ware;
 
 namespace civ {
 
+class Content;
+struct BuildingProducts;
+
 /// Im Zivilisationsmodus tragen Träger und Facharbeiter aus Gebäuden die Waren (T84 „Transport und Träger“). Es gibt
 /// keine Träger auf den Straßen. Ohne den Modus gilt der Transport des Originals
 bool usesPorters(const GameWorldBase& world);
 
 /// Stellen für Träger eines Gebäudes: Lager wie in Lua (porters), Arbeitsgebäude wie in Lua oder so viele, dass es mit
 /// voller Leistung arbeitet, wenn seine Quellen 18 Knoten entfernt sind:
-/// aufgerundet(Waren je Arbeitsschritt * 760 GF / Dauer des Arbeitsschritts), höchstens 3.
-/// Beispiel: Die Bakery braucht 1,8 Waren je Schritt, der 1070 GF dauert: 1,8 * 760 / 1070 = 1,3 -> 2 Stellen.
+/// aufgerundet(Gänge je Arbeitsschritt * 760 GF / Dauer des Arbeitsschritts), höchstens 3.
+/// Gerechnet wird ohne Transportmittel: Ein Gang bringt so viele Stück, wie in zwei Hände passen (Tragkraft / Volumen).
+/// Beispiel: Ein Gebäude braucht 1,8 Waren mit Volumen 0,6 je Schritt, der 400 GF dauert. 3 Stück passen in einen Gang,
+/// also 0,6 Gänge je Schritt: 0,6 * 760 / 400 = 1,1 -> 2 Stellen.
 /// Eigenes Saatgut, Dünger, Zuchttiere und Eingänge nur für Überschuss zählen nicht. 0: keine Stellen
 unsigned getNumPorterPlaces(const GameWorldBase& world, BuildingType bld);
+
+/// Transportmittel (T85), die einem Arbeitsgebäude Gänge sparen, das liebste zuerst. Gerechnet mit vollen Ladungen
+/// seiner Eingänge. Nützlich ist eins, wenn es mindestens ein Zehntel der Gänge spart. Am liebsten ist ihm das kleinste
+/// davon; ein größeres nur, wenn es damit noch einmal mindestens ein Fünftel weniger Gänge braucht.
+/// Beispiele: Die Mill trägt mit dem Korb 5 statt 3 Getreide, mit dem Handkarren 6: Sie will einen Korb. Das Sawmill
+/// trägt nur mit dem Handkarren 2 statt 1 Stamm: Es will nur Handkarren
+const std::vector<GoodType>& getUsefulGear(const GameWorldBase& world, BuildingType bld);
+/// Berechnet getUsefulGear (einmal je Spiel, DistributionData::usefulGear)
+std::vector<GoodType> calcUsefulGear(const Content& content, BuildingType bld, const BuildingProducts& products);
+
+/// Wer trägt: Träger eines Lagers, Träger eines Arbeitsgebäudes, Facharbeiter
+enum class Carrier : uint8_t
+{
+    Warehouse,
+    Building,
+    Craftsman
+};
+constexpr auto maxEnumValue(Carrier)
+{
+    return Carrier::Craftsman;
+}
 
 /// Wer trägt was? Je Spieler: Suche der nächsten Quelle einer bestellten Ware, Aufträge der Lagerträger, Einstellen und
 /// Entlassen.
 /// - Arbeitsgebäude: Ihre eigenen Leute holen Eingänge, Werkzeuge und Wissensmedien an der nächsten Quelle (Lager oder
-///   Ware ohne Ziel an einer Fahne).
+///   Ware ohne Ziel an einer Fahne). Ist eine Ware für alle zu schwer, auch mit den Transportmitteln des Gebäudes
+///   (z. B. ein IronPlough), bringt sie ein Lagerträger mit seinem Transportmittel.
 /// - Lagerträger: 1. beliefern sie Baustellen und Militärgebäude, 2. sammeln sie Waren ohne Ziel ein, die lange genug
 ///   an einer Fahne liegen, 3. bringen sie Waren in andere Lager.
 /// Ein Gang ist höchstens TransportRules::maxDistance Knoten weit (einfache Strecke). Weiter entfernte Waren kommen in
-/// Etappen von Lager zu Lager näher
+/// Etappen von Lager zu Lager näher.
+/// Tragkraft (T85 „Transportmittel“): Jede Person trägt Waren mit zusammen höchstens TransportRules::capacity Volumen,
+/// mit einem Transportmittel mehr. Die Lagerträger bekommen ihre aus einem Lager (SupplyGear)
 class Haulage
 {
 public:
@@ -53,9 +83,10 @@ public:
     void Run(GamePlayer& player, unsigned gf);
 
     /// Bestellt eine der Waren (gleich nah: die erste der Liste) für das Gebäude an der nächsten Quelle. Für ein
-    /// Arbeitsgebäude geht sofort jemand los; ohne freie Person wird nichts bestellt. Gibt es die Ware nur weiter
-    /// entfernt als erlaubt, kommt sie zuerst in das Lager beim Gebäude (nullptr, sie ist noch nicht bestellt)
-    Ware* Order(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
+    /// Arbeitsgebäude geht sofort jemand los; ohne freie Person, die sie tragen kann, wird nichts bestellt. Gibt es die
+    /// Ware nur weiter entfernt als erlaubt, kommt sie zuerst in das Lager beim Gebäude (nullptr, sie ist noch nicht
+    /// bestellt)
+    Ware* Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
                 const WarehouseFilter& filter = {});
     /// Eine Bestellung kann nicht geliefert werden: Das Ziel erfährt es, die Ware bleibt ohne Ziel an der Fahne oder
     /// zählt wieder zum Vorrat des Lagers
@@ -65,8 +96,9 @@ public:
     void NetworkChanged() { ++networkVersion_; }
     unsigned GetNetworkVersion() const { return networkVersion_; }
 
-    /// So viele Waren trägt jeder Träger des Spielers auf einem Gang (Technologien erhöhen sie)
-    unsigned GetCapacity(const GamePlayer& player) const;
+    /// Warum niemand diese Ware an der Fahne holt: Sie ist zu schwer für die Hände, und kein Lager hat ein
+    /// Transportmittel dafür. Zurück kommt das kleinste, das reicht. GoodType::Nothing: Das ist nicht der Grund
+    GoodType GetMissingGearFor(const GamePlayer& player, GoodType good) const;
 
     /// Nächste Station einer Ware auf dem Weg zu ihrem Ziel: das Ziel, oder für ein Lager, das zu weit weg oder nur mit
     /// dem Schiff erreichbar ist, ein Lager bzw. Hafen auf dem Weg. `from` selbst: Sie wartet hier auf ein Schiff.
@@ -85,8 +117,18 @@ public:
     };
     WaitingJobs GetWaitingJobs(const nobBaseWarehouse& warehouse) const;
 
+    /// Zählung der Gänge seit Beginn oder seit dem Laden (für den Bericht der KI, nicht gespeichert)
+    struct TripStatistic
+    {
+        unsigned trips = 0, tripsWithGear = 0, wares = 0;
+        /// Gelaufene Knoten
+        unsigned nodes = 0;
+    };
+    TripStatistic& GetTripStatistic(Carrier carrier) { return tripStatistics_[carrier]; }
+    const TripStatistic& GetTripStatistic(Carrier carrier) const { return tripStatistics_[carrier]; }
+
     /// Jemand aus einem Arbeitsgebäude geht zu einem Lager: Er nimmt Produkte von der eigenen Fahne mit
-    void TakeOwnProducts(GamePlayer& player, nofPorter& porter);
+    static void TakeOwnProducts(nofPorter& porter);
     /// Ein Lagerträger geht zurück: Er nimmt Waren ohne Ziel mit, die fast auf seinem Weg liegen
     void TakeReturnFreight(GamePlayer& player, nofPorter& porter, noRoadNode& here);
 
@@ -118,6 +160,13 @@ private:
     /// Entlässt einen Träger, der kaum trägt, wenn anderswo jemand fehlt
     static void DismissIfNeeded(GamePlayer& player);
     static bool Hire(GamePlayer& player, noBaseBuilding& employer);
+    /// Hat ein Lager des Spielers (seine Träger oder sein Bestand) ein Transportmittel, mit dem man diese Ware trägt?
+    static bool HasGearFor(const GamePlayer& player, GoodType good);
+    /// Fehlende Transportmittel für die Lagerträger (PorterCrew::GetNumMissingGear): aus dem Bestand ihres Lagers,
+    /// sonst bringt ein Träger eins aus einem anderen (fromOthers)
+    void SupplyGear(GamePlayer& player, unsigned gf, bool fromOthers);
+    /// Schickt 1 Stück der ersten dieser Waren, die ein anderes Lager hat, in dieses Lager. False: Kein Lager hat eine
+    bool TransferTo(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh) const;
     /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie
     void Restock(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
                  const WarehouseFilter& filter);
@@ -130,6 +179,10 @@ private:
     std::unordered_map<const noRoadNode*, NearestWarehouse> nearest_;
     unsigned nearestVersion_ = 0;
     std::unordered_map<const nobBaseWarehouse*, WaitingJobs> waiting_;
+    /// Lager mit einem Auftrag, für den ihre Transportmittel zu klein sind: die schwerste dieser Waren (nicht
+    /// gespeichert, bei jeder Verteilung neu bestimmt und sofort verwendet)
+    std::vector<std::pair<nobBaseWarehouse*, GoodType>> tooHeavy_;
+    helpers::EnumArray<TripStatistic, Carrier> tripStatistics_;
 };
 
 } // namespace civ

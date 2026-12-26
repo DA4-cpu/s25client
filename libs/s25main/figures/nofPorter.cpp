@@ -67,6 +67,12 @@ void nofPorter::Serialize(SerializedGameData& sgd) const
     sgd.PushVarSize(static_cast<unsigned>(carriedTools_.size()));
     for(const GoodType tool : carriedTools_)
         helpers::pushEnum<uint16_t>(sgd, tool);
+    sgd.PushBool(gear_.ware != GoodType::Nothing);
+    if(gear_.ware != GoodType::Nothing)
+    {
+        helpers::pushEnum<uint16_t>(sgd, gear_.ware);
+        sgd.PushUnsignedInt(gear_.nodesLeft);
+    }
     sgd.PushUnsignedInt(tripStart_);
     sgd.PushUnsignedInt(measureSince_);
     sgd.PushUnsignedInt(busyGFs_);
@@ -85,6 +91,11 @@ nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
     carriedTools_.resize(sgd.PopVarSize());
     for(GoodType& tool : carriedTools_)
         tool = helpers::popEnum<GoodType>(sgd);
+    if(sgd.PopBool())
+    {
+        gear_.ware = helpers::popEnum<GoodType>(sgd);
+        gear_.nodesLeft = sgd.PopUnsignedInt();
+    }
     tripStart_ = sgd.PopUnsignedInt();
     measureSince_ = sgd.PopUnsignedInt();
     busyGFs_ = sgd.PopUnsignedInt();
@@ -107,12 +118,105 @@ std::vector<GoodType> nofPorter::ReleaseTools()
 {
     std::vector<GoodType> result;
     result.swap(carriedTools_);
+    const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(gear_.ware);
+    if(info && gear_.nodesLeft * 2u >= info->durability)
+        result.push_back(gear_.ware);
+    gear_ = GearItem();
     return result;
 }
 
-bool nofPorter::CanTakeMore() const
+PorterCrew* nofPorter::GetCrew() const
 {
-    return IsInside() && planned_.size() < world->GetPlayer(player).GetHaulage().GetCapacity(world->GetPlayer(player));
+    return workplace_ ? workplace_->GetPorterCrew() : nullptr;
+}
+
+civ::Haulage::TripStatistic& nofPorter::GetStatistic() const
+{
+    using civ::Carrier;
+    const Carrier carrier = isCraftsman_                                                          ? Carrier::Craftsman :
+                            workplace_ && nobBaseWarehouse::isStorehouseGOT(workplace_->GetGOT()) ? Carrier::Warehouse :
+                                                                                                    Carrier::Building;
+    return world->GetPlayer(player).GetHaulage().GetTripStatistic(carrier);
+}
+
+unsigned nofPorter::GetCapacity() const
+{
+    const civ::Content& content = civ::getActiveContent();
+    const civ::TransportGear* gear = content.GetTransportGear(gear_.ware);
+    return content.GetTransport().capacity + (gear ? gear->capacity : 0u);
+}
+
+unsigned nofPorter::GetMaxCapacity() const
+{
+    const PorterCrew* crew = GetCrew();
+    return std::max(GetCapacity(),
+                    civ::getActiveContent().GetTransport().capacity + (crew ? crew->GetBestFreeGear() : 0u));
+}
+
+std::optional<unsigned> nofPorter::GetMissingCapacity(const GoodType additional, const bool isOwnGear) const
+{
+    const civ::Content& content = civ::getActiveContent();
+    const PorterCrew* crew = GetCrew();
+    unsigned volume = 0, numWares = 0;
+    bool walks = false;
+    // Holt er ein Transportmittel für sein Gebäude, trägt er die anderen Waren schon darin nach Hause. Das beste zählt:
+    // Es nimmt keinen Platz weg und erhöht die Tragkraft
+    unsigned fetched = 0;
+    const auto add = [&](const GoodType good, const bool isGear) {
+        volume += content.GetVolume(good);
+        ++numWares;
+        walks |= content.IsWalking(good);
+        if(isGear)
+        {
+            const civ::TransportGear* gear = content.GetTransportGear(good);
+            fetched = std::max(fetched, gear ? gear->capacity + content.GetVolume(good) : 0u);
+        }
+    };
+    for(const Ware* ware : planned_)
+        add(ware->type, crew && crew->IsOrderedGear(*ware));
+    if(additional != GoodType::Nothing)
+        add(additional, isOwnGear);
+    if(walks)
+        return numWares == 1u ? std::optional<unsigned>(0u) : std::nullopt;
+    const unsigned hands = content.GetTransport().capacity;
+    return volume <= hands + fetched ? 0u : volume - hands;
+}
+
+bool nofPorter::CanTake(const GoodType good, const bool isOwnGear) const
+{
+    if(!IsInside())
+        return false;
+    const std::optional<unsigned> missing = GetMissingCapacity(good, isOwnGear);
+    return missing && civ::getActiveContent().GetTransport().capacity + *missing <= GetMaxCapacity();
+}
+
+bool nofPorter::LacksGearFor(const GoodType good, const std::vector<GoodType>& gears) const
+{
+    const PorterCrew* crew = GetCrew();
+    if(!crew || gear_.ware != GoodType::Nothing || !crew->GetGear().empty())
+        return false;
+    const std::optional<unsigned> missing = GetMissingCapacity(good, false);
+    const civ::Content& content = civ::getActiveContent();
+    return missing && *missing > 0 && helpers::contains_if(gears, [&](const GoodType gear) {
+               return content.GetTransportGear(gear)->capacity >= *missing;
+           });
+}
+
+void nofPorter::ChangeGear(const unsigned minCapacity)
+{
+    PorterCrew* crew = GetCrew();
+    if(!crew)
+        return;
+    if(gear_.ware != GoodType::Nothing)
+        crew->PutGear(gear_);
+    gear_ = minCapacity > 0 ? crew->TakeGear(minCapacity) : GearItem();
+}
+
+void nofPorter::PrepareFor(const unsigned volume)
+{
+    const unsigned hands = civ::getActiveContent().GetTransport().capacity;
+    if(volume > GetCapacity())
+        ChangeGear(volume - hands);
 }
 
 void nofPorter::AddBusyTime(const unsigned gfs)
@@ -170,8 +274,11 @@ void nofPorter::Assign(Ware& ware)
 {
     RTTR_Assert(IsInside());
     RTTR_Assert(!ware.GetHauler());
-    planned_.push_back(&ware);
+    // Das Transportmittel für sein Gebäude holt er zuerst, dann hat er es für die anderen Waren schon
+    const PorterCrew* crew = GetCrew();
+    planned_.insert(crew && crew->IsOrderedGear(ware) ? planned_.begin() : planned_.end(), &ware);
     ware.SetHauler(this);
+    ChangeGear(GetMissingCapacity(GoodType::Nothing, false).value_or(0u));
     if(state_ == State::Inside)
     {
         state_ = State::Starting;
@@ -199,13 +306,21 @@ void nofPorter::HandleDerivedEvent(const unsigned /*id*/)
     tripStart_ = GetEvMgr().GetCurrentGF();
     state_ = State::OnTrip;
     if(!planned_.empty())
-        world->GetPlayer(player).GetHaulage().TakeOwnProducts(world->GetPlayer(player), *this);
+        civ::Haulage::TakeOwnProducts(*this);
+    civ::Haulage::TripStatistic& statistic = GetStatistic();
+    ++statistic.trips;
+    if(gear_.ware != GoodType::Nothing)
+        ++statistic.tripsWithGear;
     ChooseNextStop();
 }
 
 void nofPorter::Walked()
 {
     RTTR_Assert(cur_rs);
+    ++GetStatistic().nodes;
+    // Jeder Knoten nutzt sein Transportmittel ab. Ist es unterwegs am Ende, geht er damit noch nach Hause (TripDone)
+    if(gear_.nodesLeft > 0)
+        --gear_.nodesLeft;
     if(rs_pos < cur_rs->GetLength())
     {
         StartWalking(cur_rs->GetDir(rs_dir, rs_pos));
@@ -399,6 +514,7 @@ void nofPorter::ArrivedAtStop()
         RTTR_Assert(taken);
         taken->Carry(&here);
         cargo_.push_back(std::move(taken));
+        ++GetStatistic().wares;
     }
     if(planned_.empty() && cargo_.empty() && workplace_ && workplace_->GetPos() == pos)
         TripDone();
@@ -412,6 +528,7 @@ void nofPorter::TripDone()
     state_ = State::Inside;
     replan_ = false;
     cur_rs = nullptr;
+    ChangeGear(0);
     if(isCraftsman_)
     {
         auto& building = *checkedCast<nobUsual*>(workplace_);

@@ -60,7 +60,7 @@ rttr:AddTool{ ware = "RodAndLine",        material = "Wood", durability = 50, sp
 rttr:AddTool{ ware = "WoodenHammer",        material = "Wood", durability = 50, speed = 5, outputRatio = 0.05 } 
 rttr:AddTool{ ware = "WoodenSpindle",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "WoodenWheelbarrows",        material = "Wood", durability = 50, speed = 10 } 
+rttr:AddTool{ ware = "Handcart",        material = "Wood", durability = 50, speed = 10 }
 rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 10 } 
 rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.4 } 
 rttr:AddTool{ ware = "WoodenArrow", material = "Wood", durability = 15, speed = 15 } -- Pfeil mit Federn

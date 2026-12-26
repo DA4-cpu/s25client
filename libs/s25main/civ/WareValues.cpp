@@ -605,7 +605,7 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         std::vector<unsigned> takers = data.consumersOf[good];
         helpers::erase_if(takers, [&](const unsigned i) { return data.consumers[i].size() < 2u; });
         const ForecastStatus& status = forecast.GetWare(good);
-        if(content.GetTool(good) || takers.empty())
+        if(content.IsEquipment(good) || takers.empty())
         {
             result.push_back(makeGroup({good}));
             continue;
@@ -667,7 +667,7 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         for(const GoodType good : group.wares)
         {
             // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseBase)
-            if(scarcity > scarcities[good] && groupBase > 0 && !getActiveContent().GetTool(good))
+            if(scarcity > scarcities[good] && groupBase > 0 && !getActiveContent().IsEquipment(good))
                 useBase_[good] = std::min(wares_[good].base, groupBase);
             scarcities[good] = std::max(scarcities[good], scarcity);
         }

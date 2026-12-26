@@ -74,6 +74,8 @@ private:
     void AddMedia();
     /// Träger des Gebäudes und wie viel Arbeitszeit das Holen kostet
     void AddPorters();
+    /// Transportmittel der Leute, die etwas holen (T85)
+    void AddGear();
     void UpdateButtons();
 
     GameWorldView& gwv_;

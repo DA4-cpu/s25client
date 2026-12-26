@@ -236,6 +236,9 @@ public:
     void GotWorker(Job job, noFigure& worker) override;
     /// Einer der Gehilfen hier wird Träger dieses Lagers und ist sofort da
     void HireOwnPorter();
+    /// Ein Transportmittel aus dem Bestand ist ab jetzt für die Träger dieses Lagers da. Wie Werkzeuge in Gebrauch
+    /// zählt es nicht mehr zum Inventar
+    void UseGear(GoodType gear);
     /// Die Ware wartet hier auf ihren Träger. Er nimmt sie mit
     std::unique_ptr<Ware> TakeWaitingWare(Ware& ware);
     /// Eine Ware auf dem Weg in ein anderes Lager wurde hier abgegeben. Sie wird von hier weitergebracht

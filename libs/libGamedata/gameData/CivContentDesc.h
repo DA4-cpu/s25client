@@ -36,6 +36,11 @@ struct WareDesc
     /// Wissensmedium: eigener Wissenspunktefaktor je Gebäudetyp in Zehnteln (mediaFactor = { Storehouse = 1, Library =
     /// 0 }), Bezeichner des Lagers oder der Bibliothek. Fehlende Gebäude: der Faktor des Gebäudes
     std::map<std::string, unsigned> mediaFactor;
+    /// Volumen in Hundertsteln (volume = 0.6: 60): So viel der Tragkraft einer Person braucht 1 Stück. Nicht gesetzt:
+    /// rttr:SetVolumes
+    std::optional<unsigned> volume;
+    /// Läuft am Strick mit (große Tiere): Jeder führt genau 1 davon, egal mit welchem Transportmittel
+    bool walks = false;
 
     WareDesc() = default;
     explicit WareDesc(const kaguya::LuaTable& luaData);
@@ -50,11 +55,40 @@ struct BuiltinWareDesc
     std::vector<std::string> kind;
     /// Properties ("Eigenschaften"), also tags
     std::vector<std::string> properties;
+    /// Volumen in Hundertsteln und „läuft am Strick mit“ wie bei WareDesc
+    std::optional<unsigned> volume;
+    bool walks = false;
 };
 
 /// Read { name = "PineLog", kind = { ... }, properties = { ... } } of rttr:SetWare (all optional) for the built-in ware
 /// with the given identifier
 BuiltinWareDesc parseBuiltinWare(const kaguya::LuaTable& luaData, const std::string& ware);
+
+/// Volumen der Waren ohne eigenes volume (rttr:SetVolumes), in Hundertsteln. Es gilt der erste passende Eintrag, dann
+/// `tools` für Werkzeuge (rttr:AddTool), sonst `defaultVolume`
+struct WareVolumesDesc
+{
+    unsigned defaultVolume = 100;
+    std::optional<unsigned> tools;
+    std::vector<std::pair<TagQuery, unsigned>> entries;
+
+    WareVolumesDesc() = default;
+    explicit WareVolumesDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Transportmittel (rttr:AddTransportGear): eine Ware, die die Tragkraft einer Person erhöht, z. B. ein Korb
+struct TransportGearDesc
+{
+    /// Bezeichner der Ware
+    std::string ware;
+    /// So viel mehr trägt eine Person damit, in Hundertsteln (capacity = 1.5: 150)
+    unsigned capacity = 0;
+    /// So viele Knoten kann man damit laufen, bis es kaputt ist
+    unsigned durability = 0;
+
+    TransportGearDesc() = default;
+    explicit TransportGearDesc(const kaguya::LuaTable& luaData);
+};
 
 /// Material of tools (rttr:AddToolMaterial), e.g. iron
 struct ToolMaterialDesc
@@ -497,6 +531,10 @@ std::vector<CostDesc> parseBuildingCost(const kaguya::LuaRef& value, const std::
 
 /// Read a tag query from lua: Either a single string or a list of strings
 TagQuery parseTagQuery(const kaguya::LuaRef& value, const std::string& context);
+
+/// Zahl aus Lua mit höchstens 2 Nachkommastellen in Hundertsteln (0.6: 60). Außerhalb von [min, max] ein Ladefehler.
+/// context: Anfang der Fehlermeldung, z. B. "Ware 'Boards': volume"
+unsigned parseHundredths(double value, double min, double max, const std::string& context);
 /// Parse { baseSpeed = 0, tools = { "Axe", ... } } (both optional)
 BuildingToolsDesc parseBuildingTools(const kaguya::LuaTable& luaData, const std::string& context);
 /// Maximum number of tool slots of a building

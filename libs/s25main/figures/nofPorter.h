@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include "buildings/PorterCrew.h"
+#include "civ/Haulage.h"
 #include "noFigure.h"
 #include "gameTypes/Direction.h"
 #include "gameTypes/GoodTypes.h"
 #include <memory>
+#include <optional>
 #include <vector>
 
 class noBaseBuilding;
@@ -24,7 +27,8 @@ class Ware;
 /// Ein Gang: Er geht zu den Waren, die für ihn vorgemerkt sind (planned_), nimmt sie auf (cargo_), bringt sie zu ihrem
 /// Ziel und kehrt in sein Gebäude zurück. Beispiel: Der Träger der Bakery geht zur Fahne der Mill, nimmt dort 1 Flour
 /// und trägt es in die Bakery. Den Weg berechnet er einmal je Teilstrecke; ändert sich das Straßennetz, an der nächsten
-/// Fahne neu
+/// Fahne neu.
+/// Passt seine Ladung nicht in die Hände, nimmt er ein Transportmittel seines Gebäudes mit (GearItem), z. B. einen Korb
 class nofPorter : public noFigure
 {
 public:
@@ -58,8 +62,20 @@ public:
     bool IsFree() const { return state_ == State::Inside; }
     /// Er ist im Gebäude (und hilft dort bei der Arbeit)
     bool IsInside() const { return state_ == State::Inside || state_ == State::Starting; }
-    /// Er ist noch nicht losgegangen und kann auf diesem Gang noch eine Ware mitnehmen
-    bool CanTakeMore() const;
+    /// Er ist noch nicht losgegangen und kann auf diesem Gang noch diese Ware mitnehmen: Das Volumen aller vorgemerkten
+    /// Waren passt in seine Tragkraft, notfalls mit einem Transportmittel, das gerade im Gebäude ist. Ein Tier am
+    /// Strick führt er allein. isOwnGear: ein Transportmittel für sein eigenes Gebäude. Darin trägt er schon auf diesem
+    /// Weg die anderen Waren
+    bool CanTake(GoodType good, bool isOwnGear = false) const;
+    /// Er kann diese Ware nicht mehr mitnehmen (CanTake), hat kein Transportmittel, und im Gebäude ist keins frei: Mit
+    /// einem dieser Transportmittel ginge sie noch mit
+    bool LacksGearFor(GoodType good, const std::vector<GoodType>& gears) const;
+    /// So viel Volumen kann er mit dem tragen, was er in der Hand hat (Hundertstel)
+    unsigned GetCapacity() const;
+    /// Sein Transportmittel auf diesem Gang (ware ist GoodType::Nothing: keins)
+    const GearItem& GetGear() const { return gear_; }
+    /// Sein Gebäude ist zerstört, er rettet dieses Transportmittel
+    void GiveGear(const GearItem& item) { gear_ = item; }
     /// Der Facharbeiter selbst
     bool IsCraftsman() const { return isCraftsman_; }
     noBaseBuilding* GetWorkplace() const { return workplace_; }
@@ -74,6 +90,11 @@ public:
     void Assign(Ware& ware);
     /// Unterwegs: Diese Waren holt er vor den schon vorgemerkten
     void PlanBefore(const std::vector<Ware*>& wares);
+    /// Beim Losgehen: So viel Volumen könnte er höchstens tragen, wenn er das beste freie Transportmittel nimmt
+    unsigned GetMaxCapacity() const;
+    /// Beim Losgehen: Er nimmt ein Transportmittel mit, mit dem er so viel Volumen tragen kann (höchstens
+    /// GetMaxCapacity)
+    void PrepareFor(unsigned volume);
     /// Ein Träger, der in seinem eigenen Lager eingestellt wird, ist sofort da
     void StartInside();
     /// Eine vorgemerkte Ware gibt es nicht mehr oder sie wird nicht mehr gebraucht
@@ -86,6 +107,8 @@ public:
     void Dismiss();
     /// Werkzeuge des zerstörten Gebäudes, die der Facharbeiter mitnimmt
     void TakeTools(std::vector<GoodType> tools) { carriedTools_ = std::move(tools); }
+    /// Er kommt in ein Lager und bleibt dort: seine Werkzeuge und sein Transportmittel, wenn es noch mindestens die
+    /// Hälfte seiner Haltbarkeit hat
     std::vector<GoodType> ReleaseTools();
 
 private:
@@ -114,6 +137,13 @@ private:
     /// Er hat keinen Arbeitsplatz mehr und steht an einem Knoten: ins nächste Lager oder umherirren
     void LeaveForWarehouse();
     void AddBusyTime(unsigned gfs);
+    /// So viel Tragkraft fehlt ihm ohne Transportmittel für die vorgemerkten Waren und diese (GoodType::Nothing: keine
+    /// weitere), in Hundertsteln. Nichts: Sie gehen nicht zusammen, weil ein Tier am Strick dabei ist
+    std::optional<unsigned> GetMissingCapacity(GoodType additional, bool isOwnGear) const;
+    /// Legt sein Transportmittel zurück und nimmt das kleinste, das so viel mehr tragen lässt (0: keins)
+    void ChangeGear(unsigned minCapacity);
+    PorterCrew* GetCrew() const;
+    civ::Haulage::TripStatistic& GetStatistic() const;
 
     State state_;
     noBaseBuilding* workplace_;
@@ -131,6 +161,8 @@ private:
     /// Stand des Straßennetzes, mit dem der Weg berechnet wurde (civ::Haulage::GetNetworkVersion)
     unsigned networkVersion_ = 0;
     std::vector<GoodType> carriedTools_;
+    /// Transportmittel, das er auf diesem Gang benutzt
+    GearItem gear_;
     /// Beginn des Gangs
     unsigned tripStart_ = 0;
     /// Messung, wie viel er unterwegs ist: Beginn der Messung und Zeit unterwegs seitdem

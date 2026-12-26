@@ -300,6 +300,25 @@ std::string iwWarehouse::GetPorterText() const
     return text;
 }
 
+std::string iwWarehouse::GetGearText() const
+{
+    const PorterCrew& crew = *warehouse_->GetPorterCrew();
+    const std::vector<GearItem> gear = crew.GetAllGear();
+    std::string text = std::string(_("Transport gear")) + " " + helpers::toString(gear.size()) + "/"
+                       + helpers::toString(crew.GetNumHired());
+    bool isFirst = true;
+    for(const civ::TransportGear& kind : civ::getActiveContent().GetTransportGear())
+    {
+        const auto num =
+          std::count_if(gear.begin(), gear.end(), [&kind](const GearItem& item) { return item.ware == kind.ware; });
+        if(num == 0)
+            continue;
+        text += (isFirst ? ": " : ", ") + helpers::toString(num) + " " + civ::getWareTitle(kind.ware);
+        isFirst = false;
+    }
+    return text;
+}
+
 void iwWarehouse::UpdateRows()
 {
     CheckButton(ID_Category, NUM_CATEGORIES, category_);
@@ -311,7 +330,11 @@ void iwWarehouse::UpdateRows()
 
     rows_.clear();
     if(category_ == 0 || category_ == PEOPLE)
+    {
         rows_.push_back({RowType::Heading, GetPorterText()});
+        if(!civ::getActiveContent().GetTransportGear().empty())
+            rows_.push_back({RowType::Heading, GetGearText()});
+    }
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     const Inventory& inventory = warehouse_->GetInventory();
     const auto isShown = [&](const Row& row, const unsigned number) {

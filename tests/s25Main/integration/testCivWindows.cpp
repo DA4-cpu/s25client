@@ -11,6 +11,7 @@
 #include "Settings.h"
 #include "Ware.h"
 #include "WindowManager.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -719,7 +720,7 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowWhoCarriesTheWares, CivWindowFixture)
     world.GetPlayer(0).IncreaseInventoryWare(GoodType::Gold, 1, WareSource::Production);
     flag->AddWare(std::move(ware));
     RTTR_SKIP_GFS(105);
-    BOOST_TEST(iwAction::GetFlagWareText(*flag->GetWares().front()) == "Gold: waits 0:05");
+    BOOST_TEST(iwAction::GetFlagWareText(world.GetPlayer(0), *flag->GetWares().front()) == "Gold: waits 0:05");
     // Das Fenster der Fahne ist um eine Zeile je Ware höher
     IdleGameInterface gameInterface;
     iwAction::Tabs tabs;
@@ -731,7 +732,70 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowWhoCarriesTheWares, CivWindowFixture)
     action.Close();
     WINDOWMANAGER.Draw();
     RTTR_EXEC_TILL(1000, flag->GetWares().front()->GetHauler());
-    BOOST_TEST(iwAction::GetFlagWareText(*flag->GetWares().front()) == "Gold: fetched by Headquarters");
+    BOOST_TEST(iwAction::GetFlagWareText(world.GetPlayer(0), *flag->GetWares().front())
+               == "Gold: fetched by Headquarters");
+}
+
+BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)
+{
+    // T85 „Transportmittel“: im Gebäude je Stück eine Zeile, im Lager die Zahl je Art, im Nachschlagefenster, wie viel
+    // man auf einmal trägt
+    nobBaseWarehouse& hq = *world.GetPlayer(0).GetHQ();
+    auto& warehouse = static_cast<iwWarehouse&>(WINDOWMANAGER.Show(std::make_unique<iwWarehouse>(view, *this, &hq)));
+    BOOST_TEST(warehouse.GetGearText() == "Transport gear 0/0");
+    hq.AddToInventory(GoodCounts::make(good("Handcart"), 1), true);
+    hq.AddToInventory(GoodCounts::make(good("Basket"), 3), true);
+    hq.UseGear(good("Handcart"));
+    hq.UseGear(good("Basket"));
+    hq.UseGear(good("Basket"));
+    BOOST_TEST(warehouse.GetGearText() == "Transport gear 3/0: 2 Basket, 1 Handcart");
+    BOOST_TEST(hq.GetNumRealWares(good("Basket")) == 1u);
+    WINDOWMANAGER.Draw();
+    warehouse.Close();
+    WINDOWMANAGER.Draw();
+
+    hq.AddToInventory(PeopleCounts::make(Job::Helper, 5), true);
+    const BuildingType mill = building("Mill");
+    BuildingFactory::CreateBuilding(world, mill, shopPos(), 0, Nation::Romans);
+    this->BuildRoadForBlds(shopPos(), hqPos);
+    auto* usual = world.GetSpecObj<nobUsual>(shopPos());
+    BOOST_TEST_REQUIRE(usual);
+    auto& wnd = static_cast<iwWorkplace&>(WINDOWMANAGER.Show(std::make_unique<iwWorkplace>(view, *this, usual)));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(containsText(wnd.GetTexts(), "Transport gear 0/"));
+    // Es fehlt erst eins, wenn jemand mehr hätte tragen können
+    BOOST_TEST(!containsText(wnd.GetTexts(), "Basket missing"));
+    usual->GetPorterCrew()->GearWasMissing(em.GetCurrentGF());
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(containsText(wnd.GetTexts(), "Basket missing"));
+    usual->GetPorterCrew()->AddNewGear(good("Basket"));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(containsText(wnd.GetTexts(), "Transport gear 1/"));
+    BOOST_TEST(containsText(wnd.GetTexts(), "Basket 100%"));
+    BOOST_TEST(!containsText(wnd.GetTexts(), "Basket missing"));
+    wnd.Close();
+    WINDOWMANAGER.Draw();
+
+    auto& guideWnd = static_cast<iwGuide&>(WINDOWMANAGER.Show(std::make_unique<iwGuide>(viewer, good("Cabbage"))));
+    // Die Zeilen brechen je nach Breite um
+    const auto hasText = [&](const std::string& text) {
+        std::string page;
+        for(const std::string& line : guideWnd.GetPageTexts())
+            page += (page.empty() ? "" : " ") + line;
+        return page.find(text) != std::string::npos;
+    };
+    BOOST_TEST(hasText("Volume 0.6, carried at once: by hand 3, Basket 5, Carrying Frame 5, Handcart 6"));
+    guideWnd.ShowEntry(good("IronPlough"));
+    BOOST_TEST(hasText("Volume 4, carried at once: by hand 0, Basket 0, Carrying Frame 0, Handcart 1"));
+    guideWnd.ShowEntry(good("Cow"));
+    BOOST_TEST(hasText("Walks along on a rope, one per person"));
+    guideWnd.ShowEntry(good("Basket"));
+    BOOST_TEST(hasText("With it a person carries 3 instead of 2, lasts 2000 nodes"));
+    BOOST_TEST(hasText("Transport gear for the porters of all warehouses and for:"));
+    BOOST_TEST(!hasText("Nobody needs it"));
+    guideWnd.ShowEntry(mill);
+    BOOST_TEST(hasText("Transport gear, the best one first"));
+    WINDOWMANAGER.Draw();
 }
 
 BOOST_FIXTURE_TEST_CASE(WarehouseWindowSetsWhatIsStored, CivWindowFixture)

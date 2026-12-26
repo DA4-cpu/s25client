@@ -27,8 +27,8 @@ struct GameDataLoadError : public std::runtime_error
 /// Transport im Zivilisationsmodus (rttr:SetTransport). Entfernungen in Knoten, Zeiten in Sekunden
 struct TransportDesc
 {
-    /// Waren je Gang ohne Technologie
-    unsigned capacity = 1;
+    /// Tragkraft einer Person ohne Transportmittel in Hundertsteln: So viel Volumen trägt sie auf einem Gang
+    unsigned capacity = 100;
     /// Weiter geht niemand für eine Ware (einfache Strecke)
     unsigned maxDistance = 100;
     /// So lange bleibt eine Ware ohne Ziel an der Fahne für Käufer liegen, dann sammeln Lagerträger sie ein
@@ -75,6 +75,10 @@ struct WorldDescription
     /// Transport durch Träger in Gebäuden (rttr:SetTransport)
     TransportDesc transport;
     bool isTransportSet = false;
+    /// Volumen der Waren ohne eigenes (rttr:SetVolumes)
+    std::optional<WareVolumesDesc> wareVolumes;
+    /// Transportmittel (rttr:AddTransportGear) in der Reihenfolge der Definition
+    std::vector<TransportGearDesc> transportGear;
     /// New wares of the civilization mode in order of definition
     std::vector<WareDesc> wares;
     /// Waren der Rekrutierung (rttr:SetRecruitment): Ein Soldat braucht von jedem Eintrag 1 Ware, die zu seiner
