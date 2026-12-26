@@ -1465,9 +1465,9 @@ nützlichen Transportmittel, beim Donkey „Uses 1 Grain per 600 nodes“, bei j
   Land als mit Schritt A. Das Land schwankt zwischen den Karten um bis zu 20 %, der Vorsprung beim Land ist also nicht
   gesichert.
 - **Verbrauch je KI in 3 Stunden:** 28 Basket, 87 CarryingFrame, 198 Handcart.
-- **Esel sind selten:** Von 16 KI bauten 2 eine DonkeyFarm, weil es nur in ihrem Land Wildesel gab. Eine davon nutzte am Ende
-  19 Donkey. In zwei Versuchspartien mit Wildeseln in allen Gebieten nutzten 6 von 8 KI Esel (9 bis 64 Stück). Sie fraßen je
-  KI höchstens 1,4 Getreide in der Minute.
+- **Esel sind selten:** Von 16 KI bauten 2 eine DonkeyFarm, eine davon nutzte am Ende 19 Donkey. In zwei Versuchspartien
+  mit Wildeseln in allen Gebieten nutzten 6 von 8 KI Esel (9 bis 64 Stück). Sie fraßen je KI höchstens 1,4 Getreide in
+  der Minute.
 - **Zu früh lohnt es sich nicht:** Plante die KI Transportmittel, sobald die Hälfte der Stellen besetzt war (Minute 7), hatte
   sie nach 1 Stunde 13 % weniger Land. Deshalb die Grenze von 45 Lagerträgern.
 
