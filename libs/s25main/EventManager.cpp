@@ -94,6 +94,9 @@ void EventManager::DestroyCurrentObjects()
     for(auto& it : killList)
     {
         GameObject* obj = it;
+        // Inzwischen schon sofort zerstört (RemoveFromKillList)
+        if(!obj)
+            continue;
         // Object is no longer in the kill list (some may check this upon destruction)
         it = nullptr;
         obj->Destroy();
@@ -274,4 +277,12 @@ void EventManager::AddToKillList(GameObject* obj)
 void EventManager::AddToKillList(std::unique_ptr<GameObject> obj)
 {
     AddToKillList(obj.release());
+}
+
+void EventManager::RemoveFromKillList(const GameObject& obj)
+{
+    // Nicht löschen, sondern leeren: Die Liste kann gerade durchlaufen werden (DestroyCurrentObjects)
+    const auto it = helpers::find(killList, &obj);
+    if(it != killList.end())
+        *it = nullptr;
 }

@@ -40,6 +40,8 @@ public:
     /// Add an object to be destroyed after current GF
     void AddToKillList(GameObject* obj);
     void AddToKillList(std::unique_ptr<GameObject> obj);
+    /// Take the object out of the kill list if it is in there, e.g. because it is destroyed right now
+    void RemoveFromKillList(const GameObject& obj);
     /// Destroy all objects in the kill list. Läuft am Ende jedes Spielschritts und nach Befehlen in der Pause
     /// (Game::ExecuteCommandsInPause)
     void DestroyCurrentObjects();

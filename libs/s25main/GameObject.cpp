@@ -38,6 +38,12 @@ GameObject::GameObject(const GameObject& go) : objId(go.objId)
 
 void GameObject::Destroy() {}
 
+void GameObject::CancelDelayedDestruction()
+{
+    if(world)
+        GetEvMgr().RemoveFromKillList(*this);
+}
+
 GameObject::~GameObject()
 {
     // RTTR_Assert(!world || !GetEvMgr().ObjectHasEvents(*this));

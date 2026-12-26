@@ -33,6 +33,10 @@ public:
     /// Handle destruction before deleting the instance
     virtual void Destroy() = 0;
 
+    /// Vor dem sofortigen Zerstören aufrufen: Sollte das Objekt ohnehin am Ende dieses Spielschritts zerstört werden,
+    /// geschieht das dann nicht noch einmal
+    void CancelDelayedDestruction();
+
     /// Called for each expiring event (i.e. target GF reached) that this instance has registered
     virtual void HandleEvent(unsigned /*id*/) {}
 

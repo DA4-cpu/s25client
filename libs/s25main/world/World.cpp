@@ -140,6 +140,9 @@ void World::DestroyNO(const MapPoint pt, const bool checkExists /* = true*/)
         // Destroy may remove the NO already from the map or replace it (e.g. building -> fire)
         // So remove from map, then destroy and free
         GetNodeInt(pt).obj = nullptr;
+        // Das Objekt kann in diesem Spielschritt schon von selbst vergangen sein, z. B. ein altes Schild, an dessen
+        // Stelle ein Geologe gerade ein neues setzt. Ohne das würde es zweimal gelöscht (Absturz, 2026-12-26)
+        obj->CancelDelayedDestruction();
         obj->Destroy();
         deletePtr(obj);
     } else

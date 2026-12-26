@@ -457,7 +457,7 @@ void nofGeologist::SetSign(Resource resources)
             default:
                 // Ore of the civilization mode
                 if(const civ::CustomOre* ore = world->GetTechTree().GetContent().GetOre(resources.getType()))
-                    msg = ore->title + " gefunden";
+                    msg = "Found " + ore->title;
                 else
                 {
                     RTTR_Assert(false);

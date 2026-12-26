@@ -5,7 +5,10 @@
 #include "GameEvent.h"
 #include "GameObject.h"
 #include "RTTR_AssertError.h"
+#include "worldFixtures/CreateEmptyWorld.h"
 #include "worldFixtures/TestEventManager.h"
+#include "worldFixtures/WorldFixture.h"
+#include "nodeObjs/noSign.h"
 #include <rttr/test/LogAccessor.hpp>
 #include <boost/test/unit_test.hpp>
 
@@ -207,6 +210,57 @@ BOOST_AUTO_TEST_CASE(RemoveEvent)
     BOOST_TEST_REQUIRE(obj.handledEventIds.size() == 2u);
     BOOST_TEST_REQUIRE(obj.handledEventIds[1] == 42u);
     BOOST_TEST(!evMgr.ObjectHasEvents(obj));
+}
+
+namespace {
+/// Setzt ein neues Schild, sobald das alte in demselben Spielschritt schon zum Löschen vorgemerkt ist
+class SignReplacer : public TestEventHandler
+{
+    GameWorld& world_;
+    const MapPoint pt_;
+
+public:
+    noSign* oldSign;
+    noSign* newSign = nullptr;
+
+    SignReplacer(GameWorld& world, const MapPoint pt) : world_(world), pt_(pt), oldSign(new noSign(pt, Resource()))
+    {
+        world_.SetNO(pt_, oldSign);
+        world_.GetEvMgr().AddEvent(this, 1);
+    }
+
+    void HandleEvent(unsigned) override
+    {
+        if(!world_.GetEvMgr().IsObjectInKillList(*oldSign))
+        {
+            world_.GetEvMgr().AddEvent(this, 1);
+            return;
+        }
+        world_.DestroyNO(pt_);
+        oldSign = nullptr;
+        newSign = new noSign(pt_, Resource());
+        world_.SetNO(pt_, newSign);
+    }
+};
+} // namespace
+
+using WorldFixtureEmpty0P = WorldFixture<CreateEmptyWorld, 0>;
+
+// Ein Geologe setzt ein Schild auf einen Punkt, an dem das alte Schild genau in diesem Spielschritt verschwindet.
+// Früher wurde das alte Schild dabei zweimal gelöscht, das Spiel stürzte ab (Testpartie über 3 Stunden, 2026-12-26)
+BOOST_FIXTURE_TEST_CASE(ReplaceObjectThatIsAboutToVanish, WorldFixtureEmpty0P)
+{
+    const MapPoint pt(5, 5);
+    SignReplacer replacer(world, pt);
+    const unsigned numObjs = GameObject::GetNumObjs();
+    for(unsigned gf = 0; gf < 100000 && !replacer.newSign; gf++)
+        em.ExecuteNextGF();
+    BOOST_TEST_REQUIRE(replacer.newSign);
+    // Das neue Schild steht, das alte ist genau einmal weg
+    BOOST_TEST(world.GetNO(pt) == replacer.newSign);
+    BOOST_TEST(GameObject::GetNumObjs() == numObjs);
+    em.ExecuteNextGF();
+    BOOST_TEST(world.GetNO(pt) == replacer.newSign);
 }
 
 #if RTTR_ENABLE_ASSERTS
