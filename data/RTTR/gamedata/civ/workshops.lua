@@ -1531,18 +1531,20 @@ rttr:AddWorkshop{
     worker = { title = "Metalworker", look = "Metalworker" },
     -- Jedes Produkt hat seine eigene Gruppe: Alle Produkte einer Gruppe entstehen in jedem Arbeitsschritt zusammen
     recipes = {
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "Rollingpin" } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "RodAndLine" } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "Bow" } },
+        { inputs = { { tags = "Wood", amount = 0.3 } }, outputs = { "Rollingpin" } },
+        -- Rope ist auch "fastener". Ohne separate nähme dieser Platz das Seil allen Gruppen darunter weg, sie bekämen dann nur
+        -- noch Harz, Pech und andere Klebstoffe
+        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "Rope", amount = 0.5, separate = true } }, outputs = { "RodAndLine" } },
+        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "Rope", amount = 0.5, separate = true } }, outputs = { "Bow" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenSpindle" } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenBucket" } },
+        { inputs = { { tags = "Boards", amount = 0.5 } }, outputs = { "WoodenBucket" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenHammer" } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
+        { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "CarryingFrame", technology = "carrying_frames" } } }, -- Tragegestell
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "Handcart", steps = 2, technology = "handcarts" } } },
-        -- 2 Fackeln aus 1 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
-        { inputs = { "Wood", { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
-        { inputs = { "Wood", "Leather" }, outputs = { "Bellows" } },
+        { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "Handcart", steps = 2, technology = "handcarts" } } },
+        -- 2 Fackeln aus 0.3 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
+        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
+        { inputs = { "Boards", "Leather" }, outputs = { "Bellows" } },
         { inputs = { "Wood", "Feathers" }, outputs = { { "WoodenArrow", steps = 0.25 } } }, -- 4 Pfeile aus 1 Holz und 1 Bündel Federn
     },
     outputRatio = 1,
@@ -1618,7 +1620,7 @@ rttr:AddWorkshop{
     collect = { object = "AsphaltLake", radius = 9 }, 
     outputs = { "Asphalt" },
     outputRatio = 1,
-    workTime = 1400,
+    workTime = 1200,
     knowledge = { IWP = 1 },
 }
 

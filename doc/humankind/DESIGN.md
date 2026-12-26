@@ -376,6 +376,8 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    Teil, gehört eine Ware sonst der ersten Gruppe, die sie nennt (Slaughterhouse: erst Cow, dann alle anderen Tiere).
    Ein Eingang mit eigenem Platz nimmt sie trotzdem. Beispiel WoodWorkshop: Die Werkzeuge brauchen `fastener` (Rope,
    Resin, Pitch ...), die Fackel `flammable` (Resin, Pitch, BirchBark ...). Resin kann in beide Plätze geliefert werden.
+   RodAndLine und Bow brauchen nur `Rope` (Nutzer, 2026-12-26), ebenfalls mit eigenem Platz, damit Rope für Spindel, Hammer,
+   Presse, Tragegestell und Handkarren weiter als `fastener` zählt.
    Test: `SeparateInputTakesWaresOfOtherRecipes`.
 
 **Fenster:** Das Gebäudefenster zeigt bei mehreren Gruppen, welche gerade läuft und was sie herstellt. In der
@@ -1460,7 +1462,7 @@ Treibstoff* = Ware, die ein Transportmittel oder Werkzeug beim Benutzen verbrauc
 |---|---|---|---|---|
 | Basket | + 1 | 2 000 Knoten | BasketWeaver (kleines Gebäude): 2 `Wicker` (Reed, PapyrusPlant, Thatch, LindenBast, Agave, Bamboo) | Spielbeginn |
 | CarryingFrame | + 1,5 | 3 000 Knoten | WoodWorkshop: 1 Wood, 0,5 `fastener` | Technologie `carrying_frames` (Ära 0, nach `storage`, 5 IWP) |
-| Handcart | + 2 | 4 000 Knoten | WoodWorkshop: 2 Wood, 1 `fastener` | Technologie `handcarts` (Ära 0, nach `carrying_frames`, 8 IWP) |
+| Handcart | + 2 | 4 000 Knoten | WoodWorkshop: 2 Boards, 1 `fastener` | Technologie `handcarts` (Ära 0, nach `carrying_frames`, 8 IWP) |
 | Donkey | + 4 | 60 000 Knoten, frisst 1 `Grain` je 600 Knoten | DonkeyFarm: 2 Arbeitsschritte mit je 1 Grain und 1 Water | Technologie `pack_animals` (Ära 1, nach `animal_husbandry`, 14 LWP) |
 
 Der Handcart ist auch ein Werkzeug (Werkzeugplatz `Cart`) in DiggingPit und OreCollector: 50 Arbeitsschritte, + 10 % Tempo.

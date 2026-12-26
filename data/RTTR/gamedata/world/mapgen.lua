@@ -667,7 +667,7 @@ rttr:AddMapResource{
 -- Feldpflanzen der Zonen. Reis und Taro stehen am Süßwasser. Die Klimagrenzen gelten auch für die Plantagen, die Zone nicht
 -- ---------------------------------------------------------------------------------------------------------------------
 rttr:AddMapResource{ name = "BarleyDeposit", object = "BarleyDeposit", amount = 1.5, terrain = { "land" }, zones = { "Orient" }, -- Gerste
-	temperature = {30, 90}, humidity = {10, 60}, height = {0, 80}, cluster = 5, density = 80 }
+	temperature = {30, 90}, humidity = {10, 60}, height = {0, 80}, cluster = 5, density = 80 } -- Grenzen sind doof, lieber wie die anderen Pflanzen mit weights festlegen
 rttr:AddMapResource{ name = "RyeDeposit", object = "RyeDeposit", amount = 1.5, terrain = { "land" }, zones = { "Orient" }, -- Roggen
 	temperature = {10, 60}, humidity = {30, 85}, height = {0, 70}, cluster = 5, density = 80 }
 rttr:AddMapResource{ name = "ChickpeaDeposit", object = "ChickpeaDeposit", amount = 1, terrain = { "land" }, zones = { "Orient" }, -- Kichererbse
@@ -778,7 +778,7 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "ReedDeposit",
 	object = "ReedDeposit",
-	amount = 17.5, 
+	amount = 35, 
     terrain = { "shore_fresh" },
 	cluster = 2, 
 	density = 80, 
