@@ -239,6 +239,8 @@ public:
     /// Ein Transportmittel aus dem Bestand ist ab jetzt für die Träger dieses Lagers da. Wie Werkzeuge in Gebrauch
     /// zählt es nicht mehr zum Inventar
     void UseGear(GoodType gear);
+    /// Nimmt 1 Stück aus dem Bestand als Futter oder Treibstoff (civ::Fuel::kind) für die Transportmittel seiner Träger
+    void UseFuel(GoodType good, unsigned kind);
     /// Die Ware wartet hier auf ihren Träger. Er nimmt sie mit
     std::unique_ptr<Ware> TakeWaitingWare(Ware& ware);
     /// Eine Ware auf dem Weg in ein anderes Lager wurde hier abgegeben. Sie wird von hier weitergebracht

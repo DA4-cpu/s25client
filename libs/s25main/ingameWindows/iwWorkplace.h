@@ -76,6 +76,8 @@ private:
     void AddPorters();
     /// Transportmittel der Leute, die etwas holen (T85)
     void AddGear();
+    /// Vorrat an Futter und Treibstoff für Transportmittel und Werkzeuge
+    void AddFuel();
     void UpdateButtons();
 
     GameWorldView& gwv_;

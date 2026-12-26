@@ -116,6 +116,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Schmale Fenster zum Spielen, alles auf einmal sehen** (Nutzer: „Mach bitte für die Fenster zusätzlich schmale Versionen (so hoch wie das Fenster, sodass man die obere Warenleiste noch erkennen kann)“, „Generell gilt für jedes UI-Fenster: Alles auf einmal sehen können (oder halt so viel wie möglich) und beim Draufklicken oder Hovern genaue Infos bekommen“): Jede Übersicht hat eine breite und eine schmale Fassung. Warenleiste mit Sortierung und „All wares“, Baumenü ohne Blättern, neues Forschungsfenster mit Technologiebaum. Abschnitt „Oberfläche“. |
 | 2026-12-25 | **Befehle in der Pause, Bildschirm bleibt hell** (T74, Nutzer: „Ich will während Pause (P) auch alle Aktionen machen können“, „Der Screen soll bei Pause nicht dunkler werden“): Spielt nur ein Mensch, wirkt jeder Befehl in der Pause sofort. Mit mehreren Menschen (F-216, Nutzer: „Sammeln“) werden sie gemerkt und wirken in ihrer Reihenfolge, sobald das Spiel weiterläuft. Gilt für alle Spiele, nicht nur im Zivilisationsmodus. Abschnitt „Pause“. |
 | 2026-12-26 | **Volumen und Transportmittel** (T85, Schritt A, Nutzer: „Träger haben nun Standardmäßig 2 Kapazität. Waren bauchen diese Kapazität, wenn sie getragen sind durch ihren Tragewert/Volumen“): Jede Person trägt 2, jede Ware hat ein Volumen (Stamm 2, Kohlkopf 0,6). Korb + 1, Tragegestell + 1,5 und Handkarren + 2 sind Waren mit eigenen Plätzen und nutzen sich je gelaufenem Knoten ab (F-231 bis F-236). Abschnitt „Volumen und Transportmittel“. Spielstand-Version 53. |
+| 2026-12-26 | **Gänge bündeln, Futter, Treibstoff und Esel** (T85, Schritt B, und F-237, Nutzer: „F237: Ja / Setze F237 und Schritt B um.“): Träger der Gebäude warten auf eine volle Ladung. Transportmittel und Werkzeuge können Waren verbrauchen. Der Donkey trägt + 4 und frisst Getreide, er kommt aus der neuen DonkeyFarm. Abschnitt „Volumen und Transportmittel“. Spielstand-Version 54. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -134,7 +135,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | Religion | Tempel-Addon als Ausgangspunkt | später |
 | Diplomatie, Handel | Bündnis/Nichtangriffspakt und Handels-Addon existieren bereits | später |
 | Ereignisse | Lua-Scripting | später |
-| Straßen-Fortschritt | Korb, Tragegestell, Handkarren → Esel mit Futter → Trägerstationen → Ochsenkarren auf befestigten Straßen → Flussboote → Eisenbahn über Technologien | Korb, Tragegestell und Handkarren fertig (T85), der Rest als Konzept |
+| Straßen-Fortschritt | Korb, Tragegestell, Handkarren → Esel mit Futter → Trägerstationen → Ochsenkarren auf befestigten Straßen → Flussboote → Eisenbahn über Technologien | Korb, Tragegestell und Handkarren und Esel mit Futter fertig (T85), der Rest als Konzept |
 
 ## Technologiebaum (Fundament)
 
@@ -1207,7 +1208,8 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
    geht los.
 3. **Der Facharbeiter** geht nur, wenn für den nächsten Arbeitsschritt etwas fehlt, das niemand gerade bringt. Wenn er
    geht, füllt er seine Tragkraft auch mit Vorrat. Hat das Gebäude mehrere Gruppen (`recipes`), holt er für die wertvollste, deren fehlende Waren es gibt.
-4. **Träger des Gebäudes** holen auf Vorrat, solange ein Eingang Platz hat. Stellen: `porters` in Lua, sonst
+4. **Träger des Gebäudes** holen auf Vorrat. Sie warten, bis sich der Gang lohnt (F-237, „Gänge bündeln“, Abschnitt
+   „Volumen und Transportmittel“). Stellen: `porters` in Lua, sonst
    aufgerundet(Gänge je Arbeitsschritt × 760 GF ÷ Dauer des Arbeitsschritts), höchstens 3 (`civ::getNumPorterPlaces`).
    Ein Gang bringt so viele Stück, wie in zwei Hände passen. *Beispiel:* 1,8 Waren mit Volumen 0,6 je Schritt sind 0,6
    Gänge, denn 3 Stück passen in einen Gang. Eigenes Saatgut, Dünger, Zuchttiere und Eingänge „nur Überschuss“ zählen nicht.
@@ -1233,7 +1235,8 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
 ### Was entfallen ist
 
 - Träger, Esel und Bootsträger auf Straßen, die Eselstraße, Wasserstraßen und das Fenster für die Transportreihenfolge.
-- DonkeyBreeder (`enabled = false`) und die Technologie `pack_animals`, bis die Esel kommen (T85, Schritt B).
+- DonkeyBreeder des Originals (`enabled = false`): Er machte aus Grain und Water die Figur für die Eselstraße. Esel sind jetzt
+  eine Ware aus der DonkeyFarm (Abschnitt „Volumen und Transportmittel“).
 - `rttr:SetFlagWaitLimit` („Älteste Ware zuerst“, F-207) und die Eselzucht der KI (F-208): Waren wandern nicht mehr von
   Fahne zu Fahne, also staut sich dort nichts. `rttr:SetFlagWorkLimit` steht auf 8, weil kein Platz für durchreisende
   Waren frei bleiben muss.
@@ -1285,15 +1288,16 @@ Waren an Fahnen. Die 30 Sekunden, die sie für Käufer liegen bleiben, sind dari
 - Landtransport war sehr teuer: Weizen 100 römische Meilen über Land kostete etwa 55 % seines Werts, über See etwa 1,3 %
   (nach Duncan-Jones).
 
-## Volumen und Transportmittel (T85, Schritt A umgesetzt, Stand 2026-12-26)
+## Volumen und Transportmittel (T85, umgesetzt, Stand 2026-12-26)
 
 Jede Person trägt auf einem Gang Waren mit zusammen höchstens 2 Volumen. Mit einem Transportmittel, z. B. einem Korb, trägt
-sie mehr. Das vollständige Konzept steht im Projekt unter `claude/konzept-2026-12-26-transportmittel.md`. Schritt B (Esel und
-Verbrauch von Futter oder Treibstoff) ist noch nicht im Spiel. Tests: `CivTransportSuite`, `CivWindowsSuite`
-(`WindowsShowTransportGear`) und `EconomyPlannerSuite` (`TransportGearForBusyPorters`).
+sie mehr. Der Esel ist ein Transportmittel, das Getreide frisst. Das vollständige Konzept steht im Projekt unter
+`claude/konzept-2026-12-26-transportmittel.md`. Tests: `CivTransportSuite`, `CivWindowsSuite` (`WindowsShowTransportGear`) und
+`EconomyPlannerSuite` (`TransportGearForBusyPorters`, `CheapestTransportGearAndItsFeed`).
 
 Begriffe: *Tragkraft* = so viel Volumen trägt eine Person auf einem Gang. *Volumen* = so viel Tragkraft braucht 1 Stück einer
-Ware. *Transportmittel* = Ware, die die Tragkraft einer Person erhöht (Basket, CarryingFrame, Handcart).
+Ware. *Transportmittel* = Ware, die die Tragkraft einer Person erhöht (Basket, CarryingFrame, Handcart, Donkey). *Futter oder
+Treibstoff* = Ware, die ein Transportmittel oder Werkzeug beim Benutzen verbraucht (in Lua `fuel`).
 
 ### Entscheidungen
 
@@ -1305,19 +1309,21 @@ Ware. *Transportmittel* = Ware, die die Tragkraft einer Person erhöht (Basket, 
 | 2026-12-26 | **WoodenWheelbarrows wird zum Handcart** (F-233, „Ja, Schubkarren werden aber historisch gesehen erst im Mittelalter erfunden“). |
 | 2026-12-26 | **Tragegestell + 1,5** (F-234). „Wie genau die einzelnen Werte sind, muss ich sowieso durch tests und balancing herausfinden“: Jede Zahl steht in Lua. |
 | 2026-12-26 | **Das Tragegestell ist eine eigene Ware** (F-236, „Ja, eigene Ware“). |
+| 2026-12-26 | **Manche Transportmittel und Werkzeuge brauchen zusätzlichen Input** (Nutzer: „wie zB. Grain oder Treibstoff für jeden Transportschritt“). |
+| 2026-12-26 | **Gänge bündeln** (F-237, „Ja“): Ein Träger eines Gebäudes wartet, bis seine Ladung voll ist oder der Vorrat nur noch für die Gehzeit reicht. So lange hilft er im Haus. |
 
 ### Volumen
 
-| Volumen | Waren | in die Hände (2) | Basket (3) | CarryingFrame (3,5) | Handcart (4) |
-|---|---|---|---|---|---|
-| 0,2 | Saatgut, Setzlinge, Coins, Pfeile, Feathers, Beeswax, Genussmittel, Wissensmedien | 10 | 15 | 17 | 20 |
-| 0,6 | Nahrung, Getreide und Futter, Flour, Fasern, Yarn, Häute, Leather, Klebstoffe, Quicklime, Werkzeuge, Waffen, Schilde, Rüstungen, Poultry, GuineaPig | 3 | 5 | 5 | 6 |
-| 1 | alles ohne eigenen Wert, z. B. Boards, Erze, Coal, Water, Beer, Adobe | 2 | 3 | 3 | 4 |
-| 1,7 | Steine (Tag `Stones`) | 1 | 1 | 2 | 2 |
-| 2 | Stämme (Tag `Wood`), Boat, Handcart | 1 | 1 | 1 | 2 |
-| 4 | WoodenPress, BronzePlough, IronPlough | 0 | 0 | 0 | 1 |
+| Volumen | Waren | in die Hände (2) | Basket (3) | CarryingFrame (3,5) | Handcart (4) | Donkey (6) |
+|---|---|---|---|---|---|---|
+| 0,2 | Saatgut, Setzlinge, Coins, Pfeile, Feathers, Beeswax, Genussmittel, Wissensmedien | 10 | 15 | 17 | 20 | 30 |
+| 0,6 | Nahrung, Getreide und Futter, Flour, Fasern, Yarn, Häute, Leather, Klebstoffe, Quicklime, Werkzeuge, Waffen, Schilde, Rüstungen, Poultry, GuineaPig | 3 | 5 | 5 | 6 | 10 |
+| 1 | alles ohne eigenen Wert, z. B. Boards, Erze, Coal, Water, Beer, Adobe | 2 | 3 | 3 | 4 | 6 |
+| 1,7 | Steine (Tag `Stones`) | 1 | 1 | 2 | 2 | 3 |
+| 2 | Stämme (Tag `Wood`), Boat, Handcart | 1 | 1 | 1 | 2 | 3 |
+| 4 | WoodenPress, BronzePlough, IronPlough | 0 | 0 | 0 | 1 | 1 |
 
-- **Große Tiere** (Cow, Pig, Sheep, Goat, Llama, Seal) laufen am Strick mit (`walks = true`): Jeder führt genau eins und
+- **Große Tiere** (Cow, Pig, Sheep, Goat, Llama, Seal, Donkey) laufen am Strick mit (`walks = true`): Jeder führt genau eins und
   trägt dabei nichts anderes.
 - **Baumaterial und Transportmittel** haben höchstens das Volumen, das eine Person ohne Transportmittel trägt. Alles andere
   ist ein Ladefehler: Sonst könnte ein Spieler nichts mehr bauen oder das erste Transportmittel nicht holen.
@@ -1332,8 +1338,14 @@ Ware. *Transportmittel* = Ware, die die Tragkraft einer Person erhöht (Basket, 
 | Basket | + 1 | 2 000 Knoten | BasketWeaver (kleines Gebäude): 2 `Wicker` (Reed, PapyrusPlant, Thatch, LindenBast, Agave, Bamboo) | Spielbeginn |
 | CarryingFrame | + 1,5 | 3 000 Knoten | WoodWorkshop: 1 Wood, 0,5 `fastener` | Technologie `carrying_frames` (Ära 0, nach `storage`, 5 IWP) |
 | Handcart | + 2 | 4 000 Knoten | WoodWorkshop: 2 Wood, 1 `fastener` | Technologie `handcarts` (Ära 0, nach `carrying_frames`, 8 IWP) |
+| Donkey | + 4 | 60 000 Knoten, frisst 1 `Grain` je 600 Knoten | DonkeyFarm: 2 Arbeitsschritte mit je 1 Grain und 1 Water | Technologie `pack_animals` (Ära 1, nach `animal_husbandry`, 14 LWP) |
 
 Der Handcart ist auch ein Werkzeug (Werkzeugplatz `Cart`) in DiggingPit und OreCollector: 50 Arbeitsschritte, + 10 % Tempo.
+
+**Der Donkey** läuft neben der Person, die Ware liegt auf seinem Rücken. Als Ware läuft er am Strick mit. Die DonkeyFarm fängt
+zuerst 2 Wildesel (`WildAss`) ein, wie die anderen Tierzuchten (Abschnitt „Pflanzen und Tiere“). Wildesel gibt es nur in den
+heißen, trockenen Gebieten des Gebiets Africa: Dort ist der Afrikanische Wildesel zu Hause, von dem der Hausesel abstammt.
+Wer woanders spielt, bekommt Esel nur durch Handel oder Eroberung und baut solange Handcarts.
 
 ### Regeln
 
@@ -1362,11 +1374,50 @@ Der Handcart ist auch ein Werkzeug (Werkzeugplatz `Cart`) in DiggingPit und OreC
    verloren.
 9. **Inventar:** Transportmittel in Gebrauch zählen nicht zum Inventar, wie Werkzeuge in Gebäuden.
 
+### Gänge bündeln (F-237)
+
+Ein Träger eines Arbeitsgebäudes geht erst los, wenn eine dieser Bedingungen gilt (`nobUsual::IsWorthATrip`):
+
+- **Die Ladung wird voll.** Es fehlt so viel, wie er mit dem liebsten Transportmittel des Gebäudes trägt, und so viel liegt
+  auch in Reichweite. *Beispiel:* In die Mill passen 6 Grain, ein Träger mit Basket trägt 5: Er geht, wenn noch 1 da ist.
+- **Der Vorrat reicht nicht mehr.** Mit dem, was im Haus liegt, arbeitet das Gebäude kürzer, als der Gang dauert
+  (Entfernung × 40 GF + 200 GF Reserve). *Beispiel:* Der Weg ist 30 Knoten lang, der Gang dauert 1 400 GF, ein Arbeitsschritt
+  900 GF: Er geht, sobald nur noch 1 Arbeitsschritt gedeckt ist, auch für eine halbe Ladung.
+- **Ein Werkzeug wäre am Ende eines langen Gangs kaputt.** Anderer Ersatz und Wissensmedien kommen beim nächsten Gang mit.
+
+Bis dahin hilft er im Haus (+ 25 % Tempo). Beim Losgehen nimmt er noch alles mit, was in die Ladung passt
+(`nobUsual::FillTrip`). Der Facharbeiter geht weiter erst, wenn ihm etwas fehlt. Für Lagerträger gilt die Regel nicht: Ihre
+Aufträge kommen von Baustellen und vollen Fahnen, die warten.
+
+Damit eine volle Ladung nicht an der Inputverteilung scheitert, darf eine Ware so viele Stück im Voraus bekommen, wie eine
+volle Ladung enthält (`civ::InputDistribution::GetCreditLimit`).
+
+### Futter und Treibstoff
+
+1. **Wer frisst was?** `fuel = { tags = "Grain", amount = 1, per = 600 }`: 1 Ware mit dem Tag `Grain` je 600 Knoten (bei
+   Transportmitteln) oder je 600 Arbeitsschritten (bei Werkzeugen). Noch braucht kein Werkzeug Treibstoff, die Regel ist fertig.
+2. **Vorrat im Arbeitsgebäude:** Hat ein Gebäude ein Transportmittel oder Werkzeug mit `fuel`, bekommt es dafür einen eigenen
+   Vorrat mit mindestens 4 Plätzen je Futterart. Seine Leute holen das Futter wie einen Eingang. Alle Waren mit demselben Tag
+   sind gleich gut, das Gebäude nimmt die nächste.
+3. **Vorrat im Lager:** Ein Lager nimmt das Futter aus dem eigenen Bestand, 1 Ware auf einmal. Hat es keins, bringt ein
+   Träger welches (`Haulage::SupplyFuel`).
+4. **Losgehen nur mit genug Futter:** Eine Person nimmt den Esel nur mit, wenn sein Futter für den längsten möglichen Gang
+   reicht (316 Knoten: dreimal 100 Knoten und zwei Umwege von 8 Knoten). Was er davon nicht braucht, kommt danach zurück in
+   den Vorrat. So bleibt niemand unterwegs stehen.
+5. **Ohne Futter** geht die Person zu Fuß oder nimmt ein anderes Transportmittel. Ein Werkzeug ohne Treibstoff wirkt nicht und
+   nutzt sich nicht ab.
+6. **Bestellt wird ein Esel nur, wenn es Futter gibt.** Hat kein Lager Getreide, will das Gebäude den Handcart.
+7. **Verbrauch:** Futter zählt beim Einlagern in den Vorrat als verbraucht (`WareUse::Fuel`, „Futter und Treibstoff“). Wird das
+   Gebäude abgerissen, ist es verloren.
+
+Der Code rechnet das Futter in Millionsteln einer Ware (`civ::Fuel::WARE_PARTS`), aufgerundet.
+
 ### In Lua
 
 `transport.lua`: `rttr:SetTransport{ capacity = 2, ... }`, `rttr:SetVolumes{ default = 1, tools = 0.6, { tags = "Wood",
 volume = 2 }, ... }` (zuerst zählt `volume` an der Ware, dann der erste passende Eintrag, dann `tools`, sonst `default`) und
-`rttr:AddTransportGear{ ware = "Basket", capacity = 1, durability = 2000 }`. `wares.lua`: `volume` und `walks` an
+`rttr:AddTransportGear{ ware = "Basket", capacity = 1, durability = 2000 }`. Für Tiere dazu `animal = "Donkey"` (die Figur) und
+`fuel = { tags = "Grain", amount = 1, per = 600 }` (Futter). Dasselbe `fuel` geht bei `rttr:AddTool` (`tools.lua`). `wares.lua`: `volume` und `walks` an
 `rttr:AddWare` und `rttr:SetWare`. Welche Technologie ein Transportmittel freischaltet, steht am Produkt
 (`technology = "handcarts"`, `workshops.lua`). `unlocks = { transport = ... }` in `techtree.lua` gibt es nicht mehr.
 
@@ -1375,39 +1426,48 @@ volume = 2 }, ... }` (zuerst zählt `volume` an der Ware, dann der erste passend
 | Datei | Aufgabe |
 |---|---|
 | `civ/Content.*` | `GetVolume`, `IsWalking`, `GetTransportGear`, `IsEquipment` (Werkzeug oder Transportmittel) |
-| `buildings/PorterCrew.*` | Transportmittel des Gebäudes mit Resthaltbarkeit (`GearItem`), bestellte, `GetNumMissingGear` |
+| `buildings/PorterCrew.*` | Transportmittel des Gebäudes mit Resthaltbarkeit (`GearItem`), bestellte, `GetNumMissingGear`; `FuelStore`: der Vorrat an Futter und Treibstoff |
 | `figures/nofPorter.*` | `CanTake`: Passt eine Ware noch in die Ladung? `gear_`: das Transportmittel in der Hand; Abnutzung in `Walked`, Rückgabe in `TripDone` |
 | `civ/Haulage.*` | `getUsefulGear`, `SupplyGear` (Lager), schwere Waren in `Order` und `AssignJobs`, `GetMissingGearFor` (Grund an der Fahne) |
-| `buildings/nobUsual.*` | `OrderGear`, `CheckIfGearIsMissing` |
+| `buildings/nobUsual.*` | `OrderGear`, `CheckIfGearIsMissing`; Gänge bündeln: `IsWorthATrip`, `FillTrip`; Futter: `GetFuelNeeds`, `OrderFuel`, `GetReadyToolSlots` |
 | `EconomySnapshot`, `WareDistribution`, `WareValues` | Fehlende Transportmittel sind Bedarf wie Werkzeuge |
 
-Spielstände haben die Version 53, ältere lassen sich nicht laden.
+Spielstände haben die Version 54, ältere lassen sich nicht laden.
 
 **KI (`EconomyPlanner::PlanTransport`):** Arbeiten mindestens 45 Lagerträger und ist mindestens die Hälfte ihrer Stellen
 besetzt, plant sie fehlende Transportmittel für die nächsten 30 Minuten und Ersatz für den Verschleiß. Gesperrte erforscht
-sie. Vorher sind Holz und Bauplätze in neuen Gebäuden mehr wert (gemessen, siehe unten). Der Bericht nennt je Spieler die
+sie. Vorher sind Holz und Bauplätze in neuen Gebäuden mehr wert (gemessen, siehe unten). Von den Transportmitteln, die sie
+herstellen kann, plant sie das mit den kleinsten Kosten je Volumen und Knoten, das Futter eingerechnet
+(`GetGearCostPerNode`). Futter plant sie nach dem Verbrauch der letzten 10 Minuten. Der Bericht nennt je Spieler die
 Gänge seit Beginn, die Waren je Gang, den Anteil mit Transportmittel und die Zahl je Art.
 
 **Oberfläche:** Arbeitsgebäude: „Transport gear 1/2“, darunter je Stück eine Zeile mit Balken, bestellte und fehlende. Lager:
-„Transport gear 5/12: 2 Basket, 3 Handcart“. Nachschlagefenster (Taste G): bei jeder Ware Volumen und Stück je Gang, bei
-jedem Gebäude die nützlichen Transportmittel.
+„Transport gear 5/12: 2 Basket, 3 Handcart“, bei Tieren ohne Futter dazu „(1 without feed or fuel)“. Futter im Arbeitsgebäude:
+„Grain 1/4 feed or fuel“. Nachschlagefenster (Taste G): bei jeder Ware Volumen und Stück je Gang, bei jedem Gebäude die
+nützlichen Transportmittel, beim Donkey „Uses 1 Grain per 600 nodes“, bei jedem Getreide „Feed or fuel for: Donkey“.
 
 ### Gemessen (4 Karten 512 × 512, je 4 KI, 3 Stunden, Mittel je KI, 2026-12-26)
 
-„Vorher“ ist `354d81f`: jeder trägt 1 Stück, nach der Technologie `carrying_frames` 2 Stück, auch 2 Stämme.
+„Vorher“ ist `354d81f`: jeder trägt 1 Stück, nach der Technologie `carrying_frames` 2 Stück, auch 2 Stämme. „Schritt A“ ist
+`2d83090`: Volumen, Basket, CarryingFrame und Handcart. „Jetzt“ sind dazu gebündelte Gänge (F-237), Futter und Esel.
 
-| | vorher | nur Volumen, ohne Transportmittel | jetzt |
-|---|---|---|---|
-| Land nach 1 / 2 / 3 Stunden | 4 581 / 11 440 / 20 930 | 4 695 / 10 533 / 17 812 | 4 666 / 10 443 / 18 412 |
-| Gebäude ohne Militär nach 1 / 2 / 3 Stunden | 53 / 140 / 200 | 53 / 116 / 176 | 52 / 131 / 204 |
-| Waren je Gang der Lagerträger | – | 1,45 | 1,63 |
+| | vorher | nur Volumen, ohne Transportmittel | Schritt A | jetzt |
+|---|---|---|---|---|
+| Land nach 1 / 2 / 3 Stunden | 4 581 / 11 440 / 20 930 | 4 695 / 10 533 / 17 812 | 4 666 / 10 443 / 18 412 | 4 464 / 10 736 / 19 792 |
+| Gebäude ohne Militär nach 1 / 2 / 3 Stunden | 53 / 140 / 200 | 53 / 116 / 176 | 52 / 131 / 204 | 54 / 144 / 221 |
+| Waren je Gang: Lagerträger | – | 1,45 | 1,63 | 1,65 |
+| Waren je Gang: Träger in Gebäuden | – | – | 1,50 | 1,77 |
+| Gänge mit Transportmittel: Träger in Gebäuden | – | – | 10 % | 17 % |
 
-- **Das Volumen bremst, nicht die Transportmittel.** Nach 3 Stunden hat die KI 12 % weniger Land als vorher. Ohne
-  Transportmittel ist es genauso (der Unterschied von 3 % liegt in der Schwankung zwischen den Karten), sie hat dann aber
-  weniger Gebäude. Grund: Ein Stamm oder ein Stein füllt jetzt einen ganzen Gang, vorher trug jeder zwei.
-- **Transportmittel nutzen vor allem die Lagerträger,** auf 12 % ihrer Gänge (Träger in Gebäuden 10 %, Facharbeiter 3 %).
-  Mehr werden es nicht, weil jeder losgeht, sobald etwas zu holen ist, und dann oft nur 1 oder 2 Stück bereitliegen.
-- **Verbrauch je KI in 3 Stunden:** 54 Basket, 62 CarryingFrame, 171 Handcart.
+- **Das Volumen bremst, nicht die Transportmittel.** Nach 3 Stunden hatte die KI mit Schritt A 12 % weniger Land als vorher.
+  Ohne Transportmittel war es genauso. Grund: Ein Stamm oder ein Stein füllt jetzt einen ganzen Gang, vorher trug jeder zwei.
+- **Gebündelte Gänge:** Träger in Gebäuden tragen je Gang 18 % mehr. Die KI hat nach 3 Stunden 8 % mehr Gebäude und 7 % mehr
+  Land als mit Schritt A. Das Land schwankt zwischen den Karten um bis zu 20 %, der Vorsprung beim Land ist also nicht
+  gesichert.
+- **Verbrauch je KI in 3 Stunden:** 28 Basket, 87 CarryingFrame, 198 Handcart.
+- **Esel sind selten:** Von 16 KI bauten 2 eine DonkeyFarm, weil es nur in ihrem Land Wildesel gab. Eine davon nutzte am Ende
+  19 Donkey. In zwei Versuchspartien mit Wildeseln in allen Gebieten nutzten 6 von 8 KI Esel (9 bis 64 Stück). Sie fraßen je
+  KI höchstens 1,4 Getreide in der Minute.
 - **Zu früh lohnt es sich nicht:** Plante die KI Transportmittel, sobald die Hälfte der Stellen besetzt war (Minute 7), hatte
   sie nach 1 Stunde 13 % weniger Land. Deshalb die Grenze von 45 Lagerträgern.
 
@@ -2797,7 +2857,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 | Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
-| Transport (seit T84, 2026-12-25; Transportmittel seit T85, 2026-12-26) | fehlende Transportmittel in 30 Minuten und Ersatz für den Verschleiß der letzten 10 Minuten, sobald mindestens 45 Lagerträger arbeiten und mindestens die Hälfte ihrer Stellen besetzt ist (Abschnitt „Volumen und Transportmittel“) | 48 von 75 Stellen besetzt, 4 Handcart fehlen: Die Technologie `handcarts` wird vorgemerkt, danach macht der WoodWorkshop sie |
+| Transport (seit T84, 2026-12-25; Transportmittel seit T85, 2026-12-26) | fehlende Transportmittel in 30 Minuten und Ersatz für den Verschleiß der letzten 10 Minuten, dazu Futter nach dem Verbrauch der letzten 10 Minuten, sobald mindestens 45 Lagerträger arbeiten und mindestens die Hälfte ihrer Stellen besetzt ist (Abschnitt „Volumen und Transportmittel“) | 48 von 75 Stellen besetzt, 4 Handcart fehlen: Die Technologie `handcarts` wird vorgemerkt, danach macht der WoodWorkshop sie |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
 | Wissen (Wahl der Gebäude ersetzt 2026-12-22) | für die Technologie, die die Zielwirtschaft braucht, sonst für die laufende Forschung (seit 2026-12-23, vorher bekam sie keine und manche KI blieb stehen): ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 
@@ -3465,7 +3525,8 @@ Projekt). Zwei weitere Regeln daraus gelten für alle Spieler: „Älteste Ware 
 #### Eselzucht (F-208, entfallen mit T84 „Transport und Träger“)
 
 Die KI baute einen DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekam. Seit T84 tragen Esel im
-Zivilisationsmodus nichts mehr, das Gebäude und die Technologie `pack_animals` gibt es vorerst nicht.
+Zivilisationsmodus nichts mehr auf Straßen. Esel sind seit T85 Transportmittel aus der DonkeyFarm (Technologie
+`pack_animals`, Abschnitt „Volumen und Transportmittel“).
 
 **Dabei behoben (`EconomyPlanner::NeedsPlantsToStart`):** Eine GrainFarm, die nur KangarooGrass anbaut, verbraucht kein
 WheatSeed. Die KI schloss daraus, dass ein leeres Lager für „0 je Minute“ reicht, und baute GrainFarms für Wheat, auf
@@ -5076,6 +5137,7 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 | PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
 | LlamaFarm | Guanaco (Southamerica) | Llama, LlamaWool |
 | GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
+| DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa, nur heiß und trocken) | Donkey (Transportmittel, wird nicht geschlachtet) |
 
 ### KI
 

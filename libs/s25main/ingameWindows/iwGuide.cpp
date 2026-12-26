@@ -560,6 +560,27 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
     AddGroups(bld);
 }
 
+void iwGuide::AddFuel(const GoodType good)
+{
+    const civ::Content& content = civ::getActiveContent();
+    const auto add = [&](const civ::Fuel& fuel, const std::string& unit) {
+        if(!fuel.IsNeeded())
+            return;
+        NewLine(INDENT);
+        AddText(std::string(_("Uses")) + " " + civ::formatHundredths(fuel.amount) + " "
+                  + guide_->GetGroupTitle(content.GetFuelKinds()[fuel.kind]) + " " + _("per") + " "
+                  + helpers::toString(fuel.per) + " " + unit,
+                flat::TEXT, INDENT);
+    };
+    if(const civ::TransportGear* gear = content.GetTransportGear(good))
+        add(gear->fuel, _("nodes"));
+    if(const civ::ToolInfo* tool = content.GetTool(good); tool && tool->fuel.IsNeeded())
+    {
+        AddHeading(_("Fuel"));
+        add(tool->fuel, _("work steps"));
+    }
+}
+
 void iwGuide::AddTransport(const GoodType good)
 {
     const civ::Content& content = civ::getActiveContent();
@@ -573,6 +594,7 @@ void iwGuide::AddTransport(const GoodType good)
                   + helpers::toString(gear->durability) + " " + _("nodes"),
                 flat::TEXT, INDENT);
     }
+    AddFuel(good);
     NewLine(INDENT);
     if(content.IsWalking(good))
     {
@@ -640,7 +662,29 @@ void iwGuide::MakeWarePage(const GoodType good)
                 AddBuildingLink(bld, 2u * INDENT);
         }
     }
-    if(consumers.empty() && !gear)
+    // Futter und Treibstoff
+    std::vector<GoodType> fuelUsers;
+    for(const GoodType user : content.GetGoods())
+    {
+        if(user == GoodType::Nothing)
+            continue;
+        const civ::TransportGear* userGear = content.GetTransportGear(user);
+        const civ::ToolInfo* userTool = content.GetTool(user);
+        for(const civ::Fuel& fuel : {userGear ? userGear->fuel : civ::Fuel(), userTool ? userTool->fuel : civ::Fuel()})
+        {
+            if(fuel.IsNeeded() && helpers::contains(content.GetFuelKinds()[fuel.kind], good)
+               && !helpers::contains(fuelUsers, user))
+                fuelUsers.push_back(user);
+        }
+    }
+    if(!fuelUsers.empty())
+    {
+        NewLine(INDENT);
+        AddText(_("Feed or fuel for:"), flat::TEXT_HEAD, INDENT);
+        for(const GoodType user : fuelUsers)
+            AddWare(user, 2u * INDENT);
+    }
+    if(consumers.empty() && !gear && fuelUsers.empty())
     {
         NewLine(INDENT);
         AddText(_("Nobody needs it"), flat::TEXT_DIM, INDENT);

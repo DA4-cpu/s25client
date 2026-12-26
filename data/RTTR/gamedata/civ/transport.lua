@@ -100,6 +100,9 @@ rttr:SetVolumes{
 --   capacity    So viel kommt zur Tragkraft einer Person dazu (0.1 bis 100, höchstens 2 Nachkommastellen)
 --   durability  So viele Knoten kann man damit laufen (hin und zurück), dann ist es kaputt. Geht es unterwegs kaputt, endet
 --               der Gang noch damit
+--   fuel        optional: Futter oder Treibstoff. { tags = "Grain", amount = 1, per = 600 } heißt: 1 Ware mit dem Tag Grain je
+--               600 gelaufene Knoten. tags wie bei den Eingängen, amount von 0.01 bis 100 (Standard 1), per von 1 bis 1000000
+--   animal      optional: "Donkey" = Ein Packesel trägt die Waren sichtbar neben der Person her
 --
 -- Regeln:
 --   Jedes Arbeitsgebäude hat dafür eigene Plätze: 1 für den Arbeiter und 1 je Stelle für Träger. Lager haben 1 je
@@ -110,9 +113,14 @@ rttr:SetVolumes{
 --   das kleinste, das reicht. Niemand benutzt zwei zugleich.
 --   Ersatz wird bestellt, wenn nur noch so viel Prozent der Haltbarkeit übrig sind wie bei Werkzeugen (SetToolReorder in
 --   tools.lua).
+--   Futter: Ein Gebäude mit einem Esel hat dafür einen eigenen Vorrat (4 Waren, bei hohem Verbrauch mehr). Seine Leute holen es
+--   wie jeden Eingang. Lager nehmen es aus ihrem Bestand. Ein Esel geht nur mit, wenn das Futter für den längsten Gang reicht
+--   (3 * maxDistance + 2 * detour = 316 Knoten, gut ein halbes Getreide). Was er nicht frisst, kommt in den Vorrat zurück.
+--   Ohne Futter geht die Person ohne ihn. Im Stall frisst er nichts.
 --   Eine Ware, die zu schwer für alle Leute eines Gebäudes ist (z. B. ein IronPlough für die GrainFarm), bringt ein
 --   Lagerträger mit seinem Transportmittel.
 -------------------------------------------------------------------------------
 rttr:AddTransportGear{ ware = "Basket", capacity = 1, durability = 2000 }
 rttr:AddTransportGear{ ware = "CarryingFrame", capacity = 1.5, durability = 3000 }
 rttr:AddTransportGear{ ware = "Handcart", capacity = 2, durability = 4000 }
+rttr:AddTransportGear{ ware = "Donkey", capacity = 4, durability = 60000, fuel = { tags = "Grain", amount = 1, per = 600 }, animal = "Donkey" }

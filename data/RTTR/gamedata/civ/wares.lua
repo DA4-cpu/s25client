@@ -457,3 +457,4 @@ rttr:AddWare{ name = "WoodenArrow", title = "Wooden Arrow", kind = "Arrow", look
 -- Transportmittel (transport.lua, rttr:AddTransportGear). Der Handcart steht oben bei den Holzwerkzeugen
 rttr:AddWare{ name = "Basket", title = "Basket", look = "Grapes", transport = "Water", volume = 1 } -- vom BasketWeaver aus Wicker
 rttr:AddWare{ name = "CarryingFrame", title = "Carrying Frame", look = "Boards", transport = "Water", volume = 1 } -- Tragegestell für den Rücken, vom WoodWorkshop
+rttr:AddWare{ name = "Donkey", title = "Donkey", kind = "PackAnimal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- Packesel, von der DonkeyFarm. Kein Tag Animal: Das Slaughterhouse soll ihn nicht schlachten

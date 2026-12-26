@@ -5,6 +5,7 @@
 #pragma once
 
 #include "gameTypes/GoodTypes.h"
+#include <optional>
 #include <vector>
 
 class nofPorter;
@@ -12,11 +13,57 @@ class noBaseBuilding;
 class SerializedGameData;
 class Ware;
 
+namespace civ {
+struct Fuel;
+}
+
 /// Ein Transportmittel in Gebrauch (T85 „Transportmittel“), z. B. ein Korb, mit dem man noch 1200 Knoten laufen kann
 struct GearItem
 {
     GoodType ware = GoodType::Nothing;
     unsigned nodesLeft = 0;
+    /// Unterwegs: Für so viele Knoten hat es noch Futter oder Treibstoff bei sich
+    unsigned fuelNodes = 0;
+};
+
+/// Vorrat eines Gebäudes an Futter und Treibstoff (fuel in Lua) für seine Transportmittel und Werkzeuge, je Art
+/// (civ::Fuel::kind). Eine Ware, die ankommt, zählt sofort als civ::Fuel::WARE_PARTS Teile und nicht mehr zum
+/// Inventar. Beispiel: Ein Esel frisst 1 Getreide je 600 Knoten. Für einen Gang von 60 Knoten nimmt er ein Zehntel mit
+class FuelStore
+{
+public:
+    /// Vorrat einer Art in Teilen
+    unsigned GetParts(unsigned kind) const;
+    /// Eine Ware dieser Art kommt dazu
+    void AddWare(unsigned kind);
+    /// Reicht der Vorrat für so viele Knoten oder Arbeitsschritte?
+    bool HasEnough(const civ::Fuel& fuel, unsigned num) const;
+    /// Nimmt den Verbrauch für so viele Knoten oder Arbeitsschritte heraus. False: Er reicht nicht, nichts geschieht
+    bool Take(const civ::Fuel& fuel, unsigned num);
+    /// So viel blieb übrig
+    void Return(const civ::Fuel& fuel, unsigned num);
+
+    /// Waren, die für den Vorrat unterwegs sind
+    std::vector<Ware*> GetOrdered(unsigned kind) const;
+    std::vector<Ware*> GetAllOrdered() const;
+    void AddOrdered(unsigned kind, Ware& ware);
+    /// Die Art, für die sie bestellt war. Nichts: Sie war nicht für den Vorrat
+    std::optional<unsigned> RemoveOrdered(const Ware& ware);
+    /// Ganze Waren, die der Vorrat noch füllt (aufgerundet), mit denen unterwegs
+    unsigned GetNumStoredAndOrdered(unsigned kind) const;
+
+    void Serialize(SerializedGameData& sgd) const;
+    void Deserialize(SerializedGameData& sgd);
+
+private:
+    struct Tank
+    {
+        unsigned kind = 0, parts = 0;
+        std::vector<Ware*> ordered;
+    };
+    const Tank* Find(unsigned kind) const;
+    Tank& Get(unsigned kind);
+    std::vector<Tank> tanks_;
 };
 
 /// Die Träger (Job::Porter), die in einem Gebäude angestellt sind (Zivilisationsmodus, T84 „Transport und Träger“).
@@ -52,12 +99,20 @@ public:
     const std::vector<GearItem>& GetGear() const { return gear_; }
     /// Ein neues Transportmittel ist da
     void AddNewGear(GoodType ware);
-    /// Jemand bringt sein Transportmittel zurück. Ein abgenutztes ist verloren
+    /// Jemand bringt sein Transportmittel zurück, mit dem Rest seines Futters. Ein abgenutztes ist verloren
     void PutGear(const GearItem& item);
-    /// Nimmt das kleinste Transportmittel, das mindestens so viel mehr tragen lässt (Hundertstel), von gleichen das am
-    /// stärksten abgenutzte. Gibt es keins, bleibt GearItem::ware GoodType::Nothing
+    /// Reicht der Vorrat an Futter oder Treibstoff, damit jemand damit losgehen kann (civ::Content::GetLongestTrip)?
+    /// Transportmittel ohne Verbrauch: ja
+    bool IsReady(const GearItem& item) const;
+    /// Vorrat an Futter und Treibstoff, auch für die Werkzeuge des Gebäudes
+    FuelStore& GetFuel() { return fuel_; }
+    const FuelStore& GetFuel() const { return fuel_; }
+    /// Nimmt das kleinste einsatzbereite Transportmittel (IsReady) mit seinem Futter, das mindestens so viel mehr
+    /// tragen lässt (Hundertstel), von gleichen das am stärksten abgenutzte. Gibt es keins, bleibt GearItem::ware
+    /// GoodType::Nothing
     GearItem TakeGear(unsigned minCapacity);
-    /// So viel mehr trägt jemand mit dem besten Transportmittel, das gerade im Gebäude ist (Hundertstel, 0: keins da)
+    /// So viel mehr trägt jemand mit dem besten Transportmittel, das gerade im Gebäude und einsatzbereit ist
+    /// (Hundertstel, 0: keins)
     unsigned GetBestFreeGear() const;
     /// Alle Transportmittel des Gebäudes, auch die gerade benutzten
     std::vector<GearItem> GetAllGear() const;
@@ -95,6 +150,7 @@ private:
     nofPorter* craftsman_ = nullptr;
     std::vector<GearItem> gear_;
     std::vector<Ware*> orderedGear_;
+    FuelStore fuel_;
     /// Wann zuletzt ein Transportmittel fehlte (GearWasMissing)
     static constexpr unsigned NEVER = 0xFFFFFFFF;
     unsigned gearMissingGF_ = NEVER;

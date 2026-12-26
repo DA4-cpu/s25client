@@ -30,6 +30,7 @@ struct CostDesc;
 struct InputDesc;
 struct RecipeDesc;
 struct CaptureDesc;
+struct FuelDesc;
 
 namespace civ {
 
@@ -171,6 +172,27 @@ struct TransportRules
     unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
 };
 
+/// Futter oder Treibstoff, den ein Transportmittel oder Werkzeug verbraucht (fuel, T85 „Transportmittel“, Schritt B)
+struct Fuel
+{
+    /// 1 Ware in den Teilen, in denen die Gebäude ihren Vorrat zählen (FuelStore)
+    static constexpr unsigned WARE_PARTS = 1000000;
+    /// Nummer der Art (Content::GetFuelKinds). Zwei Esel in einem Gebäude fressen aus demselben Vorrat
+    unsigned kind = 0;
+    /// Hundertstel Waren
+    unsigned amount = 0;
+    /// je so viele gelaufene Knoten oder Arbeitsschritte
+    unsigned per = 1;
+
+    bool IsNeeded() const { return amount > 0; }
+    /// Verbrauch für so viele Knoten oder Arbeitsschritte in Teilen, aufgerundet
+    uint64_t GetParts(unsigned num) const
+    {
+        const uint64_t parts = static_cast<uint64_t>(num) * amount * (WARE_PARTS / 100u);
+        return (parts + per - 1u) / per;
+    }
+};
+
 /// Transportmittel (rttr:AddTransportGear): Eine Person trägt damit mehr
 struct TransportGear
 {
@@ -179,6 +201,10 @@ struct TransportGear
     unsigned capacity = 0;
     /// So viele Knoten kann man damit laufen, bis es kaputt ist
     unsigned durability = 0;
+    /// Verbrauch je Knoten
+    Fuel fuel;
+    /// Ein Packesel trägt die Waren neben der Person her (nur für das Bild)
+    bool isDonkey = false;
 };
 
 /// Frames of the worker of a building: work per work step, waiting before the work and waiting after the work (before
@@ -375,6 +401,8 @@ struct ToolInfo
     unsigned durability = 0;
     /// Bonus to the work speed of the building in percent
     unsigned speed = 0;
+    /// Verbrauch je Arbeitsschritt. Ohne Vorrat wirkt das Werkzeug nicht
+    Fuel fuel;
     /// Bonus of a tool for the wares with a tag (rttr:AddTool, outputRatio = { Sword = 0.5 })
     struct TagBonus
     {
@@ -613,6 +641,11 @@ public:
     /// Werkzeug oder Transportmittel: Es arbeitet in einem Gebäude, bis es kaputt ist, und zählt dort nicht zum
     /// Inventar
     bool IsEquipment(GoodType good) const { return GetTool(good) || GetTransportGear(good); }
+    /// Die Arten von Futter und Treibstoff (fuel): je Art alle Waren, die dafür gehen, sortiert
+    const std::vector<std::vector<GoodType>>& GetFuelKinds() const { return fuelKinds_; }
+    /// So viele Knoten läuft jemand auf einem Gang höchstens: zur Ware, zum Ziel und nach Hause, dazu die Umwege. Für
+    /// so viel muss das Futter reichen, bevor ein Esel mitgeht
+    unsigned GetLongestTrip() const { return 3u * transport_.maxDistance + 2u * transport_.detour; }
     /// Ersatz für ein Transportmittel wird bestellt, wenn man höchstens noch so viele Knoten damit laufen kann
     /// (derselbe Anteil der Haltbarkeit wie bei Werkzeugen, rttr:SetToolReorder)
     unsigned GetGearReorderNodes(GoodType gear) const;
@@ -724,6 +757,9 @@ private:
     helpers::EnumArray<unsigned, GoodType> volumes_;
     helpers::EnumArray<bool, GoodType> walks_{};
     std::vector<TransportGear> transportGear_;
+    std::vector<std::vector<GoodType>> fuelKinds_;
+    /// fuel aus Lua. longest: so viele Knoten oder Schritte braucht es höchstens auf einmal
+    Fuel MakeFuel(const FuelDesc& desc, unsigned longest, const std::string& context);
     helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
     unsigned fertilizedGrowthSpeed_ = 100;
     unsigned fishRegrowGFs_ = 0;

@@ -26,6 +26,7 @@ namespace civ {
 
 class Content;
 struct BuildingProducts;
+struct TransportGear;
 
 /// Im Zivilisationsmodus tragen Träger und Facharbeiter aus Gebäuden die Waren (T84 „Transport und Träger“). Es gibt
 /// keine Träger auf den Straßen. Ohne den Modus gilt der Transport des Originals
@@ -91,6 +92,24 @@ public:
     /// Eine Bestellung kann nicht geliefert werden: Das Ziel erfährt es, die Ware bleibt ohne Ziel an der Fahne oder
     /// zählt wieder zum Vorrat des Lagers
     void CancelOrder(GamePlayer& player, Ware& ware);
+
+    /// Hat ein Lager des Spielers Futter oder Treibstoff für dieses Transportmittel? Ohne Verbrauch: ja
+    static bool HasFuelFor(const GamePlayer& player, const TransportGear& gear);
+
+    /// Wo eine Ware am nächsten liegt: in einem Lager oder ohne Ziel an einer Fahne
+    struct NearestSource
+    {
+        GoodType good;
+        const noRoadNode* node;
+        /// Weg vom Gebäude dorthin in Knoten
+        unsigned distance;
+        /// So viele Stück liegen dort
+        unsigned pieces;
+    };
+    /// Die nächste Quelle jeder dieser Waren für das Gebäude, höchstens TransportRules::maxDistance entfernt. Waren
+    /// ohne Quelle fehlen im Ergebnis
+    static std::vector<NearestSource> FindSources(GamePlayer& player, const std::vector<GoodType>& wares,
+                                                  const noBaseBuilding& goal);
 
     /// Straßen oder Lager haben sich geändert, gespeicherte Wege gelten nicht mehr
     void NetworkChanged() { ++networkVersion_; }
@@ -165,6 +184,9 @@ private:
     /// Fehlende Transportmittel für die Lagerträger (PorterCrew::GetNumMissingGear): aus dem Bestand ihres Lagers,
     /// sonst bringt ein Träger eins aus einem anderen (fromOthers)
     void SupplyGear(GamePlayer& player, unsigned gf, bool fromOthers);
+    /// Futter und Treibstoff für die Transportmittel, die in den Lagern stehen: aus dem Bestand ihres Lagers, sonst
+    /// bringt ein Träger etwas aus einem anderen (fromOthers)
+    void SupplyFuel(GamePlayer& player, bool fromOthers);
     /// Schickt 1 Stück der ersten dieser Waren, die ein anderes Lager hat, in dieses Lager. False: Kein Lager hat eine
     bool TransferTo(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh) const;
     /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie

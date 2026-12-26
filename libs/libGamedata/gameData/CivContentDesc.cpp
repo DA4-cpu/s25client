@@ -76,6 +76,29 @@ void readVolume(CheckedLuaTable& luaData, T_Desc& desc, const std::string& conte
 }
 } // namespace
 
+namespace {
+/// fuel = { tags = "Grain", amount = 1, per = 600 } eines Transportmittels oder Werkzeugs
+std::optional<FuelDesc> readFuel(CheckedLuaTable& luaData, const std::string& context)
+{
+    const auto fuelTable = luaData.getOptional<kaguya::LuaTable>("fuel");
+    if(!fuelTable)
+        return std::nullopt;
+    const std::string fuelContext = context + ", fuel";
+    CheckedLuaTable data(*fuelTable);
+    const auto tags = data.getOptional<kaguya::LuaRef>("tags");
+    if(!tags)
+        throw GameDataError(fuelContext + " needs tags, e.g. { tags = \"Grain\", amount = 1, per = 600 }");
+    FuelDesc result;
+    result.tags = parseTagQuery(*tags, fuelContext);
+    result.amount = parseHundredths(data.getOrDefault("amount", 1.), 0.01, 100, fuelContext + ": amount");
+    data.getOrThrow(result.per, "per");
+    if(result.per == 0 || result.per > 1000000)
+        throw GameDataError(fuelContext + ": per must be in [1, 1000000]");
+    data.checkUnused();
+    return result;
+}
+} // namespace
+
 WareVolumesDesc::WareVolumesDesc(const kaguya::LuaTable& luaTable)
 {
     const std::string context = "Volumes of the wares (rttr:SetVolumes)";
@@ -128,6 +151,10 @@ TransportGearDesc::TransportGearDesc(const kaguya::LuaTable& luaTable)
     luaData.getOrThrow(durability, "durability");
     if(durability == 0 || durability > 1000000)
         throw GameDataError(context + ": durability must be in [1, 1000000] (nodes)");
+    fuel = readFuel(luaData, context);
+    animal = luaData.getOrDefault("animal", std::string());
+    if(!animal.empty() && animal != "Donkey")
+        throw GameDataError(context + ": animal must be \"Donkey\"");
     luaData.checkUnused();
 }
 
@@ -438,6 +465,7 @@ ToolDesc::ToolDesc(const kaguya::LuaTable& luaTable)
         outputRatio = parseToolRatio(*ratio, outputRatioByTag, MAX_OUTPUT_RATIO / 100, context + ", outputRatio");
     if(const auto ratio = luaData.getOptional<kaguya::LuaRef>("inputRatio"))
         inputRatio = parseToolRatio(*ratio, inputRatioByTag, 99, context + ", inputRatio");
+    fuel = readFuel(luaData, context);
     luaData.checkUnused();
 }
 

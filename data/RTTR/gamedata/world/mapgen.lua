@@ -183,7 +183,8 @@ rttr:AddMapZone{
 	}
 }
 
--- Papyrus, Baumwolle, Hirsen, Yams, Mahagoni, Kola, Kautschuk und Elfenbein; kein großes Zuchttier
+-- Papyrus, Baumwolle, Hirsen, Yams, Mahagoni, Kola, Kautschuk und Elfenbein; der Wildesel (WildAss) in trockenen Gebieten ist
+-- die einzige Stammform der Packesel; kein großes Schlacht- oder Milchtier
 rttr:AddMapZone{
 	name = "Africa",
 	title = "Africa",
@@ -194,7 +195,7 @@ rttr:AddMapZone{
 		  animals = { Elephant = 1, Leopard = 1, Chimpanzee = 1, Antelope = 1, GuineaFowl = 1, GiantLemur = 1, Duck = 1 } },
 		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
 		  trees = { AcaciaTree = 24, Palm2 = 8, BaobabTree = 1 },
-		  animals = { Antelope = 2, GuineaFowl = 2, Elephant = 1, Rhino = 1, Ostrich = 1, GiantBuffalo = 1, ElephantBird = 1, Duck = 1 } },
+		  animals = { Antelope = 2, GuineaFowl = 2, WildAss = 2, Elephant = 1, Rhino = 1, Ostrich = 1, GiantBuffalo = 1, ElephantBird = 1, Duck = 1 } },
 		{ name = "kalt", temperature = {0, 34},
 		  trees = { Cypress = 1 },
 		  animals = { Antelope = 2, Rabbit = 1, Fox = 1, Duck = 1 } },

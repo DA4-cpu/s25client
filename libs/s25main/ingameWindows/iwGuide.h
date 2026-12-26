@@ -117,6 +117,8 @@ private:
     void MakeWarePage(GoodType good);
     /// Wie viele Stück eine Person auf einmal trägt, ohne und mit jedem Transportmittel (T85)
     void AddTransport(GoodType good);
+    /// Futter oder Treibstoff, den dieses Transportmittel oder Werkzeug verbraucht
+    void AddFuel(GoodType good);
 
     const GameWorldViewer& gwv_;
     std::shared_ptr<const civ::WareGuide> guide_;

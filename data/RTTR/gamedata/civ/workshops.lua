@@ -918,9 +918,7 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "DonkeyBreeder", -- Eselzucht
-    -- Esel trugen Waren auf den Straßen. Seit Träger in Gebäuden arbeiten (transport.lua), haben sie keine Aufgabe. Mit
-    -- den Packtieren der Lagerträger kommt die Eselzucht wieder (T84 "Transport und Träger", Schritt 3)
+    name = "DonkeyBreeder", -- Eselzucht des Originals: ersetzt durch DonkeyFarm. Ihre Esel liefen auf den Straßen
     enabled = false,
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
     aiNearBorder = false,
@@ -1881,6 +1879,21 @@ rttr:AddWorkshop{
     workTime = 120,
     waitTime = 720,
     knowledge = { LWP = 3 },
+}
+
+rttr:AddWorkshop{
+    name = "DonkeyFarm", -- Packesel aus dem Wildesel (Africa): Transportmittel (transport.lua)
+    title = "Donkey Farm",
+    size = "large",
+    cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
+    look = "DonkeyBreeder",
+    worker = { title = "Donkey Breeder", look = "DonkeyBreeder" },
+    capture = { animals = { "WildAss" }, count = 2, radius = 19, ware = "Donkey" },
+    recipes = { { inputs = { "Grain", "Water" }, outputs = { { "Donkey", steps = 2 }, { "WoodenBucket", amount = 0.9 } } } },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 4 },
 }
 
 rttr:AddWorkshop{

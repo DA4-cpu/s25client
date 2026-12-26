@@ -89,6 +89,8 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     const TechTree& techTree = world.GetTechTree();
     for(const std::vector<GoodType>& wares : techTree.GetContent().GetRecruitmentWares())
         addConsumer(wares);
+    for(const std::vector<GoodType>& wares : techTree.GetContent().GetFuelKinds())
+        addConsumer(wares);
     for(TechIdx tech = 0; tech < techTree.size(); ++tech)
     {
         for(const TechCost& cost : techTree.get(tech).cost)

@@ -563,17 +563,24 @@ void EconomyPlanner::RegisterGroups()
     // Transportmittel: für die Lagerträger jedes, für die Gebäude die nützlichen
     if(!content.GetTransportGear().empty())
     {
-        std::vector<GoodType> gears;
+        // Ohne Futter fragt niemand nach einem Esel (nobUsual::GetUsableGear): beide Gruppen
+        const auto addGroups = [&](std::vector<GoodType> gears) {
+            if(!gears.empty())
+                GetGroupIdx(gears, true);
+            helpers::erase_if(gears,
+                              [&](const GoodType good) { return content.GetTransportGear(good)->fuel.IsNeeded(); });
+            if(!gears.empty())
+                GetGroupIdx(gears, true);
+        };
+        std::vector<GoodType> all;
         for(const civ::TransportGear& gear : content.GetTransportGear())
-            gears.push_back(gear.ware);
-        GetGroupIdx(gears, true);
+            all.push_back(gear.ware);
+        addGroups(all);
         for(const auto bld : helpers::enumRange<BuildingType>())
-        {
-            const std::vector<GoodType>& useful = civ::getUsefulGear(player_.GetGameWorld(), bld);
-            if(!useful.empty())
-                GetGroupIdx(useful, true);
-        }
+            addGroups(civ::getUsefulGear(player_.GetGameWorld(), bld));
     }
+    for(const std::vector<GoodType>& wares : content.GetFuelKinds())
+        GetGroupIdx(wares, true);
     for(const GoodType good : getMilitaryWares())
         GetGroupIdx({good}, true);
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
@@ -4954,6 +4961,26 @@ void EconomyPlanner::PlanGoals()
     }
 }
 
+double EconomyPlanner::GetGearCostPerNode(const civ::TransportGear& gear) const
+{
+    const civ::WareValues& worths = GetWorths();
+    double cost = toMinutes(worths.GetBase(gear.ware)) / std::max(1u, gear.durability);
+    if(gear.fuel.IsNeeded())
+    {
+        // Das billigste Futter
+        double cheapest = std::numeric_limits<double>::max();
+        for(const GoodType good : civ::getActiveContent().GetFuelKinds()[gear.fuel.kind])
+        {
+            if(worths.IsObtainable(good))
+                cheapest = std::min(cheapest, toMinutes(worths.GetBase(good)));
+        }
+        if(cheapest == std::numeric_limits<double>::max())
+            return cheapest;
+        cost += cheapest * gear.fuel.amount / 100. / gear.fuel.per;
+    }
+    return cost * 100. / std::max(1u, gear.capacity);
+}
+
 void EconomyPlanner::PlanTransport()
 {
     // Transportmittel lohnen sich, wenn mindestens die Hälfte der Stellen für Lagerträger besetzt ist und genug Träger
@@ -4989,8 +5016,22 @@ void EconomyPlanner::PlanTransport()
             if(stock >= amount)
                 continue;
             note += "; " + std::to_string(amount - stock) + " " + shortWares(wares) + " fehlen";
-            PlanDemand(wares, (amount - stock) / TOOL_FILL_MINUTES, PlanGoal::Transport,
-                       shortWares(wares) + " für den Transport", 0);
+            // Das mit den kleinsten Kosten je Volumen und Knoten, wenn die KI es herstellen kann. Beispiel: Ein
+            // Handcart trägt 2 Volumen über 4000 Knoten, ein Donkey 4 über 60 000, frisst dabei aber 100 Getreide
+            std::vector<std::pair<double, GoodType>> ranked;
+            for(const GoodType good : wares)
+            {
+                const double cost = GetGearCostPerNode(*content.GetTransportGear(good));
+                const std::vector<PlanOption> options = GetPlanOptions({good});
+                if(std::any_of(options.begin(), options.end(),
+                               [](const PlanOption& option) { return !option.way.blocked && option.way.canAdd; }))
+                    ranked.emplace_back(cost, good);
+            }
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
+            const std::vector<GoodType> planned = ranked.empty() ? wares : std::vector<GoodType>{ranked.front().second};
+            PlanDemand(planned, (amount - stock) / TOOL_FILL_MINUTES, PlanGoal::Transport,
+                       shortWares(planned) + " für den Transport", 0);
         }
         // Der Verschleiß: was in den letzten 10 Minuten in Gebrauch kam
         for(const civ::TransportGear& gear : content.GetTransportGear())
@@ -4999,6 +5040,15 @@ void EconomyPlanner::PlanTransport()
             if(perMinute <= 0 || snapshot_.inWarehouses[gear.ware] >= perMinute * BALANCE_MINUTES)
                 continue;
             PlanDemand({gear.ware}, perMinute, PlanGoal::Transport, wareName(gear.ware) + " als Ersatz", 0);
+        }
+        // Futter und Treibstoff: so viel wie in den letzten 10 Minuten
+        for(const std::vector<GoodType>& wares : content.GetFuelKinds())
+        {
+            unsigned used = 0;
+            for(const GoodType good : wares)
+                used += player_.GetEconomyStatistics().GetUsed(good, WareUse::Fuel, BALANCE_MINUTES, currentGF_);
+            PlanDemand(wares, static_cast<double>(used) / BALANCE_MINUTES, PlanGoal::Transport,
+                       shortWares(wares) + " als Futter oder Treibstoff", 0);
         }
     }
     goalNotes_.push_back(note);

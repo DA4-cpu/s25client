@@ -844,6 +844,14 @@ void nobBaseWarehouse::UseGear(const GoodType gear)
     porters_.AddNewGear(gear);
 }
 
+void nobBaseWarehouse::UseFuel(const GoodType good, const unsigned kind)
+{
+    RTTR_Assert(inventory[good] > 0);
+    inventory.Remove(good);
+    world->GetPlayer(player).DecreaseInventoryWare(good, 1, WareUse::Fuel);
+    porters_.GetFuel().AddWare(kind);
+}
+
 unsigned nobBaseWarehouse::GetCapacity() const
 {
     return civ::getActiveContent().GetWarehouseCapacity(bldType_);

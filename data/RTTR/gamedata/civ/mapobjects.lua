@@ -314,6 +314,9 @@ rttr:AddAnimal{ name = "Emu", title = "Emu", look = "Deer", tint = 0x807060 }
 rttr:AddAnimal{ name = "Possum", title = "Possum", look = "RabbitGrey", tint = 0xA09090 }
 rttr:AddAnimal{ name = "Crocodile", title = "Crocodile", look = "Fox", tint = 0x508040 }
 rttr:AddAnimal{ name = "Thylacine", title = "Thylacine", look = "Fox", tint = 0xD0B080 } -- ausgestorben, Beutelwolf
+-- Africa, hinten angefügt (Karten speichern die Nummer der Art): Stammform des Esels. Alle Hausesel gehen auf eine
+-- Zähmung in Ostafrika vor rund 7000 Jahren zurück
+rttr:AddAnimal{ name = "WildAss", title = "Wild Ass", look = "Deer", tint = 0xB0A8A0 }
 
 --[[
 Bodenschätze (Erze) im Gebirge wie Kohle, Eisen, Gold und Granit, z.B. Kupfer.

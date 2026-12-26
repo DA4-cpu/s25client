@@ -112,6 +112,9 @@ public:
     /// nächste Verteilung: Der Eingang, der für die wenigsten Arbeitsschritte reicht, zuerst, davon die Ware mit dem
     /// höchsten Guthaben, sonst eine, die der Plan übrig lässt
     void DeliverTo(GamePlayer& player, nobUsual& building);
+    /// So viele Stück dieser Ware bekäme das Gebäude jetzt höchstens für diesen Eingang (Guthaben und was der Plan
+    /// übrig lässt). Ob es sie gibt und ob der Eingang Platz hat, zählt nicht
+    unsigned CountAvailable(const GameWorldBase& world, const nobUsual& building, unsigned input, GoodType good) const;
     /// Abnehmer für eine Ware an einer Fahne oder eine, die ein Lager auslagert. nullptr: ins Lager
     noBaseBuilding* FindClient(GameWorld& world, const GamePlayer& player, const Ware& ware);
     /// Diese Waren eines Baukosten-Eintrags darf eine Baustelle jetzt bestellen, die beste zuerst

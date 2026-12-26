@@ -6,6 +6,7 @@
 #include "EventManager.h"
 #include "FindWhConditions.h"
 #include "GamePlayer.h"
+#include "Loader.h"
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "buildings/PorterCrew.h"
@@ -13,13 +14,16 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "helpers/EnumArray.h"
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
 #include "helpers/serializeEnums.h"
+#include "ogl/glSmartBitmap.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
 #include "gameTypes/GO_Type.h"
+#include "gameData/JobConsts.h"
 #include <algorithm>
 
 namespace {
@@ -72,6 +76,7 @@ void nofPorter::Serialize(SerializedGameData& sgd) const
     {
         helpers::pushEnum<uint16_t>(sgd, gear_.ware);
         sgd.PushUnsignedInt(gear_.nodesLeft);
+        sgd.PushUnsignedInt(gear_.fuelNodes);
     }
     sgd.PushUnsignedInt(tripStart_);
     sgd.PushUnsignedInt(measureSince_);
@@ -95,6 +100,7 @@ nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
     {
         gear_.ware = helpers::popEnum<GoodType>(sgd);
         gear_.nodesLeft = sgd.PopUnsignedInt();
+        gear_.fuelNodes = sgd.PopUnsignedInt();
     }
     tripStart_ = sgd.PopUnsignedInt();
     measureSince_ = sgd.PopUnsignedInt();
@@ -106,12 +112,43 @@ void nofPorter::Draw(DrawPoint drawPt)
     // Im Gebäude ist er nicht zu sehen
     if(IsInside() && fs == FigureState::Job)
         return;
+    const civ::TransportGear* gear = civ::getActiveContent().GetTransportGear(gear_.ware);
+    if(gear && gear->isDonkey)
+    {
+        DrawWithDonkey(drawPt);
+        return;
+    }
     if(!cargo_.empty())
         DrawWalkingCarrier(drawPt, cargo_.front()->type, false);
     else if(isCraftsman_)
         DrawWalking(drawPt);
     else
         DrawWalkingCarrier(drawPt, std::nullopt, false);
+}
+
+void nofPorter::DrawWithDonkey(DrawPoint drawPt)
+{
+    // Er führt den Packesel am Strick und geht eine Viertel Knotenlänge vor ihm. Wer weiter unten steht, verdeckt den
+    // anderen
+    static const helpers::EnumArray<DrawPoint, Direction> AHEAD = {
+      {{-14, 0}, {-7, -7}, {7, -7}, {14, 0}, {7, 7}, {-7, 7}}};
+    const Direction dir = GetCurMoveDir();
+    const auto drawPerson = [&]() {
+        if(isCraftsman_)
+            DrawWalking(drawPt + AHEAD[dir]);
+        else
+            DrawWalkingCarrier(drawPt + AHEAD[dir], std::nullopt, false);
+    };
+    const bool isPersonBehind = AHEAD[dir].y < 0;
+    if(isPersonBehind)
+        drawPerson();
+    const unsigned frame = CalcWalkAnimationFrame();
+    const DrawPoint donkeyPt = drawPt + CalcFigurRelative();
+    LOADER.getDonkeySprite(dir, frame).draw(donkeyPt);
+    if(!cargo_.empty())
+        LOADER.GetWareDonkeyTex(cargo_.front()->type)->DrawFull(donkeyPt + WARE_POS_DONKEY[dir][frame]);
+    if(!isPersonBehind)
+        drawPerson();
 }
 
 std::vector<GoodType> nofPorter::ReleaseTools()
@@ -153,11 +190,12 @@ unsigned nofPorter::GetMaxCapacity() const
                     civ::getActiveContent().GetTransport().capacity + (crew ? crew->GetBestFreeGear() : 0u));
 }
 
-std::optional<unsigned> nofPorter::GetMissingCapacity(const GoodType additional, const bool isOwnGear) const
+std::optional<unsigned> nofPorter::GetMissingCapacity(const GoodType additional, const bool isOwnGear,
+                                                      const unsigned heldVolume) const
 {
     const civ::Content& content = civ::getActiveContent();
     const PorterCrew* crew = GetCrew();
-    unsigned volume = 0, numWares = 0;
+    unsigned volume = heldVolume, numWares = 0;
     bool walks = false;
     // Holt er ein Transportmittel für sein Gebäude, trägt er die anderen Waren schon darin nach Hause. Das beste zählt:
     // Es nimmt keinen Platz weg und erhöht die Tragkraft
@@ -165,35 +203,36 @@ std::optional<unsigned> nofPorter::GetMissingCapacity(const GoodType additional,
     const auto add = [&](const GoodType good, const bool isGear) {
         volume += content.GetVolume(good);
         ++numWares;
-        walks |= content.IsWalking(good);
         if(isGear)
         {
+            // Auch ein Esel für sein Gebäude trägt auf dem Heimweg schon
             const civ::TransportGear* gear = content.GetTransportGear(good);
             fetched = std::max(fetched, gear ? gear->capacity + content.GetVolume(good) : 0u);
-        }
+        } else
+            walks |= content.IsWalking(good);
     };
     for(const Ware* ware : planned_)
         add(ware->type, crew && crew->IsOrderedGear(*ware));
     if(additional != GoodType::Nothing)
         add(additional, isOwnGear);
     if(walks)
-        return numWares == 1u ? std::optional<unsigned>(0u) : std::nullopt;
+        return numWares == 1u && heldVolume == 0u ? std::optional<unsigned>(0u) : std::nullopt;
     const unsigned hands = content.GetTransport().capacity;
     return volume <= hands + fetched ? 0u : volume - hands;
 }
 
-bool nofPorter::CanTake(const GoodType good, const bool isOwnGear) const
+bool nofPorter::CanTake(const GoodType good, const bool isOwnGear, const unsigned heldVolume) const
 {
     if(!IsInside())
         return false;
-    const std::optional<unsigned> missing = GetMissingCapacity(good, isOwnGear);
+    const std::optional<unsigned> missing = GetMissingCapacity(good, isOwnGear, heldVolume);
     return missing && civ::getActiveContent().GetTransport().capacity + *missing <= GetMaxCapacity();
 }
 
 bool nofPorter::LacksGearFor(const GoodType good, const std::vector<GoodType>& gears) const
 {
     const PorterCrew* crew = GetCrew();
-    if(!crew || gear_.ware != GoodType::Nothing || !crew->GetGear().empty())
+    if(!crew || gear_.ware != GoodType::Nothing || crew->GetBestFreeGear() > 0)
         return false;
     const std::optional<unsigned> missing = GetMissingCapacity(good, false);
     const civ::Content& content = civ::getActiveContent();
@@ -303,6 +342,9 @@ void nofPorter::HandleDerivedEvent(const unsigned /*id*/)
 {
     current_ev = nullptr;
     RTTR_Assert(state_ == State::Starting);
+    // Was in seine Ladung noch passt, nimmt er für sein Gebäude mit
+    if(auto* building = dynamic_cast<nobUsual*>(workplace_); building && !planned_.empty())
+        building->FillTrip();
     tripStart_ = GetEvMgr().GetCurrentGF();
     state_ = State::OnTrip;
     if(!planned_.empty())
@@ -321,6 +363,8 @@ void nofPorter::Walked()
     // Jeder Knoten nutzt sein Transportmittel ab. Ist es unterwegs am Ende, geht er damit noch nach Hause (TripDone)
     if(gear_.nodesLeft > 0)
         --gear_.nodesLeft;
+    if(gear_.fuelNodes > 0)
+        --gear_.fuelNodes;
     if(rs_pos < cur_rs->GetLength())
     {
         StartWalking(cur_rs->GetDir(rs_dir, rs_pos));

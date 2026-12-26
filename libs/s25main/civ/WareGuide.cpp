@@ -572,7 +572,7 @@ void WareGuide::FindCategories(const GameWorldBase& world)
             add(WareCategory::Knowledge);
         if(hasTag(good, "Seed") || hasTag(good, "Sapling"))
             add(WareCategory::Seed);
-        if(hasTag(good, "Animal") || hasTag(good, "SkinAnimal"))
+        if(hasTag(good, "Animal") || hasTag(good, "SkinAnimal") || hasTag(good, "PackAnimal"))
             add(WareCategory::Animal);
         if(content.IsEquipment(good) || content.GetToolTypeOf(good))
             add(WareCategory::Tool);

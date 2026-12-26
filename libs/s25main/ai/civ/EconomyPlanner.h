@@ -1151,6 +1151,8 @@ private:
     void PlanDisposal();
     /// Forschung für mehr Waren je Gang, wenn viele Lagerträger arbeiten (PlanGoals)
     void PlanTransport();
+    /// Kosten eines Transportmittels samt Futter je Knoten und 1 Volumen, das man damit mehr trägt (Arbeitsminuten)
+    double GetGearCostPerNode(const civ::TransportGear& gear) const;
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
     /// ist, kein anderer rodender in ihrem Umkreis steht und ein Förster in ihre Reichweite passt
     /// (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)

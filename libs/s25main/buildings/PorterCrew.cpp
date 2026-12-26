@@ -17,6 +17,118 @@ namespace {
 constexpr unsigned GEAR_MEMORY_GFS = 12000;
 } // namespace
 
+const FuelStore::Tank* FuelStore::Find(const unsigned kind) const
+{
+    const auto it = helpers::find_if(tanks_, [kind](const Tank& tank) { return tank.kind == kind; });
+    return it == tanks_.end() ? nullptr : &*it;
+}
+
+FuelStore::Tank& FuelStore::Get(const unsigned kind)
+{
+    const auto it = helpers::find_if(tanks_, [kind](const Tank& tank) { return tank.kind == kind; });
+    if(it != tanks_.end())
+        return *it;
+    tanks_.emplace_back();
+    tanks_.back().kind = kind;
+    return tanks_.back();
+}
+
+unsigned FuelStore::GetParts(const unsigned kind) const
+{
+    const Tank* tank = Find(kind);
+    return tank ? tank->parts : 0u;
+}
+
+void FuelStore::AddWare(const unsigned kind)
+{
+    Get(kind).parts += civ::Fuel::WARE_PARTS;
+}
+
+bool FuelStore::HasEnough(const civ::Fuel& fuel, const unsigned num) const
+{
+    return !fuel.IsNeeded() || GetParts(fuel.kind) >= fuel.GetParts(num);
+}
+
+bool FuelStore::Take(const civ::Fuel& fuel, const unsigned num)
+{
+    if(!HasEnough(fuel, num))
+        return false;
+    if(fuel.IsNeeded())
+        Get(fuel.kind).parts -= static_cast<unsigned>(fuel.GetParts(num));
+    return true;
+}
+
+void FuelStore::Return(const civ::Fuel& fuel, const unsigned num)
+{
+    if(fuel.IsNeeded() && num > 0)
+        Get(fuel.kind).parts += static_cast<unsigned>(fuel.GetParts(num));
+}
+
+std::vector<Ware*> FuelStore::GetOrdered(const unsigned kind) const
+{
+    const Tank* tank = Find(kind);
+    return tank ? tank->ordered : std::vector<Ware*>();
+}
+
+std::vector<Ware*> FuelStore::GetAllOrdered() const
+{
+    std::vector<Ware*> result;
+    for(const Tank& tank : tanks_)
+        result.insert(result.end(), tank.ordered.begin(), tank.ordered.end());
+    return result;
+}
+
+void FuelStore::AddOrdered(const unsigned kind, Ware& ware)
+{
+    Get(kind).ordered.push_back(&ware);
+}
+
+std::optional<unsigned> FuelStore::RemoveOrdered(const Ware& ware)
+{
+    for(Tank& tank : tanks_)
+    {
+        const auto it = std::find(tank.ordered.begin(), tank.ordered.end(), &ware);
+        if(it == tank.ordered.end())
+            continue;
+        tank.ordered.erase(it);
+        return tank.kind;
+    }
+    return std::nullopt;
+}
+
+unsigned FuelStore::GetNumStoredAndOrdered(const unsigned kind) const
+{
+    const Tank* tank = Find(kind);
+    if(!tank)
+        return 0;
+    return (tank->parts + civ::Fuel::WARE_PARTS - 1u) / civ::Fuel::WARE_PARTS
+           + static_cast<unsigned>(tank->ordered.size());
+}
+
+void FuelStore::Serialize(SerializedGameData& sgd) const
+{
+    sgd.PushVarSize(static_cast<unsigned>(tanks_.size()));
+    for(const Tank& tank : tanks_)
+    {
+        sgd.PushVarSize(tank.kind);
+        sgd.PushUnsignedInt(tank.parts);
+        sgd.PushObjectContainer(tank.ordered, true);
+    }
+}
+
+void FuelStore::Deserialize(SerializedGameData& sgd)
+{
+    tanks_.resize(sgd.PopVarSize());
+    for(Tank& tank : tanks_)
+    {
+        tank.kind = sgd.PopVarSize();
+        if(tank.kind >= civ::getActiveContent().GetFuelKinds().size())
+            throw SerializedGameData::Error("Fuel of a building in the savegame does not fit the lua files");
+        tank.parts = sgd.PopUnsignedInt();
+        sgd.PopObjectContainer(tank.ordered, GO_Type::Ware);
+    }
+}
+
 unsigned PorterCrew::GetNumFree() const
 {
     return static_cast<unsigned>(
@@ -42,14 +154,23 @@ void PorterCrew::AddNewGear(const GoodType ware)
     const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(ware);
     RTTR_Assert(info);
     if(info)
-        gear_.push_back({ware, info->durability});
+        gear_.push_back({ware, info->durability, 0});
     gearMissingGF_ = NEVER;
 }
 
 void PorterCrew::PutGear(const GearItem& item)
 {
+    if(item.ware == GoodType::Nothing)
+        return;
+    fuel_.Return(civ::getActiveContent().GetTransportGear(item.ware)->fuel, item.fuelNodes);
     if(item.nodesLeft > 0)
-        gear_.push_back(item);
+        gear_.push_back({item.ware, item.nodesLeft, 0});
+}
+
+bool PorterCrew::IsReady(const GearItem& item) const
+{
+    const civ::Content& content = civ::getActiveContent();
+    return fuel_.HasEnough(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip());
 }
 
 GearItem PorterCrew::TakeGear(const unsigned minCapacity)
@@ -60,7 +181,7 @@ GearItem PorterCrew::TakeGear(const unsigned minCapacity)
     for(auto it = gear_.begin(); it != gear_.end(); ++it)
     {
         const unsigned capacity = content.GetTransportGear(it->ware)->capacity;
-        if(capacity < minCapacity)
+        if(capacity < minCapacity || !IsReady(*it))
             continue;
         if(best == gear_.end() || capacity < bestCapacity
            || (capacity == bestCapacity && it->nodesLeft < best->nodesLeft))
@@ -71,8 +192,12 @@ GearItem PorterCrew::TakeGear(const unsigned minCapacity)
     }
     if(best == gear_.end())
         return {};
-    const GearItem result = *best;
+    GearItem result = *best;
     gear_.erase(best);
+    // Das Futter für den ganzen Gang kommt mit, was übrig bleibt, kommt zurück (PutGear)
+    const civ::Fuel& fuel = content.GetTransportGear(result.ware)->fuel;
+    if(fuel.IsNeeded() && fuel_.Take(fuel, content.GetLongestTrip()))
+        result.fuelNodes = content.GetLongestTrip();
     return result;
 }
 
@@ -81,7 +206,10 @@ unsigned PorterCrew::GetBestFreeGear() const
     const civ::Content& content = civ::getActiveContent();
     unsigned result = 0;
     for(const GearItem& item : gear_)
-        result = std::max(result, content.GetTransportGear(item.ware)->capacity);
+    {
+        if(IsReady(item))
+            result = std::max(result, content.GetTransportGear(item.ware)->capacity);
+    }
     return result;
 }
 
@@ -117,9 +245,11 @@ bool PorterCrew::CanCarry(const GoodType good) const
     const civ::Content& content = civ::getActiveContent();
     const unsigned hands = content.GetTransport().capacity;
     const unsigned volume = content.GetVolume(good);
-    return volume <= hands || content.IsWalking(good) || helpers::contains_if(GetAllGear(), [&](const GearItem& item) {
-               return volume <= hands + content.GetTransportGear(item.ware)->capacity;
-           });
+    if(volume <= hands || content.IsWalking(good))
+        return true;
+    return helpers::contains_if(GetAllGear(), [&](const GearItem& item) {
+        return volume <= hands + content.GetTransportGear(item.ware)->capacity && (item.fuelNodes > 0 || IsReady(item));
+    });
 }
 
 bool PorterCrew::IsOrderedGear(const Ware& ware) const
@@ -178,6 +308,7 @@ void PorterCrew::Serialize(SerializedGameData& sgd) const
         helpers::pushEnum<uint16_t>(sgd, item.ware);
         sgd.PushUnsignedInt(item.nodesLeft);
     }
+    fuel_.Serialize(sgd);
     sgd.PushObjectContainer(orderedGear_, true);
     sgd.PushUnsignedInt(gearMissingGF_);
     sgd.PushUnsignedInt(lastHireGF_);
@@ -196,6 +327,7 @@ void PorterCrew::Deserialize(SerializedGameData& sgd)
         item.ware = helpers::popEnum<GoodType>(sgd);
         item.nodesLeft = sgd.PopUnsignedInt();
     }
+    fuel_.Deserialize(sgd);
     sgd.PopObjectContainer(orderedGear_, GO_Type::Ware);
     gearMissingGF_ = sgd.PopUnsignedInt();
     lastHireGF_ = sgd.PopUnsignedInt();

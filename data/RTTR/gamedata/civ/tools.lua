@@ -41,6 +41,10 @@ rttr:AddTool{...}: macht eine Ware (eingebaut oder aus wares.lua) zum Werkzeug
                                             haben)
               Ein Eingang braucht dann mindestens 0 (0 = er braucht nichts) und höchstens so viele, wie er Plätze hat.
               Eingebaute Minen (mehrere Nahrungsplätze, eine beliebige Nahrung je Schritt) beachten inputRatio nicht.
+  fuel        optional: Verbrauch, z.B. fuel = { tags = "Coal", amount = 1, per = 20 } = 1 Coal je 20 Arbeitsschritte.
+              Das Gebäude hat dafür einen eigenen Vorrat (4 Waren, bei hohem Verbrauch mehr) und holt ihn wie einen
+              Eingang. Ohne Vorrat wirkt das Werkzeug nicht und nutzt sich nicht ab, das Gebäude arbeitet weiter wie ohne
+              dieses Werkzeug. Bis jetzt braucht kein Werkzeug Treibstoff.
   Der Werkzeugtyp ergibt sich aus den Tags der Ware: Eine neue Ware "CopperAxe" mit kind = "Axe" zählt überall als
   Axt, wo in tools (workshops.lua) "Axe" steht.
 

@@ -165,9 +165,10 @@
 ///     holt, Messung „holt Waren“ in Gebäuden
 /// 53: Transportmittel (T85): je Gebäude die vorhandenen mit ihrer Resthaltbarkeit und die bestellten, je Träger das in
 ///     seiner Hand
-static const unsigned currentGameDataVersion = 53;
-/// Oldest game data that can still be loaded (ab 53 stehen in jedem Gebäude mit Trägern Transportmittel)
-static const unsigned minGameDataVersion = 53;
+/// 54: Vorrat an Futter und Treibstoff je Gebäude, das Futter bei den Transportmitteln unterwegs, WareUse::Fuel
+static const unsigned currentGameDataVersion = 54;
+/// Oldest game data that can still be loaded (ab 54 steht in jedem Gebäude mit Trägern der Vorrat an Futter)
+static const unsigned minGameDataVersion = 54;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

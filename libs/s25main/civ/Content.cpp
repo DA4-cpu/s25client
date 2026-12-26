@@ -789,6 +789,8 @@ Content::Content(const WorldDescription& desc) : Content()
         tool.speed = toolDesc.speed;
         tool.outputRatio = toolDesc.outputRatio;
         tool.inputRatio = toolDesc.inputRatio;
+        if(toolDesc.fuel)
+            tool.fuel = MakeFuel(*toolDesc.fuel, 1, context);
         const auto resolveTagBonuses = [&](const std::vector<std::pair<std::string, int>>& byTag,
                                            const std::string& field) {
             std::vector<ToolInfo::TagBonus> result;
@@ -926,12 +928,19 @@ void Content::applyTransport(const WorldDescription& desc)
         const auto good = FindGood(gearDesc.ware);
         if(!good)
             throw GameDataError(context + ": unknown ware");
-        // Sonst könnte niemand das erste Stück holen
-        if(volumes_[*good] > transport_.capacity || walks_[*good])
+        // Sonst könnte niemand das erste Stück holen. Ein Esel läuft am Strick mit
+        if(volumes_[*good] > transport_.capacity && !walks_[*good])
             throw GameDataError(context
                                 + ": its volume must not be higher than the capacity of a person "
                                   "(rttr:SetTransport), otherwise nobody could fetch the first one");
-        transportGear_.push_back({*good, gearDesc.capacity, gearDesc.durability});
+        TransportGear gear;
+        gear.ware = *good;
+        gear.capacity = gearDesc.capacity;
+        gear.durability = gearDesc.durability;
+        if(gearDesc.fuel)
+            gear.fuel = MakeFuel(*gearDesc.fuel, GetLongestTrip(), context);
+        gear.isDonkey = gearDesc.animal == "Donkey";
+        transportGear_.push_back(gear);
     }
     std::stable_sort(transportGear_.begin(), transportGear_.end(),
                      [](const TransportGear& lhs, const TransportGear& rhs) { return lhs.capacity < rhs.capacity; });
@@ -949,6 +958,28 @@ void Content::applyTransport(const WorldDescription& desc)
             }
         }
     }
+}
+
+Fuel Content::MakeFuel(const FuelDesc& desc, const unsigned longest, const std::string& context)
+{
+    /// Mehr Waren auf einmal passen in kein Gebäude
+    constexpr unsigned MAX_WARES = 20;
+    std::vector<GoodType> wares = FindWares(desc.tags);
+    helpers::erase(wares, GoodType::Nothing);
+    if(wares.empty())
+        throw GameDataError(context + ", fuel: no ware has the tags");
+    std::sort(wares.begin(), wares.end());
+    Fuel result;
+    result.amount = desc.amount;
+    result.per = desc.per;
+    if(result.GetParts(longest) > static_cast<uint64_t>(MAX_WARES) * Fuel::WARE_PARTS)
+        throw GameDataError(context + ", fuel: it needs more than " + std::to_string(MAX_WARES) + " wares for "
+                            + std::to_string(longest) + (longest == 1u ? " work step" : " nodes (the longest trip)"));
+    const auto it = std::find(fuelKinds_.begin(), fuelKinds_.end(), wares);
+    result.kind = static_cast<unsigned>(it - fuelKinds_.begin());
+    if(it == fuelKinds_.end())
+        fuelKinds_.push_back(std::move(wares));
+    return result;
 }
 
 const TransportGear* Content::GetTransportGear(const GoodType good) const

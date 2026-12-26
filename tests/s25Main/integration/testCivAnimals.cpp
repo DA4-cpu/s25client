@@ -658,6 +658,7 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"ElephantBird", africa},
       {"GiantLemur", africa},
       {"GuineaFowl", africa},
+      {"WildAss", africa},
       {"Chimpanzee", africa},
       {"Tiger", {"Asia", "Orient"}},
       {"WaterBuffalo", asia},

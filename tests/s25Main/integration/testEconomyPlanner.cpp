@@ -996,6 +996,58 @@ BOOST_FIXTURE_TEST_CASE(TransportGearForBusyPorters, PlannerFixture)
     BOOST_TEST(countSites(WEAVER) == 1u);
 }
 
+BOOST_FIXTURE_TEST_CASE(CheapestTransportGearAndItsFeed, PlannerFixture)
+{
+    // T85, Schritt B: Von den Transportmitteln, die sie herstellen kann, plant die KI das mit den kleinsten Kosten je
+    // Volumen und Knoten, Futter eingerechnet. Der Ox trägt 4 über 60 000 Knoten und frisst 1 Loam je 600, der Basket
+    // trägt 1 über 500
+    WorldDescription desc = makeDesc();
+    const auto addGear = [&](const std::string& name, const unsigned capacity, const unsigned durability) {
+        WareDesc ware = desc.wares.front();
+        ware.name = ware.title = name;
+        desc.wares.push_back(ware);
+        TransportGearDesc gear;
+        gear.ware = name;
+        gear.capacity = capacity;
+        gear.durability = durability;
+        desc.transportGear.push_back(gear);
+        WorkshopDesc maker = makeWorkshop(name + "Maker");
+        maker.outputs = {{name}};
+        desc.workshops.push_back(maker);
+    };
+    addGear("Basket", 100, 500);
+    addGear("Ox", 400, 60000);
+    desc.transportGear.back().fuel = FuelDesc();
+    desc.transportGear.back().fuel->tags = {"Loam"};
+    desc.transportGear.back().fuel->per = 600;
+    BuiltinBuildingDesc headquarters;
+    headquarters.name = "Headquarters";
+    headquarters.porters = 60;
+    desc.builtinBuildings.push_back(headquarters);
+    startGame(desc);
+    hq().AddToInventory(GoodCounts::make(LOAM, 40), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Helper, 60), true);
+    startAI();
+    for(unsigned i = 0; i < 50; i++)
+        hq().HireOwnPorter();
+    hq().GetPorterCrew()->GearWasMissing(em.GetCurrentGF());
+    step();
+    {
+        BOOST_TEST_INFO(planner()->GetReport());
+        BOOST_TEST(planner()->GetReport().find("Ox für den Transport") != std::string::npos);
+        BOOST_TEST(planner()->GetReport().find("Basket für den Transport") == std::string::npos);
+        BOOST_TEST(planner()->GetReport().find("als Futter oder Treibstoff") == std::string::npos);
+    }
+    // Was die Ox in den letzten 10 Minuten gefressen haben, plant sie auch weiter
+    const unsigned kind = civ::getActiveContent().GetTransportGear(getCustomGood(3))->fuel.kind;
+    for(unsigned i = 0; i < 30; i++)
+        hq().UseFuel(LOAM, kind);
+    BOOST_TEST(hq().GetPorterCrew()->GetFuel().GetParts(kind) == 30u * civ::Fuel::WARE_PARTS);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetReport().find("LoamTitle als Futter oder Treibstoff") != std::string::npos);
+}
+
 namespace {
 struct CharburnerPlannerFixture : public PlannerFixture
 {

@@ -306,6 +306,7 @@ void iwWorkplace::AddTools()
     const civ::Content& content = civ::getActiveContent();
     const civ::BuildingTools& toolsDesc = content.GetBuildingTools(type_);
     const std::vector<civ::GuideTool>& guideTools = guide_->GetBuilding(type_).tools;
+    const std::vector<bool> isReady = building_->GetReadyToolSlots();
     AddRow(RowType::Heading, _("Tools"), flat::TEXT_HEAD);
     for(unsigned i = 0; i < slots.size() && i < toolsDesc.slots.size(); ++i)
     {
@@ -327,7 +328,9 @@ void iwWorkplace::AddTools()
             row.barColor = getFillColor(row.barPart, row.barWhole);
             row.barText = helpers::toString(row.barPart * 100u / row.barWhole) + "%";
         }
-        if(slot.spare != GoodType::Nothing)
+        if(hasTool && !isReady[i])
+            row.note = _("no fuel");
+        else if(slot.spare != GoodType::Nothing)
             row.note = _("spare tool here");
         else if(slot.ordered)
             row.note = _("on the way");
@@ -380,6 +383,7 @@ void iwWorkplace::AddPorters()
             "time. A porter who is in the building when a work step begins helps and makes it faster");
     }
     AddGear();
+    AddFuel();
     const unsigned percent = building_->GetWorkTotals().GetFetchPercent();
     AddRow(RowType::Text,
            std::string(_("Fetching took")) + " " + helpers::toString(percent) + "% " + _("of the working time"),
@@ -430,7 +434,7 @@ void iwWorkplace::AddGear()
         row.note = _("on the way");
     }
     // Was den Leuten fehlt, die schon da sind: am liebsten das erste der nützlichen
-    const std::vector<GoodType>& useful = civ::getUsefulGear(gwv_.GetWorld(), type_);
+    const std::vector<GoodType> useful = building_->GetUsableGear();
     for(unsigned i = building_->GetNumMissingGear(); i > 0 && !useful.empty(); --i)
     {
         AddRow(RowType::Tool, civ::getWareTitle(useful.front()), flat::TEXT_DIM);
@@ -440,6 +444,45 @@ void iwWorkplace::AddGear()
         for(const GoodType good : useful)
             row.tooltip += (row.tooltip.empty() ? "" : "\n") + describe(good);
         row.note = _("missing");
+    }
+}
+
+void iwWorkplace::AddFuel()
+{
+    const civ::Content& content = civ::getActiveContent();
+    const PorterCrew& crew = *building_->GetPorterCrew();
+    for(const nobUsual::FuelNeed& need : building_->GetFuelNeeds())
+    {
+        const std::vector<GoodType>& wares = content.GetFuelKinds()[need.kind];
+        const std::string title = guide_->GetGroupTitle(wares);
+        // Vorrat in Zehnteln einer Ware
+        const unsigned tenths = crew.GetFuel().GetParts(need.kind) / (civ::Fuel::WARE_PARTS / 10u);
+        AddRow(RowType::Tool, title, flat::TEXT);
+        Row& row = rows_.back();
+        row.good = wares.front();
+        row.barWhole = need.places * 10u;
+        row.barPart = std::min(tenths, row.barWhole);
+        row.barColor = getFillColor(row.barPart, row.barWhole);
+        row.barText = civ::formatHundredths(tenths * 10) + "/" + helpers::toString(need.places);
+        row.note = _("feed or fuel");
+        std::vector<GoodType> users;
+        const auto addUser = [&](const GoodType good, const civ::Fuel& fuel, const std::string& unit) {
+            if(!fuel.IsNeeded() || fuel.kind != need.kind || helpers::contains(users, good))
+                return;
+            users.push_back(good);
+            row.tooltip += (row.tooltip.empty() ? "" : "\n") + civ::getWareTitle(good) + ": "
+                           + civ::formatHundredths(fuel.amount) + " " + title + " " + _("per") + " "
+                           + helpers::toString(fuel.per) + " " + unit;
+        };
+        for(const GearItem& item : crew.GetAllGear())
+            addUser(item.ware, content.GetTransportGear(item.ware)->fuel, _("nodes"));
+        for(const nobUsual::ToolSlot& slot : building_->GetToolSlots())
+        {
+            if(const civ::ToolInfo* info = content.GetTool(slot.tool))
+                addUser(slot.tool, info->fuel, _("work steps"));
+        }
+        if(const std::size_t ordered = crew.GetFuel().GetOrdered(need.kind).size())
+            row.tooltip += "\n" + std::string(_("On the way:")) + " " + helpers::toString(ordered);
     }
 }
 

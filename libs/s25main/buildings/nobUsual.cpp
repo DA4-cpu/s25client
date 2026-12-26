@@ -44,6 +44,14 @@
 /// WorkTimeMeasure)
 constexpr unsigned numProductivityGFs = 400u;
 
+namespace {
+/// Hin und zurück geht jemand jeden Knoten zweimal, ein Knoten dauert 20 GF
+constexpr unsigned GFS_PER_NODE_OF_TRIP = 2u * 20u;
+/// So viele GF kommen je Gang dazu: Er geht einen GF nach der Bestellung los, und das Gebäude prüft nur alle paar
+/// Sekunden, ob sich ein Gang lohnt
+constexpr unsigned EXTRA_TRIP_GFS = 200u;
+} // namespace
+
 nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation nation)
     : noBuilding(type, pos, player, nation), worker(nullptr), disableProduction(false), disableProductionVirtual(false),
       lastOrderedWare(0), orderware_ev(nullptr), productivity_ev(nullptr), outOfRessourcesMsgSent(false),
@@ -313,6 +321,11 @@ void nobUsual::DestroyBuilding()
         porters_.RemoveOrderedGear(*ware);
         WareNotNeeded(ware);
     }
+    for(Ware* ware : porters_.GetFuel().GetAllOrdered())
+    {
+        porters_.GetFuel().RemoveOrdered(*ware);
+        WareNotNeeded(ware);
+    }
     for(InputStock& input : inputs_)
     {
         for(Ware* ware : input.ordered)
@@ -476,6 +489,7 @@ void nobUsual::HandleEvent(const unsigned id)
     {
         // Tool reform: order tools regularly (they may not have been in stock)
         OrderTools();
+        OrderFuel();
         ordertool_ev = GetEvMgr().AddEvent(this, 210, 2);
     } else if(id)
     {
@@ -532,6 +546,17 @@ void nobUsual::HandleEvent(const unsigned id)
 
 void nobUsual::AddWare(std::unique_ptr<Ware> ware)
 {
+    if(const auto kind = porters_.GetFuel().RemoveOrdered(*ware))
+    {
+        // Futter oder Treibstoff ist da. Er zählt gleich als verbraucht
+        porters_.GetFuel().AddWare(*kind);
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.DecreaseInventoryWare(ware->type, 1, WareUse::Fuel);
+        owner.RemoveWare(*ware);
+        if(worker)
+            worker->GotWareOrProductionAllowed();
+        return;
+    }
     if(porters_.RemoveOrderedGear(*ware))
     {
         // Ein Transportmittel ist da. Wie Werkzeuge in Gebrauch zählt es nicht mehr zum Inventar
@@ -606,7 +631,7 @@ bool nobUsual::FreePlaceAtFlag()
 
 void nobUsual::WareLost(Ware& ware)
 {
-    if(porters_.RemoveOrderedGear(ware))
+    if(porters_.RemoveOrderedGear(ware) || porters_.GetFuel().RemoveOrdered(ware))
         return;
 
     for(ToolSlot& slot : toolSlots_)
@@ -1311,6 +1336,11 @@ void nobUsual::TakeWare(Ware* ware)
         porters_.AddOrderedGear(*ware);
         return;
     }
+    if(orderingFuel_ >= 0)
+    {
+        porters_.GetFuel().AddOrdered(static_cast<unsigned>(orderingFuel_), *ware);
+        return;
+    }
     if(orderingToolSlot_ >= 0)
     {
         // Ordered tool (see OrderTools)
@@ -1341,7 +1371,7 @@ void nobUsual::TakeWare(Ware* ware)
 
 bool nobUsual::AreThereAnyOrderedWares() const
 {
-    return !libraryOrderedMedia_.empty()
+    return !libraryOrderedMedia_.empty() || !porters_.GetFuel().GetAllOrdered().empty()
            || helpers::contains_if(inputs_, [](const InputStock& input) { return !input.ordered.empty(); })
            || helpers::contains_if(toolSlots_, [](const ToolSlot& slot) { return slot.ordered != nullptr; });
 }
@@ -1358,21 +1388,44 @@ unsigned nobUsual::GetWorkSpeed() const
         return civ::isEnabled(*world) ? GetToolsDesc().baseSpeed : 100u;
     const civ::Content& content = civ::getActiveContent();
     unsigned speed = GetToolsDesc().baseSpeed;
-    for(const ToolSlot& slot : toolSlots_)
+    for(const GoodType tool : GetToolsInUse())
     {
-        if(const civ::ToolInfo* info = content.GetTool(slot.tool))
+        if(const civ::ToolInfo* info = content.GetTool(tool))
             speed += info->speed;
     }
     return speed;
 }
 
+std::vector<bool> nobUsual::GetReadyToolSlots() const
+{
+    const civ::Content& content = civ::getActiveContent();
+    std::vector<bool> result;
+    // Zwei Werkzeuge mit demselben Treibstoff teilen sich den Vorrat
+    std::vector<uint64_t> used(content.GetFuelKinds().size(), 0u);
+    for(const ToolSlot& slot : toolSlots_)
+    {
+        const civ::ToolInfo* info = content.GetTool(slot.tool);
+        bool isReady = slot.tool != GoodType::Nothing;
+        if(info && info->fuel.IsNeeded())
+        {
+            const uint64_t needed = info->fuel.GetParts(1);
+            isReady = used[info->fuel.kind] + needed <= porters_.GetFuel().GetParts(info->fuel.kind);
+            if(isReady)
+                used[info->fuel.kind] += needed;
+        }
+        result.push_back(isReady);
+    }
+    return result;
+}
+
 std::vector<GoodType> nobUsual::GetToolsInUse() const
 {
     std::vector<GoodType> result;
-    for(const ToolSlot& slot : toolSlots_)
+    const std::vector<bool> isReady = GetReadyToolSlots();
+    for(unsigned i = 0; i < toolSlots_.size(); ++i)
     {
-        if(slot.tool != GoodType::Nothing)
-            result.push_back(slot.tool);
+        if(isReady[i])
+            result.push_back(toolSlots_[i].tool);
     }
     return result;
 }
@@ -1558,10 +1611,17 @@ bool nobUsual::BeginWorkStep()
     // Every work step wears the tools out. A broken tool is replaced by the replacement waiting in the building
     const civ::Content& content = civ::getActiveContent();
     bool needsOrder = false;
-    for(ToolSlot& slot : toolSlots_)
+    const std::vector<bool> isReady = GetReadyToolSlots();
+    for(unsigned i = 0; i < toolSlots_.size(); ++i)
     {
-        if(slot.tool == GoodType::Nothing)
+        ToolSlot& slot = toolSlots_[i];
+        if(!isReady[i])
             continue;
+        if(const civ::ToolInfo* info = content.GetTool(slot.tool); info && info->fuel.IsNeeded())
+        {
+            porters_.GetFuel().Take(info->fuel, 1);
+            needsOrder |= IsFuelLow(info->fuel.kind);
+        }
         if(slot.stepsLeft > 0)
             --slot.stepsLeft;
         if(slot.stepsLeft == 0)
@@ -1578,6 +1638,7 @@ bool nobUsual::BeginWorkStep()
         // Der Arbeiter arbeitet jetzt, ein Werkzeug kann nur ein Träger holen
         workerFetches_ = WorkerFetches::Nothing;
         OrderTools();
+        OrderFuel();
         workerFetches_ = WorkerFetches::NextStep;
     }
     return true;
@@ -1915,12 +1976,14 @@ unsigned nobUsual::AddHelp(const unsigned speed)
     return speed + help;
 }
 
-nofPorter* nobUsual::FindStarting(const noRoadNode* location, const GoodType good) const
+nofPorter* nobUsual::FindStarting(const noRoadNode* location, const int input, const GoodType good) const
 {
+    const bool isHeld = heldForFuel_ > 0 && orderingFuel_ < 0 && !orderingGear_ && input >= 0
+                        && !IsInputMissing(static_cast<unsigned>(input));
     nofPorter* result = nullptr;
     const auto check = [&](nofPorter* porter) {
         if(!porter || porter->GetState() != nofPorter::State::Starting || porter->GetPlanned().empty()
-           || !porter->CanTake(good, orderingGear_))
+           || !porter->CanTake(good, orderingGear_, isHeld ? heldForFuel_ : 0u))
             return;
         if(!result || (location && porter->GetPlanned().front()->GetLocation() == location))
             result = porter;
@@ -2020,7 +2083,7 @@ bool nobUsual::AreMissingWaresComing() const
 bool nobUsual::CanWorkerFetch(const int input, const int toolSlot, const GoodType good) const
 {
     // Für ein Transportmittel allein geht er nicht los, er nimmt es nur mit, wenn er ohnehin hingeht
-    if(!worker || porters_.GetCraftsman() || workerFetches_ == WorkerFetches::Nothing || orderingGear_
+    if(!worker || isFillingTrip_ || porters_.GetCraftsman() || workerFetches_ == WorkerFetches::Nothing || orderingGear_
        || worker->GetState() != nofBuildingWorker::State::WaitingForWaresOrProductionStopped)
         return false;
     // Zu schwer, auch mit dem besten Transportmittel, das gerade im Gebäude ist?
@@ -2028,6 +2091,9 @@ bool nobUsual::CanWorkerFetch(const int input, const int toolSlot, const GoodTyp
     if(!content.IsWalking(good)
        && content.GetVolume(good) > content.GetTransport().capacity + porters_.GetBestFreeGear())
         return false;
+    // Für Treibstoff nur, wenn ohne das Werkzeug, das ihn braucht, die Arbeit stillsteht
+    if(orderingFuel_ >= 0)
+        return GetWorkSpeed() == 0 && IsFuelLow(static_cast<unsigned>(orderingFuel_));
     if(toolSlot >= 0)
         return toolSlots_[static_cast<unsigned>(toolSlot)].tool == GoodType::Nothing;
     if(input >= 0)
@@ -2038,9 +2104,157 @@ bool nobUsual::CanWorkerFetch(const int input, const int toolSlot, const GoodTyp
     return IsLibrary();
 }
 
+unsigned nobUsual::GetStepGFs() const
+{
+    const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bldType_);
+    const unsigned speed = GetWorkSpeed();
+    return (times.work + times.wait + times.waitAfter) * 100u / (speed > 0 ? speed : 100u);
+}
+
+bool nobUsual::IsWorthATrip(const int input, const int toolSlot, const GoodType good) const
+{
+    if(toolSlot >= 0)
+    {
+        const ToolSlot& slot = toolSlots_[static_cast<unsigned>(toolSlot)];
+        const unsigned longestTrip =
+          civ::getActiveContent().GetTransport().maxDistance * GFS_PER_NODE_OF_TRIP + EXTRA_TRIP_GFS;
+        return slot.tool == GoodType::Nothing || slot.stepsLeft * GetStepGFs() <= longestTrip;
+    }
+    if(input < 0 || BLD_WORK_DESC[bldType_].inputs[static_cast<unsigned>(input)].breeding)
+        return true;
+    UpdateTripCheck();
+    return helpers::contains(tripCheck_.worthwhile, std::make_pair(static_cast<unsigned>(input), good));
+}
+
+void nobUsual::UpdateTripCheck() const
+{
+    // Es gilt, bis sich der Vorrat ändert, höchstens für diesen GF
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    unsigned stock = 1;
+    for(unsigned i = 0; i < inputs_.size(); ++i)
+        stock = stock * 31u + GetNumStoredAndOrdered(i);
+    if(tripCheck_.gf == gf && tripCheck_.stock == stock)
+        return;
+    tripCheck_ = {gf, stock, {}};
+    const nofPorter* porter = porters_.FindFree();
+    if(!porter || inputs_.empty())
+        return;
+
+    // Was bekäme das Gebäude jetzt?
+    struct Candidate
+    {
+        unsigned input;
+        GoodType good;
+        unsigned pieces;
+    };
+    const civ::Content& content = civ::getActiveContent();
+    GamePlayer& owner = world->GetPlayer(player);
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    std::vector<Candidate> candidates;
+    std::vector<unsigned> space(slots.size(), 0u);
+    std::vector<GoodType> goods;
+    const unsigned capacity = porter->GetMaxCapacity();
+    // Ein Tier am Strick führt er allein, es füllt seine Ladung
+    const auto getSize = [&](const GoodType good) {
+        return content.IsWalking(good) ? capacity : content.GetVolume(good);
+    };
+    unsigned volume = 0, smallest = capacity;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(slots[i].breeding || !HasSpaceInInput(i) || !IsInputNeeded(i))
+            continue;
+        space[i] = IsSharedSeedInput(i) ? GetNumMissingSeeds() : slots[i].storage - GetNumStoredAndOrdered(i);
+        const bool isManaged = !civ::ordersItself(*world, *this, i);
+        unsigned biggest = 0;
+        for(const GoodType good : slots[i].wares)
+        {
+            if(good == GoodType::Nothing || !AcceptsWare(i, good) || !porter->CanTake(good))
+                continue;
+            const unsigned pieces =
+              isManaged ?
+                std::min(space[i], owner.GetWareDistribution().GetInputs().CountAvailable(*world, *this, i, good)) :
+                space[i];
+            if(pieces == 0)
+                continue;
+            candidates.push_back({i, good, pieces});
+            biggest = std::max(biggest, getSize(good));
+            smallest = std::min(smallest, getSize(good));
+            if(!helpers::contains(goods, good))
+                goods.push_back(good);
+        }
+        volume += biggest * space[i];
+    }
+    if(candidates.empty())
+        return;
+    const unsigned stepGFs = GetStepGFs();
+    // So lange reicht der Vorrat des Eingangs, ohne den laufenden Arbeitsschritt
+    const auto getStockGFs = [&](const unsigned input) { return GetStepsInStock(input) / 100u * stepGFs; };
+    const unsigned longestTrip = content.GetTransport().maxDistance * GFS_PER_NODE_OF_TRIP + EXTRA_TRIP_GFS;
+    if(volume + smallest <= capacity && !helpers::contains_if(candidates, [&](const Candidate& candidate) {
+           return !slots[candidate.input].fertilizer && getStockGFs(candidate.input) <= longestTrip;
+       }))
+        return;
+
+    const auto sources = civ::Haulage::FindSources(owner, goods, *this);
+    const auto getSource = [&sources](const GoodType good) -> const civ::Haulage::NearestSource* {
+        const auto it = helpers::find_if(sources, [good](const auto& source) { return source.good == good; });
+        return it == sources.end() ? nullptr : &*it;
+    };
+    // Welche Eingänge sind leer, bevor jemand zurück ist?
+    std::vector<bool> isRunningOut(slots.size(), false);
+    for(const Candidate& candidate : candidates)
+    {
+        const civ::Haulage::NearestSource* source = getSource(candidate.good);
+        if(source && !slots[candidate.input].fertilizer
+           && getStockGFs(candidate.input) <= source->distance * GFS_PER_NODE_OF_TRIP + EXTRA_TRIP_GFS)
+            isRunningOut[candidate.input] = true;
+    }
+    // Wird seine Ladung an dieser Quelle voll? Dann passt danach auch das kleinste Stück nicht mehr hinein
+    std::vector<std::pair<const noRoadNode*, bool>> checkedNodes;
+    const auto isLoadFull = [&](const noRoadNode* node) {
+        const auto it = helpers::find_if(checkedNodes, [node](const auto& entry) { return entry.first == node; });
+        if(it != checkedNodes.end())
+            return it->second;
+        std::vector<unsigned> spaceLeft = space;
+        unsigned load = 0, smallestHere = capacity;
+        for(const Candidate& candidate : candidates)
+        {
+            const civ::Haulage::NearestSource* source = getSource(candidate.good);
+            if(!source || source->node != node)
+                continue;
+            const unsigned pieces = std::min({candidate.pieces, source->pieces, spaceLeft[candidate.input]});
+            spaceLeft[candidate.input] -= pieces;
+            load += pieces * getSize(candidate.good);
+            smallestHere = std::min(smallestHere, getSize(candidate.good));
+        }
+        const bool isFull = load + smallestHere > capacity;
+        checkedNodes.emplace_back(node, isFull);
+        return isFull;
+    };
+    for(const Candidate& candidate : candidates)
+    {
+        // Keine Quelle in Reichweite: Die Bestellung holt die Ware in das Lager beim Gebäude (civ::Haulage::Order)
+        const civ::Haulage::NearestSource* source = getSource(candidate.good);
+        if(!source || isRunningOut[candidate.input] || isLoadFull(source->node))
+            tripCheck_.worthwhile.emplace_back(candidate.input, candidate.good);
+    }
+}
+
+nofPorter* nobUsual::FindFreePorterFor(const int input, const int toolSlot, const GoodType good) const
+{
+    nofPorter* porter = porters_.FindFreeFor(good);
+    if(!porter || isFillingTrip_)
+        return nullptr;
+    const bool isWorthIt = orderingGear_      ? true :
+                           orderingFuel_ >= 0 ? IsFuelLow(static_cast<unsigned>(orderingFuel_)) :
+                                                IsWorthATrip(input, toolSlot, good);
+    return isWorthIt ? porter : nullptr;
+}
+
 bool nobUsual::HasHandsFor(const int input, const int toolSlot, const GoodType good) const
 {
-    return porters_.FindFreeFor(good) || FindStarting(nullptr, good) || CanWorkerFetch(input, toolSlot, good);
+    return FindStarting(nullptr, input, good) || CanWorkerFetch(input, toolSlot, good)
+           || FindFreePorterFor(input, toolSlot, good);
 }
 
 bool nobUsual::HasHandsForInput(const unsigned input) const
@@ -2057,20 +2271,21 @@ bool nobUsual::HasHandsForOrder(const GoodType good) const
 
 const noRoadNode* nobUsual::GetStopOfStartingTrip(const GoodType good) const
 {
-    if(porters_.FindFreeFor(good) || CanWorkerFetch(orderingInput_, orderingToolSlot_, good))
+    if(FindFreePorterFor(orderingInput_, orderingToolSlot_, good)
+       || CanWorkerFetch(orderingInput_, orderingToolSlot_, good))
         return nullptr;
-    const nofPorter* starting = FindStarting(nullptr, good);
+    const nofPorter* starting = FindStarting(nullptr, orderingInput_, good);
     return starting ? starting->GetPlanned().front()->GetLocation() : nullptr;
 }
 
 nofPorter& nobUsual::ChooseHauler(const noRoadNode& source, const GoodType good)
 {
     // Wer schon an denselben Ort geht, nimmt sie mit. Sonst ein freier Träger, dann der Arbeiter selbst
-    nofPorter* hauler = FindStarting(&source, good);
+    nofPorter* hauler = FindStarting(&source, orderingInput_, good);
     if(!hauler || hauler->GetPlanned().front()->GetLocation() != &source)
     {
         nofPorter* const starting = hauler;
-        hauler = porters_.FindFreeFor(good);
+        hauler = FindFreePorterFor(orderingInput_, orderingToolSlot_, good);
         if(!hauler && CanWorkerFetch(orderingInput_, orderingToolSlot_, good))
         {
             hauler = &world->AddFigure(pos, std::make_unique<nofPorter>(worker->GetJobType(), *this));
@@ -2089,6 +2304,86 @@ unsigned nobUsual::GetNumGearPlaces() const
     return civ::getUsefulGear(*world, bldType_).empty() ? 0u : 1u + civ::getNumPorterPlaces(*world, bldType_);
 }
 
+std::vector<GoodType> nobUsual::GetUsableGear() const
+{
+    const civ::Content& content = civ::getActiveContent();
+    std::vector<GoodType> result;
+    for(const GoodType good : civ::getUsefulGear(*world, bldType_))
+    {
+        const civ::TransportGear& gear = *content.GetTransportGear(good);
+        if(porters_.GetFuel().HasEnough(gear.fuel, content.GetLongestTrip())
+           || civ::Haulage::HasFuelFor(world->GetPlayer(player), gear))
+            result.push_back(good);
+    }
+    return result;
+}
+
+std::vector<nobUsual::FuelNeed> nobUsual::GetFuelNeeds() const
+{
+    /// So viele Waren fasst der Vorrat mindestens
+    constexpr unsigned MIN_PLACES = 4;
+    const civ::Content& content = civ::getActiveContent();
+    std::vector<FuelNeed> result;
+    if(content.GetFuelKinds().empty())
+        return result;
+    const auto add = [&](const civ::Fuel& fuel, const unsigned num) {
+        if(!fuel.IsNeeded())
+            return;
+        auto it = helpers::find_if(result, [&fuel](const FuelNeed& need) { return need.kind == fuel.kind; });
+        if(it == result.end())
+        {
+            result.push_back({fuel.kind, 0, 0});
+            it = result.end() - 1;
+        }
+        it->atOnce = std::max(it->atOnce, fuel.GetParts(num));
+        const auto wares = static_cast<unsigned>((it->atOnce + civ::Fuel::WARE_PARTS - 1u) / civ::Fuel::WARE_PARTS);
+        it->places = std::max(MIN_PLACES, 2u * wares);
+    };
+    for(const ToolSlot& slot : toolSlots_)
+    {
+        if(const civ::ToolInfo* info = content.GetTool(slot.tool))
+            add(info->fuel, 1);
+    }
+    for(const GearItem& item : porters_.GetAllGear())
+        add(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip());
+    return result;
+}
+
+unsigned nobUsual::GetNumMissingFuel(const FuelNeed& need) const
+{
+    const unsigned have = porters_.GetFuel().GetNumStoredAndOrdered(need.kind);
+    return need.places > have ? need.places - have : 0u;
+}
+
+bool nobUsual::IsFuelLow(const unsigned kind) const
+{
+    const FuelStore& store = porters_.GetFuel();
+    return store.GetOrdered(kind).empty() && helpers::contains_if(GetFuelNeeds(), [&](const FuelNeed& need) {
+               return need.kind == kind && store.GetParts(kind) < need.atOnce;
+           });
+}
+
+void nobUsual::OrderFuel()
+{
+    if(IsProductionStopped())
+        return;
+    GamePlayer& owner = world->GetPlayer(player);
+    for(const FuelNeed& need : GetFuelNeeds())
+    {
+        const std::vector<GoodType>& wares = civ::getActiveContent().GetFuelKinds()[need.kind];
+        for(unsigned missing = GetNumMissingFuel(need); missing > 0; --missing)
+        {
+            orderingFuel_ = static_cast<int>(need.kind);
+            const bool isOrdered =
+              helpers::contains_if(wares, [this](const GoodType good) { return HasHandsForOrder(good); })
+              && owner.OrderWare(wares, *this) != nullptr;
+            orderingFuel_ = -1;
+            if(!isOrdered)
+                break;
+        }
+    }
+}
+
 unsigned nobUsual::GetNumMissingGear() const
 {
     if(!worker || IsProductionStopped() || civ::getUsefulGear(*world, bldType_).empty())
@@ -2098,7 +2393,7 @@ unsigned nobUsual::GetNumMissingGear() const
 
 void nobUsual::CheckIfGearIsMissing()
 {
-    const std::vector<GoodType>& gears = civ::getUsefulGear(*world, bldType_);
+    const std::vector<GoodType> gears = GetUsableGear();
     if(gears.empty())
         return;
     const GamePlayer& owner = world->GetPlayer(player);
@@ -2107,6 +2402,9 @@ void nobUsual::CheckIfGearIsMissing()
         if(!porter || porter->GetState() != nofPorter::State::Starting || porter->GetPlanned().empty())
             return false;
         // Was gibt es dort noch, wohin er geht?
+        // Ein Träger wartet im Haus, bis seine Ladung voll ist (IsWorthATrip). Geht er mit vollen Händen, brächte er
+        // mit einem Transportmittel mehr
+        const bool wouldWait = !porter->IsCraftsman();
         const noRoadNode* stop = porter->GetPlanned().front()->GetLocation();
         const auto isThere = [&](const GoodType good) {
             if(nobBaseWarehouse::isStorehouseGOT(stop->GetGOT()))
@@ -2119,7 +2417,7 @@ void nobUsual::CheckIfGearIsMissing()
         };
         for(unsigned i = 0; i < slots.size(); ++i)
         {
-            if(slots[i].breeding || !HasSpaceInInput(i) || !IsInputNeeded(i))
+            if(slots[i].breeding || (!wouldWait && !HasSpaceInInput(i)) || !IsInputNeeded(i))
                 continue;
             if(helpers::contains_if(slots[i].wares, [&](const GoodType good) {
                    return good != GoodType::Nothing && porter->LacksGearFor(good, gears) && isThere(good);
@@ -2139,7 +2437,7 @@ void nobUsual::OrderGear()
     {
         // Das liebste zuerst, sonst eins der anderen nützlichen
         orderingGear_ = true;
-        const bool isOrdered = helpers::contains_if(civ::getUsefulGear(*world, bldType_), [&](const GoodType good) {
+        const bool isOrdered = helpers::contains_if(GetUsableGear(), [&](const GoodType good) {
             return HasHandsForOrder(good) && owner.OrderWare(good, *this) != nullptr;
         });
         orderingGear_ = false;
@@ -2165,50 +2463,82 @@ void nobUsual::OrderAll()
         return;
     }
     OrderTools();
-    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
-    if(slots.empty())
+    OrderFuel();
+    if(BLD_WORK_DESC[bldType_].inputs.empty())
         return;
     OrderGear();
-    // Eingänge, die das Gebäude selbst bestellt: immer den, der für die wenigsten Arbeitsschritte reicht
-    const auto orderOwn = [&](const bool optional) {
-        std::vector<bool> refused(slots.size(), false);
-        while(true)
-        {
-            int best = -1;
-            unsigned lowest = 0;
-            for(unsigned i = 0; i < slots.size(); ++i)
-            {
-                if(refused[i] || (slots[i].fertilizer || slots[i].surplusOnly) != optional || slots[i].breeding
-                   || !civ::ordersItself(*world, *this, i) || !HasSpaceInInput(i) || !IsInputNeeded(i))
-                    continue;
-                const unsigned steps = GetStepsInStock(i);
-                if((best < 0 || steps < lowest) && HasHandsForInput(i))
-                {
-                    best = static_cast<int>(i);
-                    lowest = steps;
-                }
-            }
-            if(best < 0)
-                return;
-            const auto input = static_cast<unsigned>(best);
-            if(!(IsSharedSeedInput(input) ? OrderSeed() : OrderInput(input)))
-                refused[input] = true;
-        }
-    };
-    GamePlayer& owner = world->GetPlayer(player);
-    const auto orderInputs = [&]() {
-        orderOwn(false);
-        if(civ::isDistributionActive(*world))
-            owner.GetWareDistribution().GetInputs().DeliverTo(owner, *this);
-    };
-    orderInputs();
+    // Ohne Futter bleibt der Esel im Stall, ohne Treibstoff wirkt ein Werkzeug nicht: Wer für den nächsten
+    // Arbeitsschritt losgeht, bringt zuerst davon etwas mit und füllt den Rest seiner Ladung mit Vorrat
+    const civ::Content& content = civ::getActiveContent();
+    for(const FuelNeed& need : GetFuelNeeds())
+    {
+        if(!IsFuelLow(need.kind))
+            continue;
+        for(const GoodType good : content.GetFuelKinds()[need.kind])
+            heldForFuel_ = std::max(heldForFuel_, content.GetVolume(good));
+    }
+    if(heldForFuel_ > 0)
+    {
+        OrderInputs();
+        heldForFuel_ = 0;
+        OrderFuel();
+    }
+    OrderInputs();
     // Fehlt dem, der jetzt losgeht, ein Transportmittel, bringt er es mit. Darin passt auf dem Heimweg gleich mehr
     CheckIfGearIsMissing();
     const std::size_t numGear = porters_.GetOrderedGear().size();
     OrderGear();
     if(porters_.GetOrderedGear().size() > numGear)
-        orderInputs();
-    orderOwn(true);
+        OrderInputs();
+    // Was sonst noch mitkann
+    OrderFuel();
+    OrderOwnInputs(true);
+}
+
+void nobUsual::OrderInputs()
+{
+    OrderOwnInputs(false);
+    if(civ::isDistributionActive(*world))
+    {
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.GetWareDistribution().GetInputs().DeliverTo(owner, *this);
+    }
+}
+
+void nobUsual::OrderOwnInputs(const bool optional)
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    std::vector<bool> refused(slots.size(), false);
+    while(true)
+    {
+        int best = -1;
+        unsigned lowest = 0;
+        for(unsigned i = 0; i < slots.size(); ++i)
+        {
+            if(refused[i] || (slots[i].fertilizer || slots[i].surplusOnly) != optional || slots[i].breeding
+               || !civ::ordersItself(*world, *this, i) || !HasSpaceInInput(i) || !IsInputNeeded(i))
+                continue;
+            const unsigned steps = GetStepsInStock(i);
+            if((best < 0 || steps < lowest) && HasHandsForInput(i))
+            {
+                best = static_cast<int>(i);
+                lowest = steps;
+            }
+        }
+        if(best < 0)
+            return;
+        const auto input = static_cast<unsigned>(best);
+        if(!(IsSharedSeedInput(input) ? OrderSeed() : OrderInput(input)))
+            refused[input] = true;
+    }
+}
+
+void nobUsual::FillTrip()
+{
+    // Nur wer schon losgeht, nimmt etwas mit, sonst geht niemand
+    isFillingTrip_ = true;
+    OrderAll();
+    isFillingTrip_ = false;
 }
 
 void nobUsual::FetchForNextStep(const WorkerFetches workerFetches)

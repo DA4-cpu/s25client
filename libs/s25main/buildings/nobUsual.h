@@ -149,7 +149,7 @@ protected:
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
     void SetSaving(unsigned recipe, GoodType good, unsigned saved);
     unsigned GetSaving(unsigned recipe, GoodType good) const;
-    /// Tools in use (the tools of the tool slots)
+    /// Tools in use (the tools of the tool slots which have their fuel)
     std::vector<GoodType> GetToolsInUse() const;
     /// Output ratio with these tools in use (GetOutputRatio)
     unsigned CalcOutputRatio(const std::vector<GoodType>& tools, helpers::OptionalEnum<GoodType> product) const;
@@ -179,6 +179,22 @@ protected:
     int orderingToolSlot_ = -1;
     /// Bestellt gerade ein Transportmittel (not serialized)
     bool orderingGear_ = false;
+    /// Bestellt gerade Futter oder Treibstoff dieser Art (not serialized), -1: nein
+    int orderingFuel_ = -1;
+    /// So viel Platz hält jemand, der gerade losgeht, noch für Futter oder Treibstoff frei (OrderAll, Hundertstel, not
+    /// serialized)
+    unsigned heldForFuel_ = 0;
+    /// Bestellt gerade nur, was jemand mitnimmt, der schon losgeht (FillTrip, not serialized)
+    bool isFillingTrip_ = false;
+    /// Eingänge und Waren, für die sich in diesem GF ein Gang lohnt (UpdateTripCheck, not serialized: Es ergibt sich
+    /// aus dem Stand des Spiels und gilt nur für diesen GF und diesen Vorrat)
+    struct TripCheck
+    {
+        unsigned gf = 0xFFFFFFFF;
+        unsigned stock = 0;
+        std::vector<std::pair<unsigned, GoodType>> worthwhile;
+    };
+    mutable TripCheck tripCheck_;
     /// GF the building was finished and since which its worker is there (NO_GF: none). For the measured values per
     /// building of the forecast (civ::EconomyForecast)
     unsigned finishedGF_ = 0, workerSinceGF_ = 0xFFFFFFFF;
@@ -280,9 +296,30 @@ public:
     /// Plätze für Transportmittel (T85): 1 je Person, die zum Holen losgehen kann, also 1 für den Arbeiter und 1 je
     /// Stelle für Träger. 0: Dem Gebäude nützt keins (civ::getUsefulGear)
     unsigned GetNumGearPlaces() const;
+    /// Die nützlichen Transportmittel (civ::getUsefulGear), für die es Futter oder Treibstoff gibt oder die keins
+    /// brauchen, das liebste zuerst
+    std::vector<GoodType> GetUsableGear() const;
+    /// Futter oder Treibstoff, den die Werkzeuge und Transportmittel des Gebäudes verbrauchen (fuel in Lua)
+    struct FuelNeed
+    {
+        /// Art (civ::Fuel::kind)
+        unsigned kind;
+        /// So viel braucht der größte Verbraucher für einen Arbeitsschritt oder den längsten Gang, in Teilen
+        /// (civ::Fuel::WARE_PARTS)
+        uint64_t atOnce;
+        /// So viele Waren fasst der Vorrat
+        unsigned places;
+    };
+    std::vector<FuelNeed> GetFuelNeeds() const;
+    /// Je Werkzeugplatz: Ist ein Werkzeug da, und reicht sein Treibstoff für einen Arbeitsschritt? Ohne wirkt es nicht
+    std::vector<bool> GetReadyToolSlots() const;
+    /// So viele Waren passen noch in den Vorrat dieser Art (mit denen unterwegs)
+    unsigned GetNumMissingFuel(const FuelNeed& need) const;
     /// So viele Transportmittel fehlen: höchstens eins für jede Person, die da ist (der Arbeiter und die eingestellten
     /// Träger), und nur, wenn jemand mehr hätte tragen können (PorterCrew::GetNumMissingGear)
     unsigned GetNumMissingGear() const;
+    /// Jemand aus dem Gebäude geht jetzt los und kann noch mehr tragen: Er nimmt mit, was fast auf seinem Weg liegt
+    void FillTrip();
     /// Der Arbeiter ist mit einem Arbeitsschritt fertig: Fehlt etwas für den nächsten? Dann geht jemand los
     void FetchForNextStep(WorkerFetches workerFetches);
     /// Ein Träger ist wieder frei: Er holt, was Platz hat
@@ -463,6 +500,21 @@ private:
     bool HasHandsFor(int input, int toolSlot, GoodType good) const;
     /// Dasselbe für irgendeine Ware des Eingangs
     bool HasHandsForInput(unsigned input) const;
+    /// Lohnt es sich, dass ein Träger jetzt für diesen Eingang oder Werkzeugplatz (-1: keiner davon) losgeht und diese
+    /// Ware holt (F-237 „Gänge bündeln“)? Ja, wenn
+    /// - an der nächsten Quelle dieser Ware so viel für das Gebäude bereitliegt, dass seine Ladung voll wird, oder
+    /// - der Vorrat des Eingangs nicht länger reicht als der Gang, oder
+    /// - ein Werkzeug fehlt oder vor dem Ende eines langen Gangs kaputt ist.
+    /// Sonst wartet er im Haus und hilft. Für Transportmittel, Zuchttiere und Wissensmedien geht er immer.
+    /// Beispiel: Die Mill hat Getreide für 5 Minuten, der Gang dauert 1 Minute. Er geht erst, wenn 3 Getreide fehlen,
+    /// denn so viele passen in zwei Hände
+    bool IsWorthATrip(int input, int toolSlot, GoodType good) const;
+    /// Berechnet, für welche Waren welcher Eingänge es sich gerade lohnt (tripCheck_)
+    void UpdateTripCheck() const;
+    /// So viele GF dauert ein Arbeitsschritt mit den Werkzeugen des Gebäudes
+    unsigned GetStepGFs() const;
+    /// Ein freier Träger, der diese Ware jetzt holen kann und für den sich der Gang lohnt, sonst nullptr
+    nofPorter* FindFreePorterFor(int input, int toolSlot, GoodType good) const;
     /// Der Arbeiter wartet im Gebäude und dürfte für diesen Eingang oder Werkzeugplatz gehen, weil der nächste
     /// Arbeitsschritt ihn braucht. Er kann diese Ware tragen
     bool CanWorkerFetch(int input, int toolSlot, GoodType good) const;
@@ -478,13 +530,25 @@ private:
     bool AreMissingWaresComing() const;
     /// Bestellt alles, wofür jemand gehen kann: Werkzeuge, Transportmittel, dann Eingänge
     void OrderAll();
+    /// Bestellt, was die Eingänge brauchen und jemand holen kann
+    void OrderInputs();
+    /// Eingänge, die das Gebäude selbst bestellt: immer den, der für die wenigsten Arbeitsschritte reicht. optional:
+    /// nur die, ohne die es auch arbeitet (Dünger, nur Überschuss), sonst nur die anderen
+    void OrderOwnInputs(bool optional);
     /// Bestellt fehlende Transportmittel und Ersatz für fast abgenutzte
     void OrderGear();
+    /// Bestellt Futter und Treibstoff. Nur dafür geht ein Träger erst los, wenn der Vorrat für den nächsten
+    /// Arbeitsschritt oder Gang nicht mehr reicht, sonst nimmt er es mit, wenn er ohnehin geht
+    void OrderFuel();
+    /// Reicht der Vorrat dieser Art, mit dem unterwegs, nicht mehr für den nächsten Arbeitsschritt oder Gang?
+    bool IsFuelLow(unsigned kind) const;
     /// Geht gerade jemand los, der mit einem Transportmittel noch mehr für die Eingänge holen könnte, und keins ist
     /// frei? Dann fehlt eins (PorterCrew::GearWasMissing)
     void CheckIfGearIsMissing();
-    /// Der, der gerade losgehen will und diese Ware noch mitnehmen kann. Zuerst einer, der schon an diesen Ort geht
-    nofPorter* FindStarting(const noRoadNode* location, GoodType good) const;
+    /// Der, der gerade losgehen will und diese Ware für diesen Eingang (-1: keiner) noch mitnehmen kann. Zuerst einer,
+    /// der schon an diesen Ort geht. Hält er Platz für Futter frei (heldForFuel_), gilt das für alle Waren, die der
+    /// nächste Arbeitsschritt nicht braucht
+    nofPorter* FindStarting(const noRoadNode* location, int input, GoodType good) const;
     void SetWorkMode(WorkTimeMeasure::Mode mode);
     /// Tempo eines Arbeitsschritts mit den Trägern, die beim Beginn im Haus sind und helfen
     unsigned AddHelp(unsigned speed);

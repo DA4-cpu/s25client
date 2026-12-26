@@ -65,8 +65,8 @@ public:
     /// Er ist noch nicht losgegangen und kann auf diesem Gang noch diese Ware mitnehmen: Das Volumen aller vorgemerkten
     /// Waren passt in seine Tragkraft, notfalls mit einem Transportmittel, das gerade im Gebäude ist. Ein Tier am
     /// Strick führt er allein. isOwnGear: ein Transportmittel für sein eigenes Gebäude. Darin trägt er schon auf diesem
-    /// Weg die anderen Waren
-    bool CanTake(GoodType good, bool isOwnGear = false) const;
+    /// Weg die anderen Waren. heldVolume: So viel Platz soll danach noch frei bleiben (Hundertstel)
+    bool CanTake(GoodType good, bool isOwnGear = false, unsigned heldVolume = 0) const;
     /// Er kann diese Ware nicht mehr mitnehmen (CanTake), hat kein Transportmittel, und im Gebäude ist keins frei: Mit
     /// einem dieser Transportmittel ginge sie noch mit
     bool LacksGearFor(GoodType good, const std::vector<GoodType>& gears) const;
@@ -112,6 +112,7 @@ public:
     std::vector<GoodType> ReleaseTools();
 
 private:
+    void DrawWithDonkey(DrawPoint drawPt);
     void GoalReached() override;
     void Walked() override;
     void HandleDerivedEvent(unsigned id) override;
@@ -139,7 +140,7 @@ private:
     void AddBusyTime(unsigned gfs);
     /// So viel Tragkraft fehlt ihm ohne Transportmittel für die vorgemerkten Waren und diese (GoodType::Nothing: keine
     /// weitere), in Hundertsteln. Nichts: Sie gehen nicht zusammen, weil ein Tier am Strick dabei ist
-    std::optional<unsigned> GetMissingCapacity(GoodType additional, bool isOwnGear) const;
+    std::optional<unsigned> GetMissingCapacity(GoodType additional, bool isOwnGear, unsigned heldVolume = 0) const;
     /// Legt sein Transportmittel zurück und nimmt das kleinste, das so viel mehr tragen lässt (0: keins)
     void ChangeGear(unsigned minCapacity);
     PorterCrew* GetCrew() const;

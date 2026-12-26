@@ -76,6 +76,18 @@ struct WareVolumesDesc
     explicit WareVolumesDesc(const kaguya::LuaTable& luaData);
 };
 
+/// Verbrauch eines Transportmittels oder Werkzeugs (fuel), z. B. das Futter eines Esels:
+/// fuel = { tags = "Grain", amount = 1, per = 600 } heißt 1 Getreide je 600 Knoten
+struct FuelDesc
+{
+    /// Welche Waren es verbraucht: alle mit diesen Tags
+    TagQuery tags;
+    /// So viele Stück, in Hundertsteln
+    unsigned amount = 100;
+    /// für so viele gelaufene Knoten (Transportmittel) oder Arbeitsschritte (Werkzeug)
+    unsigned per = 1;
+};
+
 /// Transportmittel (rttr:AddTransportGear): eine Ware, die die Tragkraft einer Person erhöht, z. B. ein Korb
 struct TransportGearDesc
 {
@@ -85,6 +97,10 @@ struct TransportGearDesc
     unsigned capacity = 0;
     /// So viele Knoten kann man damit laufen, bis es kaputt ist
     unsigned durability = 0;
+    /// Was es unterwegs verbraucht. Nichts: gar nichts
+    std::optional<FuelDesc> fuel;
+    /// Ein Tier trägt die Waren neben der Person her: "Donkey" (Bild des Packesels). Leer: Man sieht es nicht
+    std::string animal;
 
     TransportGearDesc() = default;
     explicit TransportGearDesc(const kaguya::LuaTable& luaData);
@@ -122,6 +138,8 @@ struct ToolDesc
     int inputRatio = 0;
     /// The same only for the inputs whose wares all have the tag (lua: inputRatio = { Coal = -0.25 })
     std::vector<std::pair<std::string, int>> inputRatioByTag;
+    /// Was es je Arbeitsschritt verbraucht. Ohne das wirkt es nicht. Nichts: gar nichts
+    std::optional<FuelDesc> fuel;
 
     ToolDesc() = default;
     explicit ToolDesc(const kaguya::LuaTable& luaData);

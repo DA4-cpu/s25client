@@ -15,6 +15,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/EconomyForecast.h"
 #include "civ/Haulage.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
@@ -87,7 +88,7 @@ GoodType getRecruitTool(const GameWorld& world, const Job job)
     return JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
 }
 
-void addUsualBuilding(EconomySnapshot& snapshot, const GameWorld& world, const nobUsual& building)
+void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
 {
     const BuildingType bld = building.GetBuildingType();
     BuildingTypeState& state = snapshot.buildings[bld];
@@ -151,7 +152,14 @@ void addUsualBuilding(EconomySnapshot& snapshot, const GameWorld& world, const n
 
     // Transportmittel für die Leute des Gebäudes (T85)
     if(const unsigned missing = building.GetNumMissingGear(); missing > 0)
-        addDemand(snapshot, civ::getUsefulGear(world, bld), missing, WareUse::Tool);
+        addDemand(snapshot, building.GetUsableGear(), missing, WareUse::Tool);
+    // Futter und Treibstoff für Werkzeuge und Transportmittel
+    if(!stopped)
+    {
+        for(const nobUsual::FuelNeed& need : building.GetFuelNeeds())
+            addDemand(snapshot, civ::getActiveContent().GetFuelKinds()[need.kind], building.GetNumMissingFuel(need),
+                      WareUse::Fuel);
+    }
 
     if(!building.HasWorker())
     {
@@ -220,7 +228,7 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         if(!BuildingProperties::IsUsual(bld))
             continue;
         for(const nobUsual* building : buildings.GetBuildings(bld))
-            addUsualBuilding(snapshot, world, *building);
+            addUsualBuilding(snapshot, *building);
     }
 
     // Transportmittel für die Lagerträger: jede Art hilft (civ::Haulage::SupplyGear)
@@ -228,7 +236,11 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
     {
         std::vector<GoodType> gears;
         for(const civ::TransportGear& gear : civ::getActiveContent().GetTransportGear())
-            gears.push_back(gear.ware);
+        {
+            // Ein Esel ohne Futter nützt nichts
+            if(civ::Haulage::HasFuelFor(player, gear))
+                gears.push_back(gear.ware);
+        }
         unsigned missing = 0;
         for(nobBaseWarehouse* wh : buildings.GetStorehouses())
         {
@@ -239,6 +251,27 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
             missing += missingHere;
         }
         addDemand(snapshot, gears, missing, WareUse::Tool);
+
+        // Futter und Treibstoff: Die Lager nehmen es aus ihrem Bestand (civ::Haulage::SupplyFuel). Für die nächsten 10
+        // Minuten soll so viel da sein, wie in den letzten verbraucht wurde, dazu, was jetzt fehlt
+        const auto& kinds = civ::getActiveContent().GetFuelKinds();
+        for(unsigned kind = 0; kind < kinds.size(); ++kind)
+        {
+            unsigned needed = 0;
+            for(const GoodType good : kinds[kind])
+                needed += player.GetEconomyStatistics().GetUsed(good, WareUse::Fuel, civ::BALANCE_MINUTES,
+                                                                world.GetEvMgr().GetCurrentGF());
+            for(nobBaseWarehouse* wh : buildings.GetStorehouses())
+            {
+                const PorterCrew& crew = *wh->GetPorterCrew();
+                if(helpers::contains_if(crew.GetGear(), [&](const GearItem& item) {
+                       const civ::Fuel& fuel = civ::getActiveContent().GetTransportGear(item.ware)->fuel;
+                       return fuel.IsNeeded() && fuel.kind == kind && !crew.IsReady(item);
+                   }))
+                    ++needed;
+            }
+            addDemand(snapshot, kinds[kind], needed, WareUse::Fuel);
+        }
     }
 
     // Workers no warehouse could send yet: the tool to recruit them

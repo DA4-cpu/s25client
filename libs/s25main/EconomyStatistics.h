@@ -23,6 +23,8 @@ enum class WareUse : uint8_t
     Construction,
     /// Tool given to a worker when he is recruited, or put into a tool slot of a building (tool reform)
     Tool,
+    /// Futter oder Treibstoff für Transportmittel und Werkzeuge (T85), in den Vorrat eines Gebäudes gelegt
+    Fuel,
     /// Sword, shield and beer of a recruited soldier
     Soldiers,
     /// Coin used to promote a soldier, armor put on a soldier

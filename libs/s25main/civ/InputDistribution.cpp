@@ -14,6 +14,7 @@
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Recipes.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumRange.h"
@@ -24,6 +25,7 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <queue>
 #include <unordered_map>
@@ -37,7 +39,8 @@ namespace {
     /// Kleinere Anteile zählen nicht (weniger als 1 Stück in 200 Minuten)
     constexpr Amount MIN_AMOUNT = 5;
     /// Das Guthaben wächst höchstens auf die Menge einer Minute (so viele Verteilungen), mindestens auf 1 Stück. Fast
-    /// leere Gebäude bekommen genauso viel im Voraus
+    /// leere Gebäude bekommen genauso viel im Voraus. Im Zivilisationsmodus reicht es immer für eine volle Ladung
+    /// (getLoad): Ein Träger wartet, bis er so viel auf einmal holen kann (nobUsual::IsWorthATrip)
     constexpr int64_t CREDIT_INTERVALS = 6;
     /// Dringend: Baustellen und anderer Bedarf, der sofort da sein soll. Auch das letzte fehlende Stück ist noch so
     /// viele Mal so viel wert wie der Grundwert
@@ -48,9 +51,33 @@ namespace {
     /// Ein Gebäude mit weniger Arbeitsschritten Vorrat (Hundertstel) ist fast leer
     constexpr unsigned LOW_STEPS = 200;
 
-    int64_t getCreditLimit(const InputShare& share)
+    /// So viele Stück dieser Ware trägt eine Person auf einem Gang für diesen Eingang, mit dem Transportmittel, das dem
+    /// Gebäude am liebsten ist. Höchstens so viele, wie der Eingang fasst
+    int64_t getLoad(const GameWorldBase& world, const InputShare& share)
     {
-        return std::max<int64_t>(InputDistribution::CREDIT_UNIT, share.amount * CREDIT_INTERVALS);
+        const Content& content = getActiveContent();
+        const std::vector<InputSlot>& slots = BLD_WORK_DESC[share.target.building].inputs;
+        if(share.target.IsConstruction() || !usesPorters(world) || share.target.slot >= slots.size()
+           || content.IsWalking(share.good))
+            return 1;
+        unsigned capacity = content.GetTransport().capacity;
+        const std::vector<GoodType>& gears = getUsefulGear(world, share.target.building);
+        if(!gears.empty())
+            capacity += content.GetTransportGear(gears.front())->capacity;
+        return std::clamp<int64_t>(capacity / content.GetVolume(share.good), 1,
+                                   std::max<int64_t>(1, slots[share.target.slot].storage));
+    }
+
+    int64_t getCreditLimit(const GameWorldBase& world, const InputShare& share)
+    {
+        return std::max<int64_t>(InputDistribution::CREDIT_UNIT * getLoad(world, share),
+                                 share.amount * CREDIT_INTERVALS);
+    }
+
+    /// Solange das Guthaben darüber liegt, bekommt ein Gebäude noch ein Stück. isLow: Das Gebäude ist fast leer
+    int64_t getLowestCredit(const GameWorldBase& world, const InputShare& share, const bool isLow)
+    {
+        return isLow && share.amount >= AMOUNT_UNIT ? -getCreditLimit(world, share) : 0;
     }
 
     /// Kann das Gebäude in den nächsten Minuten arbeiten? Straße, Arbeiter (da oder unterwegs), nicht angehalten, und
@@ -995,7 +1022,7 @@ private:
         std::priority_queue<Entry> queue;
         const auto add = [&](const unsigned idx) {
             const InputShare& share = distribution_.shares_[idx];
-            if(share.credit > (inAdvance ? -getCreditLimit(share) : 0) && HasStock(share.good))
+            if(share.credit > (inAdvance ? -getCreditLimit(world_, share) : 0) && HasStock(share.good))
                 queue.emplace(share.credit, -static_cast<int>(idx));
         };
         for(unsigned i = 0; i < distribution_.shares_.size(); ++i)
@@ -1121,7 +1148,7 @@ void InputDistribution::Deliver(GameWorld& world, const unsigned playerId)
             continue; // Ihr Guthaben ist von Anfang an da
         // Eine Schuld ohne Anteil verjährt in 10 Minuten
         const int64_t growth = share.amount > 0 ? share.amount : AMOUNT_UNIT;
-        share.credit = std::min(share.credit + growth, share.amount > 0 ? getCreditLimit(share) : int64_t(0));
+        share.credit = std::min(share.credit + growth, share.amount > 0 ? getCreditLimit(world, share) : int64_t(0));
     }
     const auto delivery = std::make_unique<Delivery>(world, world.GetPlayer(playerId), *this);
     delivery->Run();
@@ -1158,8 +1185,7 @@ void InputDistribution::DeliverTo(GamePlayer& player, nobUsual& building)
                     continue;
                 InputShare* share = FindShare({bld, sources, static_cast<uint16_t>(i)}, ware);
                 // Guthaben wie bei der Verteilung an alle: Fast leere Gebäude bekommen etwas im Voraus
-                const bool hasCredit =
-                  share && share->credit > (isLow && share->amount >= AMOUNT_UNIT ? -getCreditLimit(*share) : 0);
+                const bool hasCredit = share && share->credit > getLowestCredit(player.GetGameWorld(), *share, isLow);
                 if(hasCredit)
                 {
                     if(!goodShare || share->credit > goodShare->credit)
@@ -1198,6 +1224,24 @@ void InputDistribution::DeliverTo(GamePlayer& player, nobUsual& building)
         else
             left_[bestGood] = std::max<Amount>(0, left_[bestGood] - AMOUNT_UNIT);
     }
+}
+
+unsigned InputDistribution::CountAvailable(const GameWorldBase& world, const nobUsual& building, const unsigned input,
+                                           const GoodType good) const
+{
+    const BuildingType bld = building.GetBuildingType();
+    const bool isLow = building.GetStepsInStock(input) < LOW_STEPS;
+    const InputShare* share = FindShare({bld, building.GetSourcesMask(), static_cast<uint16_t>(input)}, good);
+    int64_t result = 0;
+    if(share)
+    {
+        const int64_t credit = share->credit - getLowestCredit(world, *share, isLow);
+        if(credit > 0)
+            result += (credit + CREDIT_UNIT - 1) / CREDIT_UNIT;
+    }
+    if(left_[good] >= AMOUNT_UNIT && !GetManualPercent(good, bld) && (isLow || HasShare(building, input, good)))
+        result += left_[good] / AMOUNT_UNIT;
+    return static_cast<unsigned>(std::min<int64_t>(result, std::numeric_limits<uint16_t>::max()));
 }
 
 std::vector<GoodType> InputDistribution::GetWaresForSite(const GamePlayer& player,
@@ -1336,7 +1380,7 @@ noBaseBuilding* InputDistribution::FindClient(GameWorld& world, const GamePlayer
             InputShare& share = shares_[idx];
             if(inAdvance && (share.target.IsConstruction() || share.amount < AMOUNT_UNIT))
                 continue;
-            if(share.credit <= (inAdvance ? -getCreditLimit(share) : 0))
+            if(share.credit <= (inAdvance ? -getCreditLimit(world, share) : 0))
                 continue;
             noBaseBuilding* client = share.target.IsConstruction() ?
                                        findSite(share) :

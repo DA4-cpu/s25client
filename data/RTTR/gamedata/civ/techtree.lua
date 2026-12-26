@@ -47,7 +47,7 @@ Ohne Forschung verfügbar (Grundwirtschaft): Holzfäller, Förster, Steinbruch, 
 Brunnen, Baracke, Wachstube, Spähturm.
 
 WP-Hinweis: Wissenspunkte werden nicht verbraucht, sondern "belegt". Um alle Technologien zu haben, braucht ein Spieler
-mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-26: LWP 121, IWP 214, MWP 118 mit allen
+mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-26: LWP 135, IWP 214, MWP 118 mit allen
 Addons). 
 ]]
 
@@ -378,6 +378,19 @@ rttr:AddTechnology{
     unlocks = { buildings = { "Vineyard", "Winery" } },
     addon = "WINE",
     aiPriority = 30,
+}
+
+-- Packtiere: Die DonkeyFarm fängt 2 Wildesel (nur in Africa, world/mapgen.lua) oder beginnt mit 2 Eseln aus dem Lager
+rttr:AddTechnology{
+    name = "pack_animals",
+    title = "Pack Animals",
+    description = "Wild asses are caught and bred. A person who leads a donkey carries three times as much. Donkeys eat grain.",
+    era = 1,
+    requires = { "animal_husbandry" },
+    knowledge = { LWP = 12+2 },
+    time = 60,
+    unlocks = { buildings = { "DonkeyFarm" } },
+    aiPriority = 50,
 }
 
 rttr:AddTechnology{

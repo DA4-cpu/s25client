@@ -316,6 +316,11 @@ std::string iwWarehouse::GetGearText() const
         text += (isFirst ? ": " : ", ") + helpers::toString(num) + " " + civ::getWareTitle(kind.ware);
         isFirst = false;
     }
+    // Esel, die im Stall bleiben, weil das Futter fehlt
+    const auto numWithout = std::count_if(crew.GetGear().begin(), crew.GetGear().end(),
+                                          [&crew](const GearItem& item) { return !crew.IsReady(item); });
+    if(numWithout > 0)
+        text += " (" + helpers::toString(numWithout) + " " + _("without feed or fuel") + ")";
     return text;
 }
 
