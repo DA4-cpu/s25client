@@ -935,7 +935,7 @@ void noFigure::StopIfNecessary(const MapPoint pt)
 {
     // Lauf ich auf Wegen --> wenn man zum Ziel oder Weg läuft oder die Träger, die natürlich auch auf Wegen arbeiten
     if(fs == FigureState::GoHome || fs == FigureState::GotToGoal
-       || (fs == FigureState::Job && GetGOT() == GO_Type::NofCarrier))
+       || (fs == FigureState::Job && (GetGOT() == GO_Type::NofCarrier || (GetGOT() == GO_Type::NofPorter && cur_rs))))
     {
         // Laufe ich zu diesem Punkt?
         if(current_ev && !waiting_for_free_node && world->GetNeighbour(this->pos, GetCurMoveDir()) == pt)

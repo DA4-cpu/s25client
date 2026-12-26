@@ -10,7 +10,9 @@
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "addons/const_addons.h"
+#include "buildings/nobBaseWarehouse.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
@@ -19,6 +21,7 @@
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofPigbreeder.h"
+#include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
 #include "helpers/serializeEnums.h"
@@ -56,6 +59,7 @@ nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation
     OpenDoor();
 
     finishedGF_ = GetEvMgr().GetCurrentGF();
+    lossSince_ = finishedGF_;
     GamePlayer& owner = world->GetPlayer(player);
     // New building gets half the average productivity from all buildings of the same type (until it is measured)
     productivity = owner.GetBuildingRegister().CalcAverageProductivity(type) / 2u;
@@ -168,6 +172,12 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
             throw SerializedGameData::Error("Tools of a building in the savegame do not fit the lua files");
     }
     toolSlots_.resize(numSlots);
+    porters_.Deserialize(sgd);
+    craftsman_ = sgd.PopObject<nofPorter>(GO_Type::NofPorter);
+    lossSince_ = sgd.PopUnsignedInt();
+    lossGFs_ = sgd.PopUnsignedInt();
+    fetchSince_ = sgd.PopUnsignedInt();
+    averageHelp_ = sgd.PopUnsignedInt();
 }
 
 void nobUsual::Serialize(SerializedGameData& sgd) const
@@ -246,12 +256,19 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedChar(static_cast<uint8_t>(sourcesHere_.size()));
     for(const bool isHere : sourcesHere_)
         sgd.PushBool(isHere);
+    porters_.Serialize(sgd);
+    sgd.PushObject(craftsman_, true);
+    sgd.PushUnsignedInt(lossSince_);
+    sgd.PushUnsignedInt(lossGFs_);
+    sgd.PushUnsignedInt(fetchSince_);
+    sgd.PushUnsignedInt(averageHelp_);
 }
 
 nobUsual::~nobUsual() = default;
 
 void nobUsual::DestroyBuilding()
 {
+    porters_.Dissolve();
     // Arbeiter Bescheid sagen
     if(worker)
     {
@@ -266,9 +283,19 @@ void nobUsual::DestroyBuilding()
             if(slot.spare != GoodType::Nothing)
                 tools.push_back(slot.spare);
         }
-        if(!tools.empty())
-            worker->TakeTools(std::move(tools));
-        worker->LostWork();
+        if(craftsman_)
+        {
+            // Er ist unterwegs, um etwas zu holen: Die Figur auf der Straße ist er
+            craftsman_->TakeTools(std::move(tools));
+            craftsman_->LostWork();
+            craftsman_ = nullptr;
+            worker->VanishWhileFetching();
+        } else
+        {
+            if(!tools.empty())
+                worker->TakeTools(std::move(tools));
+            worker->LostWork();
+        }
         worker = nullptr;
     } else
         world->GetPlayer(player).JobNotWanted(this);
@@ -585,8 +612,13 @@ void nobUsual::WareLost(Ware& ware)
     RTTR_Assert(false);
 }
 
-void nobUsual::GotWorker(Job /*job*/, noFigure& worker)
+void nobUsual::GotWorker(const Job job, noFigure& worker)
 {
+    if(job == Job::Porter)
+    {
+        porters_.Add(static_cast<nofPorter&>(worker));
+        return;
+    }
     this->worker = checkedCast<nofBuildingWorker*>(&worker);
     StartToolOrderEvent();
 
@@ -599,7 +631,7 @@ void nobUsual::WorkerLost()
 {
     workerSinceGF_ = NO_GF;
     // Ohne Arbeiter zählt keine Soll-Arbeitszeit
-    workMeasure_.SetMode(WorkTimeMeasure::Mode::Off, GetEvMgr().GetCurrentGF());
+    SetWorkMode(WorkTimeMeasure::Mode::Off);
     // Check if worker is or was here (e.g. hunter could currently be outside)
     if(HasWorker())
     {
@@ -711,7 +743,8 @@ bool nobUsual::CalcInputSuffices(const unsigned input, const std::vector<GoodTyp
     return BLD_WORK_DESC[bldType_].inputs[input].fertilizer || CalcCoversStep(input, tools, recipe);
 }
 
-bool nobUsual::CalcCoversStep(const unsigned input, const std::vector<GoodType>& tools, const unsigned recipe) const
+bool nobUsual::CalcCoversStep(const unsigned input, const std::vector<GoodType>& tools, const unsigned recipe,
+                              const bool withOrdered) const
 {
     if(CalcStepNeedsNothing(input, tools, recipe))
         return true;
@@ -721,11 +754,17 @@ bool nobUsual::CalcCoversStep(const unsigned input, const std::vector<GoodType>&
     // der Schritt nichts)
     const InputStock& stock = inputs_[input];
     uint64_t parts = stock.prepaid[recipe];
+    const std::vector<GoodType>& wares = BLD_WORK_DESC[bldType_].inputs[input].wares;
     for(unsigned w = 0; w < stock.counts.size() && parts < INPUT_STEP_PARTS; ++w)
     {
-        if(stock.counts[w] != 0)
-            parts +=
-              static_cast<uint64_t>(stock.counts[w]) * GetStepPartsOfWare(CalcWareAmount(input, w, tools, recipe));
+        uint64_t count = stock.counts[w];
+        if(withOrdered)
+        {
+            count += static_cast<uint64_t>(std::count_if(stock.ordered.begin(), stock.ordered.end(),
+                                                         [&](const Ware* ware) { return ware->type == wares[w]; }));
+        }
+        if(count != 0)
+            parts += count * GetStepPartsOfWare(CalcWareAmount(input, w, tools, recipe));
     }
     return parts >= INPUT_STEP_PARTS;
 }
@@ -1154,7 +1193,7 @@ bool nobUsual::CanTakeInput(const unsigned input, const GoodType good) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
     return HasSpaceInInput(input) && !IsProductionStopped() && helpers::contains(slot.wares, good)
-           && AcceptsWare(input, good);
+           && (!civ::usesPorters(*world) || HasHandsFor(static_cast<int>(input), -1)) && AcceptsWare(input, good);
 }
 
 Ware* nobUsual::OrderInputWare(const unsigned input, const GoodType good)
@@ -1476,15 +1515,16 @@ bool nobUsual::BeginWorkStep()
         return false;
     if(toolSlots_.empty())
     {
-        stepSpeed_ = static_cast<uint16_t>(GetWorkSpeed());
-        return stepSpeed_ > 0;
+        const unsigned speed = GetWorkSpeed();
+        if(speed == 0)
+            return false;
+        stepSpeed_ = static_cast<uint16_t>(std::min(AddHelp(speed), 60000u));
+        return true;
     }
-    // Savegames from before the tool reform have no event yet
-    StartToolOrderEvent();
     const unsigned speed = GetWorkSpeed();
     if(speed == 0)
         return false;
-    stepSpeed_ = static_cast<uint16_t>(std::min(speed, 60000u));
+    stepSpeed_ = static_cast<uint16_t>(std::min(AddHelp(speed), 60000u));
     // Every work step wears the tools out. A broken tool is replaced by the replacement waiting in the building
     const civ::Content& content = civ::getActiveContent();
     bool needsOrder = false;
@@ -1504,7 +1544,12 @@ bool nobUsual::BeginWorkStep()
         needsOrder |= NeedsToolOrder(slot);
     }
     if(needsOrder)
+    {
+        // Der Arbeiter arbeitet jetzt, ein Werkzeug kann nur ein Träger holen
+        workerFetches_ = WorkerFetches::Nothing;
         OrderTools();
+        workerFetches_ = WorkerFetches::NextStep;
+    }
     return true;
 }
 
@@ -1642,7 +1687,7 @@ void nobUsual::WorkerArrived()
     productivity_ev = GetEvMgr().AddEvent(this, numProductivityGFs, 1);
     workerSinceGF_ = GetEvMgr().GetCurrentGF();
     // Ab jetzt zählt die Soll-Arbeitszeit. Er versucht gleich zu arbeiten (TryToWork setzt den genauen Zustand)
-    workMeasure_.SetMode(GetNotWorkingMode(false), workerSinceGF_);
+    SetWorkMode(GetNotWorkingMode(false));
 }
 
 bool nobUsual::IsPausedByDistribution() const
@@ -1747,12 +1792,12 @@ void nobUsual::OnOutOfResources()
 
 void nobUsual::StartNotWorking(const bool flagFull)
 {
-    workMeasure_.SetMode(GetNotWorkingMode(flagFull), GetEvMgr().GetCurrentGF());
+    SetWorkMode(GetNotWorkingMode(flagFull));
 }
 
 void nobUsual::StopNotWorking()
 {
-    workMeasure_.SetMode(WorkTimeMeasure::Mode::Working, GetEvMgr().GetCurrentGF());
+    SetWorkMode(WorkTimeMeasure::Mode::Working);
 }
 
 WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
@@ -1763,6 +1808,9 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
     // Eine volle Fahne hält es auf, auch wenn zugleich Eingänge fehlen (es hält eine fertige Ware in der Hand)
     if(flagFull)
         return WorkTimeMeasure::Mode::WaitingOther;
+    // Was fehlt, holt gerade jemand
+    if(craftsman_ || IsMissingOnTheWay())
+        return WorkTimeMeasure::Mode::Fetching;
     // Die Waren für einen Arbeitsschritt fehlen (auch eine Plantage ohne Saatgut, die nichts zu ernten findet)
     if(!inputs_.empty() && !WaresAvailable())
         return WorkTimeMeasure::Mode::WaitingForInputs;
@@ -1771,17 +1819,16 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
 
 void nobUsual::RefreshWorkMode()
 {
-    const unsigned gf = GetEvMgr().GetCurrentGF();
     if(workerSinceGF_ == NO_GF || !worker)
     {
-        workMeasure_.SetMode(WorkTimeMeasure::Mode::Off, gf);
+        SetWorkMode(WorkTimeMeasure::Mode::Off);
         return;
     }
     // Ein Arbeitsschritt läuft: Er wird zu Ende gebracht, auch wenn das Gebäude inzwischen angehalten wurde
     if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working)
         return;
     const bool flagFull = worker->GetState() == nofBuildingWorker::State::WaitForWareSpace;
-    workMeasure_.SetMode(GetNotWorkingMode(flagFull), gf);
+    SetWorkMode(GetNotWorkingMode(flagFull));
 }
 
 void nobUsual::CountProduced(const unsigned count)
@@ -1792,4 +1839,317 @@ void nobUsual::CountProduced(const unsigned count)
 WorkTimeMeasure::Totals nobUsual::GetWorkTotals() const
 {
     return workMeasure_.Get(GetEvMgr().GetCurrentGF());
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Zivilisationsmodus: Die Leute des Gebäudes holen seine Waren (T84 „Transport und Träger“)
+
+void nobUsual::SetWorkMode(const WorkTimeMeasure::Mode mode)
+{
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    const bool wasFetching = workMeasure_.GetMode() == WorkTimeMeasure::Mode::Fetching;
+    const bool isFetching = mode == WorkTimeMeasure::Mode::Fetching;
+    if(wasFetching && !isFetching)
+        lossGFs_ += gf - fetchSince_;
+    if(isFetching && !wasFetching)
+        fetchSince_ = gf;
+    workMeasure_.SetMode(mode, gf);
+}
+
+unsigned nobUsual::GetFetchLoss() const
+{
+    constexpr unsigned MEASURE_GFS = 12000;
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    unsigned result = lossGFs_;
+    if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Fetching)
+        result += gf - fetchSince_;
+    const unsigned length = gf - lossSince_;
+    return length <= MEASURE_GFS ? result : static_cast<unsigned>(static_cast<uint64_t>(result) * MEASURE_GFS / length);
+}
+
+void nobUsual::ResetFetchLoss()
+{
+    lossSince_ = fetchSince_ = GetEvMgr().GetCurrentGF();
+    lossGFs_ = 0;
+}
+
+unsigned nobUsual::AddHelp(const unsigned speed)
+{
+    if(porters_.GetNumHired() == 0)
+    {
+        averageHelp_ = 0;
+        return speed;
+    }
+    const unsigned help = porters_.GetNumFree() * civ::getActiveContent().GetTransport().helpSpeed;
+    averageHelp_ = (averageHelp_ * 7u + help * 16u) / 8u;
+    return speed + help;
+}
+
+nofPorter* nobUsual::FindStarting(const noRoadNode* location) const
+{
+    nofPorter* result = nullptr;
+    const auto check = [&](nofPorter* porter) {
+        if(!porter || porter->GetState() != nofPorter::State::Starting || !porter->CanTakeMore()
+           || porter->GetPlanned().empty())
+            return;
+        if(!result || (location && porter->GetPlanned().front()->GetLocation() == location))
+            result = porter;
+    };
+    for(nofPorter* porter : porters_.GetPorters())
+        check(porter);
+    check(craftsman_);
+    return result;
+}
+
+bool nobUsual::IsInputMissing(const unsigned input) const
+{
+    const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    if(slot.breeding)
+        return GetNumBreedersToCatch() > 0;
+    const unsigned numRecipes = GetNumRecipes();
+    const bool hasWares = WaresAvailable();
+    // Eine Plantage mit irgendeinem Saatgut pflanzt es, statt für ein besseres loszugehen
+    if((hasWares && (numRecipes == 1u || IsSharedSeedInput(input))) || !IsInputNeeded(input) || AreMissingWaresComing())
+        return false;
+    const std::vector<GoodType> tools = GetToolsInUse();
+    const auto isMissingFor = [&](const unsigned i, const unsigned recipe) {
+        const InputSlot& other = BLD_WORK_DESC[bldType_].inputs[i];
+        return other.IsUsedBy(recipe) && !other.fertilizer && !CalcCoversStep(i, tools, recipe, true);
+    };
+    if(numRecipes == 1u)
+        return isMissingFor(input, 0);
+    // Mehrere Gruppen: Er holt für die beste, deren fehlende Waren es gerade gibt. Sind die Waren der besten schon da,
+    // geht er nicht für eine schlechtere
+    const std::vector<unsigned> order = civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any);
+    for(const unsigned recipe : order)
+    {
+        bool isAnyMissing = false, isAvailable = true;
+        for(unsigned i = 0; i < inputs_.size() && isAvailable; ++i)
+        {
+            if(!isMissingFor(i, recipe))
+                continue;
+            isAnyMissing = true;
+            isAvailable = IsInputAvailable(i);
+        }
+        if(!isAvailable)
+            continue;
+        return isAnyMissing && isMissingFor(input, recipe);
+    }
+    // Keine Gruppe kann bald arbeiten: Er holt schon, was es gibt
+    return !hasWares && helpers::contains_if(order, [&](const unsigned recipe) { return isMissingFor(input, recipe); });
+}
+
+bool nobUsual::IsInputAvailable(const unsigned input) const
+{
+    const GamePlayer& owner = world->GetPlayer(player);
+    const std::vector<GoodType>& wares = BLD_WORK_DESC[bldType_].inputs[input].wares;
+    return helpers::contains_if(wares, [&](const GoodType good) {
+        return good != GoodType::Nothing
+               && ((helpers::contains_if(owner.GetBuildingRegister().GetStorehouses(),
+                                         [good](const nobBaseWarehouse* wh) { return wh->GetNumRealWares(good) > 0; })
+                    && owner.MayTakeFromWarehouses(good, *this))
+                   || helpers::contains_if(owner.GetWares(), [good](const Ware* ware) {
+                          return ware->type == good && ware->IsLostWare() && ware->IsWaitingAtFlag();
+                      }));
+    });
+}
+
+bool nobUsual::IsMissingOnTheWay() const
+{
+    if(!civ::usesPorters(*world))
+        return false;
+    // Ohne Werkzeug steht die Arbeit still
+    if(!toolSlots_.empty() && GetWorkSpeed() == 0)
+        return helpers::contains_if(
+          toolSlots_, [](const ToolSlot& slot) { return slot.tool == GoodType::Nothing && slot.ordered; });
+    return AreMissingWaresComing();
+}
+
+bool nobUsual::AreMissingWaresComing() const
+{
+    if(inputs_.empty() || WaresAvailable())
+        return false;
+    const std::vector<GoodType> tools = GetToolsInUse();
+    const unsigned numRecipes = GetNumRecipes();
+    for(unsigned r = 0; r < numRecipes; ++r)
+    {
+        if(numRecipes > 1u && !civ::isRecipeWanted(*world, *this, r))
+            continue;
+        bool allComing = true;
+        for(unsigned i = 0; i < inputs_.size() && allComing; ++i)
+        {
+            const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[i];
+            allComing = !slot.IsUsedBy(r) || slot.fertilizer || CalcCoversStep(i, tools, r, true);
+        }
+        if(allComing)
+            return true;
+    }
+    return false;
+}
+
+bool nobUsual::CanWorkerFetch(const int input, const int toolSlot) const
+{
+    if(!worker || craftsman_ || workerFetches_ == WorkerFetches::Nothing
+       || worker->GetState() != nofBuildingWorker::State::WaitingForWaresOrProductionStopped)
+        return false;
+    if(toolSlot >= 0)
+        return toolSlots_[static_cast<unsigned>(toolSlot)].tool == GoodType::Nothing;
+    if(input >= 0)
+    {
+        return workerFetches_ == WorkerFetches::Everything
+               || (workerFetches_ == WorkerFetches::NextStep && IsInputMissing(static_cast<unsigned>(input)));
+    }
+    return IsLibrary();
+}
+
+bool nobUsual::HasHandsFor(const int input, const int toolSlot) const
+{
+    return porters_.FindFree() || FindStarting(nullptr) || CanWorkerFetch(input, toolSlot);
+}
+
+const noRoadNode* nobUsual::GetStopOfStartingTrip() const
+{
+    if(porters_.FindFree() || CanWorkerFetch(orderingInput_, orderingToolSlot_))
+        return nullptr;
+    const nofPorter* starting = FindStarting(nullptr);
+    return starting ? starting->GetPlanned().front()->GetLocation() : nullptr;
+}
+
+nofPorter& nobUsual::ChooseHauler(const noRoadNode& source)
+{
+    // Wer schon an denselben Ort geht, nimmt sie mit. Sonst ein freier Träger, dann der Arbeiter selbst
+    nofPorter* hauler = FindStarting(&source);
+    if(!hauler || hauler->GetPlanned().front()->GetLocation() != &source)
+    {
+        nofPorter* const starting = hauler;
+        hauler = porters_.FindFree();
+        if(!hauler && CanWorkerFetch(orderingInput_, orderingToolSlot_))
+        {
+            hauler = craftsman_ = &world->AddFigure(pos, std::make_unique<nofPorter>(worker->GetJobType(), *this));
+            worker->StartFetching();
+        }
+        if(!hauler)
+            hauler = starting;
+    }
+    RTTR_Assert(hauler);
+    return *hauler;
+}
+
+void nobUsual::OrderAll()
+{
+    if(!worker || IsProductionStopped())
+        return;
+    if(IsLibrary())
+    {
+        while(HasHandsFor(-1, -1))
+        {
+            const unsigned before = GetNumOrderedLibraryMedia();
+            OrderLibraryMedium();
+            if(GetNumOrderedLibraryMedia() == before)
+                break;
+        }
+        return;
+    }
+    OrderTools();
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    if(slots.empty())
+        return;
+    // Eingänge, die das Gebäude selbst bestellt: immer den, der für die wenigsten Arbeitsschritte reicht
+    const auto orderOwn = [&](const bool optional) {
+        std::vector<bool> refused(slots.size(), false);
+        while(true)
+        {
+            int best = -1;
+            unsigned lowest = 0;
+            for(unsigned i = 0; i < slots.size(); ++i)
+            {
+                if(refused[i] || (slots[i].fertilizer || slots[i].surplusOnly) != optional || slots[i].breeding
+                   || !civ::ordersItself(*world, *this, i) || !HasSpaceInInput(i) || !IsInputNeeded(i))
+                    continue;
+                const unsigned steps = GetStepsInStock(i);
+                if((best < 0 || steps < lowest) && HasHandsFor(static_cast<int>(i), -1))
+                {
+                    best = static_cast<int>(i);
+                    lowest = steps;
+                }
+            }
+            if(best < 0)
+                return;
+            const auto input = static_cast<unsigned>(best);
+            if(!(IsSharedSeedInput(input) ? OrderSeed() : OrderInput(input)))
+                refused[input] = true;
+        }
+    };
+    orderOwn(false);
+    GamePlayer& owner = world->GetPlayer(player);
+    if(civ::isDistributionActive(*world))
+        owner.GetWareDistribution().GetInputs().DeliverTo(owner, *this);
+    orderOwn(true);
+}
+
+void nobUsual::FetchForNextStep(const WorkerFetches workerFetches)
+{
+    if(!civ::usesPorters(*world))
+        return;
+    workerFetches_ = workerFetches;
+    OrderAll();
+    workerFetches_ = WorkerFetches::NextStep;
+}
+
+void nobUsual::PorterReady()
+{
+    OrderAll();
+}
+
+void nobUsual::PorterArrived()
+{
+    ResetFetchLoss();
+    PorterReady();
+}
+
+void nobUsual::CraftsmanBack()
+{
+    craftsman_ = nullptr;
+    RTTR_Assert(worker);
+    worker->BackFromFetching();
+}
+
+void nobUsual::CraftsmanLost()
+{
+    craftsman_ = nullptr;
+    nofBuildingWorker* const oldWorker = worker;
+    WorkerLost();
+    if(oldWorker)
+        oldWorker->VanishWhileFetching();
+}
+
+int nobUsual::FindOwnSeedInput(const GoodType good) const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!civ::usesPorters(*world) || !work || !work->IsPlanter() || !civ::isDistributionActive(*world))
+        return -1;
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    const civ::BuildingProducts& products = civ::getBuildingProducts(*world, bldType_);
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        if(!helpers::contains(slots[i].wares, good) || !HasSpaceInInput(i) || !IsInputNeeded(i))
+            continue;
+        for(unsigned r = 0; r < GetNumRecipes(); ++r)
+        {
+            if(slots[i].IsUsedBy(r) && products.IsOwnSeed(r, good))
+                return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+bool nobUsual::KeepOwnSeed(const GoodType good)
+{
+    const int input = FindOwnSeedInput(good);
+    if(input < 0)
+        return false;
+    const std::vector<GoodType>& wares = BLD_WORK_DESC[bldType_].inputs[static_cast<unsigned>(input)].wares;
+    ++inputs_[static_cast<unsigned>(input)]
+        .counts[static_cast<unsigned>(std::find(wares.begin(), wares.end(), good) - wares.begin())];
+    return true;
 }

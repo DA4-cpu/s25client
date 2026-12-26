@@ -407,7 +407,9 @@ BOOST_FIXTURE_TEST_CASE(BuildingsOrderThemselvesUntilThereIsAPlan, InputDistribu
     const nobUsual& spinner = placeBuilding(SPINNER, Position(4, 2));
     BOOST_TEST(!inputs().IsActive());
     BOOST_TEST(civ::ordersItself(world, spinner, 0));
-    RTTR_EXEC_TILL(1000, numIncoming(spinner) > 2u);
+    // Der Arbeiter holt selbst eine Ware für den nächsten Arbeitsschritt
+    RTTR_EXEC_TILL(1000, numIncoming(spinner) == 1u);
+    BOOST_TEST(spinner.GetFetchingCraftsman());
     // Mit einem Plan bestellt es nichts mehr selbst
     plan();
     BOOST_TEST(inputs().IsActive());
@@ -485,9 +487,7 @@ BOOST_FIXTURE_TEST_CASE(NobodyStandsStillWhileWaresAreLeft, InputDistributionFix
     placeBuilding(PRESS, Position(-4, 2));
     hq().AddToInventory(GoodCounts::make(PLANT, 100), true);
     plan();
-    for(unsigned i = 0; i < 6; ++i)
-        inputs().Deliver(world, 0);
-    BOOST_TEST(numIncoming(spinner) >= 2u);
+    RTTR_EXEC_TILL(1000, spinner.HasWorker() && numIncoming(spinner) >= 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(BuildingSitesGetTheirMaterialAtOnce, InputDistributionFixture)

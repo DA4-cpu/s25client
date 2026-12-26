@@ -385,10 +385,12 @@ BOOST_FIXTURE_TEST_CASE(NegativeToolRatioStopsTheWork, StepsFixture)
     nobUsual& shop = placeShop(true);
     BOOST_TEST(shop.GetOutputRatio() == 0u);
     hq().AddToInventory(GoodCounts::make(RAW, 3), true);
-    RTTR_EXEC_TILL(3000, shop.GetNumWares(0) == 3u);
+    // The worker fetches the ware for one work step, but he can not work
+    RTTR_EXEC_TILL(3000, shop.GetNumWares(0) == 1u);
     RTTR_SKIP_GFS(1000);
     // The inputs are not wasted
-    BOOST_TEST(shop.GetNumWares(0) == 3u);
+    BOOST_TEST(shop.GetNumWares(0) == 1u);
+    BOOST_TEST(inInventory(RAW) == 3u);
     BOOST_TEST(inInventory(PIKE) == 0u);
 }
 

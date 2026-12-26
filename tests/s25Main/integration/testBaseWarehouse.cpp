@@ -230,7 +230,7 @@ BOOST_FIXTURE_TEST_CASE(CollectGoodsAndFigures, WorldWithGCExecution1P)
     GoodsAndPeopleCounts inv;
     for(const auto job : helpers::enumRange<Job>())
     {
-        if(job == Job::BoatCarrier || isCustomJob(job)) // Custom slots are only used by the civilization mode
+        if(job == Job::BoatCarrier || job == Job::Porter || isCustomJob(job)) // Only used by the civilization mode
             continue;
         inv[job] = 1;
     }
@@ -244,7 +244,7 @@ BOOST_FIXTURE_TEST_CASE(CollectGoodsAndFigures, WorldWithGCExecution1P)
 
     for(const auto job : helpers::enumRange<Job>())
     {
-        if(job == Job::BoatCarrier || isCustomJob(job)) // Custom slots are only used by the civilization mode
+        if(job == Job::BoatCarrier || job == Job::Porter || isCustomJob(job)) // Only used by the civilization mode
             continue;
         SetInventorySetting(wh2Pos, job, EInventorySetting::Collect);
     }
@@ -259,10 +259,11 @@ BOOST_FIXTURE_TEST_CASE(CollectGoodsAndFigures, WorldWithGCExecution1P)
     SetInventorySetting(wh2Pos, Job::Helper, EInventorySetting::Stop);
 
     RTTR_EXEC_TILL(5000, wh2->GetNumVisualWares(GoodType(NUM_BUILTIN_GOODS - 1)) > 0);
-    RTTR_EXEC_TILL(5000, wh2->GetNumVisualFigures(Job(NUM_BUILTIN_JOBS - 1)) > 0);
+    // Job::Porter, der letzte Beruf, wird nicht eingelagert
+    RTTR_EXEC_TILL(5000, wh2->GetNumVisualFigures(Job(NUM_BUILTIN_JOBS - 2)) > 0);
     for(const auto job : helpers::enumRange<Job>())
     {
-        if(job == Job::BoatCarrier || isCustomJob(job)) // Custom slots are only used by the civilization mode
+        if(job == Job::BoatCarrier || job == Job::Porter || isCustomJob(job)) // Only used by the civilization mode
             continue;
         BOOST_TEST_INFO_SCOPE("Job: " << rttr::enum_cast(job));
         if(job == Job::Helper) // Helpers get recruited continuously

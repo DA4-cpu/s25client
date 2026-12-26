@@ -63,7 +63,8 @@ namespace {
                                                                        "TempleServant",
                                                                        "Skinner",
                                                                        "Tanner",
-                                                                       "LeatherWorker"}};
+                                                                       "LeatherWorker",
+                                                                       "Porter"}};
 
     bool isUsableBuilding(BuildingType bld)
     {

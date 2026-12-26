@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include "gameTypes/Direction.h"
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/RoadPathDirection.h"
+#include <functional>
 #include <limits>
+#include <vector>
 
 class GameWorldBase;
 class noRoadNode;
@@ -43,9 +46,24 @@ public:
     bool PathExists(const noRoadNode& start, const noRoadNode& goal, bool allowWaterRoads,
                     unsigned max = std::numeric_limits<unsigned>::max(), const RoadSegment* forbidden = nullptr);
 
+    /// Weg zu Fuß über Straßen, nicht über Wasserstraßen und nicht mit dem Schiff.
+    /// @param route An jedem Knoten des Weges die Richtung der nächsten Straße (leer, wenn es keinen Weg gibt)
+    /// @param max So lang darf der Weg höchstens sein
+    /// @param length If != nullptr will receive the length
+    bool FindWalkingRoute(const noRoadNode& start, const noRoadNode& goal, std::vector<Direction>& route,
+                          unsigned max = std::numeric_limits<unsigned>::max(), unsigned* length = nullptr);
+
+    /// Geht von den Startknoten aus zu Fuß über alle Straßen, der nächste Knoten zuerst, und ruft für jeden
+    /// visit(Knoten, Weglänge) auf, bis visit true zurückgibt oder alle bis zur Weglänge max besucht sind. Besucht
+    /// werden Fahnen und Lager, durch Gebäude führt kein Weg. noRoadNode::prev ist der Knoten davor (Start: nullptr).
+    /// visit darf keine andere Wegsuche aufrufen
+    void Explore(const std::vector<const noRoadNode*>& starts, unsigned max,
+                 const std::function<bool(const noRoadNode&, unsigned)>& visit);
+
 private:
+    void BeginVisit();
     template<class T_AdditionalCosts, class T_SegmentConstraints>
     bool FindPathImpl(const noRoadNode& start, const noRoadNode& goal, unsigned max, T_AdditionalCosts addCosts,
                       T_SegmentConstraints isSegmentAllowed, unsigned* length = nullptr,
-                      RoadPathDirection* firstDir = nullptr, MapPoint* firstNodePos = nullptr);
+                      RoadPathDirection* firstDir = nullptr, MapPoint* firstNodePos = nullptr, bool useShips = true);
 };

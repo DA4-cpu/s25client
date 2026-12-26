@@ -11,6 +11,7 @@
 #include "ai/AIPlayer.h"
 #include "ai/aijh/AIConstruction.h"
 #include "ai/aijh/AIPlayerJH.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
@@ -20,6 +21,7 @@
 #include "civ/TechTree.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofPorter.h"
 #include "files.h"
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
@@ -312,6 +314,10 @@ BOOST_FIXTURE_TEST_CASE(ConsumerLeavesTheLastBuildingMaterial, CostFixture)
     auto* building = world.GetSpecObj<nobUsual>(pos);
     BOOST_TEST_REQUIRE(building);
     this->BuildRoadForBlds(pos, hqPos);
+    // Nur wer losgehen kann, bestellt: Ein Träger ist da, der Arbeiter noch nicht
+    building->GetPorterCrew()->Add(
+      world.AddFigure(pos, std::make_unique<nofPorter>(pos, uint8_t(0), static_cast<noBaseBuilding&>(*building))));
+    building->GetPorterCrew()->GetPorters().front()->StartInside();
 
     // 1 NeedleBoards: das letzte beider Einträge, es bleibt liegen
     hq().AddToInventory(GoodCounts::make(NEEDLE_BOARDS, 1), true);

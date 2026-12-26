@@ -94,6 +94,13 @@ TechnologyDesc::TechnologyDesc(CheckedLuaTable luaData, const WorldDescription& 
     if(auto unlocks = luaData.getOptional<CheckedLuaTable>("unlocks"))
     {
         unlockedBuildings = unlocks->getOrDefault("buildings", std::vector<std::string>());
+        if(auto transport = unlocks->getOptional<CheckedLuaTable>("transport"))
+        {
+            transport->getOrThrow(transportCapacity, "capacity");
+            if(transportCapacity < 1 || transportCapacity > 8)
+                throw GameDataError("Technology '" + name + "': the capacity of the transport must be in [1, 8]");
+            transport->checkUnused();
+        }
         unlocks->checkUnused();
     }
     exclusive = luaData.getOrDefault("exclusive", false);

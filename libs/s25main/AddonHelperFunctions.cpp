@@ -51,8 +51,9 @@ std::function<bool(const Job job)> makeIsUnusedJob(const GlobalGameSettings& ggs
     const bool wineAddonActive = ggs.isEnabled(AddonId::WINE);
     const bool charburnerAddonActive = ggs.isEnabled(AddonId::CHARBURNER);
     const bool leatherAddonActive = ggs.isEnabled(AddonId::LEATHER);
+    const bool isCivMode = ggs.isEnabled(AddonId::CIVILIZATION);
 
-    return [wineAddonActive, charburnerAddonActive, leatherAddonActive](Job const& job) {
+    return [wineAddonActive, charburnerAddonActive, leatherAddonActive, isCivMode](Job const& job) {
         if(!wineAddonActive && wineaddon::isWineAddonJobType(job))
             return true;
         if(!charburnerAddonActive && job == Job::CharBurner)
@@ -61,6 +62,9 @@ std::function<bool(const Job job)> makeIsUnusedJob(const GlobalGameSettings& ggs
             return true;
         // Workers of custom buildings of the civilization mode which are not defined in this game
         if(isCustomJob(job) && !civ::getActiveContent().IsUsed(job))
+            return true;
+        // Träger in Gebäuden gibt es nur im Zivilisationsmodus
+        if(job == Job::Porter && !isCivMode)
             return true;
         return false;
     };

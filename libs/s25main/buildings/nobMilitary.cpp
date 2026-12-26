@@ -15,6 +15,7 @@
 #include "addons/const_addons.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "figures/nofAggressiveDefender.h"
 #include "figures/nofAttacker.h"
 #include "figures/nofDefender.h"
@@ -1388,6 +1389,15 @@ void nobMilitary::SearchCoins()
     // Brauche ich überhaupt Goldmünzen bzw. hab ich vielleicht schon ein Event angemeldet?
     if(WantCoins() && !gold_order_event)
     {
+        if(civ::usesPorters(*world))
+        {
+            // Zivilisationsmodus: die nächste Münze in einem Lager oder an einer Fahne. Neue Münzen suchen sich kein
+            // Militärgebäude, deshalb fragt es immer wieder nach
+            Ware* ware = world->GetPlayer(player).OrderWare(GoodType::Coins, *this);
+            RTTR_Assert(!ware || helpers::contains(ordered_coins, ware));
+            gold_order_event = GetEvMgr().AddEvent(this, 200 + RANDOM_RAND(400), 1);
+            return;
+        }
         // Lagerhaus mit Goldmünzen suchen
         nobBaseWarehouse* wh =
           world->GetPlayer(player).FindWarehouse(*this, FW::HasMinWares(GoodType::Coins), false, false);
@@ -1425,6 +1435,13 @@ void nobMilitary::SearchArmor()
 
     if(WantArmor() && !armor_order_event)
     {
+        if(civ::usesPorters(*world))
+        {
+            Ware* ware = world->GetPlayer(player).OrderWare(GoodType::Armor, *this);
+            RTTR_Assert(!ware || helpers::contains(ordered_armor, ware));
+            armor_order_event = GetEvMgr().AddEvent(this, 200 + RANDOM_RAND(400), 3);
+            return;
+        }
         nobBaseWarehouse* wh =
           world->GetPlayer(player).FindWarehouse(*this, FW::HasMinWares(GoodType::Armor), false, false);
         if(wh)

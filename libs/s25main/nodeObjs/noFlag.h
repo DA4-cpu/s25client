@@ -46,6 +46,10 @@ public:
     /// Wählt eine Ware von einer Flagge aus (anhand der Transportreihenfolge), entfernt sie von der Flagge und gibt sie
     /// zurück.
     std::unique_ptr<Ware> SelectWare(Direction roadDir, bool swap_wares, const noFigure* carrier);
+    /// Die Waren, die an der Flagge liegen, in der Reihenfolge, in der sie ankamen
+    const boost::container::static_vector<std::unique_ptr<Ware>, 8>& GetWares() const { return wares; }
+    /// Zivilisationsmodus: Diese Ware wird von der Flagge genommen. Dadurch wird ein Platz frei
+    std::unique_ptr<Ware> TakeWare(const Ware& ware);
     /// Prüft, ob es Waren gibt, die auf den Weg in Richtung dir getragen werden müssen.
     unsigned GetNumWaresForRoad(Direction dir) const;
     /// Penalty for transporting a ware in a specific direction

@@ -11,6 +11,7 @@
 #include "Ware.h"
 #include "addons/const_addons.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "nobBaseWarehouse.h"
 #include "notifications/BuildingNote.h"
 #include "world/GameWorld.h"
@@ -134,10 +135,13 @@ void noBaseBuilding::Destroy()
                     ware->WaitAtFlag(flag);
                     // Inventur anpassen
                     world->GetPlayer(player).IncreaseInventoryWare(refund.first, 1, WareSource::Refund);
-                    // Abnehmer für Ware finden
-                    ware->SetGoal(world->GetPlayer(player).FindClientForWare(*ware));
-                    // Ware soll ihren weiteren Weg berechnen
-                    ware->RecalcRoute();
+                    if(!civ::usesPorters(*world))
+                    {
+                        // Abnehmer für Ware finden
+                        ware->SetGoal(world->GetPlayer(player).FindClientForWare(*ware));
+                        // Ware soll ihren weiteren Weg berechnen
+                        ware->RecalcRoute();
+                    }
                     // Ware ablegen
                     flag->AddWare(std::move(ware));
                     --refund.second;
@@ -235,6 +239,7 @@ void noBaseBuilding::WareNotNeeded(Ware* ware)
 
     if(ware->IsWaitingInWarehouse())
     {
+        ware->ReleaseHauler();
         // Bestellung im Lagerhaus stornieren
         world->GetPlayer(player).RemoveWare(*ware);
         static_cast<nobBaseWarehouse*>(ware->GetLocation())->CancelWare(ware);

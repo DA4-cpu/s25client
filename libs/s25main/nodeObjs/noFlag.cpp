@@ -11,6 +11,7 @@
 #include "Ware.h"
 #include "buildings/noBuilding.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Research.h"
 #include "enum_cast.hpp"
 #include "figures/nofCarrier.h"
@@ -159,20 +160,8 @@ std::unique_ptr<Ware> noFlag::SelectWare(const Direction roadDir, const bool swa
     // Index merken, damit wir die enstprechende Ware dann entfernen können
     int best_ware_index = -1;
 
-    // Zivilisationsmodus (rttr:SetFlagWaitLimit, F-207, Nutzer 2026-12-25): Wer hier schon länger wartet als erlaubt,
-    // kommt zuerst dran, die älteste Ware zuerst. Die Waren liegen in der Reihenfolge, in der sie ankamen. Sonst
-    // bleiben Waren mit niedriger Priorität auf vollen Straßen für immer liegen und belegen die Plätze der Flagge
-    const std::optional<unsigned> waitLimit =
-      civ::isEnabled(*world) ? civ::getActiveContent().GetFlagWaitLimit() : std::nullopt;
-    for(unsigned i = 0; waitLimit && i < wares.size() && best_ware_index < 0; ++i)
-    {
-        if(wares[i]->GetNextDir() == toRoadPathDirection(roadDir) && wares[i]->GetWaitingGFsAtFlag() > *waitLimit)
-            best_ware_index = static_cast<int>(i);
-    }
-    const bool waitedTooLong = best_ware_index >= 0;
-
     // Die mit der niedrigsten, d.h. höchsten Priorität wird als erstes transportiert
-    for(unsigned i = 0; !waitedTooLong && i < wares.size(); ++i)
+    for(unsigned i = 0; i < wares.size(); ++i)
     {
         if(wares[i]->GetNextDir() == toRoadPathDirection(roadDir))
         {
@@ -237,6 +226,25 @@ std::unique_ptr<Ware> noFlag::SelectWare(const Direction roadDir, const bool swa
     return bestWare;
 }
 
+std::unique_ptr<Ware> noFlag::TakeWare(const Ware& ware)
+{
+    std::unique_ptr<Ware> result;
+    for(auto it = wares.begin(); it != wares.end(); ++it)
+    {
+        if(it->get() == &ware)
+        {
+            result = std::move(*it);
+            wares.erase(it);
+            break;
+        }
+    }
+    // Ein Arbeiter wartet vielleicht mit seinem Produkt darauf, dass hier Platz ist
+    noBase* const building = world->GetNO(world->GetNeighbour(pos, Direction::NorthWest));
+    if(result && building->GetType() == NodalObjectType::Building)
+        static_cast<noBuilding*>(building)->FreePlaceAtFlag();
+    return result;
+}
+
 unsigned noFlag::GetNumWaresForRoad(const Direction dir) const
 {
     const auto roadDir = toRoadPathDirection(dir);
@@ -254,6 +262,12 @@ unsigned noFlag::GetPunishmentPoints(const Direction dir) const
     unsigned points = GetNumWaresForRoad(dir) * 2;
 
     const RoadSegment* routeInDir = GetRoute(dir);
+    if(civ::usesPorters(*world))
+    {
+        // Es gibt keine Träger auf den Straßen. Nur der Weg über das Meer zählt mehr als seine Länge
+        const bool isHarborEntry = dir == Direction::NorthWest && routeInDir->GetF2()->GetGOT() != GO_Type::Flag;
+        return isHarborEntry ? PATHFINDING_PENALTY_START_SHIPPING : 0u;
+    }
     const nofCarrier* humanCarrier = routeInDir->getCarrier(0);
     if(humanCarrier)
     {

@@ -17,6 +17,7 @@
 #include <kaguya/kaguya.hpp>
 #include <boost/filesystem.hpp>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace bfs = boost::filesystem;
@@ -57,7 +58,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
         .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
         .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
-        .addFunction("SetFlagWaitLimit", &GameDataLoader::SetFlagWaitLimit)
+        .addFunction("SetTransport", &GameDataLoader::SetTransport)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
         .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
@@ -440,11 +441,35 @@ void GameDataLoader::SetFlagWorkLimit(const unsigned numWares)
     worldDesc_.flagWorkLimit = numWares;
 }
 
-void GameDataLoader::SetFlagWaitLimit(const unsigned seconds)
+void GameDataLoader::SetTransport(const kaguya::LuaTable& data)
 {
-    if(seconds < 1 || seconds > 3600)
-        throw GameDataError("rttr:SetFlagWaitLimit: the value must be in [1, 3600] (seconds)");
-    worldDesc_.flagWaitLimit = seconds;
+    const std::string context = "Transport (rttr:SetTransport)";
+    if(worldDesc_.isTransportSet)
+        throw GameDataError(context + " is set twice");
+    worldDesc_.isTransportSet = true;
+    TransportDesc& desc = worldDesc_.transport;
+    CheckedLuaTable luaData(data);
+    const auto read = [&](unsigned& value, const char* key, const unsigned min, const unsigned max) {
+        const auto newValue = luaData.getOptional<double>(key);
+        if(!newValue)
+            return;
+        if(*newValue != std::floor(*newValue) || *newValue < min || *newValue > max)
+        {
+            throw GameDataError(context + ": " + key + " must be a whole number in [" + std::to_string(min) + ", "
+                                + std::to_string(max) + "]");
+        }
+        value = static_cast<unsigned>(*newValue);
+    };
+    read(desc.capacity, "capacity", 1, 8);
+    read(desc.maxDistance, "maxDistance", 10, 1000);
+    read(desc.collectDelay, "collectDelay", 0, 3600);
+    read(desc.fullFlag, "fullFlag", 1, 8);
+    read(desc.hireDelay, "hireDelay", 0, 3600);
+    read(desc.lossLimit, "lossLimit", 0, 600);
+    read(desc.assistDelay, "assistDelay", 0, 3600);
+    read(desc.detour, "detour", 0, 100);
+    read(desc.helpSpeed, "helpSpeed", 0, 1000);
+    luaData.checkUnused();
 }
 
 void GameDataLoader::SetAIStartStockNoSurplus(const kaguya::LuaTable& data)

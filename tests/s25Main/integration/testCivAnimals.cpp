@@ -142,6 +142,25 @@ struct AnimalWorldFixture : public WorldWithGCExecution<1, 40, 40>
         }
         return result;
     }
+    /// numGFs lang lebt an offset ein Tier dieser Art (Tiere neben einer Straße sterben von selbst, dann kommt ein
+    /// neues). Geht der Arbeiter des Gebäudes in dieser Zeit auf die Jagd?
+    bool isHuntedWithin(const MapPoint bldPos, const std::vector<std::pair<unsigned, Position>>& animals,
+                        unsigned numGFs)
+    {
+        const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
+        for(unsigned gf = 0; gf < numGFs; gf += 10)
+        {
+            for(const auto& animal : animals)
+            {
+                if(countAnimals(animal.first) == 0u)
+                    addAnimal(animal.first, animal.second);
+            }
+            RTTR_SKIP_GFS(10);
+            if(bld.GetWorker() && bld.GetWorker()->GetState() == nofBuildingWorker::State::HunterChasing)
+                return true;
+        }
+        return false;
+    }
     unsigned countTrees(unsigned species)
     {
         unsigned result = 0;
@@ -302,7 +321,6 @@ BOOST_FIXTURE_TEST_CASE(HunterBringsTheProductsOfTheSpecies, AnimalWorldFixture)
 {
     const MapPoint bldPos = placeBuilding(BuildingType::Hunter);
     const unsigned meat = countInHQ(GoodType::Meat);
-    addAnimal(CHIMPANZEE, Position(6, 5));
     addAnimal(WOLF, Position(4, 6));
     // Ein Wolf: 1 Fleisch, 1 Haut. Gespeichert und geladen, während er ihn trägt
     const auto& hunter = *world.GetSpecObj<nobUsual>(bldPos);
@@ -314,12 +332,11 @@ BOOST_FIXTURE_TEST_CASE(HunterBringsTheProductsOfTheSpecies, AnimalWorldFixture)
     // Ein Elefant: 3 Fleisch (yield), aber 2 Elfenbein (feste Menge), keine Wolfshaut
     addAnimal(ELEPHANT, Position(4, 6));
     RTTR_EXEC_TILL(20000, countInHQ(GoodType::Meat) == meat + 4u && countInHQ(IVORY) == 2u);
-    RTTR_SKIP_GFS(5000);
+    // Den Schimpansen jagt er nie
+    BOOST_TEST(!isHuntedWithin(bldPos, {{CHIMPANZEE, Position(6, 5)}}, 5000));
     BOOST_TEST(countInHQ(GoodType::Meat) == meat + 4u);
     BOOST_TEST(countInHQ(IVORY) == 2u);
     BOOST_TEST(countInHQ(WOLF_SKIN) == 1u);
-    // Den Schimpansen jagt er nie
-    BOOST_TEST(countAnimals(CHIMPANZEE) == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(HunterTakesOnlyWantedSpecies, AnimalWorldFixture)
@@ -331,16 +348,15 @@ BOOST_FIXTURE_TEST_CASE(HunterTakesOnlyWantedSpecies, AnimalWorldFixture)
     BOOST_TEST(civ::isAnimalWanted(world, 0, WOLF));
     BOOST_TEST(!civ::isAnimalWanted(world, 0, ELEPHANT));
     BOOST_TEST(!civ::isAnimalWanted(world, 0, static_cast<unsigned>(Species::Stag)));
-    const nobUsual& hunter = *world.GetSpecObj<nobUsual>(placeBuilding(BuildingType::Hunter));
+    const MapPoint bldPos = placeBuilding(BuildingType::Hunter);
+    const nobUsual& hunter = *world.GetSpecObj<nobUsual>(bldPos);
     BOOST_TEST(!hunter.IsProductionStopped());
-    addAnimal(ELEPHANT, Position(6, 5));
-    addAnimal(static_cast<unsigned>(Species::Stag), Position(3, 6));
-    RTTR_SKIP_GFS(5000);
-    BOOST_TEST(countAnimals(ELEPHANT) == 1u);
-    BOOST_TEST(countAnimals(static_cast<unsigned>(Species::Stag)) == 1u);
-    addAnimal(WOLF, Position(4, 6));
+    const std::vector<std::pair<unsigned, Position>> unwanted = {
+      {ELEPHANT, Position(6, 5)}, {static_cast<unsigned>(Species::Stag), Position(3, 6)}};
+    BOOST_TEST(!isHuntedWithin(bldPos, unwanted, 5000));
+    BOOST_TEST_REQUIRE(hunter.HasWorker());
+    BOOST_TEST(isHuntedWithin(bldPos, {{WOLF, Position(4, 6)}}, 5000));
     RTTR_EXEC_TILL(20000, countInHQ(WOLF_SKIN) == 1u);
-    BOOST_TEST(countAnimals(ELEPHANT) == 1u);
     // Auch die Haut ist angehalten: Das Gebäude steht
     setPaused(WOLF_SKIN, true);
     BOOST_TEST(hunter.IsProductionStopped());
@@ -354,17 +370,14 @@ BOOST_FIXTURE_TEST_CASE(BreederCatchesHisAnimals, AnimalWorldFixture)
     const auto farm = [&]() -> nobUsual& { return *world.GetSpecObj<nobUsual>(bldPos); };
     BOOST_TEST(farm().GetNumMissingBreeders() == 2u);
     BOOST_TEST(farm().GetNumBreedersToCatch() == 2u);
-    // Ohne Wildschwein arbeitet er nicht, auch wenn das Getreide da ist
-    addAnimal(WOLF, Position(6, 5));
-    RTTR_SKIP_GFS(4000);
+    // Ohne Wildschwein arbeitet er nicht. Das Getreide holt er noch nicht: Vor der Zucht braucht er es nicht
+    BOOST_TEST(!isHuntedWithin(bldPos, {{WOLF, Position(6, 5)}}, 4000));
     BOOST_TEST_REQUIRE(farm().GetWorker());
     BOOST_TEST((farm().GetWorker()->GetGOT() == GO_Type::NofBreeder));
-    BOOST_TEST(farm().GetNumWares(0) == 6u);
+    BOOST_TEST(farm().GetNumWares(0) == 0u);
     BOOST_TEST(countInHQ(GoodType::Ham) == 0u);
 
     addAnimal(WILD_BOAR, Position(6, 6));
-    addAnimal(WILD_BOAR, Position(3, 6));
-    addAnimal(WILD_BOAR, Position(8, 5));
     // Gespeichert und geladen auf dem Weg zum Tier und mit dem Tier auf dem Weg nach Hause
     using State = nofBuildingWorker::State;
     RTTR_EXEC_TILL(20000, farm().GetWorker()->GetState() == State::HunterChasing);
@@ -374,16 +387,14 @@ BOOST_FIXTURE_TEST_CASE(BreederCatchesHisAnimals, AnimalWorldFixture)
     RTTR_EXEC_TILL(20000, farm().GetWorker()->GetState() == State::WalkingHome);
     saveAndLoad();
     RTTR_EXEC_TILL(5000, farm().GetNumMissingBreeders() == 1u);
-    BOOST_TEST(countAnimals(WILD_BOAR) == 2u);
     BOOST_TEST(world.GetPlayer(0).GetInventory().goods[GoodType::Ham] == 1u);
+    BOOST_TEST(isHuntedWithin(bldPos, {{WILD_BOAR, Position(6, 6)}}, 5000));
     RTTR_EXEC_TILL(20000, farm().GetNumMissingBreeders() == 0u);
-    BOOST_TEST(countAnimals(WILD_BOAR) == 1u);
-    BOOST_TEST(countAnimals(WOLF) == 1u);
-    // Jetzt züchtet er. Die Zuchttiere bleiben, das dritte Wildschwein auch
+    // Jetzt züchtet er mit dem Getreide, das er holt. Die Zuchttiere bleiben, ein weiteres Wildschwein fängt er nicht
+    BOOST_TEST(!isHuntedWithin(bldPos, {{WILD_BOAR, Position(6, 6)}}, 5000));
     RTTR_EXEC_TILL(20000, countInHQ(GoodType::Ham) >= 3u);
     BOOST_TEST(farm().GetNumWares(1) == 2u);
     BOOST_TEST(farm().GetNumMissingBreeders() == 0u);
-    BOOST_TEST(countAnimals(WILD_BOAR) == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(BreederTakesAnimalsFromTheWarehouse, AnimalWorldFixture)

@@ -6,14 +6,17 @@
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/nobShipYard.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Recipes.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/flatStyle.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "factories/GameCommandFactory.h"
+#include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
 #include "iwDemolishBuilding.h"
@@ -348,6 +351,40 @@ void iwWorkplace::AddMedia()
     }
 }
 
+void iwWorkplace::AddPorters()
+{
+    if(BLD_WORK_DESC[type_].inputs.empty() && building_->GetToolSlots().empty() && !building_->IsLibrary())
+        return;
+    AddRow(RowType::Heading, _("Fetching wares"), flat::TEXT_HEAD);
+    const unsigned places = civ::getNumPorterPlaces(gwv_.GetWorld(), type_);
+    const PorterCrew& crew = *building_->GetPorterCrew();
+    if(places == 0 && crew.GetNumHired() == 0)
+    {
+        AddRow(RowType::Text, _("The worker fetches everything himself"), flat::TEXT);
+        rows_.back().tooltip = _("This building needs so few wares that it has no places for porters");
+    } else
+    {
+        std::string text =
+          std::string(_("Porters")) + " " + helpers::toString(crew.GetNumHired()) + "/" + helpers::toString(places);
+        const auto numOut = static_cast<unsigned>(
+          std::count_if(crew.GetPorters().begin(), crew.GetPorters().end(),
+                        [](const nofPorter* porter) { return porter->GetState() == nofPorter::State::OnTrip; }));
+        if(numOut > 0)
+            text += ", " + helpers::toString(numOut) + " " + _("on the way");
+        if(const unsigned help = building_->GetAverageHelpSpeed())
+            text += ", +" + helpers::toString(help) + "% " + _("speed");
+        AddRow(RowType::Text, text, flat::TEXT);
+        rows_.back().tooltip =
+          _("Porters fetch the wares of this building. The first one is hired when fetching costs too much working "
+            "time. A porter who is in the building when a work step begins helps and makes it faster");
+    }
+    const unsigned percent = building_->GetWorkTotals().GetFetchPercent();
+    AddRow(RowType::Text,
+           std::string(_("Fetching took")) + " " + helpers::toString(percent) + "% " + _("of the working time"),
+           percent >= 20u ? flat::WARN : flat::TEXT);
+    rows_.back().tooltip = _("Time in which the building could not work because its wares or tools were being fetched");
+}
+
 void iwWorkplace::UpdateRows()
 {
     rows_.clear();
@@ -361,6 +398,7 @@ void iwWorkplace::UpdateRows()
         AddProducts();
         AddTools();
     }
+    AddPorters();
     if(auto* list = GetCtrl<ctrlRowList>(ID_List))
         list->SetNumRows(static_cast<unsigned>(rows_.size()));
 }
@@ -403,7 +441,11 @@ void iwWorkplace::DrawContent()
         state = _("Stopped by you");
         color = flat::WARN;
     } else if(job)
+    {
         state = std::string(_("Worker:")) + " " + civ::splitName(_(JOB_NAMES[*job]));
+        if(building_->GetFetchingCraftsman())
+            state += std::string(" (") + _("fetches wares") + ")";
+    }
     flat::drawText(Rect(textPos, Extent(textWidth, 18)), state, color);
 
     const bool hasProductivity =

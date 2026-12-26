@@ -42,6 +42,7 @@
 #include "figures/nofPassiveWorker.h"
 #include "figures/nofPigbreeder.h"
 #include "figures/nofPlaner.h"
+#include "figures/nofPorter.h"
 #include "figures/nofScout_Free.h"
 #include "figures/nofScout_LookoutTower.h"
 #include "figures/nofShipWright.h"
@@ -60,6 +61,9 @@
 std::unique_ptr<noFigure> JobFactory::CreateJob(const Job job_id, const MapPoint pt, const unsigned char player,
                                                 noRoadNode& goal)
 {
+    // Zivilisationsmodus: Träger arbeiten in Lagern und Arbeitsgebäuden
+    if(job_id == Job::Porter)
+        return std::make_unique<nofPorter>(pt, player, checkedCast<noBaseBuilding>(goal));
     if(nobBaseWarehouse::isStorehouseGOT(goal.GetGOT()))
         return std::make_unique<nofPassiveWorker>(job_id, pt, player, &goal);
     // Zivilisationsmodus: Die Arbeitsweise des Gebäudes wählt den Arbeiter, nicht der Beruf. Werkstätten aus Lua und

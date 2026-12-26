@@ -30,8 +30,10 @@ Felder von rttr:AddTechnology{...}:
   unlocks     { buildings = {...} } Bezeichner wie im Enum BuildingType:
               Barracks Guardhouse Watchtower Fortress LookoutTower Catapult Woodcutter Forester Quarry Fishery
               Hunter Well Sawmill Slaughterhouse Mill Bakery Ironsmelter Metalworks Armory Mint Shipyard Brewery
-              Storehouse Farm PigFarm DonkeyBreeder Charburner GoldMine IronMine CoalMine GraniteMine
+              Storehouse Farm PigFarm Charburner GoldMine IronMine CoalMine GraniteMine
               HarborBuilding Vineyard Winery Temple Skinner Tannery LeatherWorks
+              transport = { capacity = N }: Danach trägt jeder Träger und jeder Arbeiter, der etwas holt, bis zu N Waren
+              auf einem Gang (transport.lua)
   exclusive   true: nur der Spieler, der sie zuerst erforscht, bekommt sie (Kulturen, Wunder)
   addon       Technologie existiert nur, wenn dieses Addon aktiv ist (z.B. "WINE", "LEATHER", "CHARBURNER")
   aiPriority  höher = die KI forscht sie früher
@@ -46,7 +48,7 @@ Ohne Forschung verfügbar (Grundwirtschaft): Holzfäller, Förster, Steinbruch, 
 Brunnen, Baracke, Wachstube, Spähturm.
 
 WP-Hinweis: Wissenspunkte werden nicht verbraucht, sondern "belegt". Um alle Technologien zu haben, braucht ein Spieler
-mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-22: LWP 132, IWP 196, MWP 137 mit allen
+mindestens so viele Gesamt-WP wie die Summe aller WP-Kosten (Stand 2026-12-22: LWP 118, IWP 201, MWP 137 mit allen
 Addons). 
 ]]
 
@@ -64,6 +66,19 @@ rttr:AddTechnology{
     time = 30,
     unlocks = { buildings = { "Storehouse" } },
     aiPriority = 100,
+}
+
+-- Vorbild: Bei der Gletschermumie "Ötzi" (um 3300 v. Chr.) lagen Reste eines Tragegestells aus Holz.
+rttr:AddTechnology{
+    name = "carrying_frames",
+    title = "Carrying Frames",
+    description = "A wooden frame on the back lets everybody carry two wares at once.",
+    era = 0,
+    requires = { "storage" },
+    knowledge = { IWP = 5 },
+    time = 60,
+    unlocks = { transport = { capacity = 2 } },
+    aiPriority = 95,
 }
 
 rttr:AddTechnology{
@@ -338,18 +353,6 @@ rttr:AddTechnology{
     time = 90,
     unlocks = { buildings = { "Mint" } },
     aiPriority = 80,
-}
-
-rttr:AddTechnology{
-    name = "pack_animals",
-    title = "Pack Animals",
-    description = "Donkeys are bred and carry additional wares on busy roads.",
-    era = 1,
-    requires = { "animal_husbandry" },
-    knowledge = { LWP = 12+2 },
-    time = 1,
-    unlocks = { buildings = { "DonkeyBreeder" } },
-    aiPriority = 50,
 }
 
 rttr:AddTechnology{

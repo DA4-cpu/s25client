@@ -102,14 +102,15 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-24 | **Saatgut und Unerreichbares** (F-203, Nutzer: „Ja“): Farmen bauen nur Pflanzen an, deren Ware gebraucht wird; das eigene Saatgut zählt nicht. Sie fragen nur Saatgut an, das der Spieler bekommen kann, und davon 6 zusammen statt 6 je Pflanze. Farmen, Sammler, Minen, Holzfäller und Jäger halten an, wenn an ihrem Platz nur Überschuss zu holen ist. |
 | 2026-12-24 | **Wert nach Bedarf** (F-204, Nutzer: „Ja aber das mit den Prozenten macht dann auch keinen Sinn mehr“): Der Wert in der Gesamtverteilung ist Bedarf ÷ Angebot der nächsten 10 Minuten (x0.10 bis x10) statt eines Vergleichs der Stückzahlen (0 bis 1000, in Prozent). Der Schalter „Prognose oder Warenzahlen“ entfällt. Dabei korrigiert: die Arbeitszeit in den Warenwerten und die Prognose der zusammengelegten Gebäude. |
 | 2026-12-25 | **Neue Oberfläche des Zivilisationsmodus** (Nutzer: „Ich weiß nicht, welches Gebäude welche Ware braucht, wenn ich spiele. Das steht nur im Code“, „Du musst dich nicht an das Original UI halten“): Nachschlagefenster „Wares and buildings“, Warenleiste am oberen Rand, neue Fenster für Bestand, Gesamtverteilung, Inputverteilung, Lager, Gebäude und Baustellen, Baumenü als Liste mit Suche. Abschnitt „Oberfläche“. |
-| 2026-12-25 | **Älteste Ware zuerst** (T65, F-207, Nutzer: „Du kannst mit Punkt 1, 2, 3 und 4 anfangen“): Eine Ware, die länger als 60 Sekunden an einer Flagge liegt, geht vor allen anderen, die älteste zuerst. Darunter zählt die Transportpriorität. Gilt für alle Spieler, einstellbar mit `rttr:SetFlagWaitLimit` (`storage.lua`). |
-| 2026-12-25 | **KI baut Eselzucht** (T65, F-208): höchstens einen DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekommt und Wheat und Water möglich sind. Für alle Spieler hält er an, wenn mehr als 16 Esel ohne Arbeit da sind. |
+| 2026-12-25 | **Älteste Ware zuerst** (T65, F-207, Nutzer: „Du kannst mit Punkt 1, 2, 3 und 4 anfangen“): Eine Ware, die länger als 60 Sekunden an einer Flagge liegt, geht vor allen anderen, die älteste zuerst. Darunter zählt die Transportpriorität. Gilt für alle Spieler, einstellbar mit `rttr:SetFlagWaitLimit` (`storage.lua`). **Entfallen am selben Tag** mit T84 „Transport und Träger“: Waren wandern nicht mehr von Fahne zu Fahne. |
+| 2026-12-25 | **KI baut Eselzucht** (T65, F-208): höchstens einen DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekommt und Wheat und Water möglich sind. Für alle Spieler hält er an, wenn mehr als 16 Esel ohne Arbeit da sind. **Entfallen am selben Tag** mit T84 „Transport und Träger“: Esel tragen vorerst nichts, bis die Packtiere kommen. |
 | 2026-12-25 | **Platz für Meiler** (T66, F-209): Die KI setzt einen Charburner nur dorthin, wo 3 Meiler gleichzeitig Platz haben, und hält seinen Umkreis von 3 Knoten frei. Ein Charburner ohne Platz für einen Meiler meldet das dem Spieler. |
 | 2026-12-25 | **Werkzeugvorrat nur aus übrigen Eingängen** (T67, F-210): Ein Werkzeug, das gerade kein Gebäude braucht, entsteht nur, wenn seine Eingänge (z. B. Coal) keinem anderen fehlen. |
 | 2026-12-25 | **Sammler nur für Wissen** (T68, F-211): nur an einem Vorkommen, das mindestens 60 Minuten reicht. Keine Fishery nur für Wissen, solange Fish Überschuss ist. |
 | 2026-12-25 | **Austauschbare Waren sind gleich knapp** (T71, Beobachtung des Nutzers: Cobblestones hoch, LoamBrick und Limestone bei x0.10): Der Wert einer Ware richtet sich nach den Gruppen, die ein Abnehmer gleich gern nimmt. Allein zählt sie nur für Abnehmer, die genau sie verlangen (Abschnitt „Warenwerte“). |
 | 2026-12-25 | **Angehaltene Gebäude zählen nur für die KI** (T72, F-215, Nutzer: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen schon.“): Abschnitt „Prognose“. |
 | 2026-12-25 | **Baustellen zählen beim Menschen anteilig** (T72, F-223, Nutzer: „Ja, am besten schon.“): nur für die Zeit, in der sie in den nächsten 10 Minuten voraussichtlich fertig sind (Abschnitt „Prognose“). Spielstand-Version 51. |
+| 2026-12-25 | **Transport durch Träger in Gebäuden** (T84, Schritt 1 und 2, Nutzer: „Du kannst das Transportsystem nun überarbeiten und dann pushen“): Kein Träger steht mehr auf der Straße. Der Facharbeiter oder ein Träger seines Gebäudes holt die Eingänge an der nächsten Quelle, Lagerträger beliefern Baustellen und sammeln ein. Die Gehzeit kommt zur Arbeitszeit dazu, niemand geht weiter als 100 Knoten. Abschnitt „Transport: Träger in Gebäuden“. Spielstand-Version 52. |
 | 2026-12-25 | **Sago hält Holzfäller am Laufen** (T73, F-213, Nutzer: „Nein, das kann so bleiben.“): Ein Holzfäller fällt eine Baumart weiter, solange ein Nebenprodukt nur dieser Art (Sago, BirchBark, LindenBast) gebraucht wird, auch wenn ihr Holz Überschuss ist. |
 | 2026-12-25 | **Halb so viele Pflanzen und Obstbäume** auf erzeugten Karten (T78, F-218): Abschnitt „Pflanzen und Tiere der Zonen“. |
 | 2026-12-25 | **Schmale Fenster zum Spielen, alles auf einmal sehen** (Nutzer: „Mach bitte für die Fenster zusätzlich schmale Versionen (so hoch wie das Fenster, sodass man die obere Warenleiste noch erkennen kann)“, „Generell gilt für jedes UI-Fenster: Alles auf einmal sehen können (oder halt so viel wie möglich) und beim Draufklicken oder Hovern genaue Infos bekommen“): Jede Übersicht hat eine breite und eine schmale Fassung. Warenleiste mit Sortierung und „All wares“, Baumenü ohne Blättern, neues Forschungsfenster mit Technologiebaum. Abschnitt „Oberfläche“. |
@@ -132,7 +133,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | Religion | Tempel-Addon als Ausgangspunkt | später |
 | Diplomatie, Handel | Bündnis/Nichtangriffspakt und Handels-Addon existieren bereits | später |
 | Ereignisse | Lua-Scripting | später |
-| Straßen-Fortschritt | Pfad → Eselsweg → Pflasterstraße → Eisenbahn über Technologien | Idee |
+| Straßen-Fortschritt | Tragegestell → Packtiere → Trägerstationen → Karren auf befestigten Straßen → Flussboote → Eisenbahn über Technologien | Tragegestell fertig, der Rest als Konzept |
 
 ## Technologiebaum (Fundament)
 
@@ -1159,49 +1160,121 @@ Militär (Sold). Noch nichts umgesetzt.
 
 ### Träger
 
-Siehe Abschnitt „Transport und Logistik“ (Stationsträger, keine Fron, keine Dauerträger).
+Siehe Abschnitt „Transport: Träger in Gebäuden“ (keine Fron, keine Dauerträger auf Straßen).
 
-## Transport und Logistik (Konzept, Stand 2026-11-09)
+## Transport: Träger in Gebäuden (T84, Schritt 1 und 2 umgesetzt, Stand 2026-12-25)
 
-Im Zivilisationsmodus ersetzt ein System mit mehreren Transportarten den S2-Träger, der dauerhaft auf jedem
-Straßenabschnitt steht. Noch nichts umgesetzt.
+Im Zivilisationsmodus steht kein Träger mehr auf der Straße. Wer Waren trägt, ist in einem Gebäude angestellt. Wer etwas
+braucht, holt es selbst. Das vollständige Konzept mit den späteren Schritten (Packtiere, Trägerstationen, Karren,
+Flussboote, Eisenbahn) steht im Projekt unter `claude/konzept-transport.md`. Ohne den Zivilisationsmodus gilt der
+Transport des Originals unverändert (`civ::usesPorters`). Tests: `CivTransportSuite` (`testCivTransport.cpp`).
+
+Begriffe: *Facharbeiter* = der Arbeiter mit dem Beruf des Gebäudes, z. B. Baker. *Träger* = Beruf `Porter`, braucht kein
+Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt an einer Fahne und hat kein Ziel. *Knoten*
+= Punkt der Karte, 1 Knoten Weg dauert 20 GF = 1 Sekunde.
 
 ### Entscheidungen
 
 | Datum      | Entscheidung |
 |------------|--------------|
-| 2026-11-09 | **Mehrere Transportarten nebeneinander.** Für jede Lieferung wählt das Spiel automatisch die günstigste (geschätzte Zeit plus Frachtkosten). Der Spieler baut Gebäude, Straßen, Stationen und Linien; den Rest regelt das Spiel. |
-| 2026-11-09 | **Nahverkehr: Der Käufer holt.** Liegt die Quelle nah, holt ein Arbeiter des bestellenden Gebäudes die Ware selbst über die Straßen (der Bäcker das Mehl beim Müller, der Schmied das Eisen im Lager um die Ecke). Startwert für „nah“: **20 Knoten** (wird noch gebalanct). |
-| 2026-11-09 | **Mehrere Arbeiter pro Gebäude** mit verschiedenen Aufgaben, z. B. ein Träger (braucht kein Werkzeug, erhöht die Produktion, wenn er gerade nicht tragen muss) und ein Arbeiter mit Werkzeug, der den eigentlichen Beruf ausübt. |
-| 2026-11-09 | **Straßenverkehr über Trägerstationen** (Trägerhaus, später Poststation): Die Träger wohnen in der Station und warten dort. Liegt eine Ware an einer Flagge im Einzugsgebiet, schickt die Station einen freien Träger; er trägt sie über mehrere Abschnitte bis zum Ziel oder zur nächsten Station und kehrt zurück. Bezahlt pro Ware und Strecke. |
-| 2026-11-09 | **Die bisherigen Dauerträger** (ein fester Träger pro Straßenabschnitt) **entfallen** im Zivilisationsmodus. **Fron** gibt es nicht. |
-| 2026-11-09 | Zum Spielstart braucht es keine Trägerstationen, weil es noch keine weiten Strecken gibt. |
-| 2026-11-09 | **Lagerhäuser haben Träger als Arbeiter.** Sie sammeln alle herrenlosen Waren ein und beliefern die Baustellen mit Baumaterial. |
-| 2026-11-09 | **Fernverkehr über Umschlagplätze** (Karawanserei, Packstation, Anlegestelle, Bahnhof), die wie Häfen arbeiten: Waren für ein Ziel werden gesammelt, ein Fahrzeug bringt sie gebündelt zur Gegenstation, von dort geht es im Nah- oder Straßenverkehr weiter. Fahrzeuge je nach Forschung, Gelände und Tieren der Zone: Eselskarawane, Ochsenkarren (befestigte Straße), Kamelkarawane (Wüste, auch ohne Straße), Lamas (Gebirge), Flussboot, Schiff, Eisenbahn. Tiere müssen gezüchtet oder in ihrer Zone gefangen werden und fressen. |
-| 2026-11-09 | **Keine Händler** als eigene Figuren. **Jeder Markt berechnet seine eigenen Preise** aus der Nachfrage (den Bedürfnissen seiner Häuser) und der Verfügbarkeit der Waren. Preisregionen gibt es nicht. |
+| 2026-11-09 | **Der Käufer holt.** Mehrere verschiedene Arbeiter je Gebäude: Ein Träger braucht kein Werkzeug und erhöht die Produktion, wenn er gerade nicht trägt. |
+| 2026-11-09 | **Die Dauerträger** (ein fester Träger je Straßenabschnitt) **entfallen.** Fron und Händler gibt es nicht. |
+| 2026-11-09 | **Lagerhäuser haben Träger als Arbeiter.** Sie sammeln alle herrenlosen Waren ein und beliefern die Baustellen. |
+| 2026-11-09 | **Fernverkehr später über Umschlagplätze** (Karawanserei, Anlegestelle, Bahnhof), die wie Häfen arbeiten. |
+| 2026-12-25 | **Träger ist ein eigener Beruf** und immer in einem Gebäude angestellt. Technologien schalten neue Transportmöglichkeiten frei. |
+| 2026-12-25 | **Die Gehzeit kommt zur Arbeitszeit dazu.** `waitTime`, `workTime` und `waitAfterTime` zählen voll. Der Facharbeiter geht erst nach dem ganzen Arbeitsschritt. |
+| 2026-12-25 | **Obergrenze 100 Knoten je Gang** (F-229). Ob eine Trägerstation oder die Leute des Gebäudes gehen, wird später dynamisch berechnet, nicht nach einer festen Strecke. |
+| 2026-12-25 | **Technologien des Transports** (F-230): vorerst wie im Konzept, wichtig ist zuerst, dass das System läuft. |
 
-### Technische Auslegung (Vorschlag)
+### Wer trägt was?
 
-- Die Wegsuche kennt heute schon Schiffsetappen zwischen Häfen (`RoadPathDirection::Ship`). Dieses Prinzip wird um weitere
-  Etappenarten erweitert: Selbstabholung, Stationsträger, Linie zwischen Umschlagplätzen.
-- Nahverkehr: Bis zur Flagge vor dem Gebäude trägt der Arbeiter seine Ware heute schon selbst (`CarryoutWare` in
-  `nofBuildingWorker`). Neu läuft der Abholer über die Straßen bis zur Quelle und zurück. Die Höchstentfernung (Start
-  20 Knoten) steht in Lua und kann durch Forschungen steigen. Hat das Gebäude keinen eigenen Träger, holt der Arbeiter
-  selbst und der Betrieb steht so lange.
-- Lagerhausträger: Heute tragen Lagerarbeiter (`nofWarehouseWorker`) Waren nur zwischen Lager und Flagge. Neu laufen
-  sie über die Straßen, holen herrenlose Waren (Waren ohne Abnehmer, z. B. Produkte, die niemand bestellt hat) ins Lager
-  und bringen Bretter, Steine usw. zu den Baustellen.
-- Mehrere Arbeiter pro Gebäude in Lua, z. B. `workers = { { job = "Baker", tool = "Rollingpin" }, { job = "Helper",
-  role = "carrier" } }`. Heute hat ein Gebäude genau einen Arbeiter (`nobUsual`).
-- Trägerstationen: Straßen im Einzugsgebiet fordern keinen festen Träger mehr an; eine Ware an einer Flagge meldet sich
-  bei der nächsten Station. Die Suche nach einem freien Träger ist billig, weil es wenige Stationen gibt.
-- Umschlagplätze und Fahrzeuge nach dem Vorbild von Häfen und Schiffen sowie `nofTradeLeader`/`nofTradeDonkey`.
-  Fahrzeugtypen in Lua: Kapazität, Tempo, erlaubtes Gelände und Straßenart, benötigtes Tier bzw. Ware, Unterhalt,
-  Technologie.
-- Frachtkosten fließen in den Preis am Zielort; damit ist Transport Teil der Wertschöpfung.
-- Wege werden gespeichert wie beim Pendeln und nur bei geändertem Straßennetz neu berechnet.
-- Vorgeschlagene Reihenfolge: Nahverkehr → Umschlagplätze mit Eselskarawane → Trägerstationen → Tiere je Zone und
-  Straßenarten → Flussboote → Eisenbahn.
+| Ware | Wer sie trägt |
+|---|---|
+| Eingänge, Werkzeuge und Wissensmedien eines Arbeitsgebäudes | seine Träger, sonst sein Facharbeiter |
+| Baumaterial für Baustellen, Coins und Armor für Militärgebäude | ein Träger des Lagers, in dem sie liegen. Liegen sie an einer Fahne: ein Träger des nächsten Lagers |
+| herrenlose Waren | ein Träger des nächsten Lagers, das sie aufnimmt |
+| Waren von Lager zu Lager und zum Hafen | ein Träger des Lagers, in dem sie liegen |
+
+### Regeln
+
+1. **Produkte bleiben an der Fahne** ihres Gebäudes, ohne Ziel, bis sie jemand holt. Eigenes Saatgut einer Farm kommt
+   gleich in ihren Vorrat (`nobUsual::KeepOwnSeed`).
+2. **Bestellt wird nur, wenn jemand losgehen kann.** Welche Ware das Gebäude bekommt, entscheidet weiter die
+   Inputverteilung. Die Quelle ist die über die Straßen nächste, egal ob Lager oder Fahne (`civ::Haulage::Order`). Ab da
+   ist die Ware reserviert. *Beispiel:* Zwei Bakeries brauchen Flour, eins liegt an der Fahne der Mill: Genau ein Baker
+   geht los.
+3. **Der Facharbeiter** geht nur, wenn für den nächsten Arbeitsschritt etwas fehlt, das niemand gerade bringt. Er holt je
+   Gang eine Ware. Hat das Gebäude mehrere Gruppen (`recipes`), holt er für die wertvollste, deren fehlende Waren es gibt.
+   *Beispiel Bakery, Quellen 18 Knoten entfernt:* Ein Gang dauert 36 Sekunden, ein Arbeitsschritt 54 Sekunden und 1,8
+   Waren. Allein schafft der Baker ein Brot in 54 + 1,8 × 36 = 119 Sekunden, das sind 45 % der vollen Leistung.
+4. **Träger des Gebäudes** holen auf Vorrat, solange ein Eingang Platz hat. Stellen: `porters` in Lua, sonst
+   aufgerundet(Waren je Arbeitsschritt × 760 GF ÷ Dauer des Arbeitsschritts), höchstens 3 (`civ::getNumPorterPlaces`).
+   Eigenes Saatgut, Dünger, Zuchttiere und Eingänge „nur Überschuss“ zählen nicht.
+5. **Einstellen:** Ein Arbeitsgebäude stellt einen Träger ein, sobald das Holen in 10 Minuten mindestens 30 Sekunden
+   Arbeitszeit gekostet hat. Ein Lager stellt den ersten sofort ein, weitere, wenn ein Auftrag 30 Sekunden überfällig ist,
+   höchstens einen alle 10 Sekunden. Träger sind Gehilfen (`Helper`), die den Beruf wechseln.
+6. **Entlassen** wird nur, wenn irgendwo ein Beschäftigter fehlt und kein Gehilfe frei ist: der Träger, der am wenigsten
+   unterwegs war, sofern es unter 10 % seiner Zeit waren.
+7. **Helfen:** Jeder Träger, der beim Beginn eines Arbeitsschritts im Haus ist, macht ihn 25 % schneller.
+8. **Lagerträger** (Hauptquartier 30, Lagerhaus und Hafen 15 Stellen) arbeiten ihre Aufträge in dieser Reihenfolge ab:
+   beliefern, einsammeln (erst 30 Sekunden nach dem Ablegen, damit Käufer Zeit haben; Fahnen mit mindestens 6 Waren
+   zuerst), in andere Lager bringen. Wartet ein Auftrag 2 Minuten, hilft ein freier Träger eines anderen Lagers.
+9. **Kein leerer Weg:** Auf dem Rückweg nimmt ein Lagerträger eine herrenlose Ware mit, wenn der Umweg höchstens 8 Knoten
+   beträgt. Wer aus einem Arbeitsgebäude zu einem Lager geht, nimmt ein Produkt seiner eigenen Fahne mit.
+10. **Niemand geht weiter als 100 Knoten** (einfache Strecke). Liegt eine Ware weiter weg oder jenseits des Meeres, bestellt
+    sie das Lager beim Abnehmer, sie kommt in Etappen von Lager zu Lager oder mit dem Schiff (`Haulage::Restock`,
+    `Haulage::FindNextStop`), höchstens 6 Stück einer Ware zugleich.
+11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
+    Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
+    oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
+12. **Tragegestelle:** Die Technologie `carrying_frames` (Ära 0, nach `storage`, 5 IWP) lässt jeden 2 Waren je Gang tragen
+    (`unlocks = { transport = { capacity = 2 } }`).
+
+### Was entfallen ist
+
+- Träger, Esel und Bootsträger auf Straßen, die Eselstraße, Wasserstraßen und das Fenster für die Transportreihenfolge.
+- DonkeyBreeder (`enabled = false`) und die Technologie `pack_animals`, bis die Packtiere kommen (Schritt 3).
+- `rttr:SetFlagWaitLimit` („Älteste Ware zuerst“, F-207) und die Eselzucht der KI (F-208): Waren wandern nicht mehr von
+  Fahne zu Fahne, also staut sich dort nichts. `rttr:SetFlagWorkLimit` steht auf 8, weil kein Platz für durchreisende
+  Waren frei bleiben muss.
+
+### Im Code
+
+| Datei | Aufgabe |
+|---|---|
+| `figures/nofPorter.*` | Eine Figur auf einem Gang: ein Träger oder der Facharbeiter selbst. Geht der Facharbeiter, bleibt seine eigentliche Figur im Gebäude im Zustand `Fetching` |
+| `buildings/PorterCrew.*` | Die Träger eines Gebäudes, in `nobUsual` und `nobBaseWarehouse` |
+| `civ/Haulage.*` | Je Spieler: nächste Quelle, Aufträge der Lagerträger, Einstellen, Entlassen, Etappen |
+| `buildings/WorkTimeMeasure.*` | Neue Art `Fetching`: Arbeitszeit, die das Holen kostet. Sie zählt nicht als fehlender Eingang, sonst baute die KI weitere Zulieferer, obwohl nur der Weg zu lang ist |
+| `gamedata/civ/transport.lua` | `rttr:SetTransport{ ... }`, alle Zahlen von oben |
+
+Spielstände haben die Version 52, ältere lassen sich nicht laden.
+
+**KI (`EconomyPlanner::PlanTransport`, `IsTransportOverloaded`):** Ist mindestens die Hälfte der Stellen für Lagerträger
+besetzt, erforscht sie, was jeden mehr tragen lässt. Sind alle Stellen eines Lagers besetzt und warteten seine Aufträge in
+den letzten 10 Minuten im Mittel mindestens 2 Minuten, oder liegen mindestens 16 Waren länger als 2,5 Minuten an Fahnen,
+ohne dass jemand sie holt, baut sie ein Lagerhaus dort, wo die Waren warten, mindestens 15 Knoten vom nächsten Lager.
+
+**Oberfläche:** Fenster des Arbeitsgebäudes: „Porters 1/2“ und „Fetching took 12% of the working time“. Lager: „Porters
+7/30, 3 jobs wait (0:45)“. Fahne: je Ware eine Zeile, z. B. „Flour: fetched by Bakery“ oder „Flour: waits 0:12“.
+
+### Gemessen
+
+4 Partien (Karten 3, 5, 9 und 21, 512 × 512, je 4 KI, 2 Stunden), Mittel je KI, vorher = Stand `aaac82e`:
+
+| | vorher | jetzt |
+|---|---|---|
+| Land nach 1 / 2 Stunden | 2 940 / 8 130 Knoten | 3 250 / 9 570 Knoten |
+| fertige Gebäude (mit Militärgebäuden) nach 1 / 2 Stunden | 76 / 173 | 78 / 198 |
+| erforschte Technologien nach 2 Stunden | 28,6 | 30,9 |
+
+Träger je KI jetzt (Median der Karten): nach 10 Minuten 20, nach 30 Minuten 31, nach 1 Stunde 70, nach 2 Stunden 228. Vor
+dem Umbau (Stand `4b7fcaa`, dieselben 4 Karten mit je 4 KI) standen nach 1 Stunde 308 und nach 2 Stunden 794 Träger auf den
+Straßen. Die Rechenzeit einer Partie ist gleich geblieben (Karte 5, 1 Stunde: 70 s vorher, 71 s jetzt).
+
+**Stellen im Lager:** Mit 12 (Hauptquartier) und 6 (Lagerhaus) lagen auf Karte 5 bis zu 115 Waren an Fahnen, weil alle
+Träger beschäftigt waren, und Holzfäller standen still. Mit 30 und 15 liegen nach 1 Stunde im Median rund 50 herrenlose
+Waren an Fahnen. Die 30 Sekunden, die sie für Käufer liegen bleiben, sind darin enthalten.
 
 ### Historischer Hintergrund (Recherche 2026-11-08)
 
@@ -1269,7 +1342,6 @@ Straßenabschnitt steht. Noch nichts umgesetzt.
   Erfahrung (Training, Kämpfe) im Rang auf?
 - Geld: Welche Folgen hat Überbelegung eines Hauses (Arbeiter ohne freies Bett)?
 - Geld: Was passiert, wenn es für eine Berufsgruppe gar kein passendes Haus gibt?
-- Transport: Welche Forschung schaltet die Trägerstationen frei?
 - Geld: Wofür gilt der Steuersatz (pro Bewohner, Anteil am Lohn, auf Marktkäufe)?
 
 ## Neue KI (Konzept, Stand 2026-11-12)
@@ -2602,7 +2674,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 | Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |
-| Esel (seit 2026-12-25) | höchstens ein DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekommt, mit seinen Zulieferern für Wheat und Water (Abschnitt „Eselzucht, Platz für Meiler, Sammler nur für Wissen“) | 2 Straßen wollen einen Esel, kein Esel ist frei: GrainFarm und Well, danach der DonkeyBreeder |
+| Transport (seit T84, 2026-12-25) | die nächste Technologie, die jeden mehr Waren je Gang tragen lässt, sobald mindestens die Hälfte der Stellen für Lagerträger besetzt ist (Abschnitt „Transport: Träger in Gebäuden“) | 16 von 30 Stellen besetzt, 1 Ware je Gang: `carrying_frames` wird vorgemerkt |
 | Forschung | die noch fehlenden Warenkosten der Technologie, die die Zielwirtschaft als nächste braucht, ÷ 5 Minuten | brewing kostet nichts; Well kostet 1 Rope |
 | Wissen (Wahl der Gebäude ersetzt 2026-12-22) | für die Technologie, die die Zielwirtschaft braucht, sonst für die laufende Forschung (seit 2026-12-23, vorher bekam sie keine und manche KI blieb stehen): ihre fehlenden Wissenspunkte (abzüglich der Punkte der Baustellen, die gerade entstehen), so viele Gebäude zusätzlich zu den vorhandenen, wie dafür nötig sind, höchstens 3 auf einmal. Gewählt wird das Gebäude mit den meisten Punkten dieser Art je Baukosten, dessen Eingänge im Lager oder herstellbar sind | metallurgy fehlen 6 IWP, ein Sägewerk gibt 3: 2 Sägewerke mehr |
 
@@ -3018,7 +3090,7 @@ Förster mit vollem Gebiet findet keinen Platz und pflanzt nichts. Der Bericht n
 #### Fehler, die dabei behoben wurden
 
 - **Gebäude standen für immer mit „Fahne voll“ still** (auch beim Menschen): Ein Arbeiter mit 8 oder mehr Waren wartete auf
-  eine ganz leere Fahne, das Spiel lässt aber einen Platz frei (`rttr:SetFlagWorkLimit`, hier 7). Beispiel: Eine Farm mit
+  eine ganz leere Fahne, das Spiel lässt aber einen Platz frei (`rttr:SetFlagWorkLimit`, damals 7, seit T84 8). Beispiel: Eine Farm mit
   Sense erntet manchmal 3 Wheat, 3 Thatch und 3 WheatSeed = 9 Waren. Jetzt legt er so viele ab, wie erlaubt sind, und den
   Rest danach (`nofBuildingWorker::GetNumWaresToPutNow`).
 - **Das Spiel fror ein**, wenn der KI jedes Baumaterial fehlte: Die Prüfung der Wege wuchs ohne Grenze. Jetzt höchstens
@@ -3264,22 +3336,13 @@ Composter nur bis zur Schwelle max(16, 10 × Verbrauch) verwertet und Setzlinge 
 ### Eselzucht, Platz für Meiler, Sammler nur für Wissen (Stand 2026-12-25)
 
 Freigabe des Nutzers vom 25.12. zu T65 bis T68 nach den Testpartien (`claude/analyse-2026-12-25-testpartien.md` im
-Projekt). Zwei weitere Regeln daraus gelten für alle Spieler: „Älteste Ware zuerst“ (Abschnitt „Lagerkapazität“) und
+Projekt). Zwei weitere Regeln daraus gelten für alle Spieler: „Älteste Ware zuerst“ (mit T84 entfallen) und
 „Werkzeugvorrat nur aus übrigen Eingängen“ (Abschnitt „Gesamtverteilung“, Regel 4).
 
-#### Eselzucht (F-208, `EconomyPlanner::PlanDonkeys`, Ziel `Transport` zwischen Soldaten und Forschung)
+#### Eselzucht (F-208, entfallen mit T84 „Transport und Träger“)
 
-1. Eine Straße will einen Esel, sobald ihr Träger mindestens 80 % der Zeit arbeitet (Regel des Originals). Bekommt
-   mindestens eine Straße keinen, weil in keinem Lager einer frei ist, plant die KI einen DonkeyBreeder.
-2. Er braucht Wheat und Water. Kann eins davon niemand herstellen, geschieht nichts, auch keine Forschung.
-3. Fehlt die Technologie `pack_animals`, wird sie vorgemerkt.
-4. Zuerst kommen die Zulieferer (GrainFarm mit Wheat, Well), der DonkeyBreeder erst, wenn es von jedem Eingang einen
-   Erzeuger gibt (fertig oder im Bau). Höchstens einer.
-5. **Für alle Spieler:** Der DonkeyBreeder hält von selbst an, wenn mehr als 16 Esel ohne Arbeit in den Lagern stehen und
-   keine Straße wartet (`isPausedByDistribution`). Vorher züchtete er ohne Ende und verbrauchte das Getreide.
-
-**Grenze:** Der DonkeyBreeder nimmt in den Spieldaten nur Wheat, kein anderes Getreide. Wo es kein WheatSeed und keine
-wilden Weizenfelder gibt, kommt deshalb keine Eselzucht.
+Die KI baute einen DonkeyBreeder, sobald eine viel genutzte Straße keinen Esel bekam. Seit T84 tragen Esel im
+Zivilisationsmodus nichts mehr, das Gebäude und die Technologie `pack_animals` gibt es vorerst nicht.
 
 **Dabei behoben (`EconomyPlanner::NeedsPlantsToStart`):** Eine GrainFarm, die nur KangarooGrass anbaut, verbraucht kein
 WheatSeed. Die KI schloss daraus, dass ein leeres Lager für „0 je Minute“ reicht, und baute GrainFarms für Wheat, auf
@@ -4717,21 +4780,11 @@ Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellunge
 - **Ausnahme:** Was im Lager selbst entsteht (Startvorrat, Werkzeuge zurückkehrender Arbeiter, Lua, Cheats), wird immer
   eingelagert, auch über die Grenze.
 - **Alle Lager voll:** Die Ware bleibt ohne Ziel an der Flagge ihres Gebäudes liegen.
-  - Alle 100 GF (`civ::WAITING_WARES_INTERVAL`) sucht sie erneut: zuerst einen Abnehmer (Baustelle, Werkstatt), sonst
-    ein Lager mit Platz (`GamePlayer::FindGoalsForWaitingWares`).
-  - Im Original suchen Waren ohne Ziel nur Lager; ohne die Abnehmersuche blieben Bretter liegen, während Baustellen
-    warten.
-- **Arbeitsstopp an der Flagge:** `rttr:SetFlagWorkLimit(7)`. Ein Arbeiter legt sein Produkt nur ab, wenn danach
-  höchstens 7 Waren an der Flagge liegen; sonst wartet er im Gebäude. So bleibt ein Platz für durchlaufendes
-  Baumaterial frei.
-- **Älteste Ware zuerst** (F-207, Nutzer 2026-12-25): `rttr:SetFlagWaitLimit(60)`. Ein Träger nimmt von einer Flagge die
-  Ware mit der höchsten Transportpriorität. Liegt eine Ware dort schon länger als 60 Sekunden (1200 GF), geht sie vor
-  allen anderen, die älteste zuerst. Gilt für alle Spieler und für Esel. Beispiel: Boards liegen seit 5 Sekunden an der
-  Flagge, eine CopperSaw seit 70 Sekunden: Der Träger nimmt die CopperSaw, danach die Boards. Vorher kam auf vollen
-  Straßen ständig Wichtigeres nach, Werkzeuge, Setzlinge und Fasern lagen bis zu 49 Minuten dort und belegten die 8
-  Plätze der Flagge. Ohne diese Zeile in `storage.lua` und ohne Zivilisationsmodus zählt nur die Transportpriorität. Die
-  Wartezeit steht in der Ware (`Ware::GetWaitingGFsAtFlag`) und im Spielstand (Version 50). Tests:
-  `OldestWaitingWareFirst`, `OldestOfSeveralWaitingWares`, `TransportPriorityWithoutWaitLimit`.
+  - Jeder Käufer kann sie dort bestellen, und sobald ein Lager wieder Platz hat, holt sie einer seiner Träger
+    (`civ::Haulage`, Abschnitt „Transport: Träger in Gebäuden“).
+- **Arbeitsstopp an der Flagge:** `rttr:SetFlagWorkLimit(8)`. Ein Arbeiter legt sein Produkt nur ab, wenn danach
+  höchstens 8 Waren an der Flagge liegen; sonst wartet er im Gebäude. Bis T84 waren es 7, damit ein Platz für
+  durchlaufendes Baumaterial frei blieb. Seitdem wandern Waren nicht mehr von Flagge zu Flagge.
 - **Anzeige:** Die Belegung steht im Titel des Lagerfensters, z. B. „Lagerhaus 120/200“.
 - **Lager aus Lua:** `rttr:AddWorkshop{ ..., warehouse = { wares = { "Wood", "Stones" }, capacity = 100 } }`.
   - Es nimmt nur die genannten Waren auf (Tag-Abfragen) und keine Personen, erzeugt keine Gehilfen, hat keinen

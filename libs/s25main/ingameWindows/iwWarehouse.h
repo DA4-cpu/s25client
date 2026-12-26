@@ -32,6 +32,8 @@ public:
 
     /// Waren, die gerade in der Liste stehen
     std::vector<GoodType> GetShownWares() const;
+    /// Träger des Lagers und Aufträge, für die gerade niemand frei ist. Beispiel: „Porters 7/30, 3 jobs wait (0:45)“
+    std::string GetPorterText() const;
     /// Wie ein Klick des Spielers: schaltet die Einstellung der Ware um
     void ToggleSetting(const boost_variant2<GoodType, Job>& what, EInventorySetting setting);
     /// Dasselbe für alles in der Liste

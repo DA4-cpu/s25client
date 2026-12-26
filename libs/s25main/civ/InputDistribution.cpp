@@ -277,7 +277,9 @@ private:
                 // Die Produktivität senkt die Arbeitszeit nicht: Wer wegen fehlender Eingänge wenig arbeitet, bekäme
                 // sonst auch künftig wenig
                 it->desc.capacity +=
-                  stepsPerMinute * static_cast<Amount>(BALANCE_MINUTES * building->GetWorkSpeed()) / 100;
+                  stepsPerMinute
+                  * static_cast<Amount>(BALANCE_MINUTES * (building->GetWorkSpeed() + building->GetAverageHelpSpeed()))
+                  / 100;
             }
         }
         for(GroupInfo& group : groups_)
@@ -1123,6 +1125,79 @@ void InputDistribution::Deliver(GameWorld& world, const unsigned playerId)
     }
     const auto delivery = std::make_unique<Delivery>(world, world.GetPlayer(playerId), *this);
     delivery->Run();
+}
+
+void InputDistribution::DeliverTo(GamePlayer& player, nobUsual& building)
+{
+    if(!active_ || !canWork(player, building))
+        return;
+    const BuildingType bld = building.GetBuildingType();
+    const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
+    const uint32_t sources = building.GetSourcesMask();
+    std::vector<std::pair<unsigned, GoodType>> refused;
+    while(true)
+    {
+        int bestInput = -1;
+        unsigned bestSteps = 0;
+        GoodType bestGood = GoodType::Nothing;
+        InputShare* bestShare = nullptr;
+        for(unsigned i = 0; i < inputs.size(); ++i)
+        {
+            const unsigned steps = building.GetStepsInStock(i);
+            if(!isManagedInput(player.GetGameWorld(), bld, i) || (bestInput >= 0 && steps >= bestSteps))
+                continue;
+            const bool isLow = steps < LOW_STEPS;
+            GoodType good = GoodType::Nothing;
+            InputShare* goodShare = nullptr;
+            Worth cost = 0;
+            for(unsigned w = 0; w < inputs[i].wares.size(); ++w)
+            {
+                const GoodType ware = inputs[i].wares[w];
+                if(ware == GoodType::Nothing || helpers::contains(refused, std::make_pair(i, ware))
+                   || !building.CanTakeInput(i, ware))
+                    continue;
+                InputShare* share = FindShare({bld, sources, static_cast<uint16_t>(i)}, ware);
+                // Guthaben wie bei der Verteilung an alle: Fast leere Gebäude bekommen etwas im Voraus
+                const bool hasCredit =
+                  share && share->credit > (isLow && share->amount >= AMOUNT_UNIT ? -getCreditLimit(*share) : 0);
+                if(hasCredit)
+                {
+                    if(!goodShare || share->credit > goodShare->credit)
+                    {
+                        good = ware;
+                        goodShare = share;
+                    }
+                    continue;
+                }
+                if(goodShare || left_[ware] < AMOUNT_UNIT || GetManualPercent(ware, bld)
+                   || (!isLow && !HasShare(building, i, ware)))
+                    continue;
+                const Worth wareCost =
+                  std::max<Worth>(0, costs_[ware]) * static_cast<Worth>(std::max(1u, inputs[i].GetAmount(w)));
+                if(good == GoodType::Nothing || wareCost < cost)
+                {
+                    good = ware;
+                    cost = wareCost;
+                }
+            }
+            if(good != GoodType::Nothing)
+            {
+                bestInput = static_cast<int>(i);
+                bestSteps = steps;
+                bestGood = good;
+                bestShare = goodShare;
+            }
+        }
+        if(bestInput < 0)
+            return;
+        const auto input = static_cast<unsigned>(bestInput);
+        if(!building.OrderInputWare(input, bestGood))
+            refused.emplace_back(input, bestGood);
+        else if(bestShare)
+            bestShare->credit -= CREDIT_UNIT;
+        else
+            left_[bestGood] = std::max<Amount>(0, left_[bestGood] - AMOUNT_UNIT);
+    }
 }
 
 std::vector<GoodType> InputDistribution::GetWaresForSite(const GamePlayer& player,

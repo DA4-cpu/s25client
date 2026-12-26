@@ -7,8 +7,10 @@
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/nobHarborBuilding.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/ctrlSearch.h"
@@ -283,6 +285,21 @@ InventorySetting iwWarehouse::GetSetting(const Row& row) const
                                          warehouse_->GetInventorySettingVisual(row.good);
 }
 
+std::string iwWarehouse::GetPorterText() const
+{
+    const GameWorldBase& world = gwv_.GetWorld();
+    std::string text = std::string(_("Porters")) + " " + helpers::toString(warehouse_->GetPorterCrew()->GetNumHired())
+                       + "/" + helpers::toString(civ::getNumPorterPlaces(world, warehouse_->GetBuildingType()));
+    const auto waiting = world.GetPlayer(warehouse_->GetPlayer()).GetHaulage().GetWaitingJobs(*warehouse_);
+    if(waiting.num > 0)
+    {
+        const unsigned seconds = waiting.longest / 20u;
+        text += ", " + helpers::toString(waiting.num) + " " + _("jobs wait") + " (" + helpers::toString(seconds / 60u)
+                + (seconds % 60u < 10u ? ":0" : ":") + helpers::toString(seconds % 60u) + ")";
+    }
+    return text;
+}
+
 void iwWarehouse::UpdateRows()
 {
     CheckButton(ID_Category, NUM_CATEGORIES, category_);
@@ -293,6 +310,8 @@ void iwWarehouse::UpdateRows()
         GetCtrl<Window>(ID_AllSettings + i)->SetVisible(hasSettings);
 
     rows_.clear();
+    if(category_ == 0 || category_ == PEOPLE)
+        rows_.push_back({RowType::Heading, GetPorterText()});
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     const Inventory& inventory = warehouse_->GetInventory();
     const auto isShown = [&](const Row& row, const unsigned number) {
@@ -333,12 +352,14 @@ void iwWarehouse::UpdateRows()
         for(const auto job : helpers::enumRange<Job>())
         {
             Row row{RowType::Person, "", GoodType::Nothing, job};
-            if(!content.IsUsed(job) || isUnusedJob(job) || job == Job::BoatCarrier || JOB_NAMES[job].empty()
-               || !civ::matchesSearch(civ::splitName(_(JOB_NAMES[job])), search) || !isShown(row, inventory[job]))
+            if(!content.IsUsed(job) || isUnusedJob(job) || job == Job::BoatCarrier || job == Job::Porter
+               || JOB_NAMES[job].empty() || !civ::matchesSearch(civ::splitName(_(JOB_NAMES[job])), search)
+               || !isShown(row, inventory[job]))
                 continue;
             rows_.push_back(std::move(row));
         }
-        std::sort(rows_.begin(), rows_.end(), [](const Row& lhs, const Row& rhs) {
+        // Die erste Zeile nennt die Träger
+        std::sort(rows_.begin() + 1, rows_.end(), [](const Row& lhs, const Row& rhs) {
             return std::string(_(JOB_NAMES[lhs.job])) < std::string(_(JOB_NAMES[rhs.job]));
         });
     } else if(category_ == RESERVE)

@@ -58,6 +58,7 @@ const std::array<FullJobData, NUM_BUILTIN_JOBS> fullJobData = {{
   {{GoodType::Cleaver, 470, 695, 5}, {false, 37}, gettext_noop("Skinner")},
   {{GoodType::Saw, 470, 495, 5}, {false, 37}, gettext_noop("Tanner")},
   {{GoodType::Tongs, 470, 695, 5}, {false, 37}, gettext_noop("Leatherworker")},
+  {{GoodType::Nothing, 0, 0, 0}, {false, 0}, gettext_noop("Porter")},
 
   // End data
 }};

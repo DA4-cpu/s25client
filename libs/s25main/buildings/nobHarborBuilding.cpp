@@ -9,6 +9,7 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "Ware.h"
+#include "civ/Haulage.h"
 #include "figures/noFigure.h"
 #include "figures/nofAttacker.h"
 #include "figures/nofDefender.h"
@@ -614,8 +615,30 @@ void nobHarborBuilding::ShipArrived(noShip& ship)
     }
 }
 
+void nobHarborBuilding::AddWareInTransit(std::unique_ptr<Ware> ware)
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    // Geht es von hier mit dem Schiff weiter?
+    if(ware->GetGoal() && owner.GetHaulage().FindNextStop(owner, *this, *ware) == this)
+    {
+        ware->Carry(this);
+        ware->RecalcRoute(); // Also sets nextHarbor!
+        if(ware->GetNextDir() == RoadPathDirection::Ship)
+        {
+            AddWareForShip(std::move(ware));
+            return;
+        }
+    }
+    nobBaseWarehouse::AddWareInTransit(std::move(ware));
+}
+
 void nobHarborBuilding::AddWare(std::unique_ptr<Ware> ware)
 {
+    if(civ::usesPorters(*world) && ware->GetGoal() && ware->GetGoal() != this)
+    {
+        AddWareInTransit(std::move(ware));
+        return;
+    }
     if(ware->GetGoal() && ware->GetGoal() != this)
     {
         // This is not the goal but we have one -> Get new route
@@ -999,6 +1022,13 @@ bool nobHarborBuilding::UseWareAtOnce(std::unique_ptr<Ware>& ware, noBaseBuildin
     // If the ware is coming to us, there is nothing to do
     if(&goal == this)
         return false;
+    // Zivilisationsmodus: Nur Waren für ein anderes Lager, die von hier aus weiterfahren (civ::Haulage)
+    if(civ::usesPorters(*world))
+    {
+        GamePlayer& owner = world->GetPlayer(player);
+        if(owner.GetHaulage().FindNextStop(owner, *this, goal) != this)
+            return false;
+    }
     // Evtl. muss die Ware gleich das Schiff nehmen -> dann zum Schiffsreservoir hinzufügen
     // Assert: This is a ware that got ordered. There MUST be a path to the goal
     //         Otherwise the ware will notify the goal which will order a new ware resulting in an infinite loop

@@ -13,6 +13,7 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -284,6 +285,16 @@ bool nofBuildingWorker::HasSpaceForWaresAtFlag() const
 
 void nofBuildingWorker::PutWareAtFlag(const GoodType good)
 {
+    // Zivilisationsmodus: Saatgut, das die Plantage selbst braucht, nimmt er wieder mit hinein
+    if(workplace->KeepOwnSeed(good))
+    {
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.IncreaseInventoryWare(good, 1, WareSource::Production);
+        owner.CountProducedBy(workplace->GetBuildingType(), good);
+        workplace->CountProduced(1);
+        owner.IncreaseMerchandiseStatistic(good);
+        return;
+    }
     noFlag* flag = workplace->GetFlag();
     // Ware erzeugen
     auto real_ware = std::make_unique<Ware>(good, nullptr, flag);
@@ -294,18 +305,60 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
     world->GetPlayer(player).CountProducedBy(workplace->GetBuildingType(), ware_type);
     // Messung der Arbeitszeit des Gebäudes: hergestellte Waren (F-111)
     workplace->CountProduced(1);
-    // Abnehmer für Ware finden
-    real_ware->SetGoal(world->GetPlayer(player).FindClientForWare(*real_ware));
-    // Ware soll ihren weiteren Weg berechnen
-    real_ware->RecalcRoute();
+    // Zivilisationsmodus: Sie bleibt an der Fahne, bis ein Käufer oder ein Lagerträger sie holt (civ::Haulage)
+    if(!civ::usesPorters(*world))
+    {
+        // Abnehmer für Ware finden
+        real_ware->SetGoal(world->GetPlayer(player).FindClientForWare(*real_ware));
+        // Ware soll ihren weiteren Weg berechnen
+        real_ware->RecalcRoute();
+    }
     // Ware ablegen
     flag->AddWare(std::move(real_ware));
     // Warenstatistik erhöhen
     world->GetPlayer(this->player).IncreaseMerchandiseStatistic(ware_type);
 }
 
+bool nofBuildingWorker::TryToFetch(const nobUsual::WorkerFetches fetches)
+{
+    if(!civ::usesPorters(*world))
+        return false;
+    state = State::WaitingForWaresOrProductionStopped;
+    workplace->FetchForNextStep(fetches);
+    return state == State::Fetching;
+}
+
+void nofBuildingWorker::StartFetching()
+{
+    RTTR_Assert(state == State::WaitingForWaresOrProductionStopped);
+    state = State::Fetching;
+    workplace->StartNotWorking();
+}
+
+void nofBuildingWorker::BackFromFetching()
+{
+    RTTR_Assert(state == State::Fetching);
+    state = State::WaitingForWaresOrProductionStopped;
+    TryToWork();
+}
+
+void nofBuildingWorker::VanishWhileFetching()
+{
+    RTTR_Assert(state == State::Fetching);
+    workplace = nullptr;
+    state = State::FigureWork;
+    GetEvMgr().AddToKillList(world->RemoveFigure(pos, *this));
+}
+
 void nofBuildingWorker::TryToWork()
 {
+    // Zivilisationsmodus: Er holt erst nach dem vollständigen Arbeitsschritt, was für den nächsten fehlt. Die Zeit für
+    // den Weg kommt zu waitTime, workTime und waitAfterTime dazu (Nutzer, 2026-12-25)
+    // Kann er auch ohne die Waren arbeiten (die Plantage erntet), geht er nur für ein Werkzeug
+    if(civ::usesPorters(*world)
+       && TryToFetch(!workplace->WaresAvailable() && AreWaresAvailable() ? nobUsual::WorkerFetches::Tools :
+                                                                           nobUsual::WorkerFetches::NextStep))
+        return;
     // Tool reform (civilization mode): Without the tools the building may not work at all, with them the tools wear
     // out with every work step and set its speed
     if(!workplace->IsProductionStopped() && AreWaresAvailable() && workplace->BeginWorkStep())

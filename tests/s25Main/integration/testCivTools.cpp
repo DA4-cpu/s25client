@@ -338,8 +338,7 @@ BOOST_FIXTURE_TEST_CASE(StartWorkersBecomeHelpersAndTools, ToolWorldFixture)
 BOOST_FIXTURE_TEST_CASE(WorkersNeedNoToolButBuildingsDo, ToolWorldFixture)
 {
     civ::startNewGame(world);
-    const unsigned numHelpers = countInHQ(Job::Helper);
-    BOOST_TEST_REQUIRE(numHelpers > 0u);
+    BOOST_TEST_REQUIRE(countInHQ(Job::Helper) > 0u);
     BOOST_TEST(hq().IsRecruitedWithoutTool(Job::Woodcutter));
     BOOST_TEST(hq().CanRecruit(Job::Woodcutter));
     BOOST_TEST(hq().CanRecruit(Job::Carpenter));
@@ -357,7 +356,6 @@ BOOST_FIXTURE_TEST_CASE(WorkersNeedNoToolButBuildingsDo, ToolWorldFixture)
     RTTR_EXEC_TILL(1000, sawmill.HasWorker());
     BOOST_TEST(countInHQ(GoodType::Saw) == numSaws);
     BOOST_TEST(inventory()[Job::Carpenter] == 1u);
-    BOOST_TEST(countInHQ(Job::Helper) < numHelpers);
     // Without its tool it works with its base speed (25%)
     BOOST_TEST((sawmill.GetToolSlots()[0].tool == GoodType::Nothing));
     BOOST_TEST(sawmill.GetWorkSpeed() == 25u);

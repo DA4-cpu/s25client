@@ -151,7 +151,7 @@ enum class PlanGoal : uint8_t
     Tools,
     /// Laufende Soldatenproduktion (Waffen und Bier für die Rekrutierung)
     Soldiers,
-    /// Esel für viel genutzte Straßen (F-208, Nutzer 2026-12-25): eine Eselzucht mit ihren Zulieferern
+    /// Technologien, mit denen Träger mehr Waren auf einmal tragen (T84 „Transport und Träger“)
     Transport,
     /// Warenkosten der gewünschten Forschung
     Research,
@@ -162,19 +162,23 @@ enum class PlanGoal : uint8_t
     Disposal
 };
 
-/// Wofür die KI forscht: ein gesperrtes Gebäude oder ein Produkt, das ein Gebäude erst nach einer Technologie herstellt
-/// (technology in outputs, workshops.lua)
+/// Wofür die KI forscht: ein gesperrtes Gebäude, ein Produkt, das ein Gebäude erst nach einer Technologie herstellt
+/// (technology in outputs, workshops.lua), oder mehr Waren je Gang der Träger (transport in unlocks, techtree.lua)
 struct ResearchTarget
 {
     BuildingType building;
     /// Nothing: das Gebäude selbst
     GoodType product;
+    /// Mehr als 0: Träger sollen so viele Waren auf einem Gang tragen. Gebäude und Produkt zählen dann nicht
+    unsigned carryCapacity = 0;
 
     // NOLINTNEXTLINE(google-explicit-constructor)
     ResearchTarget(BuildingType building, GoodType product = GoodType::Nothing) : building(building), product(product)
     {}
     bool operator<(const ResearchTarget& rhs) const
     {
+        if(carryCapacity != rhs.carryCapacity)
+            return carryCapacity < rhs.carryCapacity;
         return building != rhs.building ? building < rhs.building : product < rhs.product;
     }
 };
@@ -463,6 +467,12 @@ public:
     /// The warehouses are full: their load reached the percentage of ai.lua (rttr:SetAIStorageFull) of their capacity.
     /// Then one more warehouse is ordered
     bool IsStorageFull() const;
+    /// Die Träger eines Lagers kommen nicht nach: Alle Stellen sind besetzt, und die Aufträge warten im Mittel zu
+    /// lange, oder viele Waren liegen schon zu lange an Fahnen. Dann kommt ein weiteres Lager
+    bool IsTransportOverloaded() const;
+    /// Fahne, an der ein weiteres Lager den wartenden Waren die meisten Wege spart. Ungültig: keine, bei der es sich
+    /// lohnt
+    MapPoint FindPlaceForWarehouse() const;
     /// Text for the log: state, goals, target economy, research, problems and the list with reasons
     std::string GetReport() const;
     /// The order is not placed and not blocked: its construction costs, tools and worker are requested ("angefragt").
@@ -1142,8 +1152,8 @@ private:
     /// Ziel „Überschuss verwerten“: Gebäude mit einem Eingang „nur Überschuss“ (Recipe::surplusInputs, z. B. der
     /// Composter) für Waren, die sich im Lager stauen
     void PlanDisposal();
-    /// Eselzucht, wenn viel genutzte Straßen keinen Esel bekommen (PlanGoals)
-    void PlanDonkeys();
+    /// Forschung für mehr Waren je Gang, wenn viele Lagerträger arbeiten (PlanGoals)
+    void PlanTransport();
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
     /// ist, kein anderer rodender in ihrem Umkreis steht und ein Förster in ihre Reichweite passt
     /// (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)

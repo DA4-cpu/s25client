@@ -374,6 +374,8 @@ struct WorkshopDesc
     /// Lager und Bibliothek: Wissenspunktefaktor der Wissensmedien darin in Zehnteln (mediaFactor = 0.5: 5). Nicht
     /// gesetzt: Lager 0,5, Bibliothek 1
     std::optional<unsigned> mediaFactor;
+    /// Stellen für Träger (porters = 2). Nicht gesetzt: Das Spiel rechnet sie aus (civ::getNumPorterPlaces)
+    std::optional<unsigned> porters;
     /// Military building: soldiers occupy it and hold the land around it. It has no worker and produces nothing.
     /// Not set: no military building
     std::optional<MilitaryDesc> military;
@@ -466,6 +468,8 @@ struct BuiltinBuildingDesc
     std::optional<unsigned> warehouseCapacity;
     /// Lager: Wissenspunktefaktor der Wissensmedien darin in Zehnteln (warehouse = { mediaFactor = 0.5 })
     std::optional<unsigned> mediaFactor;
+    /// Stellen für Träger wie bei rttr:AddWorkshop
+    std::optional<unsigned> porters;
     /// Eingänge wie bei rttr:AddWorkshop. Nicht gesetzt: die Eingänge des Originalspiels
     std::optional<std::vector<InputDesc>> inputs;
     /// Produkte wie bei rttr:AddWorkshop (je Eintrag eine Tag-Abfrage). Nicht gesetzt: die des Originalspiels

@@ -161,6 +161,12 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                     }
                 }
 
+                // Zivilisationsmodus: Draußen gibt es nichts zu tun. In der Zeit holt er, was Platz hat (Saatgut und
+                // Dünger einer Plantage, die gerade nichts zu ernten hat)
+                if(!workplace->IsProductionStopped() && TryToFetch(nobUsual::WorkerFetches::Everything))
+                    break;
+                state = State::Waiting1;
+
                 // Try to find something later
                 current_ev =
                   GetEvMgr().AddEvent(this, civ::getActiveContent().GetWorkTimes(workplace->GetBuildingType()).wait, 1);

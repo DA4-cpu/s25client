@@ -7,6 +7,7 @@
 #include "BuildingRegister.h"
 #include "EconomyStatistics.h"
 #include "GamePlayerInfo.h"
+#include "civ/Haulage.h"
 #include "civ/PlayerResearch.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumArray.h"
@@ -166,10 +167,6 @@ public:
     /// Versucht für einen Esel eine Straße zu finden, in goal wird die Zielflagge zurückgegeben,
     /// sofern eine Straße gefunden wurde, ansonsten ist das ein Lagerhaus oder 0, falls auch das nich gefunden wurde
     RoadSegment* FindRoadForDonkey(noRoadNode& start, noRoadNode** goal);
-    /// Viel genutzte Straßen (RoadType::Donkey), die einen Esel haben wollen und keinen haben
-    unsigned GetNumRoadsWithoutDonkey() const;
-    /// Esel, die ohne Arbeit in den Lagern stehen
-    unsigned GetNumFreeDonkeys() const;
 
     /// Sucht für eine (neuproduzierte) Ware einen Abnehmer (wenns keinen gibt, wird ein Lagerhaus gesucht, wenn
     /// es auch dorthin keinen Weg gibt, wird 0 zurückgegeben
@@ -204,9 +201,6 @@ public:
         RTTR_Assert(IsWareRegistred(ware));
         ware_list.remove(&ware);
     }
-    /// Civilization mode (capacity of the warehouses): wares waiting at a flag without goal look for a building that
-    /// needs them or a warehouse with space
-    void FindGoalsForWaitingWares();
     bool IsWareRegistred(const Ware& ware);
     /// Wares outside the warehouses (on roads, at flags, waiting to leave a warehouse, on ships)
     const std::list<Ware*>& GetWares() const { return ware_list; }
@@ -353,6 +347,11 @@ public:
     civ::PlayerResearch& GetResearch() { return research_; }
     const civ::PlayerResearch& GetResearch() const { return research_; }
     /// Civilization mode: distribution of all wares (Gesamtverteilung)
+    /// Zivilisationsmodus: wer welche Ware trägt (Träger in Lagern und Arbeitsgebäuden)
+    civ::Haulage& GetHaulage() { return haulage_; }
+    const civ::Haulage& GetHaulage() const { return haulage_; }
+    /// Irgendwo fehlt ein Arbeiter, Planierer oder Bauarbeiter
+    bool IsAnyJobWanted() const { return !jobs_wanted.empty(); }
     civ::WareDistribution& GetWareDistribution() { return wareDistribution_; }
     const civ::WareDistribution& GetWareDistribution() const { return wareDistribution_; }
     /// A building (with worker place) gone: its minutes count in the measured values of its type until it is older
@@ -423,12 +422,13 @@ public:
 
     static BuildOrders GetStandardBuildOrder();
 
-private:
     /// Spielregel des Zivilisationsmodus (Nutzer, 2026-12-12 und 2026-12-14): Ein Gebäude, das die Ware als Eingang
     /// verbraucht, bekommt Baumaterial aus den Lagerhäusern nur, wenn danach für jeden Baukosten-Eintrag mit dieser
     /// Ware noch mindestens 1 passende Ware in allen Lagerhäusern zusammen liegt. Baustellen und alle anderen Ziele
     /// bekommen die Ware immer
     bool MayTakeFromWarehouses(GoodType ware, const noBaseBuilding& goal) const;
+
+private:
     /// Eine Ware ohne Ziel (z. B. weil alle Lager voll waren) an dieses Ziel schicken: die nächste. nullptr: keine da
     Ware* OrderLostWare(GoodType ware, noBaseBuilding& goal);
 
@@ -546,6 +546,7 @@ private:
     /// Research state of the civilization mode
     civ::PlayerResearch research_;
     civ::WareDistribution wareDistribution_;
+    civ::Haulage haulage_;
     std::vector<GoneBuilding> goneBuildings_;
     /// Bauzeiten der letzten NUM_BUILD_TIMES Gebäude, die älteste zuerst
     std::vector<unsigned> buildTimes_;

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "buildings/nobUsual.h"
 #include "civ/Knowledge.h"
 #include "figures/noFigure.h"
 #include "gameTypes/GoodTypes.h"
@@ -45,8 +46,11 @@ public:
                                      /// be shot
         SkinnerWalkingToCarcass,     /// Skinner: walk to carcass
         SkinnerSkinningCarcass,      /// Skinner: get skin from carcass
+        /// Zivilisationsmodus: Er holt selbst eine Ware. Unterwegs ist dafür eine eigene Figur (nofPorter), diese hier
+        /// wartet unsichtbar im Gebäude
+        Fetching,
     };
-    friend constexpr auto maxEnumValue(State) { return State::SkinnerSkinningCarcass; }
+    friend constexpr auto maxEnumValue(State) { return State::Fetching; }
 
 protected:
     State state;
@@ -81,6 +85,10 @@ protected:
     /// Tries to start working.
     /// Checks preconditions (production enabled, wares available...) and starts the pre-Work-Waiting period if ok
     virtual void TryToWork();
+    /// Zivilisationsmodus: Fehlt etwas für den nächsten Arbeitsschritt, das niemand gerade bringt, holt er es selbst.
+    /// Nur zwischen zwei Arbeitsschritten im Gebäude aufrufen. True: Er ist jetzt unterwegs (State::Fetching). Sonst
+    /// wartet er (State::WaitingForWaresOrProductionStopped)
+    bool TryToFetch(nobUsual::WorkerFetches fetches = nobUsual::WorkerFetches::NextStep);
     /// Returns true, when there are enough wares available for working.
     /// Note: On false, we will wait for the next ware or production change till checking again
     virtual bool AreWaresAvailable() const;
@@ -190,6 +198,12 @@ public:
     void GotWareOrProductionAllowed();
     /// Wenn wieder Platz an der Flagge ist und eine Ware wieder rausgetragen werden kann
     bool FreePlaceAtFlag();
+    /// Er geht selbst etwas holen
+    void StartFetching();
+    /// Er ist vom Holen zurück im Gebäude
+    void BackFromFetching();
+    /// Er kommt vom Holen nicht zurück: Die Figur im Gebäude verschwindet, die auf der Straße ist er
+    void VanishWhileFetching();
     /// Wenn das Haus des Arbeiters abbrennt
     void LostWork();
     /// Wird aufgerufen, nachdem die Produktion in dem Gebäude, wo er arbeitet, verboten wurde

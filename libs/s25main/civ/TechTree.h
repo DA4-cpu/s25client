@@ -55,6 +55,8 @@ struct Technology
     std::vector<BuildingType> unlockedBuildings;
     /// Produkte, die ein Gebäude erst nach dieser Technologie herstellt (technology in outputs, workshops.lua)
     std::vector<std::pair<BuildingType, GoodType>> unlockedProducts;
+    /// So viele Waren trägt danach jeder Träger auf einem Gang (0: keine Änderung)
+    unsigned transportCapacity = 0;
     bool exclusive = false;
     /// Addon which must be enabled for this technology to be available at all
     std::optional<AddonId> requiredAddon;
@@ -85,6 +87,8 @@ public:
     bool IsLockedAtStart(BuildingType bld) const { return lockedAtStart_[bld]; }
     /// Technologies which unlock the given building
     std::vector<TechIdx> GetTechsUnlocking(BuildingType bld) const;
+    /// Technologien, nach denen Träger mehr Waren auf einmal tragen: Technologie und Zahl der Waren
+    const std::vector<std::pair<TechIdx, unsigned>>& GetTransportTechs() const { return transportTechs_; }
     /// Knowledge points (whole points) of a finished building of this type
     const KnowledgePoints& GetBuildingKnowledge(BuildingType bld) const { return buildingKnowledge_[bld]; }
     /// AI: the start stock of the ware is no surplus (ai.lua)
@@ -98,6 +102,7 @@ public:
 private:
     std::shared_ptr<const Content> content_;
     std::vector<Technology> techs_;
+    std::vector<std::pair<TechIdx, unsigned>> transportTechs_;
     helpers::EnumArray<bool, BuildingType> lockedAtStart_;
     helpers::EnumArray<KnowledgePoints, BuildingType> buildingKnowledge_;
     helpers::EnumArray<bool, GoodType> aiStartStockNoSurplus_;

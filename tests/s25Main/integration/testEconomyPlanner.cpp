@@ -14,6 +14,7 @@
 #include "ai/aijh/AIConstruction.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "ai/civ/EconomyPlanner.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/WorkTimeMeasure.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
@@ -936,101 +937,37 @@ BOOST_FIXTURE_TEST_CASE(SmallSourceIsGoodEnoughForWares, KnowledgeHarvesterFixtu
     BOOST_TEST(countSites(PIT) == 1u);
 }
 
-namespace {
-/// Eine Straße vom Hauptquartier zu einem Sägewerk, auf der ein Träger arbeitet
-struct DonkeyFixture : public PlannerFixture
+BOOST_FIXTURE_TEST_CASE(CarryingMoreForBusyPorters, PlannerFixture)
 {
-    RoadSegment* road = nullptr;
-
-    void start(const bool withSuppliers)
-    {
-        startGame(makeDesc(), 100);
-        hq().AddToInventory(PeopleCounts::make(Job::Helper, 100), true);
-        const MapPoint pos = world.MakeMapPoint(hqPos + Position(-4, 2));
-        BuildingFactory::CreateBuilding(world, BuildingType::Sawmill, pos, curPlayer, Nation::Romans);
-        this->BuildRoadForBlds(pos, hqPos);
-        if(withSuppliers)
-        {
-            // Getreide und Wasser kommen: Bauernhof und Brunnen im Bau
-            BOOST_TEST_REQUIRE(placeSite(BuildingType::Farm).isValid());
-            BOOST_TEST_REQUIRE(placeSite(BuildingType::Well).isValid());
-        }
-        const noFlag* flag = world.GetSpecObj<noFlag>(world.GetNeighbour(pos, Direction::SouthEast));
-        for(const auto dir : helpers::EnumRange<Direction>{})
-        {
-            if(dir != Direction::NorthWest && flag->GetRoute(dir))
-                road = flag->GetRoute(dir);
-        }
-        BOOST_TEST_REQUIRE(road);
-        startAI();
-        runAI(400);
-        BOOST_TEST_REQUIRE(road->hasCarrier(0));
-    }
-    GamePlayer& player() { return world.GetPlayer(curPlayer); }
-};
-} // namespace
-
-BOOST_FIXTURE_TEST_CASE(DonkeyBreederForABusyRoad, DonkeyFixture)
-{
-    // F-208 „KI baut Eselzucht“ (Nutzer 2026-12-25)
-    start(true);
+    // T84 „Transport und Träger“: Ist mindestens die Hälfte der Stellen für Lagerträger besetzt, erforscht die KI, was
+    // jeden Träger mehr tragen lässt
+    WorldDescription desc = makeDesc();
+    TechnologyDesc frames;
+    frames.name = "frames";
+    frames.title = "Frames";
+    frames.cost = {{{"Clay"}, 5}};
+    frames.transportCapacity = 2;
+    desc.technologies.add(frames);
+    BuiltinBuildingDesc headquarters;
+    headquarters.name = "Headquarters";
+    headquarters.porters = 1;
+    desc.builtinBuildings.push_back(headquarters);
+    startGame(desc);
+    hq().AddToInventory(GoodCounts::make(CLAY, 20), true);
+    startAI();
+    planner()->Step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->GetReport().find("Transport: 0 von 1 Lagerträgern, 1 Ware je Gang") != std::string::npos);
+    BOOST_TEST(planner()->GetReport().find("Waren je Gang vorgemerkt") == std::string::npos);
+    executeCommands();
+    // Eine Baustelle bekommt Material: Das Hauptquartier stellt seinen Träger ein
+    const MapPoint sitePos = placeSite(KILN);
+    BOOST_TEST_REQUIRE(sitePos.isValid());
+    this->BuildRoadForBlds(sitePos, hqPos);
+    RTTR_EXEC_TILL(400, hq().GetPorterCrew()->GetNumHired() == 1u);
     step();
     BOOST_TEST_INFO(planner()->GetReport());
-    // Keine Straße will einen Esel
-    BOOST_TEST(player().GetNumRoadsWithoutDonkey() == 0u);
-    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
-    // Der Träger ist ausgelastet, kein Lager hat einen Esel: eine Eselzucht, auch nach mehreren Schritten nur eine
-    BOOST_TEST_REQUIRE(player().GetNumFreeDonkeys() == 0u);
-    road->UpgradeDonkeyRoad();
-    BOOST_TEST_REQUIRE(player().GetNumRoadsWithoutDonkey() == 1u);
-    step();
-    BOOST_TEST_INFO(planner()->GetReport());
-    const civai::PlanLine* line = planLine(BuildingType::DonkeyBreeder);
-    BOOST_TEST_REQUIRE(line);
-    BOOST_TEST((line->goal == civai::PlanGoal::Transport));
-    BOOST_TEST(line->target == 1u);
-    for(unsigned i = 0; i < 6; i++)
-        step();
-    BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(countSites(BuildingType::DonkeyBreeder) == 1u);
-    BOOST_TEST(countOrders(BuildingType::DonkeyBreeder) <= 1u);
-}
-
-BOOST_FIXTURE_TEST_CASE(NoDonkeyBreederWithoutGrain, DonkeyFixture)
-{
-    // Niemand stellt Getreide her: Die Eselzucht stünde nur da
-    start(false);
-    road->UpgradeDonkeyRoad();
-    BOOST_TEST_REQUIRE(player().GetNumRoadsWithoutDonkey() == 1u);
-    step();
-    BOOST_TEST_INFO(planner()->GetReport());
-    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
-}
-
-BOOST_FIXTURE_TEST_CASE(NoDonkeyBreederWithADonkeyInStock, DonkeyFixture)
-{
-    // Ein Esel im Lager: Er geht auf die Straße, keine Eselzucht
-    start(true);
-    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, 1), true);
-    road->UpgradeDonkeyRoad();
-    BOOST_TEST(player().GetNumRoadsWithoutDonkey() == 0u);
-    step();
-    BOOST_TEST(!planLine(BuildingType::DonkeyBreeder));
-}
-
-BOOST_FIXTURE_TEST_CASE(DonkeyBreederStopsWithEnoughDonkeys, DonkeyFixture)
-{
-    start(false);
-    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
-    BuildingFactory::CreateBuilding(world, BuildingType::DonkeyBreeder, pos, curPlayer, Nation::Romans);
-    this->BuildRoadForBlds(pos, hqPos);
-    const auto* breeder = world.GetSpecObj<nobUsual>(pos);
-    BOOST_TEST_REQUIRE(breeder);
-    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, civ::MIN_STOCK), true);
-    BOOST_TEST_REQUIRE(player().GetNumFreeDonkeys() == civ::MIN_STOCK);
-    BOOST_TEST(!breeder->IsProductionStopped());
-    hq().AddToInventory(PeopleCounts::make(Job::PackDonkey, 1), true);
-    BOOST_TEST(breeder->IsProductionStopped());
+    BOOST_TEST(planner()->GetReport().find("Forschung für 2 Waren je Gang vorgemerkt") != std::string::npos);
 }
 
 namespace {

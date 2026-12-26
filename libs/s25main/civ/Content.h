@@ -165,6 +165,13 @@ struct MilitaryValues
 
 /// Frames of the worker of a building: work per work step, waiting before the work and waiting after the work (before
 /// he carries out the product)
+/// Transport durch Träger in Gebäuden (rttr:SetTransport, siehe TransportDesc). Zeiten in GFs, Entfernungen in Knoten
+struct TransportRules
+{
+    unsigned capacity = 1, maxDistance = 100, fullFlag = 6, detour = 8, helpSpeed = 25;
+    unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
+};
+
 struct WorkTimes
 {
     unsigned work = 0, wait = 0, waitAfter = 0;
@@ -582,9 +589,11 @@ public:
     /// A worker puts his product at the flag only if not more than this many wares lie there afterwards
     /// (rttr:SetFlagWorkLimit). 8: all places of the flag
     unsigned GetFlagWorkLimit() const { return flagWorkLimit_; }
-    /// Eine Ware, die länger als so viele GF an einer Flagge liegt, nehmen Träger vor allen anderen mit
-    /// (rttr:SetFlagWaitLimit). Nichts: Es zählt nur die Transportpriorität, wie im Original
-    std::optional<unsigned> GetFlagWaitLimit() const { return flagWaitLimit_; }
+    /// Transport durch Träger in Gebäuden (rttr:SetTransport)
+    const TransportRules& GetTransport() const { return transport_; }
+    /// Stellen für Träger (porters in rttr:AddWorkshop und rttr:SetBuilding). Nichts: Das Spiel rechnet sie aus
+    /// (civ::getNumPorterPlaces)
+    std::optional<unsigned> GetNumPorters(BuildingType bld) const { return numPorters_[bld]; }
     /// Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo in Prozent, wenn beim Pflanzen Dünger verbraucht
     /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
@@ -684,7 +693,8 @@ private:
     unsigned toolReorderPercent_ = 10;
     helpers::EnumArray<unsigned, BuildingType> warehouseCapacity_{};
     unsigned flagWorkLimit_ = 8;
-    std::optional<unsigned> flagWaitLimit_;
+    TransportRules transport_;
+    helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
     unsigned fertilizedGrowthSpeed_ = 100;
     unsigned fishRegrowGFs_ = 0;
     std::vector<BuildingType> plantations_;

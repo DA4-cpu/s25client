@@ -147,6 +147,9 @@ TechTree::TechTree(const WorldDescription& desc)
                                     + techDesc.requiredAddon + "'");
         }
         tech.aiPriority = techDesc.aiPriority;
+        tech.transportCapacity = techDesc.transportCapacity;
+        if(tech.transportCapacity > 0)
+            transportTechs_.emplace_back(static_cast<TechIdx>(techs_.size()), tech.transportCapacity);
         techs_.push_back(std::move(tech));
     }
 

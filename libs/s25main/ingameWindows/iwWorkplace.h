@@ -72,6 +72,8 @@ private:
     void AddProducts();
     void AddTools();
     void AddMedia();
+    /// Träger des Gebäudes und wie viel Arbeitszeit das Holen kostet
+    void AddPorters();
     void UpdateButtons();
 
     GameWorldView& gwv_;

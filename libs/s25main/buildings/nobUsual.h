@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "PorterCrew.h"
 #include "WorkTimeMeasure.h"
 #include "helpers/OptionalEnum.h"
 #include "noBuilding.h"
@@ -16,6 +17,7 @@
 
 class Ware;
 class nofBuildingWorker;
+class nofPorter;
 namespace civ {
 struct BuildingTools;
 struct Products;
@@ -30,6 +32,18 @@ class GameEvent;
 class nobUsual : public noBuilding
 {
 public:
+    /// Wofür der Arbeiter selbst gehen darf
+    enum class WorkerFetches
+    {
+        /// Nichts (er beginnt gerade einen Arbeitsschritt)
+        Nothing,
+        /// Nur ein Werkzeug (er kann auch ohne Waren arbeiten, z. B. ernten)
+        Tools,
+        /// Was der nächste Arbeitsschritt braucht
+        NextStep,
+        /// Alles, was Platz hat (er hat gerade nichts zu tun, z. B. Dünger holen, solange kein Feld reif ist)
+        Everything
+    };
     /// Civilization mode, tool reform: One tool of the building (see civ::BuildingTools)
     struct ToolSlot
     {
@@ -82,6 +96,15 @@ protected:
     unsigned char lastOrderedWare;
     /// Wares of the inputs (same order as BldWorkDescription::inputs)
     std::vector<InputStock> inputs_;
+    /// Zivilisationsmodus: die hier angestellten Träger und der Arbeiter, während er selbst etwas holt
+    PorterCrew porters_;
+    nofPorter* craftsman_ = nullptr;
+    /// Wofür der Arbeiter gerade gehen darf (nur während einer Bestellung geändert, nicht gespeichert)
+    WorkerFetches workerFetches_ = WorkerFetches::NextStep;
+    /// Messung der Arbeitszeit, die das Holen kostet: Beginn der Messung, GFs seitdem, Beginn des laufenden Holens
+    unsigned lossSince_ = 0, lossGFs_ = 0, fetchSince_ = 0;
+    /// Mittel des Tempos durch helfende Träger, in Sechzehnteln Prozent
+    unsigned averageHelp_ = 0;
     /// Input a ware is ordered for right now (not serialized), -1: none
     int orderingInput_ = -1;
     /// Eingang, für den die nächste Ware dieser Art bestimmt ist (ExpectInput, not serialized)
@@ -145,8 +168,9 @@ protected:
     /// True, wenn die Waren im Eingang (mit den vorausbezahlten Teilen) für einen Schritt mit diesen Werkzeugen
     /// reichen. Dünger (InputSlot::fertilizer) fehlt nie: Er ist freiwillig
     bool CalcInputSuffices(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
-    /// Dasselbe für jeden Eingang, auch für Dünger
-    bool CalcCoversStep(unsigned input, const std::vector<GoodType>& tools, unsigned recipe) const;
+    /// Dasselbe für jeden Eingang, auch für Dünger. withOrdered: mit den Waren, die schon unterwegs sind
+    bool CalcCoversStep(unsigned input, const std::vector<GoodType>& tools, unsigned recipe,
+                        bool withOrdered = false) const;
     /// Work steps the product costs in hundredths (workshops from lua: steps in outputs, otherwise 100)
     unsigned GetProductSteps(GoodType product) const;
     /// False if no product of the building yields a ware with the tools of the work step (output ratio 0)
@@ -236,6 +260,41 @@ public:
     bool CanTakeInput(unsigned input, GoodType good) const;
     /// Bestellt 1 Stück dieser Ware für den Eingang aus einem Lager
     Ware* OrderInputWare(unsigned input, GoodType good);
+    /// Input a ware of this type goes to: the first one taking it with space left, -1 if none. Inputverteilung: zuerst
+    /// Eingänge mit einem Anteil an der Ware, der leerste davon
+    int FindInputFor(GoodType good) const;
+
+    /// Zivilisationsmodus (T84 „Transport und Träger“): Die Leute des Gebäudes holen seine Waren selbst.
+    /// Träger holen, was Platz hat. Der Arbeiter geht nur nach einem Arbeitsschritt und nur, wenn für den nächsten
+    /// etwas fehlt, das niemand gerade bringt
+    PorterCrew* GetPorterCrew() override { return &porters_; }
+    /// Für die Ware, die das Gebäude gerade bestellt, kann jemand losgehen
+    bool HasHandsForOrder() const { return HasHandsFor(orderingInput_, orderingToolSlot_); }
+    /// Kann für diese Bestellung nur jemand mitgehen, der gerade losgehen will: der Ort, an den er geht. Sonst nullptr
+    const noRoadNode* GetStopOfStartingTrip() const;
+    /// Wer die Ware holt, die das Gebäude gerade an diesem Ort bestellt (nur wenn HasHandsForOrder). Geht der Arbeiter
+    /// selbst, ist er danach unterwegs (State::Fetching)
+    nofPorter& ChooseHauler(const noRoadNode& source);
+    /// Der Arbeiter ist mit einem Arbeitsschritt fertig: Fehlt etwas für den nächsten? Dann geht jemand los
+    void FetchForNextStep(WorkerFetches workerFetches);
+    /// Ein Träger ist wieder frei: Er holt, was Platz hat
+    void PorterReady();
+    /// Ein neuer Träger ist angekommen
+    void PorterArrived();
+    /// Der Arbeiter kommt vom Holen zurück
+    void CraftsmanBack();
+    /// Der Arbeiter kommt nicht zurück (die Straße unter ihm wurde abgerissen)
+    void CraftsmanLost();
+    /// Der Arbeiter auf dem Weg, um etwas zu holen (sonst nullptr)
+    const nofPorter* GetFetchingCraftsman() const { return craftsman_; }
+    /// So viele GF Arbeitszeit hat das Holen in den letzten 10 Minuten gekostet (seit dem letzten neuen Träger)
+    unsigned GetFetchLoss() const;
+    void ResetFetchLoss();
+    /// Zusätzliches Arbeitstempo in Prozent durch Träger, die im Haus helfen, im Mittel der letzten Arbeitsschritte
+    unsigned GetAverageHelpSpeed() const { return averageHelp_ / 16u; }
+    /// Ein Produkt, das die Plantage selbst als Saatgut braucht, kommt gleich in ihren Vorrat statt an die Fahne.
+    /// False: Sie braucht es nicht oder hat keinen Platz
+    bool KeepOwnSeed(GoodType good);
     /// Die nächste Ware dieser Art, die das Gebäude als Ziel bekommt, gehört in diesen Eingang (TakeWare)
     void ExpectInput(unsigned input, GoodType good) { expectedInput_ = {good, static_cast<int>(input)}; }
 
@@ -391,6 +450,30 @@ private:
     WorkTimeMeasure::Mode GetNotWorkingMode(bool flagFull) const;
     /// Library: Order a knowledge medium from a warehouse if there is space left
     void OrderLibraryMedium();
+    /// Zivilisationsmodus: Jemand kann für diesen Eingang oder diesen Werkzeugplatz losgehen (-1: keiner davon)
+    bool HasHandsFor(int input, int toolSlot) const;
+    /// Der Arbeiter wartet im Gebäude und dürfte für diesen Eingang oder Werkzeugplatz gehen, weil der nächste
+    /// Arbeitsschritt ihn braucht
+    bool CanWorkerFetch(int input, int toolSlot) const;
+    /// Ohne weitere Waren in diesem Eingang (auch auf dem Weg) kann der nächste Arbeitsschritt nicht beginnen. Mehrere
+    /// Gruppen (recipes): der nächste Schritt der besten Gruppe, deren Waren es gibt. Beispiel: Milk ist mehr wert als
+    /// Cattle und braucht einen Bucket, im Lager liegt einer: Er holt ihn, obwohl das Futter für Cattle schon da ist
+    bool IsInputMissing(unsigned input) const;
+    /// Eine Ware dieses Eingangs liegt in einem Lager oder ohne Ziel an einer Fahne
+    bool IsInputAvailable(unsigned input) const;
+    /// Alles, was für den nächsten Arbeitsschritt fehlt, ist auf dem Weg (Werkzeug oder Waren)
+    bool IsMissingOnTheWay() const;
+    /// Alle Waren, die für den nächsten Arbeitsschritt fehlen, sind auf dem Weg (mit Gruppen: für eine gewollte Gruppe)
+    bool AreMissingWaresComing() const;
+    /// Bestellt alles, wofür jemand gehen kann: Werkzeuge, dann Eingänge
+    void OrderAll();
+    /// Der, der gerade losgehen will und noch eine Ware mitnehmen kann. Zuerst einer, der schon an diesen Ort geht
+    nofPorter* FindStarting(const noRoadNode* location) const;
+    void SetWorkMode(WorkTimeMeasure::Mode mode);
+    /// Tempo eines Arbeitsschritts mit den Trägern, die beim Beginn im Haus sind und helfen
+    unsigned AddHelp(unsigned speed);
+    /// Eingang einer Plantage, in den diese Ware als eigenes Saatgut gehört und der Platz hat. -1: keiner
+    int FindOwnSeedInput(GoodType good) const;
     /// Library: True if the ware is a knowledge medium
     static bool IsKnowledgeMedium(GoodType good);
     /// Tool reform: Tools of this building type (none without the tool reform)
@@ -404,9 +487,6 @@ private:
     /// Plantage: bestellt 1 Saatgut, wenn welches fehlt: von der Pflanze, die sie als Nächstes am liebsten hätte und
     /// von der Saatgut in einem Lager liegt
     Ware* OrderSeed();
-    /// Input a ware of this type goes to: the first one taking it with space left, -1 if none. Inputverteilung: zuerst
-    /// Eingänge mit einem Anteil an der Ware, der leerste davon
-    int FindInputFor(GoodType good) const;
     /// Nimmt der Eingang diese Ware? Ein Platz „nur Überschuss“ (InputSlot::surplusOnly) nur Waren, die die
     /// Gesamtverteilung des Spielers gerade nicht will, und nie ein Produkt dieses Gebäudes
     bool AcceptsWare(unsigned input, GoodType good) const;

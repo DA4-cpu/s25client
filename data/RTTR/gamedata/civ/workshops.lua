@@ -38,14 +38,15 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
   Die Einträge unten enthalten alle Werte, die zurzeit gelten (die Originalwerte, wo nichts geändert wurde).
 
   Felder je Gebäude:
-    Hauptquartier (Headquarters): nur knowledge und warehouse.
-    Hafen (HarborBuilding): nur knowledge, warehouse und aiNearBorder. Der Hafen kostet immer 4 Bretter und 6 Steine
+    Hauptquartier (Headquarters): nur knowledge, warehouse und porters.
+    Hafen (HarborBuilding): nur knowledge, warehouse, aiNearBorder und porters. Der Hafen kostet immer 4 Bretter und 6 Steine
       (Expeditionen bringen genau diese Waren mit), seine Baukosten sind deshalb nicht einstellbar.
-    Lagerhaus (Storehouse): title, description, size, cost, look, knowledge, aiNearBorder, warehouse.
+    Lagerhaus (Storehouse): title, description, size, cost, look, knowledge, aiNearBorder, warehouse,
+      porters.
     Militärgebäude (Barracks, Guardhouse, Watchtower, Fortress): title, description, size, cost, look, knowledge,
       military. look muss eines dieser vier sein.
     Eselzucht (DonkeyBreeder), Werft (Shipyard), Katapult (Catapult), Spähturm (LookoutTower), Tempel (Temple):
-      nur cost, knowledge, tools, outputRatio, aiNearBorder. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
+      nur cost, knowledge, tools, outputRatio, aiNearBorder, enabled, porters. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
       recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
@@ -165,6 +166,9 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                Bedeutung wie bei rttr:AddWorkshop. Ohne warehouse fasst das Lager beliebig viel. Die aufgenommenen
                Waren bleiben wie im Originalspiel (alle Waren und Personen).
                mediaFactor (optional, Standard 0.5): Wissenspunktefaktor, siehe library bei rttr:AddWorkshop.
+    porters    Lager und Arbeitsgebäude: So viele Träger stellt das Gebäude höchstens ein (0 bis 50), auch bei
+               rttr:AddWorkshop. Ohne Angabe: Hauptquartier 12, andere Lager 6, Arbeitsgebäude nach der Rechnung in
+               transport.lua (0 bis 3).
   Im Zivilisationsmodus wirkungslos: die Addons für die Reichweite von Holzfäller, Förster und Steinmetz (dafür gibt es
   collect und plant).
 
@@ -430,7 +434,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Waren an der Fahne ihres Gebäudes liegen, bis ein Abnehmer sie braucht oder wieder Platz ist. Was im
               Lager selbst entsteht (Startvorrat, Werkzeuge zurückkehrender Arbeiter), wird immer eingelagert, auch
               über die Grenze hinaus. Wann eine Fahne voll ist, steht in storage.lua (rttr:SetFlagWorkLimit).
-              Ein Lager hat nur name, title, description, size, cost, look, knowledge und aiNearBorder; worker, inputs,
+              Ein Lager hat nur name, title, description, size, cost, look, knowledge, aiNearBorder und porters; worker, inputs,
               outputs, workTime usw. sind nicht erlaubt. Die KI baut solche Lager noch nicht.
               Beispiel:
                 rttr:AddWorkshop{ name = "WoodYard", title = "Holzlager", size = "medium", cost = { Boards = 3 },
@@ -526,6 +530,7 @@ rttr:SetBuilding{
     name = "Headquarters", -- Hauptquartier
     knowledge = { LWP = 7, IWP = 7, MWP = 7 },
     warehouse = { capacity = 700, mediaFactor = 0.5 }, -- mediaFactor: Wissensmedien zählen hier halb
+    porters = 30,
 }
 
 rttr:SetBuilding{
@@ -537,6 +542,7 @@ rttr:SetBuilding{
     aiNearBorder = false,
     knowledge = { LWP = 1, IWP = 1, MWP = 1 },
     warehouse = { capacity = 400, mediaFactor = 0.5 },
+    porters = 15,
 }
 
 rttr:SetBuilding{
@@ -544,6 +550,7 @@ rttr:SetBuilding{
     aiNearBorder = true,
     knowledge = { LWP = 1, IWP = 1, MWP = 1 },
     warehouse = { capacity = 500, mediaFactor = 0.5 },
+    porters = 15,
 }
 
 -------------------------------------------------------------------------------------------------------------------
@@ -912,6 +919,9 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "DonkeyBreeder", -- Eselzucht
+    -- Esel trugen Waren auf den Straßen. Seit Träger in Gebäuden arbeiten (transport.lua), haben sie keine Aufgabe. Mit
+    -- den Packtieren der Lagerträger kommt die Eselzucht wieder (T84 "Transport und Träger", Schritt 3)
+    enabled = false,
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
     aiNearBorder = false,
     knowledge = { LWP = 4 },

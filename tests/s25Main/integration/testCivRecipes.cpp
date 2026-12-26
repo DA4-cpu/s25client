@@ -328,7 +328,8 @@ BOOST_FIXTURE_TEST_CASE(TheRecipeWithTheHighestWorthIsChosen, RecipeFixture)
     nobUsual& shop = placeShop();
     BOOST_TEST(shop.GetNumRecipes() == 2u);
     BOOST_TEST(civ::calcRecipeWorth(world, shop, 1) > civ::calcRecipeWorth(world, shop, 0));
-    RTTR_EXEC_TILL(4000, shop.GetNumWares(0) + inInventory(MILK) >= 3u && shop.GetNumWares(1) > 0u);
+    // Er holt für den nächsten Schritt auch einen Eimer
+    RTTR_EXEC_TILL(4000, shop.GetNumWares(0) + inInventory(MILK) >= 1u && shop.GetNumWares(1) > 0u);
     RTTR_EXEC_TILL(20000, inInventory(FEED) == 0u && isWaiting(shop));
     BOOST_TEST(inInventory(MILK) >= 4u);
     const unsigned numMilk = inInventory(MILK), numCattle = inInventory(CATTLE);
@@ -337,7 +338,7 @@ BOOST_FIXTURE_TEST_CASE(TheRecipeWithTheHighestWorthIsChosen, RecipeFixture)
     setScarcity(MILK, 100);
     setScarcity(CATTLE, 10000);
     BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > civ::calcRecipeWorth(world, shop, 1));
-    BOOST_TEST_REQUIRE(shop.GetNumWares(1) > 0u);
+    add(PAIL, 5);
     add(FEED, 4);
     RTTR_EXEC_TILL(20000, inInventory(FEED) == 0u && isWaiting(shop));
     BOOST_TEST(inInventory(MILK) == numMilk);
@@ -368,7 +369,7 @@ BOOST_FIXTURE_TEST_CASE(OrderedProductsFirst, RecipeFixture)
     civ::updateDistribution(world, 0);
     this->ChangeWareOrders(MILK, 2);
     BOOST_TEST_REQUIRE(distribution().GetOrders(MILK) == 2u);
-    RTTR_EXEC_TILL(4000, shop.HasWorker() && shop.GetNumWares(1) == 3u);
+    RTTR_EXEC_TILL(4000, shop.HasWorker());
     add(FEED, 5);
     RTTR_EXEC_TILL(20000, inInventory(FEED) == 0u && isWaiting(shop));
     BOOST_TEST(distribution().GetOrders(MILK) == 0u);

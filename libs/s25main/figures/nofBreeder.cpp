@@ -75,7 +75,13 @@ void nofBreeder::TryToWork()
     // Zuerst die Zuchttiere. Angehalten: Dann braucht niemand sein Produkt. Alle fehlenden als Ware unterwegs: Er
     // wartet auf sie
     if(!workplace->IsProductionStopped())
+    {
+        // Zivilisationsmodus: Er holt sie selbst aus dem Lager oder von einer Fahne, wenn kein Träger frei ist
+        state = State::WaitingForWaresOrProductionStopped;
         workplace->OrderBreeders();
+        if(state == State::Fetching)
+            return;
+    }
     if(workplace->IsProductionStopped() || workplace->GetNumBreedersToCatch() == 0)
     {
         state = State::WaitingForWaresOrProductionStopped;

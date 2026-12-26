@@ -231,8 +231,7 @@ BOOST_FIXTURE_TEST_CASE(CollectorTakesTheWantedDeposit, SeveralSourcesFixture)
     placeDeposit(Position(4, 0), COPPER_DEPOSIT, 3); // 4 Einheiten
     setPaused(TIN_ORE, true);
     nobUsual& shop = placeShop();
-    RTTR_EXEC_TILL(8000, countInHQ(COPPER_ORE) == 1u);
-    BOOST_TEST_REQUIRE(shop.GetChosenRecipe().has_value());
+    RTTR_EXEC_TILL(8000, shop.GetChosenRecipe().has_value());
     BOOST_TEST(*shop.GetChosenRecipe() == 0u);
     // Gespeichert und geladen, während er unterwegs ist
     RTTR_EXEC_TILL(4000, shop.HasWorker() && shop.GetWorker()->GetState() == nofBuildingWorker::State::Work);

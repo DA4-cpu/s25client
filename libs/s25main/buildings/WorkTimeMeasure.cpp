@@ -51,6 +51,13 @@ unsigned WorkTimeMeasure::Totals::GetInputWaitPercent() const
     return static_cast<unsigned>(static_cast<uint64_t>(std::min(inputWaitGFs, targetGFs)) * 100u / targetGFs);
 }
 
+unsigned WorkTimeMeasure::Totals::GetFetchPercent() const
+{
+    if(targetGFs == 0)
+        return 0;
+    return static_cast<unsigned>(static_cast<uint64_t>(std::min(fetchGFs, targetGFs)) * 100u / targetGFs);
+}
+
 WorkTimeMeasure::Minute& WorkTimeMeasure::At(const unsigned minute)
 {
     Minute& entry = minutes_[minute % NUM_MINUTES];
@@ -75,6 +82,8 @@ void WorkTimeMeasure::AddSpan(const Mode mode, const unsigned from, const unsign
             entry.workedGFs += gfs;
         else if(mode == Mode::WaitingForInputs)
             entry.inputWaitGFs += gfs;
+        else if(mode == Mode::Fetching)
+            entry.fetchGFs += gfs;
     });
 }
 
@@ -110,6 +119,7 @@ WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
         result.targetGFs += entry.targetGFs;
         result.workedGFs += entry.workedGFs;
         result.inputWaitGFs += entry.inputWaitGFs;
+        result.fetchGFs += entry.fetchGFs;
         result.inputMissingCount += entry.inputMissingCount;
         result.produced += entry.produced;
     }
@@ -122,6 +132,8 @@ WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
                 result.workedGFs += gfs;
             else if(mode_ == Mode::WaitingForInputs)
                 result.inputWaitGFs += gfs;
+            else if(mode_ == Mode::Fetching)
+                result.fetchGFs += gfs;
         });
     }
     return result;
@@ -137,6 +149,7 @@ void WorkTimeMeasure::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(entry.targetGFs);
         sgd.PushUnsignedInt(entry.workedGFs);
         sgd.PushUnsignedInt(entry.inputWaitGFs);
+        sgd.PushUnsignedInt(entry.fetchGFs);
         sgd.PushUnsignedShort(entry.inputMissingCount);
         sgd.PushUnsignedShort(entry.produced);
     }
@@ -155,6 +168,7 @@ void WorkTimeMeasure::Deserialize(SerializedGameData& sgd)
         entry.targetGFs = sgd.PopUnsignedInt();
         entry.workedGFs = sgd.PopUnsignedInt();
         entry.inputWaitGFs = sgd.PopUnsignedInt();
+        entry.fetchGFs = sgd.PopUnsignedInt();
         entry.inputMissingCount = sgd.PopUnsignedShort();
         entry.produced = sgd.PopUnsignedShort();
     }

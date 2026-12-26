@@ -702,8 +702,29 @@ Content::Content(const WorldDescription& desc) : Content()
     }
     resolveMediaFactors(desc);
     flagWorkLimit_ = desc.flagWorkLimit;
-    if(desc.flagWaitLimit)
-        flagWaitLimit_ = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(*desc.flagWaitLimit)));
+    const auto toGFs = [](const unsigned seconds) {
+        return static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(seconds)));
+    };
+    transport_.capacity = desc.transport.capacity;
+    transport_.maxDistance = desc.transport.maxDistance;
+    transport_.fullFlag = desc.transport.fullFlag;
+    transport_.detour = desc.transport.detour;
+    transport_.helpSpeed = desc.transport.helpSpeed;
+    transport_.collectDelay = toGFs(desc.transport.collectDelay);
+    transport_.hireDelay = toGFs(desc.transport.hireDelay);
+    transport_.lossLimit = toGFs(desc.transport.lossLimit);
+    transport_.assistDelay = toGFs(desc.transport.assistDelay);
+    for(unsigned i = 0; i < desc.workshops.size(); ++i)
+        numPorters_[getCustomBuilding(i)] = desc.workshops[i].porters;
+    for(const BuiltinBuildingDesc& bldDesc : desc.builtinBuildings)
+    {
+        if(!bldDesc.porters)
+            continue;
+        const auto bld = FindBuilding(bldDesc.name, true);
+        if(!bld || !(BuildingProperties::IsWareHouse(*bld) || BuildingProperties::IsUsual(*bld)))
+            throw GameDataError("Building '" + bldDesc.name + "': only warehouses and workshops have porters");
+        numPorters_[*bld] = bldDesc.porters;
+    }
 
     // Output ratio of built-in buildings (workshops have it in rttr:AddWorkshop)
     for(const auto& entry : desc.buildingOutputRatios)
@@ -900,6 +921,9 @@ unsigned Content::GetToolReorderSteps(const GoodType tool) const
 
 bool Content::IsRecruitedWithoutTool(const Job job) const
 {
+    // Träger brauchen nie ein Werkzeug
+    if(job == Job::Porter)
+        return true;
     if(!HasToolReform() || helpers::contains(TOOL_RECRUITED_JOBS, job))
         return false;
     // Only jobs which are recruited from helpers at all
@@ -1474,15 +1498,16 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         const bool origPlantation = helpers::contains(BUILTIN_PLANTATIONS, *bld);
         if(*bld == BuildingType::Headquarters)
         {
-            allowed = {"knowledge", "warehouse"};
+            allowed = {"knowledge", "warehouse", "porters"};
             kind = "the headquarters";
         } else if(*bld == BuildingType::HarborBuilding)
         {
-            allowed = {"knowledge", "warehouse", "aiNearBorder"};
+            allowed = {"knowledge", "warehouse", "aiNearBorder", "porters"};
             kind = "the harbor";
         } else if(*bld == BuildingType::Storehouse)
         {
-            allowed = {"title", "description", "size", "cost", "look", "knowledge", "aiNearBorder", "warehouse"};
+            allowed = {"title",     "description",  "size",      "cost",   "look",
+                       "knowledge", "aiNearBorder", "warehouse", "porters"};
             kind = "a warehouse";
         } else if(isMilitary)
         {
@@ -1490,7 +1515,7 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             kind = "a military building";
         } else if(helpers::contains(KEPT_BUILDINGS, *bld))
         {
-            allowed = {"cost", "knowledge", "tools", "outputRatio", "aiNearBorder"};
+            allowed = {"cost", "knowledge", "tools", "outputRatio", "aiNearBorder", "enabled", "porters"};
             kind = "a building whose way of working stays as it is for now";
         } else
         {
@@ -1512,8 +1537,8 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             // Der Arbeiter geht hinaus (Sammler, Plantage) oder arbeitet im Gebäude
             const bool collects = work == BuiltinWork::Collector || (work == BuiltinWork::Original && origCollector);
             const bool plants = work == BuiltinWork::Plantation || (work == BuiltinWork::Original && origPlantation);
-            allowed = {"title",    "description",  "size",    "cost",  "look", "knowledge", "tools",  "outputRatio",
-                       "waitTime", "aiNearBorder", "collect", "plant", "mine", "enabled",   "capture"};
+            allowed = {"title",    "description",  "size",    "cost",  "look", "knowledge", "tools",   "outputRatio",
+                       "waitTime", "aiNearBorder", "collect", "plant", "mine", "enabled",   "capture", "porters"};
             if(*bld != BuildingType::Well) // its worker is the helper
                 allowed.push_back("worker");
             // The hunter has no work time of his own in the original way of working (his work is the hunt: walking,

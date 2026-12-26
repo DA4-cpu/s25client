@@ -116,6 +116,7 @@ public:
     void WareLost(Ware& ware) override;
     /// Legt eine Ware im Lagerhaus ab
     void AddWare(std::unique_ptr<Ware> ware) override;
+    void AddWareInTransit(std::unique_ptr<Ware> ware) override;
     /// Eine Figur geht ins Lagerhaus
     void AddFigure(std::unique_ptr<noFigure> figure, bool increase_visual_counts) override;
     /// Berechnet Wichtigkeit einer neuen Ware für den Hafen (Waren werden für Expeditionen

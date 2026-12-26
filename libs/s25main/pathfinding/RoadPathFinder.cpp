@@ -12,6 +12,7 @@
 #include "nodeObjs/noRoadNode.h"
 #include "gameData/GameConsts.h"
 #include "s25util/Log.h"
+#include <algorithm>
 
 /// Comparison operator for road nodes that returns true if lhs > rhs (descending order)
 struct RoadNodeComperatorGreater
@@ -106,7 +107,7 @@ template<class T_AdditionalCosts, class T_SegmentConstraints>
 bool RoadPathFinder::FindPathImpl(const noRoadNode& start, const noRoadNode& goal, const unsigned max,
                                   const T_AdditionalCosts addCosts, const T_SegmentConstraints isSegmentAllowed,
                                   unsigned* const length, RoadPathDirection* const firstDir,
-                                  MapPoint* const firstNodePos)
+                                  MapPoint* const firstNodePos, const bool useShips)
 {
     if(&start == &goal)
     {
@@ -129,19 +130,7 @@ bool RoadPathFinder::FindPathImpl(const noRoadNode& start, const noRoadNode& goa
     // TODO(Replay): Change RoadPathFinder::FindPath to target flag instead of building for wares
     const noRoadNode* goalBld = (goal.GetGOT() == GO_Type::Flag) ? nullptr : &goal;
 
-    // Use a counter for the visited-states so we don't have to reset them on every invocation
-    currentVisit++;
-    // if the counter reaches its maximum, tidy up
-    if(currentVisit == std::numeric_limits<unsigned>::max())
-    {
-        RTTR_FOREACH_PT(MapPoint, gwb_.GetSize())
-        {
-            auto* const node = gwb_.GetSpecObj<noRoadNode>(pt);
-            if(node)
-                node->last_visit = 0;
-        }
-        currentVisit = 1;
-    }
+    BeginVisit();
 
     // Add start node
     todo.clear();
@@ -210,7 +199,7 @@ bool RoadPathFinder::FindPathImpl(const noRoadNode& start, const noRoadNode& goa
             {
                 // Flags and harbors are allowed
                 const GO_Type got = neighbour->GetGOT();
-                if(got != GO_Type::Flag && got != GO_Type::NobHarborbuilding)
+                if(got != GO_Type::Flag && (got != GO_Type::NobHarborbuilding || !useShips))
                     continue;
             }
 
@@ -250,7 +239,7 @@ bool RoadPathFinder::FindPathImpl(const noRoadNode& start, const noRoadNode& goa
         }
 
         // For harbors also consider ship connections
-        if(best.GetGOT() != GO_Type::NobHarborbuilding)
+        if(!useShips || best.GetGOT() != GO_Type::NobHarborbuilding)
             continue;
         for(const auto& sc : static_cast<const nobHarborBuilding&>(best).GetShipConnections())
         {
@@ -289,6 +278,85 @@ bool RoadPathFinder::FindPathImpl(const noRoadNode& start, const noRoadNode& goa
 
     // Queue is empty without reaching the goal --> No allowed, existing path
     return false;
+}
+
+void RoadPathFinder::BeginVisit()
+{
+    // Use a counter for the visited-states so we don't have to reset them on every invocation
+    currentVisit++;
+    // if the counter reaches its maximum, tidy up
+    if(currentVisit == std::numeric_limits<unsigned>::max())
+    {
+        RTTR_FOREACH_PT(MapPoint, gwb_.GetSize())
+        {
+            auto* const node = gwb_.GetSpecObj<noRoadNode>(pt);
+            if(node)
+                node->last_visit = 0;
+        }
+        currentVisit = 1;
+    }
+}
+
+bool RoadPathFinder::FindWalkingRoute(const noRoadNode& start, const noRoadNode& goal, std::vector<Direction>& route,
+                                      const unsigned max, unsigned* const length)
+{
+    route.clear();
+    if(!FindPathImpl(start, goal, max, AdditonalCosts::None(), SegmentConstraints::AvoidRoadType<RoadType::Water>(),
+                     length, nullptr, nullptr, false))
+        return false;
+    for(const noRoadNode* node = &goal; node != &start; node = node->prev)
+        route.push_back(toDirection(node->dir_));
+    std::reverse(route.begin(), route.end());
+    return true;
+}
+
+void RoadPathFinder::Explore(const std::vector<const noRoadNode*>& starts, const unsigned max,
+                             const std::function<bool(const noRoadNode&, unsigned)>& visit)
+{
+    BeginVisit();
+    todo.clear();
+    for(const noRoadNode* start : starts)
+    {
+        start->estimate = start->cost = start->targetDistance = 0;
+        start->last_visit = currentVisit;
+        start->prev = nullptr;
+        start->dir_ = RoadPathDirection::None;
+        todo.push(start);
+    }
+    while(!todo.empty())
+    {
+        const noRoadNode& best = *todo.pop();
+        if(visit(best, best.cost))
+            return;
+        // Durch Gebäude führt kein Weg
+        if(best.prev && best.GetGOT() != GO_Type::Flag)
+            continue;
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            const RoadSegment* route = best.GetRoute(dir);
+            if(!route || route->GetRoadType() == RoadType::Water)
+                continue;
+            const noRoadNode* neighbour = route->GetF1() == &best ? route->GetF2() : route->GetF1();
+            const GO_Type got = neighbour->GetGOT();
+            if(got != GO_Type::Flag && !nobBaseWarehouse::isStorehouseGOT(got))
+                continue;
+            const unsigned cost = best.cost + route->GetLength();
+            const bool isVisited = neighbour->last_visit == currentVisit;
+            if(cost > max || (isVisited && cost >= neighbour->cost))
+                continue;
+            neighbour->cost = neighbour->estimate = cost;
+            neighbour->targetDistance = 0;
+            neighbour->prev = &best;
+            neighbour->dir_ = toRoadPathDirection(dir);
+            if(isVisited)
+                todo.rearrange(neighbour);
+            else
+            {
+                neighbour->last_visit = currentVisit;
+                todo.push(neighbour);
+            }
+        }
+    }
 }
 
 bool RoadPathFinder::FindPath(const noRoadNode& start, const noRoadNode& goal, const bool wareMode, const unsigned max,

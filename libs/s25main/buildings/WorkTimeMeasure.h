@@ -18,6 +18,7 @@ class SerializedGameData;
 ///   draußen und dem Ablegen der Ware an der Fahne).
 /// - Wartezeit auf Eingänge: die Zeit davon, in der es nicht arbeiten konnte, weil die Waren für einen Arbeitsschritt
 ///   fehlten, und wie oft das anfing.
+/// - Zeit für das Holen: die Zeit davon, in der es stand, weil der Arbeiter oder ein Träger die Waren gerade holte.
 /// - Hergestellte Waren: an die Fahne gelegt (Produkte und Nebenprodukte, wie die Wirtschaftsstatistik zählt).
 /// Produktivität = Ist-Arbeitszeit / Soll-Arbeitszeit. Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht
 /// angehalten (Soll 9 Minuten), 3 Minuten wartete er auf Eingänge, 1,5 Minuten war die Fahne voll, 4,5 Minuten
@@ -34,6 +35,9 @@ public:
         Working,
         /// Wartet, weil die Waren für einen Arbeitsschritt fehlen
         WaitingForInputs,
+        /// Zivilisationsmodus: Die fehlenden Waren oder das fehlende Werkzeug holt gerade jemand (der Arbeiter selbst
+        /// oder ein Träger des Gebäudes). Das ist der Weg, nicht der Mangel an Waren
+        Fetching,
         /// Wartet aus einem anderen Grund (Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen
         /// ...)
         WaitingOther
@@ -51,6 +55,8 @@ public:
         uint32_t workedGFs = 0;
         /// Wartezeit auf Eingänge in GFs
         uint32_t inputWaitGFs = 0;
+        /// Zeit in GFs, in der es stand, weil jemand die Waren holte
+        uint32_t fetchGFs = 0;
         /// Wie oft das Gebäude anhalten musste, weil Eingänge fehlten
         uint32_t inputMissingCount = 0;
         /// Hergestellte Waren
@@ -60,6 +66,8 @@ public:
         unsigned GetProductivity() const;
         /// Wartezeit auf Eingänge in Prozent der Soll-Arbeitszeit, 0 ohne Soll-Arbeitszeit
         unsigned GetInputWaitPercent() const;
+        /// Zeit für das Holen in Prozent der Soll-Arbeitszeit, 0 ohne Soll-Arbeitszeit
+        unsigned GetFetchPercent() const;
     };
 
     /// Das Gebäude tut ab `gf` etwas anderes. Beginnt das Warten auf Eingänge, zählt es einmal
@@ -79,7 +87,7 @@ private:
     {
         /// Spielminute seit Spielbeginn (gf / GFs je Minute), NO_MINUTE: leer
         uint32_t minute = NO_MINUTE;
-        uint32_t targetGFs = 0, workedGFs = 0, inputWaitGFs = 0;
+        uint32_t targetGFs = 0, workedGFs = 0, inputWaitGFs = 0, fetchGFs = 0;
         uint16_t inputMissingCount = 0, produced = 0;
     };
     static constexpr uint32_t NO_MINUTE = 0xFFFFFFFF;

@@ -5,9 +5,11 @@
 // Fenster des Zivilisationsmodus (Nutzer 2026-12-25): Nachschlagefenster, Bestand, Gesamtverteilung, Baumenü,
 // Warenleiste und die Fenster der Gebäude, geprüft mit den Daten des Spiels
 
+#include "GameInterface.h"
 #include "GamePlayer.h"
 #include "RttrConfig.h"
 #include "Settings.h"
+#include "Ware.h"
 #include "WindowManager.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
@@ -29,11 +31,13 @@
 #include "factories/BuildingFactory.h"
 #include "files.h"
 #include "helpers/containerUtils.h"
+#include "ingameWindows/iwAction.h"
 #include "ingameWindows/iwBuildingList.h"
 #include "ingameWindows/iwConstruction.h"
 #include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwHelp.h"
 #include "ingameWindows/iwInputDistribution.h"
+#include "ingameWindows/iwMainMenu.h"
 #include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwStock.h"
 #include "ingameWindows/iwWareBarFilter.h"
@@ -45,6 +49,7 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
+#include "nodeObjs/noFlag.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
@@ -54,6 +59,7 @@
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -156,6 +162,21 @@ struct CivWindowFixture : public WorldWithGCExecution1P
         BOOST_TEST_REQUIRE(site);
         return *site;
     }
+};
+
+/// Spieloberfläche, die nichts tut (für das Fenster einer Fahne)
+struct IdleGameInterface : GameInterface
+{
+    void GI_PlayerDefeated(unsigned) override {}
+    void GI_UpdateMinimap(MapPoint) override {}
+    void GI_FlagDestroyed(MapPoint) override {}
+    void GI_TreatyOfAllianceChanged(unsigned) override {}
+    void GI_Winner(unsigned) override {}
+    void GI_TeamWinner(unsigned) override {}
+    void GI_StartRoadBuilding(MapPoint, bool) override {}
+    void GI_CancelRoadBuilding() override {}
+    void GI_BuildRoad() override {}
+    Cheats& GI_GetCheats() override { throw std::logic_error("no cheats here"); }
 };
 
 /// Tippt in das Suchfeld des Fensters
@@ -659,11 +680,58 @@ BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)
             {
                 BOOST_TEST(containsText(wnd.GetTexts(), "Coal 0/"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Loam Brick"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Porters 0/"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Fetching took 0% of the working time"));
             }
             wnd.Close();
             WINDOWMANAGER.Draw();
         }
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(WindowsShowWhoCarriesTheWares, CivWindowFixture)
+{
+    // Keine Reihenfolge für den Transport auf Straßen im Hauptmenü
+    {
+        auto& menu = WINDOWMANAGER.Show(std::make_unique<iwMainMenu>(view, *this));
+        for(const ctrlFlatButton* button : menu.GetCtrls<ctrlFlatButton>())
+            BOOST_TEST(button->GetText() != "Transport");
+        WINDOWMANAGER.Draw();
+        menu.Close();
+        WINDOWMANAGER.Draw();
+    }
+    // Lager: Träger und wartende Aufträge
+    nobBaseWarehouse& hq = *world.GetPlayer(0).GetHQ();
+    auto& warehouse = static_cast<iwWarehouse&>(WINDOWMANAGER.Show(std::make_unique<iwWarehouse>(view, *this, &hq)));
+    BOOST_TEST(warehouse.GetPorterText() == "Porters 0/30");
+    WINDOWMANAGER.Draw();
+    warehouse.Close();
+    WINDOWMANAGER.Draw();
+    // Fahne: Kein Gebäude braucht Gold. Erst wartet es auf einen Käufer, dann holt es ein Lagerträger
+    hq.AddToInventory(PeopleCounts::make(Job::Helper, 5), true);
+    const MapPoint pos = shopPos();
+    BuildingFactory::CreateBuilding(world, building("Brickworks"), pos, 0, Nation::Romans);
+    this->BuildRoadForBlds(pos, hqPos);
+    const MapPoint flagPos = world.GetNeighbour(pos, Direction::SouthEast);
+    auto* flag = world.GetSpecObj<noFlag>(flagPos);
+    auto ware = std::make_unique<Ware>(GoodType::Gold, nullptr, flag);
+    ware->WaitAtFlag(flag);
+    world.GetPlayer(0).IncreaseInventoryWare(GoodType::Gold, 1, WareSource::Production);
+    flag->AddWare(std::move(ware));
+    RTTR_SKIP_GFS(105);
+    BOOST_TEST(iwAction::GetFlagWareText(*flag->GetWares().front()) == "Gold: waits 0:05");
+    // Das Fenster der Fahne ist um eine Zeile je Ware höher
+    IdleGameInterface gameInterface;
+    iwAction::Tabs tabs;
+    tabs.flag = true;
+    auto& action = WINDOWMANAGER.Show(std::make_unique<iwAction>(
+      gameInterface, view, tabs, flagPos, DrawPoint(100, 100), iwAction::FlagType::Normal, false));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(action.GetSize().y > 138u);
+    action.Close();
+    WINDOWMANAGER.Draw();
+    RTTR_EXEC_TILL(1000, flag->GetWares().front()->GetHauler());
+    BOOST_TEST(iwAction::GetFlagWareText(*flag->GetWares().front()) == "Gold: fetched by Headquarters");
 }
 
 BOOST_FIXTURE_TEST_CASE(WarehouseWindowSetsWhatIsStored, CivWindowFixture)

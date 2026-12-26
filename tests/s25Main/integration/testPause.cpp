@@ -255,7 +255,10 @@ BOOST_AUTO_TEST_CASE(CommandsTakeEffectAtOnceAndAreReplayed)
     resume();
     runToGF(1500);
     BOOST_TEST_REQUIRE((world.GetNO(pt)->GetType() != NodalObjectType::Nothing));
-    BOOST_TEST(world.GetSpecObj<noFlag>(flagPt)->GetRoute(route.front())->hasCarrier(0));
+    // Ein Lagerträger bringt das Baumaterial, auf der Straße steht niemand
+    const auto* site = world.GetSpecObj<noBuildingSite>(pt);
+    BOOST_TEST((!site || !site->GetMaterials()[0].delivered.empty() || site->GetMaterials()[0].used > 0u));
+    BOOST_TEST(!world.GetSpecObj<noFlag>(flagPt)->GetRoute(route.front())->hasCarrier(0));
 
     // Noch eine Pause: Alles abreißen, Waren und Figuren unterwegs verlieren ihr Ziel
     pause();

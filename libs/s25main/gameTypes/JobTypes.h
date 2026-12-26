@@ -49,9 +49,11 @@ enum class Job : uint8_t
     Skinner,           // 35
     Tanner,            // 36
     LeatherWorker,     // 37
+    /// Träger im Zivilisationsmodus, in einem Gebäude angestellt (nofPorter)
+    Porter, // 38
     // Workers of buildings defined in lua by the civilization mode (see civ/Content.h). Unused unless defined.
-    Custom0,                    // 38
-    CustomLast = Custom0 + 127, // 165
+    Custom0,                    // 39
+    CustomLast = Custom0 + 127, // 166
 };
 
 constexpr auto maxEnumValue(Job)

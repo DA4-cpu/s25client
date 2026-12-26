@@ -486,7 +486,7 @@ BOOST_FIXTURE_TEST_CASE(WorkerWakesWhenTheDistributionReleasesTheBuilding, Input
 {
     // Die Gesamtverteilung hält die Werkstatt an: Ihr Produkt ist vom Spieler angehalten, ihr zweites Produkt zählt vor
     // seiner Forschung nicht. Die Forschung schaltet es frei, und es ist noch gewollt: Die Werkstatt ist
-    // frei, ohne dass ihr Arbeiter eine Nachricht bekommt. Er hat noch Waren im Eingang, und es kommen keine neuen.
+    // frei, ohne dass ihr Arbeiter eine Nachricht bekommt. Er hat eine Ware im Eingang, und es kommen keine neuen.
     // Er fängt trotzdem wieder an (nobUsual prüft das alle 400 GF). Vorher wartete er für immer (Bauernhof mit
     // WheatSeed nach "agriculture": Eingang voll, Gebäude steht)
     WorldDescription desc = makeDesc({InputDesc{{"Raw"}}});
@@ -497,10 +497,10 @@ BOOST_FIXTURE_TEST_CASE(WorkerWakesWhenTheDistributionReleasesTheBuilding, Input
     civTest::addProducts(desc.workshops[0], {civTest::makeOutput({"Fish2"}, "byproducts")});
     desc.workshops[0].workTime = 400;
     init(desc);
-    hq().AddToInventory(GoodCounts::make(RAW, 6), true);
+    hq().AddToInventory(GoodCounts::make(RAW, 1), true);
     const MapPoint pos = placeConnectedBuilding();
-    RTTR_EXEC_TILL(4000, shop(pos).HasWorker() && shop(pos).GetNumWares(0) >= 3u && inInventory(RAW) <= 6u);
-    RTTR_EXEC_TILL(4000, hq().GetNumRealWares(RAW) == 0u);
+    // Er holt die Ware gerade selbst, da wird sein Produkt angehalten
+    RTTR_EXEC_TILL(4000, shop(pos).GetFetchingCraftsman() && hq().GetNumRealWares(RAW) == 0u);
     pauseWare(*this, PRODUCT);
     BOOST_TEST_REQUIRE(shop(pos).IsProductionStopped());
     RTTR_EXEC_TILL(4000, isWaiting(pos));

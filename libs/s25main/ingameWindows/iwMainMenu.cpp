@@ -144,7 +144,6 @@ void iwMainMenu::MakeCivMenu()
       {2, 28, _("Ware distribution"),
        _("Every ware with stock, worth and need. Order wares, stop their production or set their need")},
       {0, 134, _("Input distribution"), _("Which building gets how many of the wares several buildings need")},
-      {1, 198, _("Transport"), _("Which wares are carried first")},
       {14, 84, _("Research"), _("Technologies")}};
     // „Buildings“ zeigt auch die Produktivität (Knopf 7 des Originalspiels)
     std::vector<Entry> others = {{5, 132, _("Buildings"), _("Number and productivity of your buildings")},

@@ -13,6 +13,7 @@
 class noBaseBuilding;
 class nobHarborBuilding;
 class nobBaseWarehouse;
+class nofPorter;
 class noRoadNode;
 class noFlag;
 class SerializedGameData;
@@ -45,8 +46,10 @@ private:
     noBaseBuilding* goal;
     /// Nächster Hafenpunkt, der ggf. angesteuert werden soll
     MapPoint next_harbor;
-    /// Seit diesem GF liegt sie an der Flagge, an der sie wartet
-    unsigned atFlagSinceGF_ = 0;
+    /// Seit diesem GF wartet sie an ihrer Flagge oder im Lagerhaus
+    unsigned waitsSinceGF_ = 0;
+    /// Zivilisationsmodus: Wer sie holt oder gerade trägt
+    nofPorter* hauler_ = nullptr;
 
 public:
     Ware(GoodType type, noBaseBuilding* goal, noRoadNode* location);
@@ -77,6 +80,13 @@ public:
     void WaitAtFlag(noFlag* flag);
     /// So viele GF wartet sie schon an ihrer Flagge
     unsigned GetWaitingGFsAtFlag() const;
+    /// So viele GF wartet sie schon an ihrer Flagge oder im Lagerhaus darauf, abgeholt zu werden
+    unsigned GetWaitingGFs() const;
+    /// Zivilisationsmodus: Wer sie holt oder gerade trägt (nullptr: niemand)
+    nofPorter* GetHauler() const { return hauler_; }
+    void SetHauler(nofPorter* hauler) { hauler_ = hauler; }
+    /// Wer sie holen wollte, braucht nicht mehr zu kommen
+    void ReleaseHauler();
     void WaitInWarehouse(nobBaseWarehouse* wh);
     void Carry(noRoadNode* nextGoal);
     /// Gibt dem Ziel der Ware bekannt, dass diese nicht mehr kommen kann

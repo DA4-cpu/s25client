@@ -260,6 +260,7 @@ void GamePlayer::Serialize(SerializedGameData& sgd) const
     {
         research_.Serialize(sgd, world.GetTechTree());
         wareDistribution_.Serialize(sgd);
+        haulage_.Serialize(sgd);
         // Wares and buildings defined in lua use slots in order of definition -> remember them to detect changes
         const std::vector<std::string> signature = world.GetTechTree().GetContent().GetSignature();
         sgd.PushVarSize(signature.size());
@@ -487,12 +488,14 @@ void GamePlayer::Deserialize(SerializedGameData& sgd)
 
     research_ = civ::PlayerResearch();
     wareDistribution_ = civ::WareDistribution();
+    haulage_ = civ::Haulage();
     if(sgd.GetGameDataVersion() >= 16 && sgd.PopBool())
     {
         research_.Deserialize(sgd, world.GetTechTree());
         wareDistribution_ = civ::WareDistribution();
         if(sgd.GetGameDataVersion() >= 30)
             wareDistribution_.Deserialize(sgd);
+        haulage_.Deserialize(sgd);
         if(sgd.GetGameDataVersion() >= 18)
         {
             std::vector<std::string> savedSignature(sgd.PopVarSize());
@@ -586,6 +589,7 @@ void GamePlayer::AddBuilding(noBuilding* bld, BuildingType bldType)
 {
     RTTR_Assert(bld->GetPlayer() == GetPlayerId());
     buildings.Add(bld, bldType);
+    haulage_.NetworkChanged();
     ChangeStatisticValue(StatisticType::Buildings, 1);
 
     // Order a worker if needed
@@ -618,6 +622,7 @@ void GamePlayer::RemoveBuilding(noBuilding* bld, BuildingType bldType)
 {
     RTTR_Assert(bld->GetPlayer() == GetPlayerId());
     buildings.Remove(bld, bldType);
+    haulage_.NetworkChanged();
     ChangeStatisticValue(StatisticType::Buildings, -1);
     if(BuildingProperties::IsUsual(bldType))
     {
@@ -650,14 +655,17 @@ void GamePlayer::RemoveBuilding(noBuilding* bld, BuildingType bldType)
 void GamePlayer::NewRoadConnection(RoadSegment* rs)
 {
     // Zu den Straßen hinzufgen, da's ja ne neue ist
-    roads.push_back(rs);
+    AddRoad(rs);
 
-    // Alle Straßen müssen nun gucken, ob sie einen Weg zu einem Warehouse finden
-    FindCarrierForAllRoads();
+    if(!civ::usesPorters(world))
+    {
+        // Alle Straßen müssen nun gucken, ob sie einen Weg zu einem Warehouse finden
+        FindCarrierForAllRoads();
 
-    // Alle Straßen müssen gucken, ob sie einen Esel bekommen können
-    for(RoadSegment* rs : roads)
-        rs->TryGetDonkey();
+        // Alle Straßen müssen gucken, ob sie einen Esel bekommen können
+        for(RoadSegment* rs : roads)
+            rs->TryGetDonkey();
+    }
 
     // Alle Arbeitsplätze müssen nun gucken, ob sie einen Weg zu einem Lagerhaus mit entsprechender Arbeitskraft finden
     FindWarehouseForAllJobs();
@@ -681,16 +689,21 @@ void GamePlayer::NewRoadConnection(RoadSegment* rs)
 void GamePlayer::AddRoad(RoadSegment* rs)
 {
     roads.push_back(rs);
+    haulage_.NetworkChanged();
 }
 
 void GamePlayer::DeleteRoad(RoadSegment* rs)
 {
     RTTR_Assert(helpers::contains(roads, rs));
     roads.remove(rs);
+    haulage_.NetworkChanged();
 }
 
 void GamePlayer::FindClientForLostWares()
 {
+    // Waren ohne Ziel sammeln die Lagerträger ein (civ::Haulage)
+    if(civ::usesPorters(world))
+        return;
     // Alle Lost-Wares müssen gucken, ob sie ein Lagerhaus finden
     for(Ware* ware : ware_list)
     {
@@ -702,27 +715,22 @@ void GamePlayer::FindClientForLostWares()
     }
 }
 
-void GamePlayer::FindGoalsForWaitingWares()
-{
-    // Wares lying at a flag without goal (all warehouses were full): a building that needs them now or a warehouse
-    // with space again
-    for(Ware* ware : ware_list)
-    {
-        if(!ware->IsLostWare() || !ware->IsWaitingAtFlag())
-            continue;
-        noBaseBuilding* goal = FindClientForWare(*ware);
-        if(!goal)
-            continue;
-        ware->SetGoal(goal);
-        ware->RecalcRoute();
-        if(ware->GetGoal() && ware->GetNextDir() != RoadPathDirection::None
-           && ware->GetNextDir() != RoadPathDirection::Ship)
-            ware->CallCarrier();
-    }
-}
-
 void GamePlayer::RoadDestroyed()
 {
+    if(civ::usesPorters(world))
+    {
+        // Wer eine Ware trägt oder holt, sucht sich an der nächsten Fahne einen neuen Weg (nofPorter). Nur die Waren,
+        // die auf ein Schiff warten, prüfen ihren Weg
+        const std::vector<Ware*> wares(ware_list.begin(), ware_list.end());
+        for(Ware* ware : wares)
+        {
+            if(ware->IsWaitingForShip())
+                ware->RecalcRoute();
+        }
+        for(nobHarborBuilding* hb : buildings.GetHarbors())
+            hb->ExamineShipRouteOfPeople();
+        return;
+    }
     // Alle Waren, die an Flagge liegen und in Lagerhäusern, müssen gucken, ob sie ihr Ziel noch erreichen können, jetzt
     // wo eine Straße fehlt
     for(auto it = ware_list.begin(); it != ware_list.end();)
@@ -804,6 +812,9 @@ void GamePlayer::RoadDestroyed()
 bool GamePlayer::FindCarrierForRoad(RoadSegment& rs) const
 {
     RTTR_Assert(rs.GetF1() != nullptr && rs.GetF2() != nullptr);
+    // Zivilisationsmodus: Auf den Straßen stehen keine Träger
+    if(civ::usesPorters(world))
+        return false;
     std::array<unsigned, 2> length;
     std::array<nobBaseWarehouse*, 2> best;
 
@@ -897,6 +908,8 @@ void GamePlayer::RecalcDistributionOfWare(const GoodType ware)
 
 void GamePlayer::FindCarrierForAllRoads()
 {
+    if(civ::usesPorters(world))
+        return;
     for(RoadSegment* rs : roads)
     {
         if(!rs->hasCarrier(0))
@@ -1052,6 +1065,8 @@ bool GamePlayer::MayTakeFromWarehouses(const GoodType ware, const noBaseBuilding
 
 Ware* GamePlayer::OrderWare(const GoodType ware, noBaseBuilding& goal)
 {
+    if(civ::usesPorters(world))
+        return haulage_.Order(*this, {ware}, goal);
     /// Gibt es ein Lagerhaus mit dieser Ware? Baumaterial nur, solange 1 Stück je Baukosten-Eintrag übrig bleibt
     nobBaseWarehouse* wh =
       MayTakeFromWarehouses(ware, goal) ? FindWarehouse(goal, FW::HasMinWares(ware, 1), false, true) : nullptr;
@@ -1106,6 +1121,8 @@ Ware* GamePlayer::OrderMedium(const GoodType medium, nobUsual& library)
     const auto countsLess = [&](const nobBaseWarehouse& wh) {
         return wh.GetNumRealWares(medium) > 0 && content.GetMediaFactor(medium, wh.GetBuildingType()) < factor;
     };
+    if(civ::usesPorters(world))
+        return haulage_.Order(*this, {medium}, library, countsLess);
     if(nobBaseWarehouse* wh = FindWarehouse(library, countsLess, false, true))
         return wh->OrderWare(medium, library);
     return OrderLostWare(medium, library);
@@ -1113,6 +1130,8 @@ Ware* GamePlayer::OrderMedium(const GoodType medium, nobUsual& library)
 
 Ware* GamePlayer::OrderWare(const std::vector<GoodType>& wares, noBaseBuilding& goal)
 {
+    if(civ::usesPorters(world))
+        return haulage_.Order(*this, wares, goal);
     if(wares.size() == 1u)
         return OrderWare(wares.front(), goal);
     if(nobBaseWarehouse* wh = FindWarehouse(goal, FW::HasAnyWare(wares), false, true))
@@ -1153,20 +1172,6 @@ nofCarrier* GamePlayer::OrderDonkey(RoadSegment& road) const
         return best[1]->OrderDonkey(road, *road.GetF2());
     else
         return nullptr;
-}
-
-unsigned GamePlayer::GetNumRoadsWithoutDonkey() const
-{
-    return static_cast<unsigned>(
-      std::count_if(roads.begin(), roads.end(), [](const RoadSegment* road) { return road->NeedDonkey(); }));
-}
-
-unsigned GamePlayer::GetNumFreeDonkeys() const
-{
-    unsigned result = 0;
-    for(const nobBaseWarehouse* warehouse : buildings.GetStorehouses())
-        result += warehouse->GetNumRealFigures(Job::PackDonkey);
-    return result;
 }
 
 RoadSegment* GamePlayer::FindRoadForDonkey(noRoadNode& start, noRoadNode** goal)
@@ -2794,6 +2799,8 @@ INSTANTIATE_FINDWH(FW::CollectsFigure);
 INSTANTIATE_FINDWH(FW::HasWareButNoCollect);
 INSTANTIATE_FINDWH(FW::HasFigureButNoCollect);
 INSTANTIATE_FINDWH(FW::AcceptsFigureButNoSend);
+INSTANTIATE_FINDWH(FW::AcceptsWareButNoSend);
+INSTANTIATE_FINDWH(civ::Haulage::WarehouseFilter);
 INSTANTIATE_FINDWH(FW::NoCondition);
 
 #undef INSTANTIATE_FINDWH

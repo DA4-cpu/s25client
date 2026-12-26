@@ -20,6 +20,7 @@
 #include "buildings/nobStorehouse.h"
 #include "buildings/nobTemple.h"
 #include "buildings/nobUsual.h"
+#include "civ/Haulage.h"
 #include "civ/NodeInfo.h"
 #include "civ/Research.h"
 #include "controls/ctrlImageButton.h"
@@ -315,7 +316,8 @@ void dskGameInterface::ShowPersistentWindowsAfterSwitch()
     }
     if(windows[CGI_BUILDORDER].isOpen && gwv.GetWorld().GetGGS().isEnabled(AddonId::CUSTOM_BUILD_SEQUENCE))
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwBuildOrder>(gwv.GetViewer()));
-    if(windows[CGI_TRANSPORT].isOpen)
+    // Im Zivilisationsmodus gibt es keine Träger auf Straßen und keine Reihenfolge der Waren
+    if(windows[CGI_TRANSPORT].isOpen && !civ::usesPorters(gwv.GetWorld()))
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwTransport>(gwv.GetViewer(), GAMECLIENT));
     if(windows[CGI_MILITARY].isOpen)
         WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMilitary>(gwv.GetViewer(), GAMECLIENT));
@@ -792,7 +794,9 @@ bool dskGameInterface::ContextClick(const MouseCoords& mc)
                     if(curRoad != PointRoad::None)
                     {
                         action_tabs.cutroad = true;
-                        action_tabs.upgradeRoad |= (curRoad == PointRoad::Normal);
+                        // Im Zivilisationsmodus gibt es keine Eselstraßen
+                        action_tabs.upgradeRoad |=
+                          curRoad == PointRoad::Normal && !civ::usesPorters(worldViewer.GetWorld());
                     }
                 }
             }
@@ -1279,7 +1283,8 @@ void dskGameInterface::ShowActionWindow(const iwAction::Tabs& action_tabs, MapPo
             params = iwAction::FlagType::HQ;
         else if(world.GetNO(cSel)->GetType() == NodalObjectType::Flag)
         {
-            if(world.GetSpecObj<noFlag>(cSel)->GetFlagType() == FlagType::Water)
+            // Im Zivilisationsmodus gibt es keine Wasserstraßen
+            if(world.GetSpecObj<noFlag>(cSel)->GetFlagType() == FlagType::Water && !civ::usesPorters(world))
                 params = iwAction::FlagType::WaterFlag;
         }
     }

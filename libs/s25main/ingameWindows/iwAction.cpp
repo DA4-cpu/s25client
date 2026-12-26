@@ -8,17 +8,22 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
+#include "Ware.h"
 #include "WindowManager.h"
 #include "addons/const_addons.h"
 #include "buildings/nobMilitary.h"
 #include "civ/Content.h"
 #include "civ/Research.h"
+#include "civ/WareGuide.h"
 #include "controls/ctrlBuildMenu.h"
 #include "controls/ctrlBuildingIcon.h"
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlTab.h"
+#include "controls/ctrlText.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "figures/nofPorter.h"
+#include "helpers/toString.h"
 #include "iwDemolishBuilding.h"
 #include "iwMilitaryBuilding.h"
 #include "iwObservate.h"
@@ -79,6 +84,26 @@ std::string getCostsTooltip(const BuildingType bld)
 
 /// Höhe des Fensters um das Baumenü des Zivilisationsmodus: Titelleiste, Reiter und unterer Rand
 constexpr unsigned CIV_BUILD_FRAME_HEIGHT = 20 + 52 + 18;
+
+/// Zeilen für die Waren an der Fahne (Zivilisationsmodus)
+constexpr unsigned ID_FIRST_FLAG_WARE = 20;
+constexpr unsigned FLAG_WARE_HEIGHT = 16;
+constexpr unsigned FLAG_WARES_WIDTH = 320;
+
+/// Wer holt die Ware, für wen ist sie bestimmt, oder wie lange liegt sie schon da?
+std::string getWareState(const Ware& ware)
+{
+    if(const nofPorter* hauler = ware.GetHauler())
+    {
+        if(const noBaseBuilding* workplace = hauler->GetWorkplace())
+            return _("fetched by") + (" " + civ::getBuildingTitle(workplace->GetBuildingType()));
+    }
+    if(const noBaseBuilding* goal = ware.GetGoal())
+        return _("ordered by") + (" " + civ::getBuildingTitle(goal->GetBuildingType()));
+    const unsigned seconds = ware.GetWaitingGFs() / 20u;
+    return _("waits") + (" " + helpers::toString(seconds / 60u) + (seconds % 60u < 10u ? ":0" : ":"))
+           + helpers::toString(seconds % 60u);
+}
 } // namespace
 
 iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapPoint selectedPt,
@@ -90,6 +115,13 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
     // Die Liste der Gebäude im Zivilisationsmodus braucht mehr Platz
     if(isCivMode && tabs.build)
         SetWidth(ctrlBuildMenu::WIDTH + 20u);
+    if(isCivMode && tabs.flag)
+    {
+        if(const auto* flag = gwv.GetWorld().GetSpecObj<noFlag>(selectedPt))
+            numFlagWares_ = flag->GetNumWares();
+        if(numFlagWares_ > 0)
+            SetWidth(FLAG_WARES_WIDTH);
+    }
     /*
         TAB_FLAG    1 = Land road
         TAB_FLAG    2 = Waterway
@@ -314,6 +346,17 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
             }
             break;
         }
+    }
+
+    if(numFlagWares_ > 0)
+    {
+        ctrlGroup* group = main_tab->GetGroup(TAB_FLAG);
+        for(unsigned i = 0; i < numFlagWares_; ++i)
+        {
+            group->AddText(ID_FIRST_FLAG_WARE + i, DrawPoint(2, 88 + static_cast<int>(i * FLAG_WARE_HEIGHT)), "",
+                           COLOR_YELLOW, FontStyle::LEFT, NormalFont);
+        }
+        UpdateFlagWares();
     }
 
     // Flagge Setzen-main_tab
@@ -544,7 +587,7 @@ void iwAction::Msg_TabChange(const unsigned ctrl_id, const unsigned short tab_id
             unsigned short height = 0;
             switch(tab_id)
             {
-                case TAB_FLAG:
+                case TAB_FLAG: height = 138 + (numFlagWares_ > 0 ? numFlagWares_ * FLAG_WARE_HEIGHT + 4u : 0u); break;
                 case TAB_CUTROAD:
                 case TAB_SETFLAG:
                 case TAB_CHEAT:
@@ -590,6 +633,31 @@ void iwAction::Msg_Group_TabChange(const unsigned /*group_id*/, const unsigned c
         }
         break;
     }
+}
+
+std::string iwAction::GetFlagWareText(const Ware& ware)
+{
+    return civ::getWareTitle(ware.type) + ": " + getWareState(ware);
+}
+
+void iwAction::UpdateFlagWares()
+{
+    const auto* flag = gwv.GetWorld().GetSpecObj<noFlag>(selectedPt);
+    ctrlGroup* group = GetCtrl<ctrlTab>(0)->GetGroup(TAB_FLAG);
+    for(unsigned i = 0; i < numFlagWares_; ++i)
+    {
+        std::string text;
+        if(flag && i < flag->GetNumWares())
+            text = GetFlagWareText(*flag->GetWares()[i]);
+        group->GetCtrl<ctrlText>(ID_FIRST_FLAG_WARE + i)->SetText(text);
+    }
+}
+
+void iwAction::Msg_PaintBefore()
+{
+    IngameWindow::Msg_PaintBefore();
+    if(numFlagWares_ > 0)
+        UpdateFlagWares();
 }
 
 void iwAction::Msg_PaintAfter()

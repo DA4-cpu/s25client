@@ -6,6 +6,7 @@
 
 #include "DataChangedObservable.h"
 #include "EconomyStatistics.h"
+#include "PorterCrew.h"
 #include "nobBaseMilitary.h"
 #include "variant.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
@@ -80,6 +81,10 @@ protected:
     VirtualInventory inventory;
     InventorySettings inventorySettingsVisual; /// die Inventar-Einstellungen, visuell
     InventorySettings inventorySettings;       /// die Inventar-Einstellungen, real
+    /// Zivilisationsmodus: die hier angestellten Träger
+    PorterCrew porters_;
+    /// Zivilisationsmodus: Aufträge der Träger verteilen (civ::Haulage::Run)
+    const GameEvent* porterEvent_ = nullptr;
 
 private:
     /// Check if soldiers can be recruited
@@ -222,6 +227,23 @@ public:
     /// Wird von den Lagerhaus-Arbeitern aufgerufen, wenn sie ein Ware wieder zurückbringen, die sie vorne nicht ablegen
     /// konnten
     void AddWaitingWare(std::unique_ptr<Ware> ware);
+    /// Zivilisationsmodus: die hier angestellten Träger
+    PorterCrew* GetPorterCrew() override { return &porters_; }
+    /// Beginnt, regelmäßig Aufträge an die Träger zu verteilen (Spielstart oder neues Lager), wenn es das noch nicht
+    /// tut
+    void StartPorterEvent();
+    /// Eine Figur ist hierher unterwegs: ein Träger, der hier arbeiten wird, oder jemand, der hier einzieht
+    void GotWorker(Job job, noFigure& worker) override;
+    /// Einer der Gehilfen hier wird Träger dieses Lagers und ist sofort da
+    void HireOwnPorter();
+    /// Die Ware wartet hier auf ihren Träger. Er nimmt sie mit
+    std::unique_ptr<Ware> TakeWaitingWare(Ware& ware);
+    /// Eine Ware auf dem Weg in ein anderes Lager wurde hier abgegeben. Sie wird von hier weitergebracht
+    virtual void AddWareInTransit(std::unique_ptr<Ware> ware);
+    /// So viele Waren dieser Art sind auf dem Weg hierher
+    unsigned CountWaresOnTheWay(GoodType good) const;
+    /// So viele Waren warten hier darauf, hinausgetragen zu werden
+    unsigned GetNumWaitingWares() const { return static_cast<unsigned>(waiting_wares.size()); }
     /// Wird aufgerufen, wenn von der Fahne vor dem Gebäude ein Rohstoff aufgenommen wurde
     bool FreePlaceAtFlag() override;
     // Eine Ware liegt vor der Flagge des Warenhauses und will rein --> ein Warenhausmitarbeiter muss kommen und sie
@@ -256,12 +278,6 @@ public:
     {
         RTTR_Assert(IsDependentFigure(figure));
         dependent_figures.remove(&figure);
-    }
-    /// Wird aufgerufen, wenn ein Arbeiter hierher kommt
-    void GotWorker(Job /*job*/, noFigure& worker) override
-    {
-        RTTR_Assert(!IsDependentFigure(worker));
-        dependent_figures.push_back(&worker);
     }
 
     //// Entfernt eine abhängige Ware wieder aus der Liste (wird mit TakeWare hinzugefügt)

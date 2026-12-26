@@ -9,10 +9,12 @@
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/MapCoordinates.h"
 #include <array>
+#include <string>
 
 class GameInterface;
 class GameWorldView;
 class ctrlGroup;
+class Ware;
 
 class iwAction : public IngameWindow
 {
@@ -69,6 +71,8 @@ private:
     unsigned available_soldiers_count_sea;
     /// Die einzelnen Höhen für die einzelnen Tabs im Bautab (Zivilisationsmodus: alle gleich)
     std::array<unsigned short, 4> building_tab_heights;
+    /// Zivilisationsmodus: Zeilen für die Waren an der gewählten Fahne
+    unsigned numFlagWares_ = 0;
 
 public:
     iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapPoint selectedPt, const DrawPoint& mousePos,
@@ -79,10 +83,15 @@ public:
     /// Gibt zurück, auf welchen Punkt es sich bezieht
     const MapPoint& GetSelectedPt() const { return selectedPt; }
 
+    /// Zivilisationsmodus: Zeile für eine Ware an der Fahne: wer sie holt, für wen sie bestimmt ist oder wie lange sie
+    /// schon wartet. Beispiele: „Boards: fetched by Headquarters“, „Boards: waits 0:12“
+    static std::string GetFlagWareText(const Ware& ware);
+
 private:
     void Msg_Group_ButtonClick(unsigned group_id, unsigned ctrl_id) override;
     void Msg_TabChange(unsigned ctrl_id, unsigned short tab_id) override;
     void Msg_Group_TabChange(unsigned group_id, unsigned ctrl_id, unsigned short tab_id) override;
+    void Msg_PaintBefore() override;
     void Msg_PaintAfter() override;
 
     inline void Msg_ButtonClick_TabBuild(unsigned ctrl_id);
@@ -102,4 +111,6 @@ private:
     void AddAttackControls(ctrlGroup* group, unsigned attackers_count);
     void AddUpgradeRoad(ctrlGroup* group, unsigned& x, unsigned& width);
     bool DoUpgradeRoad();
+    /// Zivilisationsmodus: welche Waren an der Fahne liegen, wie lange sie warten und wer sie holt
+    void UpdateFlagWares();
 };

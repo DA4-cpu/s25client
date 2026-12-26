@@ -14,6 +14,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "figures/nofAttacker.h"
 #include "figures/nofPassiveSoldier.h"
 #include "figures/nofScout_Free.h"
@@ -200,6 +201,13 @@ void GameWorld::BuildRoad(const unsigned char playerId, const bool boat_road, co
     }
 
     if(!GetSpecObj<noFlag>(start) || GetSpecObj<noFlag>(start)->GetPlayer() != playerId)
+    {
+        GetNotifications().publish(RoadNote(RoadNote::ConstructionFailed, playerId, start, route));
+        return;
+    }
+
+    // Zivilisationsmodus: Es gibt keine Bootsträger, niemand könnte auf einer Wasserstraße etwas befördern
+    if(boat_road && civ::usesPorters(*this))
     {
         GetNotifications().publish(RoadNote(RoadNote::ConstructionFailed, playerId, start, route));
         return;

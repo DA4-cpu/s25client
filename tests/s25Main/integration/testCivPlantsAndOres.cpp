@@ -474,8 +474,9 @@ BOOST_FIXTURE_TEST_CASE(PlantationUsesWaterOnlyWhenPlanting, PlantWorldFixture)
     const MapPoint dest = findReserved();
     BOOST_TEST(bld.GetNumWares(0) == 1u);
     BOOST_TEST(findDeposits().empty());
-    // Eine Fahne auf dem Punkt: Dort kann er nicht pflanzen
-    BOOST_TEST_REQUIRE(this->SetFlag(dest));
+    // Granit auf dem Punkt: Dort kann er nicht pflanzen
+    BOOST_TEST_REQUIRE((world.GetNO(dest)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(dest, new noGranite(GraniteType::One, 4));
     RTTR_EXEC_TILL(4000, !findDeposits().empty());
     BOOST_TEST(findDeposits().size() == 1u);
     BOOST_TEST(findDeposits().front() != dest);
@@ -626,8 +627,7 @@ struct SeedWorldFixture : public PlantWorldFixture
 BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
 {
     // Die Plantage braucht ihr eigenes Produkt als Eingang. Ohne PapyrusSeed erntet sie die wilde Pflanze. Das
-    // PapyrusSeed bleibt nicht an ihrer Fahne liegen (dort holt es kein Träger ab): Es geht ins Lager und von dort
-    // zurück, dann pflanzt sie damit
+    // PapyrusSeed kommt gleich in ihren Vorrat, nicht an die Fahne und nicht ins Lager, und sie pflanzt damit
     hq().AddToInventory(GoodCounts::make(GoodType::Scythe, 1), true);
     const MapPoint bldPos = world.MakeMapPoint(hqPos + Position(4, 2));
     // Die wilde Pflanze hat ein Stück: Nach der Ernte ist sie weg
@@ -637,10 +637,10 @@ BOOST_FIXTURE_TEST_CASE(OwnProductAsInputLeavesTheFlag, SeedWorldFixture)
     placeConnectedBuilding(PLANTATION);
     const auto& bld = *world.GetSpecObj<nobUsual>(bldPos);
     RTTR_EXEC_TILL(4000, bld.HasWorker());
-    RTTR_EXEC_TILL(10000, countInHQ(PAPYRUS_PLANT) >= 1u);
-    BOOST_TEST_REQUIRE(findDeposits().empty());
     // Gepflanzt mit dem PapyrusSeed der Ernte
-    RTTR_EXEC_TILL(10000, !findDeposits().empty());
+    RTTR_EXEC_TILL(10000, findDeposits().size() == 1u && findDeposits().front() != wildPt);
+    BOOST_TEST(countInHQ(getCustomGood(2)) == 0u); // PapyrusSeed
+    RTTR_EXEC_TILL(10000, countInHQ(PAPYRUS_PLANT) >= 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(PlantationPlantsNextToFlags, PlantWorldFixture)

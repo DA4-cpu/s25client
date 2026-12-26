@@ -108,6 +108,10 @@ public:
                 const EconomySnapshot& snapshot);
     /// Die Waren der Lager nach den Guthaben verteilen
     void Deliver(GameWorld& world, unsigned playerId);
+    /// Zivilisationsmodus: In diesem Gebäude ist gerade jemand frei, der Waren holen kann. Er wartet nicht auf die
+    /// nächste Verteilung: Der Eingang, der für die wenigsten Arbeitsschritte reicht, zuerst, davon die Ware mit dem
+    /// höchsten Guthaben, sonst eine, die der Plan übrig lässt
+    void DeliverTo(GamePlayer& player, nobUsual& building);
     /// Abnehmer für eine Ware an einer Fahne oder eine, die ein Lager auslagert. nullptr: ins Lager
     noBaseBuilding* FindClient(GameWorld& world, const GamePlayer& player, const Ware& ware);
     /// Diese Waren eines Baukosten-Eintrags darf eine Baustelle jetzt bestellen, die beste zuerst

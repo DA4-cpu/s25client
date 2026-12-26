@@ -730,6 +730,17 @@ void checkRecipeSources(const WorkshopDesc& desc, const std::string& context)
 }
 } // namespace
 
+/// Stellen für Träger (porters): ganze Zahl von 0 bis 50
+static std::optional<unsigned> readPorters(CheckedLuaTable& luaData, const std::string& context)
+{
+    const auto value = luaData.getOptional<double>("porters");
+    if(!value)
+        return std::nullopt;
+    if(*value != std::floor(*value) || *value < 0 || *value > 50)
+        throw GameDataError(context + ": porters must be a whole number in [0, 50]");
+    return static_cast<unsigned>(*value);
+}
+
 WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
 {
     CheckedLuaTable luaData(luaTable);
@@ -751,9 +762,10 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         if(size == "mine")
             throw GameDataError(context + ": a military building can not stand on a mine place (size = \"mine\")");
         for(const char* key :
-            {"worker",    "inputs",   "consume",       "library", "collect",           "plant",        "mine",
-             "warehouse", "output",   "outputs",       "recipes", "inheritProperties", "outputChoice", "storage",
-             "workTime",  "waitTime", "waitAfterTime", "tools",   "outputRatio",       "aiNearBorder", "capture"})
+            {"worker",       "inputs",       "consume",  "library",  "collect",       "plant",
+             "mine",         "warehouse",    "output",   "outputs",  "recipes",       "inheritProperties",
+             "outputChoice", "storage",      "workTime", "waitTime", "waitAfterTime", "tools",
+             "outputRatio",  "aiNearBorder", "capture",  "porters"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
             {
@@ -782,6 +794,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         if(const auto factor = warehouseData.getOptional<double>("mediaFactor"))
             mediaFactor = parseMediaFactor(*factor, context + ", warehouse");
         warehouseData.checkUnused();
+        porters = readPorters(luaData, context);
         if(size == "mine")
             throw GameDataError(context + ": a warehouse is no mine");
         for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs",
@@ -911,6 +924,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     }
     if(!outputChoice.empty() && inheritProperties)
         throw GameDataError(context + ": outputChoice and inheritProperties can not be combined");
+    porters = readPorters(luaData, context);
     storage = luaData.getOrDefault("storage", 6u);
     if(storage == 0 || storage > 99)
         throw GameDataError(context + ": storage must be in [1, 99]");
@@ -986,6 +1000,7 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
             throw GameDataError(context + ": storage must be a whole number in [1, 99]");
         storage = static_cast<unsigned>(*storageValue);
     }
+    porters = readPorters(luaData, context);
     workTime = readFrames(luaData, "workTime", 1, context);
     waitTime = readFrames(luaData, "waitTime", 1, context);
     waitAfterTime = readFrames(luaData, "waitAfterTime", 0, context);

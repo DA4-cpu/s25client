@@ -8,11 +8,13 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "RttrForeachPt.h"
+#include "Ware.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "ai/aijh/AIConstruction.h"
 #include "ai/aijh/AIPlayerJH.h"
 #include "ai/civ/CivAI.h"
+#include "buildings/PorterCrew.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobMilitary.h"
@@ -21,6 +23,7 @@
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
+#include "civ/Haulage.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
@@ -75,6 +78,11 @@ namespace {
     /// zwischen dem Baumaterial und den Werkzeugen
     constexpr double GOAL_URGENCY_BASE = -1e9;
     constexpr double GOAL_URGENCY_STEP = 1e6;
+    /// So viele Waren, die zu lange an Fahnen warten, zeigen, dass die Träger der Lager nicht nachkommen (2 volle
+    /// Fahnen)
+    constexpr unsigned OVERLOADED_WAITING_WARES = 16;
+    /// Ein Lager lohnt sich nur so weit vom nächsten entfernt (Knoten, wie AIPlayerJH::FindPositionForBuildingAround)
+    constexpr unsigned MIN_WAREHOUSE_DISTANCE = 15;
     /// Ein Förster deckt einen Holzfäller, wenn er höchstens so weit weg steht (seine Reichweite und etwas mehr)
     constexpr unsigned FORESTER_COVER_DISTANCE = 8;
     /// Walddichte (Stand 2026-12-16), Bäume in der Reichweite eines Holzfällers: Ein neuer Holzfäller mit mindestens so
@@ -297,7 +305,7 @@ namespace {
         {
             case OrderCause::Territory: return "Gebiet";
             case OrderCause::Helpers: return "für Gehilfen";
-            case OrderCause::Storage: return "Lager voll";
+            case OrderCause::Storage: return "Lager voll oder Träger überlastet";
             case OrderCause::Renewal: return "erneuert";
             case OrderCause::Clearing: return "Roden";
             case OrderCause::Goal: return "Ziel";
@@ -331,8 +339,6 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const Renewer& renewer : graph.GetRenewers())
         managed_[renewer.building] = true;
-    // Die Eselzucht stellt keine Ware her und steht deshalb nicht im Graphen. Der Planer baut sie selbst (PlanDonkeys)
-    managed_[BuildingType::DonkeyBreeder] = true;
     // Gebäudetypen, die pflanzen (für IsFieldPlace; die Spieldaten ändern sich im Spiel nicht)
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -2008,7 +2014,7 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
         case OrderCause::Territory: return IsTerritoryNeeded(order);
         // The forecast of the helpers leaves none for one more building
         case OrderCause::Helpers: return helpers_.forecast < 1;
-        case OrderCause::Storage: return IsStorageFull();
+        case OrderCause::Storage: return IsStorageFull() || IsTransportOverloaded();
         // Bei vollem Lager nur, wenn der Wald die Grenze versperrt
         case OrderCause::Clearing: return !IsStorageFull() || noMilitaryPlace_;
         case OrderCause::Renewal:
@@ -2143,7 +2149,7 @@ namespace {
             case PlanGoal::Material: return "Baumaterial";
             case PlanGoal::Tools: return "Werkzeuge";
             case PlanGoal::Soldiers: return "Soldaten";
-            case PlanGoal::Transport: return "Esel";
+            case PlanGoal::Transport: return "Transport";
             case PlanGoal::Research: return "Forschung";
             case PlanGoal::Knowledge: return "Wissen";
             case PlanGoal::Disposal: return "Überschuss verwerten";
@@ -2357,9 +2363,13 @@ std::vector<civ::TechIdx> EconomyPlanner::GetTechsFor(const ResearchTarget& targ
     for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
     {
         const civ::Technology& technology = techTree.get(tech);
-        if(target.product == GoodType::Nothing ?
-             helpers::contains(technology.unlockedBuildings, target.building) :
-             helpers::contains(technology.unlockedProducts, std::make_pair(target.building, target.product)))
+        if(target.carryCapacity > 0)
+        {
+            if(technology.transportCapacity >= target.carryCapacity)
+                result.push_back(tech);
+        } else if(target.product == GoodType::Nothing ?
+                    helpers::contains(technology.unlockedBuildings, target.building) :
+                    helpers::contains(technology.unlockedProducts, std::make_pair(target.building, target.product)))
             result.push_back(tech);
     }
     return result;
@@ -2376,6 +2386,8 @@ std::optional<ResearchTarget> EconomyPlanner::GetLockedTarget(const Recipe& reci
 
 std::string EconomyPlanner::GetTargetName(const ResearchTarget& target)
 {
+    if(target.carryCapacity > 0)
+        return std::to_string(target.carryCapacity) + " Waren je Gang";
     return buildingName(target.building)
            + (target.product == GoodType::Nothing ? std::string() : " (" + wareName(target.product) + ")");
 }
@@ -4663,9 +4675,8 @@ void EconomyPlanner::PlanGoals()
         }
     }
 
-    // Esel für viel genutzte Straßen
-    supplyCache_.clear();
-    PlanDonkeys();
+    // Mehr Waren je Gang der Träger
+    PlanTransport();
 
     // 4. Forschung: die Warenkosten der gewünschten Technologie, die noch nicht bezahlt sind
     supplyCache_.clear();
@@ -4922,76 +4933,40 @@ void EconomyPlanner::PlanGoals()
     }
 }
 
-void EconomyPlanner::PlanDonkeys()
+void EconomyPlanner::PlanTransport()
 {
-    // Ein Träger, der auf seiner Straße mindestens 80 % der Zeit arbeitet, macht sie zur Eselstraße. Der Esel kommt aus
-    // einem Lager. Sind dort keine mehr, bleibt die Straße ohne ihn, und die Waren stauen sich an ihren Flaggen. Dann
-    // baut die KI eine Eselzucht, höchstens eine. Sie hält von selbst an, wenn genug Esel ohne Arbeit in den Lagern
-    // stehen (civ::isPausedByDistribution)
-    constexpr BuildingType bld = BuildingType::DonkeyBreeder;
-    const unsigned waitingRoads = player_.GetNumRoadsWithoutDonkey();
-    const unsigned freeDonkeys = player_.GetNumFreeDonkeys();
-    if(waitingRoads == 0)
+    // Sind mindestens die Hälfte der Stellen für Lagerträger besetzt, lohnt es sich, dass jeder mehr trägt: Jeder Gang
+    // bringt dann mehr, und auch die Arbeitsgebäude verlieren weniger Zeit mit dem Holen
+    unsigned hired = 0, places = 0;
+    for(nobBaseWarehouse* wh : player_.GetBuildingRegister().GetStorehouses())
     {
-        goalNotes_.push_back("Esel: keine Straße wartet");
-        return;
+        hired += wh->GetPorterCrew()->GetNumHired();
+        places += civ::getNumPorterPlaces(player_.GetGameWorld(), wh->GetBuildingType());
     }
-    const std::string why = std::to_string(waitingRoads) + " Straßen warten auf einen Esel";
-    const auto addNote = [&](const std::string& note) { goalNotes_.push_back("Esel: " + why + note); };
-    if(freeDonkeys > 0)
-        return addNote(", " + std::to_string(freeDonkeys) + " sind frei");
-    // Ohne Getreide oder Wasser steht sie nur da. Kann eins davon niemand herstellen (kein Weizen im Land), hilft weder
-    // die Forschung noch die Eselzucht
-    const civ::WareDistribution& distribution = player_.GetWareDistribution();
-    const auto isMade = [&](const GoodType good) {
-        const civ::WareDistState state = distribution.GetState(good);
-        // Ein Gebäude, das die Ware herstellen könnte, aber nicht an seinem Platz (kein Saatgut), zählt nicht
-        return IsProducerComing(good)
-               || (producible_[good] && state != civ::WareDistState::NoBuilding
-                   && state != civ::WareDistState::NotPossible);
-    };
-    const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
-    bool allMade = true;
-    for(const InputSlot& slot : inputs)
+    const unsigned capacity = player_.GetHaulage().GetCapacity(player_);
+    std::string note = "Transport: " + std::to_string(hired) + " von " + std::to_string(places) + " Lagerträgern, "
+                       + std::to_string(capacity) + (capacity == 1u ? " Ware" : " Waren") + " je Gang";
+    if(places > 0 && hired * 2u >= places)
     {
-        if(helpers::contains_if(slot.wares, isMade))
-            continue;
-        allMade = false;
-        if(!helpers::contains_if(slot.wares, [&](const GoodType good) {
-               if(good == GoodType::Nothing)
-                   return false;
-               const std::vector<WayCheck> ways = RankProducers(good, 0);
-               return !ways.empty() && !ways.front().blocked;
-           }))
-            return addNote("; " + shortWares(slot.wares) + " kann hier niemand herstellen");
+        unsigned next = 0;
+        for(const auto& [tech, techCapacity] : player_.GetGameWorld().GetTechTree().GetTransportTechs())
+        {
+            if(techCapacity > capacity && (next == 0 || techCapacity < next))
+                next = techCapacity;
+        }
+        if(next > 0)
+        {
+            ResearchTarget target(BuildingType::Headquarters);
+            target.carryCapacity = next;
+            const int distance = GetResearchDistance(target);
+            if(distance < 1000000)
+            {
+                AddResearchNeed(target, static_cast<double>(PlanGoal::Transport) * GOAL_URGENCY_STEP + distance);
+                note += "; Forschung für " + std::to_string(next) + " Waren je Gang vorgemerkt";
+            }
+        }
     }
-    if(!player_.IsBuildingEnabled(bld))
-    {
-        const int distance = GetResearchDistance(bld);
-        if(distance < 1000000)
-            AddResearchNeed(bld, static_cast<double>(PlanGoal::Transport) * GOAL_URGENCY_STEP + distance);
-        return addNote("; die Eselzucht ist nicht erforscht, Forschung vorgemerkt");
-    }
-    if(helpers::contains_if(failedWays_, [&](const FailedWay& way) { return way.type == PlanType(bld); }))
-        return addNote("; kein Bauplatz für die Eselzucht");
-    // Je Esel ein Arbeitsschritt: höchstens so viele, wie sie schafft, sonst alle fehlenden in der Bilanzlänge
-    const civ::WorkTimes times = civ::getActiveContent().GetWorkTimes(bld);
-    const double perMinute = static_cast<double>(duration_to_gfs(std::chrono::minutes(1)))
-                             / std::max(1u, times.wait + times.work + times.waitAfter);
-    const double steps = std::min(perMinute, static_cast<double>(waitingRoads) / BALANCE_MINUTES);
-    for(const InputSlot& slot : inputs)
-    {
-        PlanDemand(slot.wares, steps * slot.amount / 100., PlanGoal::Transport,
-                   shortWares(slot.wares) + " für " + buildingName(bld) + " ← " + why, 1);
-    }
-    // Die Zulieferer zuerst: Die Eselzucht kommt, wenn es von jedem Eingang einen Erzeuger gibt (fertig oder im Bau)
-    if(!allMade)
-        return addNote("; zuerst ihre Zulieferer");
-    PlanLine& line = GetPlanLine(bld, PlanGoal::Transport, 0);
-    line.buildings = 1;
-    if(line.why.empty())
-        line.why = why;
-    addNote("");
+    goalNotes_.push_back(note);
 }
 
 void EconomyPlanner::PlanDisposal()
@@ -5093,10 +5068,90 @@ bool EconomyPlanner::IsStorageFull() const
     return snapshot_.storageCapacity > 0 && snapshot_.storageLoad * 100u >= snapshot_.storageCapacity * percent;
 }
 
+bool EconomyPlanner::IsTransportOverloaded() const
+{
+    const civ::TransportRules& rules = civ::getActiveContent().GetTransport();
+    bool isAnyCrewComplete = false;
+    for(nobBaseWarehouse* wh : player_.GetBuildingRegister().GetStorehouses())
+    {
+        const PorterCrew& crew = *wh->GetPorterCrew();
+        if(crew.GetNumHired() < civ::getNumPorterPlaces(player_.GetGameWorld(), wh->GetBuildingType()))
+            continue;
+        if(crew.GetAverageWait() >= rules.assistDelay)
+            return true;
+        isAnyCrewComplete = true;
+    }
+    if(!isAnyCrewComplete)
+        return false;
+    unsigned waitingLong = 0;
+    for(const Ware* ware : player_.GetWares())
+    {
+        if(!ware->GetHauler() && ware->IsWaitingAtFlag()
+           && ware->GetWaitingGFs() > rules.collectDelay + rules.assistDelay)
+            ++waitingLong;
+    }
+    return waitingLong >= OVERLOADED_WAITING_WARES;
+}
+
+MapPoint EconomyPlanner::FindPlaceForWarehouse() const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const auto toWarehouse = [&](const MapPoint pt) {
+        unsigned result = std::numeric_limits<unsigned>::max();
+        for(const nobBaseWarehouse* warehouse : player_.GetBuildingRegister().GetStorehouses())
+            result = std::min(result, world.CalcDistance(pt, warehouse->GetPos()));
+        return result;
+    };
+    // Fahnen mit wartenden Waren: Zahl der Waren und Entfernung zum nächsten Lager
+    struct Waiting
+    {
+        MapPoint pos;
+        unsigned num, distance;
+    };
+    std::vector<Waiting> flags;
+    for(const Ware* ware : player_.GetWares())
+    {
+        if(ware->GetHauler() || !ware->IsWaitingAtFlag())
+            continue;
+        const MapPoint pos = ware->GetLocation()->GetPos();
+        const auto it =
+          std::find_if(flags.begin(), flags.end(), [pos](const Waiting& flag) { return flag.pos == pos; });
+        if(it != flags.end())
+            ++it->num;
+        else
+            flags.push_back({pos, 1u, toWarehouse(pos)});
+    }
+    MapPoint best = MapPoint::Invalid();
+    unsigned bestSaved = 0;
+    for(const Waiting& candidate : flags)
+    {
+        if(candidate.distance < MIN_WAREHOUSE_DISTANCE)
+            continue;
+        unsigned saved = 0;
+        for(const Waiting& flag : flags)
+        {
+            const unsigned distance = world.CalcDistance(flag.pos, candidate.pos);
+            if(distance < flag.distance)
+                saved += flag.num * (flag.distance - distance);
+        }
+        if(saved > bestSaved)
+        {
+            bestSaved = saved;
+            best = candidate.pos;
+        }
+    }
+    return best;
+}
+
 void EconomyPlanner::AddStorageOrder()
 {
-    if(!IsStorageFull())
+    const bool isFull = IsStorageFull();
+    if(!isFull && !IsTransportOverloaded())
         return; // An order that is there is removed with its cause
+    // Träger überlastet: dorthin, wo die Waren warten. Lohnt sich kein Platz, hilft ein weiteres Lager nicht
+    const MapPoint near = FindPlaceForWarehouse();
+    if(!isFull && !near.isValid())
+        return;
     const BuildingType bld = ChooseWarehouse();
     if(bld == BuildingType::Headquarters)
         return;
@@ -5107,6 +5162,7 @@ void EconomyPlanner::AddStorageOrder()
     Order order;
     order.building = bld;
     order.cause = OrderCause::Storage;
+    order.near = near;
     AddOrder(std::move(order));
 }
 
@@ -5711,6 +5767,14 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
         Remove(id);
         return;
     }
+    // Lager: kein Platz bei den wartenden Waren, dann irgendwo im eigenen Land
+    if(order->cause == OrderCause::Storage && order->near.isValid())
+    {
+        order->near = MapPoint::Invalid();
+        order->state = OrderState::Open;
+        order->reason = "kein Bauplatz bei den wartenden Waren";
+        return;
+    }
     // Zielplanung: Ein Förster für einen vorhandenen Holzfäller ohne Platz bekommt kein Militärgebäude. Bäume werden
     // gefällt, dann wird Platz frei: AddRenewalOrders versucht es nach RENEWER_RETRY_GFS wieder
     if(order->cause == OrderCause::Renewal && order->parent == 0 && order->near.isValid())
@@ -5745,12 +5809,12 @@ void EconomyPlanner::ProcessOrder(const unsigned id, unsigned& searchBudget)
     }
     // Zielplanung: kein Bauplatz für diesen Weg. Die Zielwirtschaft wählt einen anderen Erzeuger, dieser gilt wieder,
     // sobald sich Land oder Forschung ändern. Ein Militärgebäude holt Land für ihn (der Auftrag entfällt)
-    if((order->forWare != GoodType::Nothing || order->goal == PlanGoal::Transport) && order->cause == OrderCause::Goal)
+    if(order->forWare != GoodType::Nothing && order->cause == OrderCause::Goal)
     {
         failedWays_.push_back({order->forWare, order->Type(), GetSituation(), order->longSource});
-        // Kein Militärgebäude für einen Verwerter von Überschuss, für eine Eselzucht und für einen Sammler nur für
-        // Wissen: Für die Wissenspunkte kommt ein anderes Gebäude
-        if(order->goal != PlanGoal::Disposal && order->goal != PlanGoal::Transport && !order->longSource)
+        // Kein Militärgebäude für einen Verwerter von Überschuss und für einen Sammler nur für Wissen: Für die
+        // Wissenspunkte kommt ein anderes Gebäude
+        if(order->goal != PlanGoal::Disposal && !order->longSource)
             AddTerritoryOrder(TerritoryNeed::Place, 0, order->forWare, bld, noPlaceSource);
         Remove(id);
         return;
@@ -8467,6 +8531,7 @@ std::string EconomyPlanner::GetReport() const
             sum.targetGFs += totals.targetGFs;
             sum.workedGFs += totals.workedGFs;
             sum.inputWaitGFs += totals.inputWaitGFs;
+            sum.fetchGFs += totals.fetchGFs;
             sum.inputMissingCount += totals.inputMissingCount;
             sum.produced += totals.produced;
             const auto cached = diagnosisCache_.find(building->GetPos());
@@ -8480,6 +8545,8 @@ std::string EconomyPlanner::GetReport() const
             << num(sum.targetGFs / gfsPerMinute) << " min, Ist " << num(sum.workedGFs / gfsPerMinute)
             << " min), Eingänge fehlten " << sum.GetInputWaitPercent() << " % (" << sum.inputMissingCount << "-mal), "
             << sum.produced << " Waren";
+        if(sum.fetchGFs > 0)
+            out << ", Holen " << sum.GetFetchPercent() << " %";
         if(numWaiting > 0)
             out << ", " << numWaiting << " wartet auf Eingang";
         out << ";";
@@ -8516,6 +8583,40 @@ std::string EconomyPlanner::GetReport() const
     {
         out << "\n  Lager: " << snapshot_.storageLoad << " von " << snapshot_.storageCapacity
             << (IsStorageFull() ? " (voll: ein Lagerhaus wird bestellt)" : "");
+    }
+    // Transport: Träger in Lagern und Arbeitsgebäuden, was gerade auf sie wartet
+    {
+        unsigned inWarehouses = 0, warehousePlaces = 0, inBuildings = 0, buildingPlaces = 0, ownerless = 0, waiting = 0,
+                 longest = 0;
+        for(nobBaseWarehouse* wh : player_.GetBuildingRegister().GetStorehouses())
+        {
+            inWarehouses += wh->GetPorterCrew()->GetNumHired();
+            warehousePlaces += civ::getNumPorterPlaces(player_.GetGameWorld(), wh->GetBuildingType());
+        }
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            if(!BuildingProperties::IsUsual(bld))
+                continue;
+            const auto& buildings = player_.GetBuildingRegister().GetBuildings(bld);
+            for(nobUsual* building : buildings)
+                inBuildings += building->GetPorterCrew()->GetNumHired();
+            if(!buildings.empty())
+            {
+                buildingPlaces +=
+                  civ::getNumPorterPlaces(player_.GetGameWorld(), bld) * static_cast<unsigned>(buildings.size());
+            }
+        }
+        for(const Ware* ware : player_.GetWares())
+        {
+            if(ware->GetHauler() || (!ware->IsWaitingAtFlag() && !ware->IsWaitingInWarehouse()))
+                continue;
+            ++(ware->GetGoal() ? waiting : ownerless);
+            longest = std::max(longest, ware->GetWaitingGFs());
+        }
+        out << "\n  Transport: " << inWarehouses << " von " << warehousePlaces << " Lagerträgern, " << inBuildings
+            << " von " << buildingPlaces << " Trägern in Gebäuden, " << ownerless << " Waren ohne Ziel an Fahnen, "
+            << waiting << " Aufträge warten, am längsten "
+            << num(static_cast<double>(longest) / EconomyStatistics::GetGFsPerMinute()) << " min";
     }
     out << "\n  Liste:\n";
     unsigned pos = 0;

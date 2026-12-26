@@ -708,10 +708,9 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         return true;
     }
     const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
-    // Eselzucht (F-208, Nutzer 2026-12-25): Esel sind keine Waren, für sie gilt dieselbe Schwelle. Wartet keine Straße
-    // auf einen Esel und stehen mehr als MIN_STOCK ohne Arbeit in den Lagern, hält sie an und verbraucht kein Getreide
+    // Esel tragen im Zivilisationsmodus nichts (T84 „Transport und Träger“): Die Eselzucht verbraucht kein Getreide
     if(bld == BuildingType::DonkeyBreeder)
-        return owner.GetNumRoadsWithoutDonkey() == 0 && owner.GetNumFreeDonkeys() > MIN_STOCK;
+        return true;
     const BuildingProducts& products = getBuildingProducts(world, bld);
     if(products.products.empty())
         return false;

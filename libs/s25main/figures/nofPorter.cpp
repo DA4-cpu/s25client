@@ -1,0 +1,526 @@
+// Copyright (C) 2026 DA4-cpu
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "nofPorter.h"
+#include "EventManager.h"
+#include "FindWhConditions.h"
+#include "GamePlayer.h"
+#include "SerializedGameData.h"
+#include "Ware.h"
+#include "buildings/PorterCrew.h"
+#include "buildings/nobBaseWarehouse.h"
+#include "buildings/nobUsual.h"
+#include "civ/Content.h"
+#include "civ/Haulage.h"
+#include "helpers/containerUtils.h"
+#include "helpers/pointerContainerUtils.h"
+#include "helpers/serializeEnums.h"
+#include "pathfinding/RoadPathFinder.h"
+#include "world/GameWorld.h"
+#include "nodeObjs/noFlag.h"
+#include "gameTypes/GO_Type.h"
+#include <algorithm>
+
+namespace {
+/// Zeitraum der Messung, wie viel ein Träger unterwegs ist (10 Minuten)
+constexpr unsigned MEASURE_GFS = 12000;
+} // namespace
+
+nofPorter::nofPorter(const MapPoint pos, const unsigned char player, noBaseBuilding& workplace)
+    : noFigure(Job::Porter, pos, player), state_(State::FigureWork), workplace_(&workplace), isCraftsman_(false),
+      target_(MapPoint::Invalid()), measureSince_(GetEvMgr().GetCurrentGF())
+{
+    // Nicht über den Konstruktor von noFigure mit Ziel: Ein Lager als Ziel hieße dort, dass er in das Lager einzieht
+    fs = FigureState::GotToGoal;
+    goal_ = &workplace;
+}
+
+nofPorter::nofPorter(const Job job, nobUsual& workplace)
+    : noFigure(job, workplace.GetPos(), workplace.GetPlayer()), state_(State::Inside), workplace_(&workplace),
+      isCraftsman_(true), target_(MapPoint::Invalid()), measureSince_(GetEvMgr().GetCurrentGF())
+{}
+
+nofPorter::~nofPorter() = default;
+
+void nofPorter::Destroy()
+{
+    RTTR_Assert(!workplace_);
+    RTTR_Assert(planned_.empty());
+    RTTR_Assert(cargo_.empty());
+    noFigure::Destroy();
+}
+
+void nofPorter::Serialize(SerializedGameData& sgd) const
+{
+    noFigure::Serialize(sgd);
+    sgd.PushEnum<uint8_t>(state_);
+    sgd.PushObject(workplace_);
+    sgd.PushBool(isCraftsman_);
+    sgd.PushBool(replan_);
+    sgd.PushObjectContainer(planned_, true);
+    sgd.PushObjectContainer(cargo_, true);
+    helpers::pushContainer(sgd, route_);
+    sgd.PushUnsignedInt(routePos_);
+    helpers::pushPoint(sgd, target_);
+    sgd.PushUnsignedInt(networkVersion_);
+    sgd.PushVarSize(static_cast<unsigned>(carriedTools_.size()));
+    for(const GoodType tool : carriedTools_)
+        helpers::pushEnum<uint16_t>(sgd, tool);
+    sgd.PushUnsignedInt(tripStart_);
+    sgd.PushUnsignedInt(measureSince_);
+    sgd.PushUnsignedInt(busyGFs_);
+}
+
+nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
+    : noFigure(sgd, obj_id), state_(sgd.Pop<State>()), workplace_(sgd.PopObject<noBaseBuilding>()),
+      isCraftsman_(sgd.PopBool()), replan_(sgd.PopBool())
+{
+    sgd.PopObjectContainer(planned_, GO_Type::Ware);
+    sgd.PopObjectContainer(cargo_, GO_Type::Ware);
+    helpers::popContainer(sgd, route_);
+    routePos_ = sgd.PopUnsignedInt();
+    target_ = sgd.PopMapPoint();
+    networkVersion_ = sgd.PopUnsignedInt();
+    carriedTools_.resize(sgd.PopVarSize());
+    for(GoodType& tool : carriedTools_)
+        tool = helpers::popEnum<GoodType>(sgd);
+    tripStart_ = sgd.PopUnsignedInt();
+    measureSince_ = sgd.PopUnsignedInt();
+    busyGFs_ = sgd.PopUnsignedInt();
+}
+
+void nofPorter::Draw(DrawPoint drawPt)
+{
+    // Im Gebäude ist er nicht zu sehen
+    if(IsInside() && fs == FigureState::Job)
+        return;
+    if(!cargo_.empty())
+        DrawWalkingCarrier(drawPt, cargo_.front()->type, false);
+    else if(isCraftsman_)
+        DrawWalking(drawPt);
+    else
+        DrawWalkingCarrier(drawPt, std::nullopt, false);
+}
+
+std::vector<GoodType> nofPorter::ReleaseTools()
+{
+    std::vector<GoodType> result;
+    result.swap(carriedTools_);
+    return result;
+}
+
+bool nofPorter::CanTakeMore() const
+{
+    return IsInside() && planned_.size() < world->GetPlayer(player).GetHaulage().GetCapacity(world->GetPlayer(player));
+}
+
+void nofPorter::AddBusyTime(const unsigned gfs)
+{
+    const unsigned now = GetEvMgr().GetCurrentGF();
+    busyGFs_ += gfs;
+    if(now - measureSince_ > MEASURE_GFS)
+    {
+        // Ältere Zeiten zählen nur noch zur Hälfte
+        const unsigned length = now - measureSince_;
+        busyGFs_ = static_cast<unsigned>(static_cast<uint64_t>(busyGFs_) * (MEASURE_GFS / 2) / length);
+        measureSince_ = now - MEASURE_GFS / 2;
+    }
+}
+
+unsigned nofPorter::GetBusyPercent() const
+{
+    const unsigned now = GetEvMgr().GetCurrentGF();
+    const unsigned busy = busyGFs_ + (state_ == State::OnTrip ? now - tripStart_ : 0u);
+    const unsigned length = std::max(1u, now - measureSince_);
+    return std::min<unsigned>(100u, static_cast<unsigned>(static_cast<uint64_t>(busy) * 100u / length));
+}
+
+bool nofPorter::IsMeasured() const
+{
+    return GetEvMgr().GetCurrentGF() - measureSince_ >= MEASURE_GFS / 2;
+}
+
+noRoadNode& nofPorter::GetCurrentNode() const
+{
+    auto* node = world->GetSpecObj<noRoadNode>(pos);
+    RTTR_Assert(node);
+    return *node;
+}
+
+void nofPorter::StartInside()
+{
+    fs = FigureState::Job;
+    goal_ = nullptr;
+    cur_rs = nullptr;
+    state_ = State::Inside;
+}
+
+void nofPorter::GoalReached()
+{
+    // Er ist an seinem neuen Arbeitsplatz angekommen
+    state_ = State::Inside;
+    measureSince_ = GetEvMgr().GetCurrentGF();
+    busyGFs_ = 0;
+    if(auto* building = dynamic_cast<nobUsual*>(workplace_))
+        building->PorterArrived();
+}
+
+void nofPorter::Assign(Ware& ware)
+{
+    RTTR_Assert(IsInside());
+    RTTR_Assert(!ware.GetHauler());
+    planned_.push_back(&ware);
+    ware.SetHauler(this);
+    if(state_ == State::Inside)
+    {
+        state_ = State::Starting;
+        current_ev = GetEvMgr().AddEvent(this, 1, 1);
+    }
+}
+
+void nofPorter::PlanBefore(const std::vector<Ware*>& wares)
+{
+    for(Ware* ware : wares)
+        ware->SetHauler(this);
+    planned_.insert(planned_.begin(), wares.begin(), wares.end());
+}
+
+void nofPorter::PlanRemoved(const Ware& ware)
+{
+    helpers::erase_if(planned_, [&ware](const Ware* entry) { return entry == &ware; });
+    replan_ = true;
+}
+
+void nofPorter::HandleDerivedEvent(const unsigned /*id*/)
+{
+    current_ev = nullptr;
+    RTTR_Assert(state_ == State::Starting);
+    tripStart_ = GetEvMgr().GetCurrentGF();
+    state_ = State::OnTrip;
+    if(!planned_.empty())
+        world->GetPlayer(player).GetHaulage().TakeOwnProducts(world->GetPlayer(player), *this);
+    ChooseNextStop();
+}
+
+void nofPorter::Walked()
+{
+    RTTR_Assert(cur_rs);
+    if(rs_pos < cur_rs->GetLength())
+    {
+        StartWalking(cur_rs->GetDir(rs_dir, rs_pos));
+        return;
+    }
+    cur_rs = nullptr;
+    rs_pos = 0;
+    GoOn();
+}
+
+void nofPorter::GoOn()
+{
+    if(pos == target_ && !replan_)
+        ArrivedAtStop();
+    else if(replan_ || routePos_ >= route_.size()
+            || networkVersion_ != world->GetPlayer(player).GetHaulage().GetNetworkVersion())
+        ChooseNextStop();
+    else
+        StartOnRoad(GetCurrentNode(), route_[routePos_++]);
+}
+
+void nofPorter::StartOnRoad(noRoadNode& node, const Direction dir)
+{
+    cur_rs = node.GetRoute(dir);
+    RTTR_Assert(cur_rs);
+    rs_pos = 0;
+    rs_dir = &node != cur_rs->GetF1();
+    // Die Waren sind unterwegs zum nächsten Knoten
+    noRoadNode* next = rs_dir ? cur_rs->GetF1() : cur_rs->GetF2();
+    for(auto& ware : cargo_)
+        ware->Carry(next);
+    StartWalking(dir);
+}
+
+void nofPorter::DropWare(std::unique_ptr<Ware> ware, noRoadNode& here)
+{
+    ware->SetHauler(nullptr);
+    ware->NotifyGoalAboutLostWare();
+    if(here.GetGOT() == GO_Type::Flag && static_cast<noFlag&>(here).HasSpaceForWare())
+    {
+        ware->WaitAtFlag(static_cast<noFlag*>(&here));
+        here.AddWare(std::move(ware));
+    } else
+    {
+        ware->WareLost(player);
+        ware->Destroy();
+    }
+}
+
+void nofPorter::FindGoalsForCargo(noRoadNode& here)
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    std::vector<std::unique_ptr<Ware>> toDrop;
+    for(auto it = cargo_.begin(); it != cargo_.end();)
+    {
+        if(!(*it)->GetGoal())
+        {
+            if(nobBaseWarehouse* wh = owner.GetHaulage().FindWarehouseForWare(owner, here, (*it)->type))
+                (*it)->SetGoal(wh);
+            else
+            {
+                toDrop.push_back(std::move(*it));
+                it = cargo_.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+    for(auto& ware : toDrop)
+        DropWare(std::move(ware), here);
+}
+
+void nofPorter::ChooseNextStop()
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    civ::Haulage& haulage = owner.GetHaulage();
+    noRoadNode& here = GetCurrentNode();
+    // Jede Runde nimmt mindestens ein Ziel weg, das er nicht erreicht
+    while(true)
+    {
+        replan_ = false;
+        FindGoalsForCargo(here);
+        if(planned_.empty() && cargo_.empty() && workplace_ && workplace_->GetPos() != pos)
+            haulage.TakeReturnFreight(owner, *this, here);
+        noRoadNode* next;
+        if(!planned_.empty())
+            next = planned_.front()->GetLocation();
+        else if(!cargo_.empty())
+            next = haulage.FindNextStop(owner, here, *cargo_.front());
+        else
+            next = workplace_;
+        if(next == &here)
+        {
+            target_ = pos;
+            ArrivedAtStop();
+            return;
+        }
+        if(next && world->GetRoadPathFinder().FindWalkingRoute(here, *next, route_))
+        {
+            RTTR_Assert(!route_.empty());
+            target_ = next->GetPos();
+            routePos_ = 1;
+            networkVersion_ = haulage.GetNetworkVersion();
+            StartOnRoad(here, route_.front());
+            return;
+        }
+        // Kein Weg dorthin
+        if(!planned_.empty())
+        {
+            Ware* ware = planned_.front();
+            planned_.erase(planned_.begin());
+            ware->SetHauler(nullptr);
+            haulage.CancelOrder(owner, *ware);
+        } else if(!cargo_.empty())
+        {
+            // Ein anderes Lager. Geht auch das nicht, legt er die Ware ab
+            Ware& ware = *cargo_.front();
+            noBaseBuilding* const oldGoal = ware.GetGoal();
+            ware.NotifyGoalAboutLostWare();
+            nobBaseWarehouse* wh = haulage.FindWarehouseForWare(owner, here, ware.type);
+            if(wh && wh != oldGoal)
+                ware.SetGoal(wh);
+            else
+            {
+                std::unique_ptr<Ware> lost = std::move(cargo_.front());
+                cargo_.erase(cargo_.begin());
+                DropWare(std::move(lost), here);
+            }
+        } else
+        {
+            // Er kommt nicht mehr zu seinem Gebäude
+            if(workplace_)
+                AbrogateWorkplace();
+            LeaveForWarehouse();
+            return;
+        }
+    }
+}
+
+void nofPorter::ArrivedAtStop()
+{
+    noRoadNode& here = GetCurrentNode();
+    route_.clear();
+    routePos_ = 0;
+    // Alles für dieses Gebäude abliefern
+    if(here.GetGOT() != GO_Type::Flag)
+    {
+        auto& building = static_cast<noBaseBuilding&>(here);
+        // Ein Lager auf dem Weg zu einem anderen Lager (civ::Haulage::FindNextStop): Er gibt die Waren ab, von dort
+        // werden sie weitergetragen oder warten auf ein Schiff
+        const noBaseBuilding* transitGoal = nullptr;
+        if(planned_.empty() && !cargo_.empty() && pos == target_
+           && nobBaseWarehouse::isStorehouseGOT(building.GetGOT()))
+            transitGoal = cargo_.front()->GetGoal();
+        std::vector<std::unique_ptr<Ware>> delivered;
+        for(auto it = cargo_.begin(); it != cargo_.end();)
+        {
+            if((*it)->GetGoal() && ((*it)->GetGoal() == &building || (*it)->GetGoal() == transitGoal))
+            {
+                delivered.push_back(std::move(*it));
+                it = cargo_.erase(it);
+            } else
+                ++it;
+        }
+        for(auto& ware : delivered)
+        {
+            ware->SetHauler(nullptr);
+            ware->Carry(&building);
+            if(ware->GetGoal() == &building)
+                building.AddWare(std::move(ware));
+            else
+                static_cast<nobBaseWarehouse&>(building).AddWareInTransit(std::move(ware));
+        }
+    }
+    // Aufnehmen, was hier vorgemerkt ist
+    std::vector<Ware*> toTake;
+    for(auto it = planned_.begin(); it != planned_.end();)
+    {
+        if((*it)->GetLocation() == &here)
+        {
+            toTake.push_back(*it);
+            it = planned_.erase(it);
+        } else
+            ++it;
+    }
+    for(Ware* ware : toTake)
+    {
+        std::unique_ptr<Ware> taken = here.GetGOT() == GO_Type::Flag ?
+                                        static_cast<noFlag&>(here).TakeWare(*ware) :
+                                        static_cast<nobBaseWarehouse&>(here).TakeWaitingWare(*ware);
+        RTTR_Assert(taken);
+        taken->Carry(&here);
+        cargo_.push_back(std::move(taken));
+    }
+    if(planned_.empty() && cargo_.empty() && workplace_ && workplace_->GetPos() == pos)
+        TripDone();
+    else
+        ChooseNextStop();
+}
+
+void nofPorter::TripDone()
+{
+    AddBusyTime(GetEvMgr().GetCurrentGF() - tripStart_);
+    state_ = State::Inside;
+    replan_ = false;
+    cur_rs = nullptr;
+    if(isCraftsman_)
+    {
+        auto& building = *checkedCast<nobUsual*>(workplace_);
+        workplace_ = nullptr;
+        GetEvMgr().AddToKillList(world->RemoveFigure(pos, *this));
+        building.CraftsmanBack();
+    } else if(auto* building = dynamic_cast<nobUsual*>(workplace_))
+        building->PorterReady();
+}
+
+void nofPorter::GiveUpWares()
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    std::vector<Ware*> planned;
+    planned.swap(planned_);
+    for(Ware* ware : planned)
+    {
+        ware->SetHauler(nullptr);
+        // Baustellen, Militärgebäude und Lager behalten ihre Bestellung, ein anderer Träger bringt sie
+        if(dynamic_cast<nobUsual*>(ware->GetGoal()))
+            owner.GetHaulage().CancelOrder(owner, *ware);
+    }
+    std::vector<std::unique_ptr<Ware>> cargo;
+    cargo.swap(cargo_);
+    for(auto& ware : cargo)
+    {
+        ware->SetHauler(nullptr);
+        ware->WareLost(player);
+        ware->Destroy();
+    }
+}
+
+void nofPorter::AbrogateWorkplace()
+{
+    noBaseBuilding* workplace = workplace_;
+    workplace_ = nullptr;
+    GiveUpWares();
+    state_ = State::FigureWork;
+    if(!workplace)
+        return;
+    if(isCraftsman_)
+        checkedCast<nobUsual*>(workplace)->CraftsmanLost();
+    else if(PorterCrew* crew = workplace->GetPorterCrew())
+        crew->Remove(*this);
+}
+
+void nofPorter::LostWork()
+{
+    // Das Gebäude hat ihn schon aus seiner Liste genommen
+    workplace_ = nullptr;
+    if(fs == FigureState::GotToGoal)
+    {
+        goal_ = nullptr;
+        GoHome();
+        return;
+    }
+    const bool wasInside = IsInside();
+    state_ = State::FigureWork;
+    if(wasInside)
+    {
+        GetEvMgr().RemoveEvent(current_ev);
+        GiveUpWares();
+        // Das Gebäude brennt, er läuft hinaus und sucht eine Fahne
+        StartWandering();
+        Wander();
+    } else
+    {
+        // Er bringt seine Waren noch in ein Lager und bleibt dann dort
+        state_ = State::OnTrip;
+        std::vector<Ware*> planned;
+        planned.swap(planned_);
+        GamePlayer& owner = world->GetPlayer(player);
+        for(Ware* ware : planned)
+        {
+            ware->SetHauler(nullptr);
+            if(dynamic_cast<nobUsual*>(ware->GetGoal()))
+                owner.GetHaulage().CancelOrder(owner, *ware);
+        }
+        replan_ = true;
+    }
+}
+
+void nofPorter::Dismiss()
+{
+    RTTR_Assert(IsFree() && workplace_);
+    noBaseBuilding* workplace = workplace_;
+    workplace_ = nullptr;
+    if(PorterCrew* crew = workplace->GetPorterCrew())
+        crew->Remove(*this);
+    LeaveForWarehouse();
+}
+
+void nofPorter::LeaveForWarehouse()
+{
+    state_ = State::FigureWork;
+    cur_rs = nullptr;
+    rs_pos = 0;
+    goal_ = nullptr;
+    GamePlayer& owner = world->GetPlayer(player);
+    noRoadNode& here = GetCurrentNode();
+    if(nobBaseWarehouse* wh = owner.FindWarehouse(here, FW::AcceptsFigure(job_), true, false))
+    {
+        goal_ = wh;
+        fs = FigureState::GoHome;
+        wh->AddDependentFigure(*this);
+        WalkToGoal();
+    } else
+    {
+        StartWandering();
+        Wander();
+    }
+}

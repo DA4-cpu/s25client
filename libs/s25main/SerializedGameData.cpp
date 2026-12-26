@@ -55,6 +55,7 @@
 #include "figures/nofPassiveWorker.h"
 #include "figures/nofPigbreeder.h"
 #include "figures/nofPlaner.h"
+#include "figures/nofPorter.h"
 #include "figures/nofScout_Free.h"
 #include "figures/nofScout_LookoutTower.h"
 #include "figures/nofShipWright.h"
@@ -160,9 +161,11 @@
 ///     oder Tiere an seinem Platz, Warenwerte mit dem Grundwert für den Abnehmer
 /// 50: Seit wann eine Ware an ihrer Flagge liegt (rttr:SetFlagWaitLimit)
 /// 51: Seit wann eine Baustelle steht und wie lange die letzten Gebäude eines Spielers gebaut wurden
-static const unsigned currentGameDataVersion = 51;
-/// Oldest game data that can still be loaded (ab 49 gibt es die alten Werte der Gesamtverteilung nicht mehr)
-static const unsigned minGameDataVersion = 49;
+/// 52: Träger in Gebäuden statt auf Straßen (nofPorter, PorterCrew, civ::Haulage), Beruf Porter, je Ware der, der sie
+///     holt, Messung „holt Waren“ in Gebäuden
+static const unsigned currentGameDataVersion = 52;
+/// Oldest game data that can still be loaded (ab 52 gibt es den Beruf Porter und keine Träger auf den Straßen mehr)
+static const unsigned minGameDataVersion = 52;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)
@@ -245,6 +248,7 @@ std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type 
         RTTR_CREATE_GO(GO_Type::NofLeatherWorker, nofLeatherWorker);
         RTTR_CREATE_GO(GO_Type::NofCustomWorker, nofCustomWorker);
         RTTR_CREATE_GO(GO_Type::NofBreeder, nofBreeder);
+        RTTR_CREATE_GO(GO_Type::NofPorter, nofPorter);
         RTTR_CREATE_GO(GO_Type::Deposit, noDeposit);
         RTTR_CREATE_GO(GO_Type::NofCustomCollector, nofCustomCollector);
         RTTR_CREATE_GO(GO_Type::NofCustomPlanter, nofCustomPlanter);

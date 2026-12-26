@@ -95,6 +95,9 @@ void startGame(GameWorld& world)
     {
         GamePlayer& player = world.GetPlayer(i);
         applyBuildingAvailability(player);
+        // Träger in den Lagern statt auf den Straßen (T84)
+        for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+            wh->StartPorterEvent();
         // Workshops defined in lua consume their input wares, libraries take all knowledge media
         for(unsigned bldIdx = 0; bldIdx < content.GetNumBuildings(); ++bldIdx)
         {

@@ -15,6 +15,7 @@ class noFlag;
 class SerializedGameData;
 class Ware;
 class noFigure;
+class PorterCrew;
 
 class noBaseBuilding : public noRoadNode
 {
@@ -70,6 +71,8 @@ public:
     virtual unsigned CalcDistributionPoints(noRoadNode * start,const GoodType type) = 0;*/
     /// Wird aufgerufen, wenn eine neue Ware zum dem Gebäude geliefert wird (nicht wenn sie bestellt wurde vom Gebäude!)
     virtual void TakeWare(Ware* ware) = 0;
+    /// Zivilisationsmodus: die hier angestellten Träger (Lager und Arbeitsgebäude, sonst nullptr)
+    virtual PorterCrew* GetPorterCrew() { return nullptr; }
     /// Wird aufgerufen, wenn ein bestimmter Arbeiter für das hier gerufen wurde
     virtual void GotWorker(Job /*job*/, noFigure& /*worker*/){};
 

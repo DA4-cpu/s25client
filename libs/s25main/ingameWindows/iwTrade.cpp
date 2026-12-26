@@ -61,8 +61,8 @@ iwTrade::iwTrade(const nobBaseWarehouse& wh, const GameWorldViewer& gwv, GameCom
     }
     for(const auto i : helpers::enumRange<Job>())
     {
-        // Can't trade boat carriers
-        if(i == Job::BoatCarrier)
+        // Can't trade boat carriers. Träger gehören zu ihrem Gebäude, in Lagern gibt es keine
+        if(i == Job::BoatCarrier || i == Job::Porter)
             continue;
         if(!civ::getActiveContent().IsUsed(i))
             continue;

@@ -54,6 +54,9 @@ struct TechnologyDesc
     unsigned time = 0;
     /// Buildings (identifiers) enabled by this technology
     std::vector<std::string> unlockedBuildings;
+    /// So viele Waren trägt danach jeder Träger auf einem Gang (unlocks = { transport = { capacity = 2 } }). 0: keine
+    /// Änderung
+    unsigned transportCapacity = 0;
     /// Only one player can get this technology (cultures, wonders)
     bool exclusive = false;
     /// Name of an addon (AddonId, e.g. "WINE") which must be enabled for this technology to be available

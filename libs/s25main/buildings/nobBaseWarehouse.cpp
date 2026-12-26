@@ -13,6 +13,7 @@
 #include "Ware.h"
 #include "WineLoader.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Research.h"
 #include "commonDefines.h"
 #include "factories/JobFactory.h"
@@ -22,6 +23,7 @@
 #include "figures/nofDefender.h"
 #include "figures/nofPassiveSoldier.h"
 #include "figures/nofPassiveWorker.h"
+#include "figures/nofPorter.h"
 #include "figures/nofTradeDonkey.h"
 #include "figures/nofTradeLeader.h"
 #include "figures/nofWarehouseWorker.h"
@@ -53,6 +55,10 @@ const unsigned RECRUITE_GF = 200;
 const unsigned RECRUITE_RANDOM_GF = 200;
 const unsigned LEAVE_INTERVAL = 20;
 const unsigned LEAVE_INTERVAL_RAND = 10;
+/// Zivilisationsmodus: Beim Auslagern warten höchstens so viele Waren auf ihren Träger
+const unsigned MAX_WAITING_TO_SEND = 12;
+/// Nummer des Events, das die Aufträge der Träger verteilt
+const unsigned PORTER_EVENT_ID = 5;
 
 nobBaseWarehouse::nobBaseWarehouse(const BuildingType type, const MapPoint pos, const unsigned char player,
                                    const Nation nation)
@@ -65,12 +71,21 @@ nobBaseWarehouse::nobBaseWarehouse(const BuildingType type, const MapPoint pos, 
     reserve_soldiers_available_with_armor.fill(0);
     reserve_soldiers_claimed_visual.fill(0);
     reserve_soldiers_claimed_real.fill(0);
+    if(civ::usesPorters(*world))
+        StartPorterEvent();
+}
+
+void nobBaseWarehouse::StartPorterEvent()
+{
+    if(!porterEvent_)
+        porterEvent_ = GetEvMgr().AddEvent(this, civ::Haulage::INTERVAL, PORTER_EVENT_ID);
 }
 
 nobBaseWarehouse::~nobBaseWarehouse() = default;
 
 void nobBaseWarehouse::DestroyBuilding()
 {
+    porters_.Dissolve();
     // Den Waren und Figuren Bescheid sagen, die zu uns auf den Weg sind, dass wir nun nicht mehr existieren
     for(noFigure* dependent_figure : dependent_figures)
     {
@@ -94,6 +109,7 @@ void nobBaseWarehouse::DestroyBuilding()
     GetEvMgr().RemoveEvent(producinghelpers_event);
     GetEvMgr().RemoveEvent(empty_event);
     GetEvMgr().RemoveEvent(store_event);
+    GetEvMgr().RemoveEvent(porterEvent_);
 
     // Waiting Wares löschen
     for(auto& waiting_ware : waiting_wares)
@@ -159,6 +175,8 @@ void nobBaseWarehouse::Serialize(SerializedGameData& sgd) const
 
     helpers::pushContainer(sgd, inventory.visual.armoredSoldiers);
     helpers::pushContainer(sgd, inventory.real.armoredSoldiers);
+    porters_.Serialize(sgd);
+    sgd.PushEvent(porterEvent_);
 }
 
 nobBaseWarehouse::nobBaseWarehouse(SerializedGameData& sgd, const unsigned obj_id) : nobBaseMilitary(sgd, obj_id)
@@ -220,6 +238,8 @@ nobBaseWarehouse::nobBaseWarehouse(SerializedGameData& sgd, const unsigned obj_i
         helpers::popContainer(sgd, inventory.visual.armoredSoldiers);
         helpers::popContainer(sgd, inventory.real.armoredSoldiers);
     }
+    porters_.Deserialize(sgd);
+    porterEvent_ = sgd.PopEvent();
 }
 
 void nobBaseWarehouse::Clear()
@@ -352,6 +372,14 @@ void nobBaseWarehouse::HandleBaseEvent(const unsigned id)
             store_event = nullptr;
             HandleCollectEvent();
             break;
+        case PORTER_EVENT_ID:
+        {
+            porterEvent_ = nullptr;
+            StartPorterEvent();
+            GamePlayer& owner = world->GetPlayer(player);
+            owner.GetHaulage().Run(owner, GetEvMgr().GetCurrentGF());
+            break;
+        }
     }
 }
 
@@ -458,15 +486,25 @@ void nobBaseWarehouse::HandleSendoutEvent()
         // Ware
         const auto goodType = get<GoodType>(selectedId);
         auto ware = std::make_unique<Ware>(goodType, nullptr, this);
-        noBaseBuilding* wareGoal = world->GetPlayer(player).FindClientForWare(*ware);
+        GamePlayer& owner = world->GetPlayer(player);
+        const bool usesPorters = civ::usesPorters(*world);
+        noBaseBuilding* wareGoal = usesPorters ? owner.GetHaulage().FindWarehouseForWare(owner, *this, goodType) :
+                                                 owner.FindClientForWare(*ware);
+        // Zivilisationsmodus: Träger bringen sie in ein anderes Lager. Nur so viele, wie bald jemand trägt
+        if(usesPorters
+           && (!wareGoal || !owner.GetHaulage().FindNextStop(owner, *this, *wareGoal)
+               || waiting_wares.size() >= MAX_WAITING_TO_SEND))
+            wareGoal = this;
         if(wareGoal != this)
         {
             ware->SetGoal(wareGoal);
 
             // Ware zur Liste hinzufügen, damit sie dann rausgetragen wird
+            ware->WaitInWarehouse(this);
             waiting_wares.push_back(std::move(ware));
 
-            AddLeavingEvent();
+            if(!usesPorters)
+                AddLeavingEvent();
 
             // Ware aus Inventar entfernen
             inventory.real.Remove(goodType);
@@ -627,8 +665,10 @@ void nobBaseWarehouse::HandleLeaveEvent()
     }
 #endif
 
+    // Zivilisationsmodus: Waren holen die Träger ab, sie gehen nicht durch diese Schlange
+    const bool hasWaresToLeave = !waiting_wares.empty() && !civ::usesPorters(*world);
     // Falls eine Bestellung storniert wurde
-    if(leave_house.empty() && waiting_wares.empty())
+    if(leave_house.empty() && !hasWaresToLeave)
     {
         go_out = false;
         return;
@@ -686,7 +726,7 @@ void nobBaseWarehouse::HandleLeaveEvent()
     }
 
     // Nothing left waiting -> stop
-    if(leave_house.empty() && waiting_wares.empty())
+    if(leave_house.empty() && (waiting_wares.empty() || civ::usesPorters(*world)))
         go_out = false;
 
     if(go_out)
@@ -741,7 +781,59 @@ void nobBaseWarehouse::AddWaitingWare(std::unique_ptr<Ware> ware)
     inventory.visual.Add(ConvertShields(ware->type));
     ware->WaitInWarehouse(this);
     waiting_wares.push_back(std::move(ware));
-    AddLeavingEvent();
+    if(!civ::usesPorters(*world))
+        AddLeavingEvent();
+}
+
+void nobBaseWarehouse::AddWareInTransit(std::unique_ptr<Ware> ware)
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    if(ware->GetGoal() && owner.GetHaulage().FindNextStop(owner, *this, *ware))
+        AddWaitingWare(std::move(ware));
+    else
+    {
+        // Ihr Ziel ist nicht mehr zu erreichen: Sie bleibt hier
+        ware->NotifyGoalAboutLostWare();
+        AddWare(std::move(ware));
+    }
+}
+
+std::unique_ptr<Ware> nobBaseWarehouse::TakeWaitingWare(Ware& ware)
+{
+    std::unique_ptr<Ware> result = helpers::extractPtr(waiting_wares, &ware);
+    if(result)
+        inventory.visual.Remove(ConvertShields(ware.type));
+    return result;
+}
+
+unsigned nobBaseWarehouse::CountWaresOnTheWay(const GoodType good) const
+{
+    return static_cast<unsigned>(
+      std::count_if(dependent_wares.begin(), dependent_wares.end(),
+                    [good](const Ware* ware) { return ConvertShields(ware->type) == ConvertShields(good); }));
+}
+
+void nobBaseWarehouse::GotWorker(const Job job, noFigure& worker)
+{
+    if(job == Job::Porter)
+        porters_.Add(static_cast<nofPorter&>(worker));
+    else
+        AddDependentFigure(worker);
+}
+
+void nobBaseWarehouse::HireOwnPorter()
+{
+    RTTR_Assert(inventory[Job::Helper] > 0);
+    GamePlayer& owner = world->GetPlayer(player);
+    inventory.Remove(Job::Helper);
+    owner.DecreaseInventoryJob(Job::Helper, 1);
+    owner.CountHelperRecruited();
+    owner.IncreaseInventoryJob(Job::Porter, 1);
+    auto& porter = world->AddFigure(pos, std::make_unique<nofPorter>(pos, player, *this));
+    porter.StartInside();
+    porters_.Add(porter);
+    // Vielleicht ist jetzt kein Gehilfe mehr da, um Soldaten zu rekrutieren
+    TryStopRecruiting();
 }
 
 unsigned nobBaseWarehouse::GetCapacity() const
@@ -772,7 +864,7 @@ bool nobBaseWarehouse::StoresPeople() const
 
 bool nobBaseWarehouse::FreePlaceAtFlag()
 {
-    if(!waiting_wares.empty())
+    if(!waiting_wares.empty() && !civ::usesPorters(*world))
     {
         AddLeavingEvent();
         return true;
@@ -891,20 +983,22 @@ void nobBaseWarehouse::AddFigure(std::unique_ptr<noFigure> figure, const bool in
 
     Job job = figure->GetJobType();
     // Tool reform: Workers of buildings are helpers again when they come back, so they can take any job
-    if(!figure->MemberOfWarehouse() && job != Job::Helper && IsRecruitedWithoutTool(job))
+    if(!figure->MemberOfWarehouse() && job != Job::Helper && (IsRecruitedWithoutTool(job) || job == Job::Porter))
     {
         ConvertToHelpers(job, 1);
         job = Job::Helper;
     }
     // Tool reform: Tools the worker saved from his demolished workplace
+    std::vector<GoodType> tools;
     if(auto* buildingWorker = dynamic_cast<nofBuildingWorker*>(figure.get()))
+        tools = buildingWorker->ReleaseTools();
+    else if(auto* porter = dynamic_cast<nofPorter*>(figure.get()))
+        tools = porter->ReleaseTools();
+    for(const GoodType tool : tools)
     {
-        for(const GoodType tool : buildingWorker->ReleaseTools())
-        {
-            inventory.Add(tool);
-            world->GetPlayer(player).IncreaseInventoryWare(tool, 1, WareSource::Returned);
-            CheckUsesForNewWare(tool);
-        }
+        inventory.Add(tool);
+        world->GetPlayer(player).IncreaseInventoryWare(tool, 1, WareSource::Returned);
+        CheckUsesForNewWare(tool);
     }
 
     CheckJobsForNewFigure(job);

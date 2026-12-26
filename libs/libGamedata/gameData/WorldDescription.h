@@ -24,6 +24,29 @@ struct GameDataLoadError : public std::runtime_error
     GameDataLoadError(const std::string& desc) : std::runtime_error("Failed to load game data: " + desc) {}
 };
 
+/// Transport im Zivilisationsmodus (rttr:SetTransport). Entfernungen in Knoten, Zeiten in Sekunden
+struct TransportDesc
+{
+    /// Waren je Gang ohne Technologie
+    unsigned capacity = 1;
+    /// Weiter geht niemand für eine Ware (einfache Strecke)
+    unsigned maxDistance = 100;
+    /// So lange bleibt eine Ware ohne Ziel an der Fahne für Käufer liegen, dann sammeln Lagerträger sie ein
+    unsigned collectDelay = 30;
+    /// Ab so vielen Waren kommt eine Fahne beim Einsammeln zuerst dran
+    unsigned fullFlag = 6;
+    /// Wartet ein Auftrag so lange und ist kein Träger des Lagers frei, stellt es einen ein
+    unsigned hireDelay = 30;
+    /// Hat das Holen ein Arbeitsgebäude in 10 Minuten so viel Arbeitszeit gekostet, stellt es einen Träger ein
+    unsigned lossLimit = 30;
+    /// Wartet ein Auftrag so lange, helfen Träger anderer Lager aus
+    unsigned assistDelay = 120;
+    /// Größter Umweg für eine zusätzliche Ware
+    unsigned detour = 8;
+    /// Prozent mehr Arbeitstempo je Träger, der beim Beginn eines Arbeitsschritts im Haus ist
+    unsigned helpSpeed = 25;
+};
+
 struct WorldDescription
 {
     WorldDescription();
@@ -49,8 +72,9 @@ struct WorldDescription
     /// Civilization mode: a worker puts his product at the flag only if not more than this many wares lie there
     /// afterwards (rttr:SetFlagWorkLimit). 8: every place of the flag is used (like the original)
     unsigned flagWorkLimit = 8;
-    /// Sekunden, nach denen eine Ware an einer Flagge vor allen anderen mitgenommen wird (rttr:SetFlagWaitLimit)
-    std::optional<unsigned> flagWaitLimit;
+    /// Transport durch Träger in Gebäuden (rttr:SetTransport)
+    TransportDesc transport;
+    bool isTransportSet = false;
     /// New wares of the civilization mode in order of definition
     std::vector<WareDesc> wares;
     /// Waren der Rekrutierung (rttr:SetRecruitment): Ein Soldat braucht von jedem Eintrag 1 Ware, die zu seiner

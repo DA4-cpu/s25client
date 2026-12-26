@@ -213,10 +213,12 @@ BOOST_FIXTURE_TEST_CASE(ZeroRatioDoesNotWork, RatioFixture)
     hq().AddToInventory(GoodCounts::make(RAW, 3), true);
     const MapPoint bldPos = placeConnectedBuilding(SHOP);
     const nobUsual& bld = *world.GetSpecObj<nobUsual>(bldPos);
-    RTTR_EXEC_TILL(3000, bld.GetNumWares(0) == 3u);
+    // The worker fetches the ware for one work step, but he can not work
+    RTTR_EXEC_TILL(3000, bld.GetNumWares(0) == 1u);
     RTTR_SKIP_GFS(1000);
     // The inputs are not wasted
-    BOOST_TEST(bld.GetNumWares(0) == 3u);
+    BOOST_TEST(bld.GetNumWares(0) == 1u);
+    BOOST_TEST(inInventory(RAW) == 3u);
     BOOST_TEST(bld.GetOutputRatio() == 0u);
     BOOST_TEST(inInventory(PRODUCT) == 0u);
 }

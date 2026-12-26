@@ -11,6 +11,8 @@
 #include "buildings/noBuilding.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHarborBuilding.h"
+#include "civ/Haulage.h"
+#include "figures/nofPorter.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noRoadNode.h"
@@ -38,6 +40,7 @@ Ware::~Ware() = default;
 
 void Ware::Destroy()
 {
+    RTTR_Assert(!hauler_);
     RTTR_Assert(!goal);
     RTTR_Assert(!location);
 #if RTTR_ENABLE_ASSERTS
@@ -57,7 +60,8 @@ void Ware::Serialize(SerializedGameData& sgd) const
     sgd.PushEnum<uint16_t>(type);
     sgd.PushObject(goal);
     helpers::pushPoint(sgd, next_harbor);
-    sgd.PushUnsignedInt(atFlagSinceGF_);
+    sgd.PushUnsignedInt(waitsSinceGF_);
+    sgd.PushObject(hauler_, true);
 }
 
 static RoadPathDirection PopRoadPathDirection(SerializedGameData& sgd)
@@ -99,8 +103,8 @@ Ware::Ware(SerializedGameData& sgd, const unsigned obj_id)
           }
           return ware;
       }()),
-      goal(sgd.PopObject<noBaseBuilding>()), next_harbor(sgd.PopMapPoint()),
-      atFlagSinceGF_(sgd.GetGameDataVersion() >= 50 ? sgd.PopUnsignedInt() : 0u)
+      goal(sgd.PopObject<noBaseBuilding>()), next_harbor(sgd.PopMapPoint()), waitsSinceGF_(sgd.PopUnsignedInt()),
+      hauler_(sgd.PopObject<nofPorter>(GO_Type::NofPorter))
 {}
 
 void Ware::SetGoal(noBaseBuilding* newGoal)
@@ -151,8 +155,27 @@ void Ware::RecalcRoute()
     }
 }
 
+void Ware::ReleaseHauler()
+{
+    if(!hauler_)
+        return;
+    nofPorter* hauler = hauler_;
+    hauler_ = nullptr;
+    hauler->PlanRemoved(*this);
+}
+
 void Ware::GoalDestroyed()
 {
+    if(civ::usesPorters(*world) && (state == State::WaitAtFlag || state == State::Carried))
+    {
+        goal = nullptr;
+        // An einer Fahne liegt sie wieder für alle da. Wer sie trägt, sucht ihr an der nächsten Fahne ein Lager
+        if(state == State::WaitAtFlag)
+            ReleaseHauler();
+        else if(hauler_)
+            hauler_->NeedsNewGoal();
+        return;
+    }
     if(state == State::WaitInWarehouse)
     {
         // Ware ist noch im Lagerhaus auf der Warteliste
@@ -252,12 +275,17 @@ void Ware::WaitAtFlag(noFlag* flag)
     RTTR_Assert(flag);
     state = State::WaitAtFlag;
     location = flag;
-    atFlagSinceGF_ = GetEvMgr().GetCurrentGF();
+    waitsSinceGF_ = GetEvMgr().GetCurrentGF();
 }
 
 unsigned Ware::GetWaitingGFsAtFlag() const
 {
-    return IsWaitingAtFlag() ? GetEvMgr().GetCurrentGF() - atFlagSinceGF_ : 0u;
+    return IsWaitingAtFlag() ? GetWaitingGFs() : 0u;
+}
+
+unsigned Ware::GetWaitingGFs() const
+{
+    return IsWaitingAtFlag() || IsWaitingInWarehouse() ? GetEvMgr().GetCurrentGF() - waitsSinceGF_ : 0u;
 }
 
 void Ware::WaitInWarehouse(nobBaseWarehouse* wh)
@@ -265,6 +293,7 @@ void Ware::WaitInWarehouse(nobBaseWarehouse* wh)
     RTTR_Assert(wh);
     state = State::WaitInWarehouse;
     location = wh;
+    waitsSinceGF_ = GetEvMgr().GetCurrentGF();
 }
 
 void Ware::Carry(noRoadNode* nextGoal)
@@ -289,6 +318,7 @@ void Ware::NotifyGoalAboutLostWare()
 /// Wenn die Ware vernichtet werden muss
 void Ware::WareLost(const unsigned char player)
 {
+    ReleaseHauler();
     location = nullptr;
     // Inventur verringern
     world->GetPlayer(player).DecreaseInventoryWare(type, 1, WareUse::Lost);
