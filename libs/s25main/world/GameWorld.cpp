@@ -294,9 +294,9 @@ void GameWorld::BuildRoad(const unsigned char playerId, const bool boat_road, co
 
 bool GameWorld::HasRemovableObjForRoad(const MapPoint pt) const
 {
-    // Ein leeres nachwachsendes Vorkommen verschwindet unter der Straße
+    // Ein leeres nachwachsendes Vorkommen und eine wilde Pflanze verschwinden unter der Straße
     if(const auto* deposit = GetSpecObj<noDeposit>(pt))
-        return deposit->IsEmpty();
+        return deposit->CanBeOverbuilt();
     const auto* obj = GetSpecObj<noStaticObject>(pt);
     return obj && obj->GetSize() == 0;
 }

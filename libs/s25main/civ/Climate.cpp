@@ -157,14 +157,25 @@ bool ClimateMap::AllowsNaturally(const MapPoint pt, const MapResourceDesc& rule)
     return rule.climate.matches(temperature, humidity, height) && rule.getWeight(temperature, humidity, height) > 0.;
 }
 
-uint8_t ClimateMap::GetGrowthCache(const unsigned objIdx, const MapPoint pt) const
+unsigned ClimateMap::GetGrowth(const MapPoint pt, const MapResourceDesc& rule) const
 {
-    if(objIdx >= growthCache_.size() || growthCache_[objIdx].GetSize() != terrain_.GetSize())
+    if(!AllowsNaturally(pt, rule))
         return 0;
-    return growthCache_[objIdx][pt];
+    if(!hasClimate_)
+        return MAX_GROWTH;
+    const double weight = rule.getWeight(temperature_[pt], humidity_[pt], height_[pt]);
+    return static_cast<unsigned>(std::clamp(std::lround(weight * MAX_GROWTH), 1l, static_cast<long>(MAX_GROWTH)));
 }
 
-void ClimateMap::SetGrowthCache(const unsigned objIdx, const MapPoint pt, const bool grows) const
+std::optional<unsigned> ClimateMap::GetGrowthCache(const unsigned objIdx, const MapPoint pt) const
+{
+    if(objIdx >= growthCache_.size() || growthCache_[objIdx].GetSize() != terrain_.GetSize()
+       || growthCache_[objIdx][pt] == 0)
+        return std::nullopt;
+    return growthCache_[objIdx][pt] - 1u;
+}
+
+void ClimateMap::SetGrowthCache(const unsigned objIdx, const MapPoint pt, const unsigned growth) const
 {
     if(terrain_.GetSize().x == 0)
         return;
@@ -172,7 +183,7 @@ void ClimateMap::SetGrowthCache(const unsigned objIdx, const MapPoint pt, const 
         growthCache_.resize(objIdx + 1);
     if(growthCache_[objIdx].GetSize() != terrain_.GetSize())
         growthCache_[objIdx].Resize(terrain_.GetSize(), 0);
-    growthCache_[objIdx][pt] = grows ? 2 : 1;
+    growthCache_[objIdx][pt] = static_cast<uint8_t>(std::min(growth, MAX_GROWTH) + 1u);
 }
 
 const MapZonePackageDesc* getZonePackage(const GameWorldBase& world, const MapPoint pt)

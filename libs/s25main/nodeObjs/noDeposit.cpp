@@ -7,8 +7,12 @@
 #include "FOWObjects.h"
 #include "GameInterface.h"
 #include "SerializedGameData.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/Graphics.h"
+#include "figures/nofCustomPlanter.h"
+#include "notifications/NodeNote.h"
+#include "notifications/NotificationManager.h"
 #include "world/GameWorld.h"
 #include <algorithm>
 
@@ -21,17 +25,18 @@ constexpr unsigned EVENT_REGROW = 1;
 noDeposit::noDeposit(const MapPoint pos, const unsigned objIdx, const unsigned state)
     : noCoordBase(NodalObjectType::Deposit, pos), objIdx(static_cast<uint8_t>(objIdx)),
       state(static_cast<uint8_t>(state)), grownState(static_cast<uint8_t>(state)), planted_(false), empty_(false),
-      growthSpeed_(100), growEvent(nullptr), regrowEvent_(nullptr)
+      growthSpeed_(100), fertilized_(false), growEvent(nullptr), regrowEvent_(nullptr)
 {}
 
 noDeposit::noDeposit(SerializedGameData& sgd, const unsigned obj_id)
     : noCoordBase(sgd, obj_id), objIdx(sgd.PopUnsignedChar()), state(sgd.PopUnsignedChar()), grownState(state),
-      planted_(false), empty_(false), growthSpeed_(100), growEvent(nullptr), regrowEvent_(nullptr)
+      planted_(false), empty_(false), growthSpeed_(100), fertilized_(false), growEvent(nullptr), regrowEvent_(nullptr)
 {
     grownState = sgd.PopUnsignedChar();
     planted_ = sgd.PopBool();
     empty_ = sgd.PopBool();
     growthSpeed_ = sgd.PopUnsignedShort();
+    fertilized_ = sgd.PopBool();
     growEvent = sgd.PopEvent();
     regrowEvent_ = sgd.PopEvent();
     guests_.Deserialize(sgd);
@@ -47,7 +52,8 @@ unsigned getGrowStepGFs(unsigned objIdx, unsigned grownState, unsigned growthSpe
 }
 } // namespace
 
-noDeposit* noDeposit::CreatePlanted(const MapPoint pos, const unsigned objIdx, const unsigned growthSpeed)
+noDeposit* noDeposit::CreatePlanted(const MapPoint pos, const unsigned objIdx, const unsigned growthSpeed,
+                                    const bool fertilized)
 {
     const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
     const unsigned plantSize = obj ? std::max(1u, obj->plantSize) : 1u;
@@ -55,6 +61,7 @@ noDeposit* noDeposit::CreatePlanted(const MapPoint pos, const unsigned objIdx, c
     deposit->planted_ = true;
     deposit->grownState = static_cast<uint8_t>(plantSize - 1u);
     deposit->growthSpeed_ = static_cast<uint16_t>(growthSpeed);
+    deposit->fertilized_ = fertilized;
     deposit->growEvent =
       GetEvMgr().AddEvent(deposit, getGrowStepGFs(objIdx, deposit->grownState, growthSpeed), EVENT_GROW);
     return deposit;
@@ -64,6 +71,8 @@ void noDeposit::Destroy()
 {
     GetEvMgr().RemoveEvent(growEvent);
     GetEvMgr().RemoveEvent(regrowEvent_);
+    if(!empty_)
+        NotifyAboutBuildingPlace();
     noCoordBase::Destroy();
 }
 
@@ -76,6 +85,7 @@ void noDeposit::Serialize(SerializedGameData& sgd) const
     sgd.PushBool(planted_);
     sgd.PushBool(empty_);
     sgd.PushUnsignedShort(growthSpeed_);
+    sgd.PushBool(fertilized_);
     sgd.PushEvent(growEvent);
     sgd.PushEvent(regrowEvent_);
     guests_.Serialize(sgd);
@@ -100,12 +110,24 @@ void noDeposit::HandleEvent(const unsigned id)
     }
 }
 
+bool noDeposit::CanBeOverbuilt() const
+{
+    if(empty_ || planted_)
+        return empty_;
+    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
+    return obj && obj->overbuild;
+}
+
 unsigned noDeposit::GetRegrowGFs() const
 {
     if(planted_)
         return 0;
     const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
-    return obj ? obj->regrowGFs : 0u;
+    if(!obj || obj->regrowGFs == 0)
+        return 0;
+    // Wo die Regeln sie nicht wachsen lassen, steht sie nur, wenn jemand sie dorthin gesetzt hat: volles Tempo
+    const unsigned growth = obj->isFieldPlant ? nofCustomPlanter::GetGrowthAt(*world, pos, objIdx) : 0u;
+    return growth > 0 ? obj->regrowGFs * civ::MAX_GROWTH / growth : obj->regrowGFs;
 }
 
 void noDeposit::HandleRegrowEvent()
@@ -130,8 +152,16 @@ void noDeposit::HandleRegrowEvent()
 void noDeposit::EmptyStateChanged()
 {
     world->RecalcBQAroundPoint(pos);
+    NotifyAboutBuildingPlace();
     if(world->GetGameInterface())
         world->GetGameInterface()->GI_UpdateMinimap(pos);
+}
+
+void noDeposit::NotifyAboutBuildingPlace() const
+{
+    const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
+    if(!planted_ && obj && obj->overbuild)
+        world->GetNotifications().publish(NodeNote(NodeNote::BQ, pos));
 }
 
 void noDeposit::Draw(DrawPoint drawPt)

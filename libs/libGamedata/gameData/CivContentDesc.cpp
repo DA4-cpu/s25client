@@ -688,9 +688,35 @@ FertilizerDesc::FertilizerDesc(const kaguya::LuaTable& luaTable)
         }
         growthSpeed = static_cast<unsigned>(std::lround(*value * 100));
     }
+    if(const auto value = luaData.getOptional<double>("yield"))
+    {
+        if(!(*value >= 1) || *value * 100 > MAX_GROWTH_SPEED)
+        {
+            throw GameDataError(context + ": yield must be in [1, " + std::to_string(MAX_GROWTH_SPEED / 100)
+                                + "] (1.25: fertilized plants yield a quarter more wares per harvest)");
+        }
+        yield = static_cast<unsigned>(std::lround(*value * 100));
+    }
     storage = luaData.getOrDefault("storage", storage);
     if(storage == 0 || storage > 99 || amount > storage * 100u)
         throw GameDataError(context + ": storage must be in [1, 99] and hold the amount of a planting");
+    luaData.checkUnused();
+}
+
+PlantGrowthDesc::PlantGrowthDesc(const kaguya::LuaTable& luaTable)
+{
+    const std::string context = "Plant growth (rttr:SetPlantGrowth)";
+    CheckedLuaTable luaData(luaTable);
+    if(const auto value = luaData.getOptional<double>("minYield"))
+    {
+        if(!(*value >= 0) || *value > 1)
+            throw GameDataError(context
+                                + ": minYield must be in [0, 1] (0.5: in the worst climate a harvest yields half)");
+        minYield = static_cast<unsigned>(std::lround(*value * 100));
+    }
+    bestFields = luaData.getOrDefault("bestFields", bestFields);
+    if(bestFields == 0 || bestFields > 100)
+        throw GameDataError(context + ": bestFields must be in [1, 100] (nodes)");
     luaData.checkUnused();
 }
 
@@ -1220,6 +1246,9 @@ MapObjectDesc::MapObjectDesc(const kaguya::LuaTable& luaTable)
         if(regrow == 0 || regrow > 3600)
             throw GameDataError(context + ": regrow must be in [1, 3600] (seconds per ware)");
     }
+    overbuild = luaData.getOrDefault("overbuild", false);
+    if(overbuild && guest)
+        throw GameDataError(context + ": a guest has no node of its own (no overbuild)");
     luaData.checkUnused();
 }
 

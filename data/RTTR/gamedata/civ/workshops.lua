@@ -1769,18 +1769,38 @@ rttr:AddWorkshop{
     waitTime = 200,
 }
 
--- rttr:SetFertilizer{ tags = ..., amount = ..., growthSpeed = ..., storage = ... }
+-- rttr:SetFertilizer{ tags = ..., amount = ..., growthSpeed = ..., yield = ..., storage = ... }
 --   Dünger: Jedes Gebäude, das ein Kartenobjekt pflanzt (plant, z. B. GrainFarm und VegetableFarm), bekommt
 --   einen freiwilligen Eingang dafür. Liegt beim Pflanzen genug Dünger im Gebäude, verbraucht der Arbeiter ihn, und
---   genau dieses Gepflanzte wächst schneller. Ohne Dünger pflanzt er wie sonst, das Gebäude wartet nie darauf.
+--   genau dieses Gepflanzte wächst schneller und bringt mehr Ernte. Ohne Dünger pflanzt er wie sonst, das Gebäude
+--   wartet nie darauf.
 --   tags        = Tag der Ware (oder mehrere, die Ware braucht dann alle), wie bei inputs.
 --   amount      = Waren je Pflanzung (Standard 1). 0.5: eine Ware für 2 Pflanzungen, 2: zwei Waren je Pflanzung.
 --   growthSpeed = Wachstumstempo mit Dünger (1 bis 10). 1.5: wächst 1,5-mal so schnell, ein Objekt mit growTime = 300
 --                 Sekunden (mapobjects.lua, z. B. WheatDeposit) ist dann nach 200 Sekunden ausgewachsen.
+--   yield       = Ernte mit Dünger (ab 1, Standard 1). 1.25: Das gedüngte Feld bringt 25 % mehr Produkte. Das Saatgut,
+--                 das zurückkommt, bleibt gleich viel.
 --   storage     = so viele Waren Dünger lagert jedes dieser Gebäude (Standard 2).
 --   Gilt nicht für die Getreidefelder, Weinfelder und Bäume des Originalspiels (plant ohne object).
 --   Ohne diesen Aufruf gibt es keinen Dünger.
-rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage = 2 }
+rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 1.25, storage = 2 }
+
+-- rttr:SetPlantGrowth{ minYield = ..., bestFields = ... }
+--   Wachstum nach Klima bei allen Gebäuden, die ein Kartenobjekt pflanzen (plant, z. B. GrainFarm). Auf jedem Knoten
+--   wächst jede Pflanze mit 1 bis 100 %. Dieser Wert kommt aus world/mapgen.lua: rttr:AddMapObjectRule der Pflanze,
+--   Temperatur und Feuchtigkeit des Knotens, bei mehreren weights das Produkt ihrer Faktoren. Außerhalb der Grenzen der
+--   Regel wächst sie gar nicht. Eine Pflanze ohne weights wächst innerhalb ihrer Grenzen überall mit 100 %.
+--   Der Wert wirkt zweimal:
+--   1. Zeit: growTime (mapobjects.lua) geteilt durch den Wert. WheatDeposit mit growTime = 300 braucht bei 50 %
+--      600 Sekunden.
+--   2. Ernte: Sie fällt gleichmäßig vom vollen Wert bei 100 % bis minYield bei 0 %.
+--   minYield   = dieser kleinste Anteil der Ernte (0 bis 1, Standard 1: Das Klima ändert nur die Zeit). 0.5: Ein Feld
+--                mit 100 % Wachstum bringt 100 % der Produkte, mit 50 % Wachstum 75 %, mit 25 % Wachstum 63 %. Das
+--                Saatgut kommt immer voll zurück. Bruchteile werden angespart wie bei outputRatio.
+--   bestFields = so viele Knoten zählen, wenn das Spiel bewertet, wie gut eine Pflanze bei einer Plantage wächst (1 bis
+--                100, Standard 8): das Mittel der besten 8 freien oder schon bepflanzten Knoten im Umkreis. Danach
+--                richten sich die Wahl der Pflanze, die Verteilung des Saatguts und die Prognosen.
+rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }
 
 rttr:AddWorkshop{
     name = "LimeKiln", -- Kalkofen: brennt Kalkstein zu Quicklime für Pergament (Tannery)

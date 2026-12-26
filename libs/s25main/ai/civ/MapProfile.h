@@ -44,6 +44,9 @@ struct ResourceProfile
     /// des Kartengenerators, wie beim Pflanzen im Spiel (nofCustomPlanter::CanPlantAt): Papyrus am Ufer steht auf
     /// Knoten, die an Wasser grenzen und deshalb kein Bauland sind
     std::vector<unsigned> plantable;
+    /// Je Kartenobjekt: Wachstum auf den Knoten von plantable, in Prozent zusammengezählt (T9). Geteilt durch plantable
+    /// ist es das Mittel
+    std::vector<unsigned> plantGrowth;
 
     /// Amount of the source (0: not there)
     unsigned GetAmount(const Source& source) const;

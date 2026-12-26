@@ -82,6 +82,11 @@ struct CustomMapObject
     unsigned refillGFs = 0;
     /// Nachwachsendes Vorkommen (regrow): GFs je Ware, die nachwächst. 0: Es verschwindet mit der letzten Ware
     unsigned regrowGFs = 0;
+    /// Gebäude, Fahnen und Straßen dürfen auf ein natürliches Vorkommen gebaut werden, auch wenn es Waren hat (T58)
+    bool overbuild = false;
+    /// Feldpflanze: Eine Plantage baut sie an (plant in rttr:AddWorkshop). Ihr Wachstum hängt vom Klima ab (T9), auch
+    /// das der wilden. Robben und andere Vorkommen, die niemand anbaut, wachsen überall gleich schnell nach
+    bool isFieldPlant = false;
 
     bool CanBePlanted() const { return growGFs > 0; }
 };
@@ -655,6 +660,12 @@ public:
     /// Dünger der Plantagen (rttr:SetFertilizer): Wachstumstempo in Prozent, wenn beim Pflanzen Dünger verbraucht
     /// wurde. Plantagen haben dafür einen eigenen Eingang (InputSlot::fertilizer)
     unsigned GetFertilizedGrowthSpeed() const { return fertilizedGrowthSpeed_; }
+    /// Ernte eines Felds in Prozent bei diesem Wachstumswert (0 bis MAX_GROWTH), mit oder ohne Dünger
+    /// (rttr:SetPlantGrowth, yield in rttr:SetFertilizer). Beispiel mit minYield = 0.5: Wachstum 25 % ergibt 63, mit
+    /// Dünger (yield = 1.25) 79
+    unsigned GetHarvestPercent(unsigned growth, bool fertilized) const;
+    /// Wie gut eine Pflanze bei einer Plantage wächst, ist das Mittel der so vielen besten Knoten im Umkreis
+    unsigned GetNumBestFields() const { return numBestFields_; }
     /// Fischgründe (rttr:SetFishGrounds): GFs je Fisch, der an einem Knoten nachwächst. 0: keiner (Original)
     unsigned GetFishRegrowGFs() const { return fishRegrowGFs_; }
 
@@ -761,7 +772,8 @@ private:
     /// fuel aus Lua. longest: so viele Knoten oder Schritte braucht es höchstens auf einmal
     Fuel MakeFuel(const FuelDesc& desc, unsigned longest, const std::string& context);
     helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
-    unsigned fertilizedGrowthSpeed_ = 100;
+    unsigned fertilizedGrowthSpeed_ = 100, fertilizedYield_ = 100;
+    unsigned minPlantYield_ = 100, numBestFields_ = 8;
     unsigned fishRegrowGFs_ = 0;
     std::vector<BuildingType> plantations_;
     std::vector<std::vector<GoodType>> recruitment_;

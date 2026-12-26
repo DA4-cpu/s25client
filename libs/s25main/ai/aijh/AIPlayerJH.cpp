@@ -40,7 +40,6 @@
 #include "notifications/ResourceNote.h"
 #include "notifications/RoadNote.h"
 #include "notifications/ShipNote.h"
-#include "pathfinding/PathConditionRoad.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
@@ -668,7 +667,6 @@ void AIPlayerJH::IterativeReachableNodeChecker(std::queue<MapPoint> toCheck)
 {
     // TODO auch mal bootswege bauen können
 
-    PathConditionRoad<GameWorldBase> roadPathChecker(gwb, false);
     while(!toCheck.empty())
     {
         // Reachable coordinate
@@ -684,7 +682,7 @@ void AIPlayerJH::IterativeReachableNodeChecker(std::queue<MapPoint> toCheck)
                 continue;
 
             // Test whether point is reachable; yes->add to check list
-            if(roadPathChecker.IsNodeOk(curNeighbour))
+            if(AIInterface::IsRoadNodeOk(gwb, curNeighbour))
             {
                 if(node.failed_penalty == 0)
                 {

@@ -13,6 +13,7 @@
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noCharburnerPile.h"
+#include "nodeObjs/noDeposit.h"
 #include "gameData/TerrainDesc.h"
 #include <stdexcept>
 
@@ -152,6 +153,9 @@ bool nofCharburner::CanPlacePileAt(const GameWorldBase& world, const MapPoint pt
 {
     // Der Platz muss frei sein
     if(world.GetNO(pt)->GetBM() != BlockingManner::None)
+        return false;
+    // Auf eine wilde Pflanze dürfen nur Gebäude, Fahnen und Straßen. Neben ihr darf ein Meiler stehen
+    if(const auto* deposit = world.GetSpecObj<noDeposit>(pt); deposit && !deposit->CanBeReplaced())
         return false;
 
     // Kein Grenzstein darf da stehen

@@ -9,6 +9,7 @@
 #include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
+#include "ai/AIInterface.h"
 #include "ai/civ/EconomyGraph.h"
 #include "ai/civ/MapProfile.h"
 #include "buildings/nobBaseWarehouse.h"
@@ -22,9 +23,13 @@
 #include "civ/TechTree.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
+#include "figures/nofCharburner.h"
 #include "figures/nofCustomPlanter.h"
 #include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
+#include "notifications/NodeNote.h"
+#include "notifications/NotificationManager.h"
+#include "notifications/Subscription.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/PostMsg.h"
 #include "worldFixtures/MockLocalGameState.h"
@@ -37,6 +42,7 @@
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
 #include <memory>
 
 // Zivilisationsmodus: nachwachsende Vorkommen (regrow in rttr:AddMapObject) und Fischgründe (rttr:SetFishGrounds), T11
@@ -314,6 +320,137 @@ BOOST_FIXTURE_TEST_CASE(EmptyDepositsAreOverbuilt, RegrowWorldFixture)
     RTTR_SKIP_GFS(2 * REGROW_GFS);
     BOOST_TEST(!world.GetSpecObj<noDeposit>(roadPt));
     BOOST_TEST((world.GetNO(flagPt)->GetType() == NodalObjectType::Flag));
+}
+
+namespace {
+/// Wie RegrowWorldFixture, aber das Schilf darf überbaut werden (T58, Nutzer 2026-12-26)
+struct OverbuildWorldFixture : public RegrowWorldFixture
+{
+    OverbuildWorldFixture()
+    {
+        desc.mapObjects[REED].overbuild = true;
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        civ::startGame(world);
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(WildPlantsAreOverbuilt, OverbuildWorldFixture)
+{
+    // Auf und neben vollen wilden Pflanzen ist der Bauplatz so gut wie ohne sie
+    const MapPoint sitePt = world.MakeMapPoint(hqPos + Position(6, 2));
+    const MapPoint flagPt = world.MakeMapPoint(hqPos + Position(-4, 4));
+    const MapPoint roadPt = world.GetNeighbour(world.GetNeighbour(hqPos, Direction::SouthEast), Direction::East);
+    const MapPoint fieldPt = world.MakeMapPoint(hqPos + Position(2, 6));
+    const MapPoint loamPt = world.MakeMapPoint(hqPos + Position(-4, -4));
+    const auto getQualities = [&](const MapPoint pt) {
+        std::vector<BuildingQuality> result;
+        for(const MapPoint cur : world.GetPointsInRadiusWithCenter(pt, 1))
+            result.push_back(world.GetBQ(cur, 0));
+        return result;
+    };
+    const std::vector<BuildingQuality> free = getQualities(sitePt);
+    for(const MapPoint pt : {sitePt, flagPt, roadPt})
+        placeDeposit(pt, REED, 3);
+    BOOST_TEST((getQualities(sitePt) == free));
+    BOOST_TEST(!world.GetNO(sitePt)->CanBeReplaced());
+
+    world.SetBuildingSite(REED_CUTTER, sitePt, 0);
+    BOOST_TEST((world.GetNO(sitePt)->GetType() == NodalObjectType::Buildingsite));
+    world.SetFlag(flagPt, 0);
+    BOOST_TEST((world.GetNO(flagPt)->GetType() == NodalObjectType::Flag));
+    world.BuildRoad(0, false, world.GetNeighbour(hqPos, Direction::SouthEast), {Direction::East, Direction::East});
+    BOOST_TEST(world.IsOnRoad(roadPt));
+    BOOST_TEST(!world.GetSpecObj<noDeposit>(roadPt));
+
+    // Gesäte Felder und andere Vorkommen sind geschützt, auch die Knoten daneben (nur Fahnen)
+    world.DestroyNO(fieldPt, false);
+    world.SetNO(fieldPt, noDeposit::CreatePlanted(fieldPt, REED));
+    world.RecalcBQAroundPoint(fieldPt);
+    placeDeposit(loamPt, LOAM, 1);
+    for(const MapPoint pt : {fieldPt, loamPt})
+    {
+        BOOST_TEST((world.GetBQ(pt, 0) == BuildingQuality::Nothing));
+        BOOST_TEST((world.GetBQ(world.GetNeighbour(pt, Direction::West), 0) == BuildingQuality::Flag));
+        world.SetBuildingSite(REED_CUTTER, pt, 0);
+        world.SetFlag(pt, 0);
+        BOOST_TEST(world.GetSpecObj<noDeposit>(pt));
+    }
+    // Was überbaut ist, kommt nicht wieder
+    RTTR_SKIP_GFS(2 * REGROW_GFS);
+    BOOST_TEST(!world.GetSpecObj<noDeposit>(roadPt));
+}
+
+BOOST_FIXTURE_TEST_CASE(OnlyBuildingsReplaceWildPlants, OverbuildWorldFixture)
+{
+    // Die Plantage, der Förster und der Köhler lassen volle wilde Pflanzen stehen
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(6, 2));
+    placeDeposit(pt, REED, 3);
+    BOOST_TEST(!nofCustomPlanter::CanPlantAt(world, pt, REED));
+    BOOST_TEST(!nofCharburner::CanPlacePileAt(world, pt));
+    BOOST_TEST(nofCharburner::CanPlacePileAt(world, world.GetNeighbour(pt, Direction::East)));
+    // Förster: Überall sonst stehen Lehmvorkommen, er hat keinen Platz
+    hq().AddToInventory(GoodCounts::make(GoodType::Shovel, 1), true);
+    const MapPoint bldPos = placeConnectedBuilding(BuildingType::Forester, Position(-6, 2));
+    const unsigned radius = nofFarmhand::GetWorkRadius(BuildingType::Forester);
+    unsigned numReed = 0;
+    for(const MapPoint cur : world.GetPointsInRadius(bldPos, radius))
+    {
+        if(world.GetNO(cur)->GetType() != NodalObjectType::Nothing || world.IsOnRoad(cur))
+            continue;
+        const bool isReed = world.CalcDistance(cur, bldPos) == 2u;
+        numReed += isReed;
+        placeDeposit(cur, isReed ? REED : LOAM, 1);
+    }
+    BOOST_TEST_REQUIRE(numReed > 3u);
+    RTTR_SKIP_GFS(3000);
+    unsigned numLeft = 0;
+    for(const MapPoint cur : world.GetPointsInRadius(bldPos, radius))
+    {
+        const auto* deposit = world.GetSpecObj<noDeposit>(cur);
+        numLeft += deposit && deposit->GetObjectIdx() == REED;
+        BOOST_TEST(!world.GetSpecObj<noTree>(cur));
+    }
+    BOOST_TEST(numLeft == numReed);
+}
+
+BOOST_FIXTURE_TEST_CASE(AIKeepsWildPlants, OverbuildWorldFixture)
+{
+    // Für den Spieler ist der Knoten frei, die KI baut weder darauf noch mit der Fahne, dem Anbau oder einer Straße
+    std::vector<gc::GameCommandPtr> commands;
+    const AIInterface aii(world, commands, 0);
+    const auto isAllFree = [&](const MapPoint cur) {
+        const std::vector<MapPoint> pts = world.GetPointsInRadiusWithCenter(cur, 1);
+        return std::all_of(pts.begin(), pts.end(),
+                           [&](const MapPoint p) { return aii.GetBuildingQuality(p) == BuildingQuality::Castle; });
+    };
+    const std::vector<MapPoint> pts = world.GetPointsInRadius(hqPos, 8);
+    const auto it = std::find_if(pts.begin(), pts.end(), isAllFree);
+    BOOST_TEST_REQUIRE((it != pts.end()));
+    const MapPoint pt = *it;
+    const MapPoint flagOf = world.GetNeighbour(pt, Direction::NorthWest);
+    const MapPoint extensionOf = world.GetNeighbour(pt, Direction::East);
+    const MapPoint other = world.GetNeighbour(pt, Direction::West);
+    noDeposit& reed = placeDeposit(pt, REED, 1);
+    BOOST_TEST((world.GetBQ(pt, 0) == BuildingQuality::Castle));
+    BOOST_TEST((aii.GetBuildingQuality(pt) == BuildingQuality::Nothing));
+    BOOST_TEST((aii.GetBuildingQuality(flagOf) == BuildingQuality::Flag));
+    BOOST_TEST((aii.GetBuildingQuality(extensionOf) == BuildingQuality::House));
+    BOOST_TEST((aii.GetBuildingQuality(other) == BuildingQuality::Castle));
+    BOOST_TEST(world.IsRoadAvailable(false, pt));
+    BOOST_TEST(!AIInterface::IsRoadNodeOk(world, pt));
+    // Ist die Pflanze leer, darf auch die KI darauf bauen. Sie erfährt es, obwohl sich der Bauplatz nicht ändert
+    unsigned numNotes = 0;
+    const Subscription sub = world.GetNotifications().subscribe<NodeNote>(
+      [&](const NodeNote& note) { numNotes += note.type == NodeNote::BQ && note.pos == pt; });
+    reed.Collect();
+    BOOST_TEST_REQUIRE(reed.IsEmpty());
+    BOOST_TEST(numNotes == 1u);
+    BOOST_TEST((aii.GetBuildingQuality(pt) == BuildingQuality::Castle));
+    BOOST_TEST(AIInterface::IsRoadNodeOk(world, pt));
+    RTTR_SKIP_GFS(REGROW_GFS);
+    BOOST_TEST(numNotes == 2u);
+    BOOST_TEST((aii.GetBuildingQuality(pt) == BuildingQuality::Nothing));
 }
 
 BOOST_FIXTURE_TEST_CASE(PlantersPreferOtherPlaces, RegrowWorldFixture)

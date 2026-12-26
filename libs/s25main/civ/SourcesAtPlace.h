@@ -7,9 +7,11 @@
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include <cstdint>
 #include <functional>
 #include <vector>
 
+class GamePlayer;
 class GameWorldBase;
 class nobUsual;
 
@@ -30,6 +32,24 @@ std::vector<bool> findSourcesAt(const GameWorldBase& world, unsigned playerId, B
 
 /// Kann die Pflanze der Gruppe im Umkreis dieser Plantage wachsen (Klima und Gelände)? Ob es Saatgut gibt, zählt nicht
 bool canPlantGrowAt(const GameWorldBase& world, BuildingType bld, MapPoint pos, unsigned recipe);
+
+/// Wie gut jede Pflanze (Gruppe) bei einer Plantage an diesem Platz wächst, in Prozent (T9, Nutzer 2026-12-26): das
+/// Mittel der besten Knoten im Umkreis (Content::GetNumBestFields), auf denen gepflanzt werden kann oder schon etwas
+/// Gepflanztes steht. Fehlen welche, zählen sie 0. Nicht alle Knoten: Eine Plantage nutzt nur wenige gleichzeitig.
+/// Beispiel mit 8 Knoten: Farm X hat 10 Knoten mit 100 % und 40 mit 0 %, Farm Y 50 mit 50 %. X zählt 100, Y 50.
+/// placed: Das Gebäude (oder seine Baustelle) steht schon. Sonst zählen die Knoten neben Haus und Fahne nicht, dort
+/// wird man nicht pflanzen können. Andere Gebäude: leer
+std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, BuildingType bld, MapPoint pos, bool placed);
+
+/// Vergleicht die Plantagen des Spielers (nobUsual::GetPlantShare): je Typ und Pflanze das Wachstum hier ÷ das beste
+/// aller, die gerade einen Arbeiter haben und nicht vom Spieler angehalten sind
+void updatePlantShares(GamePlayer& player);
+
+/// Soll diese Plantage das Saatgut der Gruppe einer anderen lassen (T9)? Ja, wenn in den Lagern höchstens so viel davon
+/// liegt, wie es eigene Plantagen gibt, die mehr daraus machen (Wert der Pflanze dort ÷ (Felder + Saatgut + 1)) und die
+/// es jetzt holen würden. Beispiel: 1 CornSeed im Lager. Bei Farm A wächst Corn zu 100 %, bei Farm B zu 25 %. Farm B
+/// fragt zuerst, lässt es aber liegen, Farm A holt es
+bool isSeedForBetterPlace(const GameWorldBase& world, const nobUsual& plantation, unsigned recipe);
 
 /// Ruft use(Ware) für jedes erforschte Produkt auf, das das Gebäude mit dem, was es an seinem Platz gibt, herstellen
 /// kann. Waren, die nur zurückkommen, zählen nicht. Dieselbe Ware kann mehrmals kommen

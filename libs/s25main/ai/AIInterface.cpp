@@ -19,6 +19,7 @@
 #include "pathfinding/FreePathFinder.h"
 #include "pathfinding/PathConditionRoad.h"
 #include "pathfinding/RoadPathFinder.h"
+#include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noTree.h"
 #include "gameData/TerrainDesc.h"
@@ -42,7 +43,7 @@ struct Param_RoadPath
 bool IsPointOK_RoadPath(const GameWorldBase& gwb, const MapPoint pt, const Direction, const void* param)
 {
     const auto* prp = static_cast<const Param_RoadPath*>(param);
-    if(!makePathConditionRoad(gwb, prp->boat_road).IsNodeOk(pt))
+    if(!AIInterface::IsRoadNodeOk(gwb, pt, prp->boat_road))
         return false;
     return std::none_of(prp->charburners.begin(), prp->charburners.end(), [&](const MapPoint charburner) {
         return gwb.CalcDistance(pt, charburner) <= prp->charburnerRadius;
@@ -300,7 +301,35 @@ bool AIInterface::CalcBQSumDifference(const MapPoint pt1, const MapPoint pt2) co
 
 BuildingQuality AIInterface::GetBuildingQuality(const MapPoint pt) const
 {
-    return gwb.GetBQ(pt, playerID_);
+    const BuildingQuality bq = gwb.GetBQ(pt, playerID_);
+    if(bq == BuildingQuality::Nothing || bq == BuildingQuality::Harbor)
+        return bq;
+    if(IsWildPlant(gwb, pt))
+        return BuildingQuality::Nothing;
+    if(bq == BuildingQuality::Flag)
+        return bq;
+    if(IsWildPlant(gwb, gwb.GetNeighbour(pt, Direction::SouthEast)))
+        return BuildingQuality::Flag;
+    if(bq == BuildingQuality::Castle)
+    {
+        for(const Direction dir : {Direction::West, Direction::NorthWest, Direction::NorthEast})
+        {
+            if(IsWildPlant(gwb, gwb.GetNeighbour(pt, dir)))
+                return BuildingQuality::House;
+        }
+    }
+    return bq;
+}
+
+bool AIInterface::IsWildPlant(const GameWorldBase& world, const MapPoint pt)
+{
+    const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+    return deposit && !deposit->IsEmpty() && deposit->CanBeOverbuilt();
+}
+
+bool AIInterface::IsRoadNodeOk(const GameWorldBase& world, const MapPoint pt, const bool boatRoad)
+{
+    return makePathConditionRoad(world, boatRoad).IsNodeOk(pt) && !IsWildPlant(world, pt);
 }
 
 BuildingQuality AIInterface::GetBuildingQualityAnyOwner(const MapPoint pt) const

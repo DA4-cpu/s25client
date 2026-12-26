@@ -82,6 +82,8 @@ void ResourceProfile::Subtract(const ResourceProfile& other)
         mapObjects[i] -= std::min(mapObjects[i], other.mapObjects[i]);
     for(unsigned i = 0; i < other.plantable.size() && i < plantable.size(); ++i)
         plantable[i] -= std::min(plantable[i], other.plantable[i]);
+    for(unsigned i = 0; i < other.plantGrowth.size() && i < plantGrowth.size(); ++i)
+        plantGrowth[i] -= std::min(plantGrowth[i], other.plantGrowth[i]);
 }
 
 void ResourceProfile::Add(const ResourceProfile& other)
@@ -101,6 +103,9 @@ void ResourceProfile::Add(const ResourceProfile& other)
     plantable.resize(std::max(plantable.size(), other.plantable.size()), 0u);
     for(unsigned i = 0; i < other.plantable.size(); ++i)
         plantable[i] += other.plantable[i];
+    plantGrowth.resize(std::max(plantGrowth.size(), other.plantGrowth.size()), 0u);
+    for(unsigned i = 0; i < other.plantGrowth.size(); ++i)
+        plantGrowth[i] += other.plantGrowth[i];
 }
 
 MapProfile::MapProfile(const GameWorldBase& world, const unsigned playerId)
@@ -253,8 +258,10 @@ void MapProfile::ScanRegion(const unsigned idx)
     owned = ResourceProfile();
     region.mapObjects.assign(numMapObjects, 0u);
     region.plantable.assign(numMapObjects, 0u);
+    region.plantGrowth.assign(numMapObjects, 0u);
     owned.mapObjects.assign(numMapObjects, 0u);
     owned.plantable.assign(numMapObjects, 0u);
+    owned.plantGrowth.assign(numMapObjects, 0u);
 
     const unsigned x0 = (idx % numRegionsX_) * REGION_SIZE, y0 = (idx / numRegionsX_) * REGION_SIZE;
     const unsigned x1 = std::min<unsigned>(x0 + REGION_SIZE, world_.GetWidth());
@@ -270,6 +277,13 @@ void MapProfile::ScanRegion(const unsigned idx)
                 addTo(region);
                 if(isOwned)
                     addTo(owned);
+            };
+            const auto addPlantable = [&](const unsigned objIdx) {
+                const unsigned growth = nofCustomPlanter::GetGrowthAt(world_, pt, objIdx);
+                add([objIdx, growth](ResourceProfile& p) {
+                    ++p.plantable[objIdx];
+                    p.plantGrowth[objIdx] += growth;
+                });
             };
 
             const ResourceType type = node.resources.getType();
@@ -301,10 +315,7 @@ void MapProfile::ScanRegion(const unsigned idx)
                 for(unsigned i = 0; i < plantableObjects_.size(); ++i)
                 {
                     if(info & (uint64_t(1) << (i + 1u)))
-                    {
-                        const unsigned objIdx = plantableObjects_[i];
-                        add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
-                    }
+                        addPlantable(plantableObjects_[i]);
                 }
             }
             // Gäste auf dem Wirt (Baum oder Kartenobjekt): je Gast seine volle Menge
@@ -344,7 +355,7 @@ void MapProfile::ScanRegion(const unsigned idx)
                         // Eine Pflanze ihrer Art erntet die Plantage (auch eine wilde): Teil ihrer Anbaufläche. Ein
                         // leeres Vorkommen ist oben schon als freies Land gezählt
                         if(!deposit->IsEmpty() && helpers::contains(plantableObjects_, objIdx))
-                            add([objIdx](ResourceProfile& p) { ++p.plantable[objIdx]; });
+                            addPlantable(objIdx);
                     }
                     break;
                 }

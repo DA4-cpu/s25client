@@ -20,7 +20,6 @@
 #include "civ/Content.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
-#include "pathfinding/PathConditionRoad.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noRoadNode.h"
 #include "gameTypes/BuildingQuality.h"
@@ -636,7 +635,6 @@ bool AIConstruction::CanConnectBuilding(const MapPoint bldPos) const
         return false;
     // Alle Punkte, die eine Straße von hier aus erreichen kann, ohne eine andere zu kreuzen. Nur Fahnen daneben kommen
     // in Frage: Das erspart die Wegsuche zu allen anderen
-    const PathConditionRoad<GameWorldBase> roadCondition(world, false);
     std::vector<bool> visited(prodOfComponents(world.GetSize()));
     visited[world.GetIdx(flagPos)] = true;
     std::vector<MapPoint> todo{flagPos};
@@ -649,7 +647,7 @@ bool AIConstruction::CanConnectBuilding(const MapPoint bldPos) const
             if(nb == bldPos || visited[world.GetIdx(nb)] || world.CalcDistance(nb, flagPos) > MAX_CONNECT_RADIUS)
                 continue;
             const bool isFlag = world.GetSpecObj<noFlag>(nb) != nullptr;
-            if(!isFlag && !roadCondition.IsNodeOk(nb))
+            if(!isFlag && !AIInterface::IsRoadNodeOk(world, nb))
                 continue;
             visited[world.GetIdx(nb)] = true;
             if(!isFlag)

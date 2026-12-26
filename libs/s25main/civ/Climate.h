@@ -8,6 +8,8 @@
 #include "world/NodeMapBase.h"
 #include "gameTypes/MapCoordinates.h"
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 class World;
 class SerializedGameData;
@@ -19,6 +21,9 @@ class ArchivItem_Map;
 }
 
 namespace civ {
+
+/// Bester Wachstumswert einer Pflanze an einem Knoten (Prozent)
+constexpr unsigned MAX_GROWTH = 100;
 
 /// Climate and terrain types of every node (civilization mode), e.g. to decide where a plantation can plant something:
 /// only where it grows naturally according to the rules of the map generator (world/mapgen.lua).
@@ -48,13 +53,18 @@ public:
     /// climate limits and a weight > 0. Zones, amounts and the distance to the HQ do not count.
     /// Without climate only the terrain type counts.
     bool AllowsNaturally(MapPoint pt, const MapResourceDesc& rule) const;
+    /// Wachstumswert in Prozent, 0 bis 100 (T9 „Wachstum nach Klima“, Nutzer 2026-12-26): das Produkt der Faktoren in
+    /// weights der Regel an diesem Knoten. 0: Die Regel erlaubt das Objekt hier nicht (AllowsNaturally). Mindestens 1,
+    /// wenn sie es erlaubt. Ohne Klima 100, wo das Gelände passt. Beispiel Corn: Temperatur 50 (Faktor 0,67) und
+    /// Feuchtigkeit 70 (Faktor 1) ergeben 67
+    unsigned GetGrowth(MapPoint pt, const MapResourceDesc& rule) const;
 
-    /// Zwischenspeicher für nofCustomPlanter::GrowsNaturallyAt (Leistung, Stand 2026-12-16): je Kartenobjekt und Knoten
-    /// 0 = noch nicht berechnet, 1 = wächst dort nicht, 2 = wächst dort. Klima und Gelände ändern sich im Spiel nicht,
-    /// also gilt ein berechneter Wert für das ganze Spiel. Vorher wurde für jeden Knoten, den eine Plantage prüfte, die
-    /// Liste aller Regeln des Kartengenerators nach Namen durchsucht
-    uint8_t GetGrowthCache(unsigned objIdx, MapPoint pt) const;
-    void SetGrowthCache(unsigned objIdx, MapPoint pt, bool grows) const;
+    /// Zwischenspeicher für nofCustomPlanter::GetGrowthAt (Leistung, Stand 2026-12-16): je Kartenobjekt und Knoten der
+    /// Wachstumswert. Nichts: noch nicht berechnet. Klima und Gelände ändern sich im Spiel nicht, also gilt ein
+    /// berechneter Wert für das ganze Spiel. Vorher wurde für jeden Knoten, den eine Plantage prüfte, die Liste aller
+    /// Regeln des Kartengenerators nach Namen durchsucht
+    std::optional<unsigned> GetGrowthCache(unsigned objIdx, MapPoint pt) const;
+    void SetGrowthCache(unsigned objIdx, MapPoint pt, unsigned growth) const;
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd, const World& world);
@@ -71,6 +81,7 @@ private:
     /// Zone je Knoten wie in Ebene 10 der Karte (encodeZone, MapCodes.h): 0 = unbekannt, sonst Nummer + 1
     NodeMapBase<uint8_t> zone_;
     NodeMapBase<uint16_t> terrain_;
+    /// Je Kartenobjekt und Knoten: 0 = noch nicht berechnet, sonst Wachstumswert + 1
     mutable std::vector<NodeMapBase<uint8_t>> growthCache_;
 };
 

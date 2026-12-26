@@ -187,6 +187,9 @@ struct MapObjectDesc
     unsigned refill = 0;
     /// Nachwachsendes Vorkommen: Sekunden je Ware, die nachwächst (1..3600). 0: Es verschwindet mit der letzten Ware
     unsigned regrow = 0;
+    /// Gebäude, Fahnen und Straßen dürfen auf ein natürliches Vorkommen dieser Art gebaut werden, auch wenn es Waren
+    /// hat
+    bool overbuild = false;
 
     MapObjectDesc() = default;
     explicit MapObjectDesc(const kaguya::LuaTable& luaData);
@@ -337,14 +340,30 @@ struct FertilizerDesc
     unsigned amount = 100;
     /// Wachstumstempo des Gepflanzten in Prozent (growthSpeed = 1.5: 150)
     unsigned growthSpeed = 150;
+    /// Ernte des Gepflanzten in Prozent (yield = 1.25: 125, Nutzer 2026-12-26)
+    unsigned yield = 100;
     /// Plätze für Dünger je Plantage
     unsigned storage = 2;
 
     FertilizerDesc() = default;
     explicit FertilizerDesc(const kaguya::LuaTable& luaData);
 };
-/// Höchstes Wachstumstempo mit Dünger in Prozent
+/// Höchstes Wachstumstempo und höchste Ernte mit Dünger in Prozent
 constexpr unsigned MAX_GROWTH_SPEED = 1000;
+
+/// Wachstum der Feldpflanzen nach dem Klima (rttr:SetPlantGrowth, T9, Nutzer 2026-12-26). Das Tempo hängt immer am
+/// Wachstumswert des Knotens (weights in world/mapgen.lua), hier steht, was er sonst noch bewirkt
+struct PlantGrowthDesc
+{
+    /// Ernte in Prozent bei schlechtestem Klima (minYield = 0.5: 50). Bei bestem Klima ist sie 100, dazwischen steigt
+    /// sie gleichmäßig. 100: Das Klima ändert die Ernte nicht
+    unsigned minYield = 100;
+    /// Wie gut eine Pflanze bei einer Plantage wächst: das Mittel der so vielen besten Knoten im Umkreis
+    unsigned bestFields = 8;
+
+    PlantGrowthDesc() = default;
+    explicit PlantGrowthDesc(const kaguya::LuaTable& luaData);
+};
 
 /// Zucht (capture = { ... }, Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen“): Das Gebäude arbeitet
 /// erst, wenn es `count` Zuchttiere hat. Es bestellt sie als Ware aus dem Lager, sonst fängt der Züchter Wildtiere

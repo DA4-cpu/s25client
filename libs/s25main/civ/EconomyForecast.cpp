@@ -32,6 +32,7 @@
 #include "gameData/ToolConsts.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace civ {
 
@@ -795,8 +796,16 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
     // Ein Gebäude, verteilt auf die Gruppen, in Zehntausendsteln
     constexpr Amount BUILDING = 10000;
     using PerGroup = std::vector<Amount>;
+    // Plantage: Ein Feld bringt an diesem Platz so viel Prozent der üblichen Ernte (Klima, T9), je Gruppe. Andere
+    // Gebäude: leer, also 100
+    const LuaWork* work = getActiveContent().GetLuaWork(bld);
+    const bool isPlantation = work && work->IsPlanter();
+    const auto getHarvest = [&](const std::vector<uint8_t>& growth, const unsigned group) -> Amount {
+        return group < growth.size() ? getActiveContent().GetHarvestPercent(growth[group], false) : 100u;
+    };
     // Rückgabe: Wird dort etwas davon gebraucht?
-    const auto addBuilding = [&](PerGroup& list, const std::vector<bool>& sources, const Amount amount) {
+    const auto addBuilding = [&](PerGroup& list, const std::vector<bool>& sources, const Amount amount,
+                                 const std::vector<uint8_t>& growth = {}) {
         // Was es hier gibt und gebraucht wird, zu gleichen Teilen. Wird nichts davon gebraucht, alles, was es gibt
         std::vector<unsigned> groups, wanted;
         for(unsigned group = 0; group < numGroups; ++group)
@@ -809,7 +818,7 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
         }
         const std::vector<unsigned>& used = wanted.empty() ? groups : wanted;
         for(const unsigned group : used)
-            list[group] += amount / static_cast<Amount>(used.size());
+            list[group] += amount * getHarvest(growth, group) / (100 * static_cast<Amount>(used.size()));
         return !wanted.empty();
     };
     const auto getSources = [&](const nobUsual& building) {
@@ -818,12 +827,20 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
             sources.push_back(building.HasSourceForRecipe(group));
         return sources;
     };
+    const auto getGrowth = [&](const nobUsual& building) {
+        std::vector<uint8_t> growth;
+        for(unsigned group = 0; isPlantation && group < numGroups; ++group)
+            growth.push_back(static_cast<uint8_t>(building.GetPlantGrowth(group)));
+        return growth;
+    };
 
     PerGroup coming(numGroups, 0), standing(numGroups, 0), stopped(numGroups, 0), anyState(numGroups, 0);
     // Kommende, die gerade angehalten sind, und Baustellen, an deren Platz nichts gebraucht wird: Sie zählen wie
     // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen. Angehaltene zählen für
     // einen Menschen gar nicht (countsStoppedBuildings), Baustellen schon
     PerGroup comingStopped(numGroups, 0), unwantedSites(numGroups, 0);
+    // Wie anyState, aber mit voller Ernte überall: Beide zusammen ergeben die mittlere Ernte der Plantagen
+    PerGroup allFields(numGroups, 0);
     const auto isAnyWanted = [&](const std::vector<bool>& sources) {
         PerGroup unused(numGroups, 0);
         return addBuilding(unused, sources, 0);
@@ -840,7 +857,8 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
             const std::vector<bool> sources = findSourcesAt(world, player.GetPlayerId(), bld, site->GetPos());
             const bool isWanted = isAnyWanted(sources);
             const Amount share = GetSiteShare(*site, extra);
-            addBuilding(isWanted ? coming : unwantedSites, sources, BUILDING * share / AMOUNT_UNIT);
+            addBuilding(isWanted ? coming : unwantedSites, sources, BUILDING * share / AMOUNT_UNIT,
+                        findPlantGrowthAt(world, bld, site->GetPos(), true));
             if(isWanted)
                 numComing += share;
         }
@@ -854,18 +872,20 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
     for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
     {
         const std::vector<bool> sources = getSources(*building);
+        const std::vector<uint8_t> growth = getGrowth(*building);
         ++numAll;
-        addBuilding(anyState, sources, BUILDING);
+        addBuilding(anyState, sources, BUILDING, growth);
+        addBuilding(allFields, sources, BUILDING);
         if(building->IsProductionStopped())
         {
             ++numStopped;
-            addBuilding(stopped, sources, BUILDING);
+            addBuilding(stopped, sources, BUILDING, growth);
         }
         const unsigned age = gf_ > building->GetFinishedGF() ? gf_ - building->GetFinishedGF() : 0u;
         if(age < windowGFs)
         {
             const Amount share = BUILDING - BUILDING * age / windowGFs;
-            addBuilding(building->IsProductionStopped() ? comingStopped : coming, sources, share);
+            addBuilding(building->IsProductionStopped() ? comingStopped : coming, sources, share, growth);
             if(!building->IsProductionStopped())
                 numComing += share * AMOUNT_UNIT / BUILDING;
             continue;
@@ -883,9 +903,18 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
     const TypeMeasure& measure = measures_[bld];
     const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
     const unsigned runningGFs = measure.buildingGFs - measure.stoppedGFs;
-    const Amount steps = measure.worked && runningGFs >= gfsPerMinute ?
-                           GetMadeSteps(bld, all.outputRatio) * gfsPerMinute / runningGFs :
-                           nominalSteps_[idx];
+    Amount steps = nominalSteps_[idx];
+    if(measure.worked && runningGFs >= gfsPerMinute)
+    {
+        steps = GetMadeSteps(bld, all.outputRatio) * gfsPerMinute / runningGFs;
+        // Bei Plantagen steckt die mittlere Ernte ihrer Plätze schon in dem, was sie hergestellt haben.
+        // Herausgerechnet, denn unten zählt jede mit der Ernte ihres eigenen Platzes. Beispiel: Zwei GrainFarms mit 100
+        // % Ernte sind gemessen, eine dritte mit 60 % wird gebaut: Sie zählt mit 60 % der anderen
+        const Amount harvested = std::accumulate(anyState.begin(), anyState.end(), Amount(0));
+        const Amount full = std::accumulate(allFields.begin(), allFields.end(), Amount(0));
+        if(harvested > 0)
+            steps = steps * full / harvested;
+    }
     // Schritte (Hundertstel) der Gruppe: alle ihre Produkte
     const auto addProducts = [&](const civai::Recipe& recipe, const Amount groupSteps, const bool isStopped) {
         const auto add = [&](const GoodType good, const Amount amount) {

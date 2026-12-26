@@ -684,6 +684,9 @@ BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)
                 BOOST_TEST(containsText(wnd.GetTexts(), "Porters 0/"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Fetching took 0% of the working time"));
             }
+            // Karte ohne Klima: Jede Pflanze wächst mit 100 %
+            if(bld == building("GrainFarm"))
+                BOOST_TEST(containsText(wnd.GetTexts(), "growth 100%"));
             wnd.Close();
             WINDOWMANAGER.Draw();
         }

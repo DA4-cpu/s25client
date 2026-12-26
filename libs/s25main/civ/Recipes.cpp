@@ -115,6 +115,8 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         return 0;
     const GamePlayer& owner = getOwner(world, building);
     const WareDistribution& distribution = owner.GetWareDistribution();
+    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
+    const auto harvest = static_cast<Worth>(getHarvestAt(building, recipe));
     // In Hundertsteln der Warenwerte gerechnet
     Worth result = 0;
     for(const RecipeProduct& product : desc->products)
@@ -122,9 +124,11 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         if(!isProductUnlocked(owner, product.technology))
             continue;
         const auto worthOf = [&](const GoodType good) {
-            const Worth perStep = product.fixedAmount > 0 ?
-                                    static_cast<Worth>(product.fixedAmount) :
-                                    static_cast<Worth>(building.GetOutputRatio(good)) * 100 / product.steps;
+            Worth perStep = product.fixedAmount > 0 ?
+                              static_cast<Worth>(product.fixedAmount) :
+                              static_cast<Worth>(building.GetOutputRatio(good)) * 100 / product.steps;
+            if(harvest != 100 && product.fixedAmount == 0 && !all.IsOwnSeed(recipe, good))
+                perStep = perStep * harvest / 100;
             return perStep * getChoiceWorth(distribution, good);
         };
         if(product.media.empty())
@@ -165,6 +169,19 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
     return result;
 }
 
+unsigned getHarvestAt(const nobUsual& building, const unsigned recipe)
+{
+    const Content& content = getActiveContent();
+    const LuaWork* work = content.GetLuaWork(building.GetBuildingType());
+    return work && work->IsPlanter() ? content.GetHarvestPercent(building.GetPlantGrowth(recipe), false) : 100u;
+}
+
+Worth calcPlaceWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe)
+{
+    const Worth worth = calcRecipeWorth(world, building, recipe);
+    return worth > 0 ? worth * static_cast<Worth>(building.GetPlantShare(recipe)) / 100 : worth;
+}
+
 std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs)
 {
     const unsigned numRecipes = building.GetNumRecipes();
@@ -202,7 +219,7 @@ std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual&
                                  return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
                                         && distribution.GetOrders(product.ware) > 0;
                              });
-        Worth worth = calcRecipeWorth(world, building, r);
+        Worth worth = calcPlaceWorth(world, building, r);
         if(r < fields.size() && worth > 0)
             worth /= static_cast<Worth>(fields[r]) + 1;
         entries.push_back({r, ordered, worth});

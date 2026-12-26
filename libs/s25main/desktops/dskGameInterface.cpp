@@ -588,7 +588,8 @@ void dskGameInterface::DrawNodeInfo()
     if(WINDOWMANAGER.FindWindowAtPos(mousePos) != nullptr)
         return;
     // GetSelectedPt() ist der Knoten unter dem Mauszeiger, berechnet beim Zeichnen der Karte in diesem Bild
-    const std::vector<std::string> lines = civ::describeNode(worldViewer.GetWorld(), gwv.GetSelectedPt());
+    const std::vector<std::string> lines =
+      civ::describeNode(worldViewer.GetWorld(), gwv.GetSelectedPt(), worldViewer.GetPlayerId());
     if(lines.empty())
         return;
 

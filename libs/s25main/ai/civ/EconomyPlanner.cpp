@@ -20,6 +20,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
@@ -27,6 +28,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
@@ -38,7 +40,6 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
-#include "pathfinding/PathConditionRoad.h"
 #include "world/BQCalculator.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
@@ -447,6 +448,7 @@ void EconomyPlanner::Step()
     fixedCostCache_.clear();
     knowledgePriceCache_.clear();
     outputMinutesCache_.clear();
+    growthCache_.clear();
     fullProduction_.reset();
     lackingOnSites_.reset();
     ownWorths_.reset();
@@ -1126,15 +1128,20 @@ int EconomyPlanner::GetGroupAt(const BuildingType bld, const MapPoint pt) const
     else
     {
         // Die Quelle, für die es gebaut wurde, ist zu Ende (oder das Spiel ist geladen): die, von der am meisten da
-        // ist. Pflanzen: die erste, die dort wachsen kann
+        // ist. Pflanzen: die, die dort am besten wächst
         entry.group = std::max(wanted, 0);
         unsigned most = 0;
+        const std::vector<uint8_t> growth = civ::findPlantGrowthAt(player_.GetGameWorld(), bld, pt, true);
         for(const unsigned idx : graph.GetRecipesOf(bld))
         {
             const Recipe& group = graph.GetRecipes()[idx];
-            const unsigned amount =
-              group.reach > 0 ? MapProfile::CountSourceNodes(player_.GetGameWorld(), pt, group.reach, group.source) :
-                                (HasSourceAt(group, pt) ? 1u : 0u);
+            unsigned amount;
+            if(group.reach > 0)
+                amount = MapProfile::CountSourceNodes(player_.GetGameWorld(), pt, group.reach, group.source);
+            else if(group.source.kind == SourceKind::Plantable && group.group < growth.size())
+                amount = growth[group.group];
+            else
+                amount = HasSourceAt(group, pt) ? 1u : 0u;
             if(amount > most)
             {
                 most = amount;
@@ -2268,7 +2275,8 @@ double EconomyPlanner::PlanOutputPerBuilding(const Recipe& recipe, const GoodTyp
                                              const std::vector<GoodType>& wares) const
 {
     // Nach den Spieldaten: Schritte je Minute mal Stück je Schritt (GetPiecesPerStep)
-    const double nominal = std::max(0.01, PlanStepsPerBuilding(recipe) * GetPiecesPerStep(recipe, good));
+    const double nominal =
+      std::max(0.01, PlanStepsPerBuilding(recipe) * GetPiecesPerStep(recipe, good) * GetHarvestFactor(recipe, good));
     // Ein Gebäude, das zwischen Produkten oder Gruppen wählt, teilt seine Zeit auf: nach den Spieldaten. Der Holzfäller
     // wählt nicht, er bringt das Holz des gefällten Baums
     if((recipe.outputs.size() > 1u && recipe.source.kind != SourceKind::Trees) || recipe.numGroups > 1u
@@ -3365,18 +3373,57 @@ double EconomyPlanner::GetExclusivePlaces(const Recipe& recipe) const
         nodes = area(recipe.reach);
     else if(recipe.source.kind == SourceKind::Plantable)
     {
-        // Felder, die gleichzeitig wachsen: gepflanzte je Minute × Minuten bis zur Ernte, höchstens die Fläche im
-        // Umkreis
+        // Felder, die gleichzeitig wachsen: gepflanzte je Minute × Minuten bis zur Ernte (bei schlechtem Klima mehr),
+        // höchstens die Fläche im Umkreis
         const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(recipe.building);
         const civ::CustomMapObject* plant = civ::getActiveContent().GetMapObject(recipe.source.index);
         if(work && plant)
         {
-            nodes = std::min(area(work->plantRadius), PlanStepsPerBuilding(recipe) * plant->growGFs
-                                                        / static_cast<double>(EconomyStatistics::GetGFsPerMinute()));
+            const double growMinutes =
+              plant->growGFs / GetExpectedGrowth(recipe) / EconomyStatistics::GetGFsPerMinute();
+            nodes = std::min(area(work->plantRadius), PlanStepsPerBuilding(recipe) * growMinutes);
         }
     } else if(recipe.source.kind == SourceKind::Land)
         nodes = LAND_FIELD_NODES;
     return nodes * GetWorths().GetFreeLandShare() / 1000. / civ::NODES_PER_PLACE;
+}
+
+double EconomyPlanner::GetExpectedGrowth(const Recipe& recipe) const
+{
+    if(recipe.source.kind != SourceKind::Plantable)
+        return 1;
+    const PlanType type = TypeOf(recipe);
+    const auto cached = growthCache_.find(type);
+    if(cached != growthCache_.end())
+        return cached->second;
+    const ResourceProfile& land = civAI_.GetMap().GetTotalOwned();
+    const unsigned plant = recipe.source.index;
+    double result = 0;
+    if(plant < land.plantable.size() && land.plantable[plant] > 0)
+        result = static_cast<double>(land.plantGrowth[plant]) / land.plantable[plant];
+    unsigned sum = 0, num = 0;
+    for(const nobUsual* plantation : player_.GetBuildingRegister().GetBuildings(recipe.building))
+    {
+        if(type.group >= 0 && GetGroupAt(recipe.building, plantation->GetPos()) != type.group)
+            continue;
+        sum += plantation->GetPlantGrowth(recipe.group);
+        ++num;
+    }
+    if(num > 0)
+        result = std::max(result, static_cast<double>(sum) / num);
+    // Sie wächst noch nirgends im eigenen Land: Für einen Ort außerhalb gilt das übliche Tempo
+    result = result > 0 ? std::clamp(result / civ::MAX_GROWTH, 0.01, 1.) : 1.;
+    growthCache_.emplace(type, result);
+    return result;
+}
+
+double EconomyPlanner::GetHarvestFactor(const Recipe& recipe, const GoodType good) const
+{
+    if(recipe.source.kind != SourceKind::Plantable
+       || civ::getBuildingProducts(player_.GetGameWorld(), recipe.building).IsOwnSeed(recipe.group, good))
+        return 1;
+    const auto growth = static_cast<unsigned>(std::lround(GetExpectedGrowth(recipe) * civ::MAX_GROWTH));
+    return civ::getActiveContent().GetHarvestPercent(growth, false) / 100.;
 }
 
 double EconomyPlanner::GetFixedCost(const PlanType& type) const
@@ -3468,6 +3515,9 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
     option.takenBySites = !forMaterial && isMaterial_[good];
     // Arbeitsschritte je Ware, und was dabei an anderen Waren herauskommt
     double steps = 0, credit = 0;
+    // Plantage: Schlechtes Klima verkleinert die Ernte, nicht das Saatgut, das zurückkommt. Je Stück des Hauptprodukts
+    // kommt dann mehr Saatgut zurück
+    const double harvest = recipe.outputs.empty() ? 1. : GetHarvestFactor(recipe, recipe.outputs.front());
     const auto byproductsPerProduct = [&](const GoodType without) {
         double sum = 0;
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
@@ -3476,14 +3526,14 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
             if(byproduct != without && ProducesWare(recipe, byproduct))
             {
                 sum += recipe.byproductAmounts[i] * recipe.byproductShares[i] / 10000.
-                       * toMinutes(worths.GetWorth(byproduct));
+                       * GetHarvestFactor(recipe, byproduct) / harvest * toMinutes(worths.GetWorth(byproduct));
             }
         }
         return sum;
     };
     if(option.mainProduct)
     {
-        steps = 1. / GetPiecesPerStep(recipe, good);
+        steps = 1. / (GetPiecesPerStep(recipe, good) * GetHarvestFactor(recipe, good));
         credit = byproductsPerProduct(GoodType::Nothing);
     } else
     {
@@ -3492,9 +3542,9 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
         {
             if(recipe.byproducts[i] == good)
-                amount = std::max(1u, recipe.byproductAmounts[i]) / 100.;
+                amount = std::max(1u, recipe.byproductAmounts[i]) / 100. * GetHarvestFactor(recipe, good) / harvest;
         }
-        steps = 1. / GetPiecesPerStep(recipe, good);
+        steps = 1. / (GetPiecesPerStep(recipe, good) * GetHarvestFactor(recipe, good));
         double product = 0;
         for(const GoodType output : recipe.outputs)
             product += ProducesWare(recipe, output) ? toMinutes(worths.GetWorth(output)) / recipe.outputs.size() : 0.;
@@ -6919,7 +6969,6 @@ unsigned EconomyPlanner::CountPilePlaces(const MapPoint pt) const
         return countPiles({});
     // Die Straße, die ihn anschließt, führt durch seinen Umkreis hinaus. Wohin, steht erst mit ihr fest: die Richtung,
     // die am meisten Platz kostet
-    const PathConditionRoad<GameWorldBase> roadCondition(world, false);
     std::optional<unsigned> result;
     for(const auto dir : helpers::EnumRange<Direction>{})
     {
@@ -6930,7 +6979,7 @@ unsigned EconomyPlanner::CountPilePlaces(const MapPoint pt) const
         while(road.size() < radius && !(!road.empty() && world.GetSpecObj<noFlag>(cur)))
         {
             cur = world.GetNeighbour(cur, dir);
-            if(!world.GetSpecObj<noFlag>(cur) && !roadCondition.IsNodeOk(cur))
+            if(!world.GetSpecObj<noFlag>(cur) && !AIInterface::IsRoadNodeOk(world, cur))
                 break;
             road.push_back(cur);
         }
@@ -7408,6 +7457,8 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
     // The nearest place meeting all rules, and those up to PLACE_BAND further compete by the preferences of the user
     // (15.11.): more of the source (up to 40), fewer buildings of the same type nearby, nearer to the partners. Equal:
     // the nearest to the anchor
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
+    const bool plantation = work && work->IsPlanter() && !order.besideRenewer;
     MapPoint best = MapPoint::Invalid();
     double bestScore = 0;
     unsigned bandEnd = std::numeric_limits<unsigned>::max();
@@ -7419,8 +7470,17 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
         if(!IsPlaceValid(order, recipe, pt))
             continue;
         if(bandEnd == std::numeric_limits<unsigned>::max())
-            bandEnd = distance + PLACE_BAND;
+            bandEnd = distance + (plantation ? PLANTATION_PLACE_BAND : PLACE_BAND);
         double score = 0;
+        if(plantation)
+        {
+            // Wo ihre Pflanze am meisten Ernte bringt, aber nicht zu weit weg (T9)
+            const std::vector<uint8_t> growth = civ::findPlantGrowthAt(world, bld, pt, false);
+            const auto plant = static_cast<unsigned>(std::max(order.Type().group, 0));
+            if(plant < growth.size())
+                score += PLACE_NODES_PER_HARVEST * civ::getActiveContent().GetHarvestPercent(growth[plant], false);
+            score -= distance;
+        }
         if(harvester)
             score += std::min(40u, MapProfile::CountSourceNodes(world, pt, recipe->reach, recipe->source));
         for(const MapPoint other : sameType)

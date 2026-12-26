@@ -60,7 +60,16 @@ std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playe
 /// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: das Mittel nach ihren
 /// Gewichten (getMediaWeights). Beispiel: Der Regler steht auf 5 LWP, 5 IWP, 0 MWP: die Hälfte des Werts der
 /// LWP-Tafel und die Hälfte des Werts der IWP-Tafel
+/// Plantage: Die Produkte (nicht ihr Saatgut) zählen mit der Ernte, die das Klima hier zulässt (T9)
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
+/// Plantage: So viel Prozent der üblichen Ernte bringt die Pflanze der Gruppe hier im Mittel (Wachstum hier, ohne
+/// Dünger). Andere Gebäude: 100
+unsigned getHarvestAt(const nobUsual& building, unsigned recipe);
+/// Wert für die Wahl unter mehreren Gebäuden: bei einer Plantage calcRecipeWorth mal nobUsual::GetPlantShare, sonst
+/// calcRecipeWorth (T9, Nutzer 2026-12-26). Beispiel: Corn und Rye sind je 6 wert. Bei Farm A wachsen sie zu 100 und
+/// 90 %, bei Farm B zu 25 und 100 %. Mit halber Ernte bei schlechtestem Klima: Farm A Corn 6,0 und Rye 5,1, Farm B Corn
+/// 0,9 und Rye 6,0. Auf 12 Felder kommen bei Farm A 7 Corn und 5 Rye, bei Farm B 1 Corn und 11 Rye
+Worth calcPlaceWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
 
 enum class RecipeInputs
 {
@@ -72,7 +81,7 @@ enum class RecipeInputs
     Any
 };
 /// Die Gruppe für den nächsten Arbeitsschritt (F-128): zuerst Gruppen mit einem bestellten Produkt, dann die gewollten
-/// (isRecipeWanted), davon die mit dem höchsten Wert (calcRecipeWorth), bei gleichem Wert die zuerst genannte. Nichts:
+/// (isRecipeWanted), davon die mit dem höchsten Wert (calcPlaceWorth), bei gleichem Wert die zuerst genannte. Nichts:
 /// Keine gewollte Gruppe hat ihre Waren
 std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs);
 /// Gebäude, dessen Arbeiter hinausgeht und je Gruppe Verschiedenes nimmt oder pflanzt (OreCollector, GrainFarm): alle

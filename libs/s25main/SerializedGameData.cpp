@@ -166,9 +166,10 @@
 /// 53: Transportmittel (T85): je Gebäude die vorhandenen mit ihrer Resthaltbarkeit und die bestellten, je Träger das in
 ///     seiner Hand
 /// 54: Vorrat an Futter und Treibstoff je Gebäude, das Futter bei den Transportmitteln unterwegs, WareUse::Fuel
-static const unsigned currentGameDataVersion = 54;
-/// Oldest game data that can still be loaded (ab 54 steht in jedem Gebäude mit Trägern der Vorrat an Futter)
-static const unsigned minGameDataVersion = 54;
+/// 55: Wachstum nach Klima (T9): je Plantage, wie gut jede Pflanze hier wächst; je Feld, ob es gedüngt ist
+static const unsigned currentGameDataVersion = 55;
+/// Oldest game data that can still be loaded (ab 55 steht in jedem Kartenobjekt, ob es gedüngt ist)
+static const unsigned minGameDataVersion = 55;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

@@ -122,7 +122,7 @@ void nofBuildingWorker::ProducedWare()
             StartRecipe(*products, *recipe);
         else if(!recipe)
             ChooseRecipe(*products, false);
-        carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree(), GetHuntedAnimal());
+        carryList_ = workplace->TakeRecipeProducts(*ware, GetFelledTree(), GetHuntedAnimal(), GetHarvestPercent());
         if(isChosenOutside)
             workplace->SetChosenRecipe(recipe);
         ware = std::nullopt;
@@ -132,7 +132,7 @@ void nofBuildingWorker::ProducedWare()
     {
         // Every product of the work step is the same ware. None: the saved work steps of the ware do not suffice yet
         // (output ratio below 1, ware costing several steps)
-        carryList_.assign(workplace->TakeNumProducts(*ware), *ware);
+        carryList_.assign(workplace->TakeNumProducts(*ware, GetHarvestPercent()), *ware);
         if(carryList_.empty())
             ware = std::nullopt;
     }
@@ -588,8 +588,9 @@ void nofBuildingWorker::StartRecipe(const civ::Products& products, const unsigne
         // Bestellungen: so viele, wie der Schritt davon macht. Eine Ware, die nur zurückkommt (der WoodenBucket des
         // Wassers), erfüllt keine Bestellung
         if(!civ::getBuildingProducts(*world, workplace->GetBuildingType()).IsReturned(recipe, made))
-            civ::processOrders(*world, player, made,
-                               workplace->GetNumMadeInStep(recipe, product, made, GetHuntedAnimal()));
+            civ::processOrders(
+              *world, player, made,
+              workplace->GetNumMadeInStep(recipe, product, made, GetHuntedAnimal(), GetHarvestPercent()));
     }
 }
 

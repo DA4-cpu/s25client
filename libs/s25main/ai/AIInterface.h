@@ -86,8 +86,14 @@ public:
     }
     /// Return true when the building quality at the 2nd point is lower than the bq on the first point
     bool CalcBQSumDifference(MapPoint pt1, MapPoint pt2) const;
-    /// Return building quality on a given spot
+    /// Return building quality on a given spot. Ein Gebäude, das auf einer wilden Pflanze stünde (auch mit der Fahne
+    /// oder dem Anbau eines großen Gebäudes), zählt hier als nicht möglich: Die KI lässt sie stehen, denn von ihnen
+    /// kommt das erste Saatgut (T58, Nutzer 2026-12-26). Direkt daneben baut sie
     BuildingQuality GetBuildingQuality(MapPoint pt) const;
+    /// Auf dem Knoten steht eine wilde Pflanze mit Waren, die überbaut werden dürfte
+    static bool IsWildPlant(const GameWorldBase& world, MapPoint pt);
+    /// Kann die KI eine Straße über diesen Knoten bauen? Nicht über wilde Pflanzen (siehe GetBuildingQuality)
+    static bool IsRoadNodeOk(const GameWorldBase& world, MapPoint pt, bool boatRoad = false);
     BuildingQuality GetBuildingQualityAnyOwner(MapPoint pt) const;
     /// Zivilisationsmodus: die Köhler des Spielers, auch ihre Baustellen (F-209, Nutzer 2026-12-25). In ihrem Umkreis
     /// (GetCharburnerRadius) baut die KI keine Straßen und setzt keine Fahnen, dort stehen die Meiler

@@ -39,6 +39,7 @@ private:
     void SetVolumes(const kaguya::LuaTable& data);
     void AddTransportGear(const kaguya::LuaTable& data);
     void SetFertilizer(const kaguya::LuaTable& data);
+    void SetPlantGrowth(const kaguya::LuaTable& data);
     void SetFishGrounds(const kaguya::LuaTable& data);
     void SetRecruitment(const kaguya::LuaTable& data);
     void AddWare(const kaguya::LuaTable& data);

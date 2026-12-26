@@ -796,6 +796,7 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
                 building->OnOutOfResources();
         }
     }
+    updatePlantShares(world.GetPlayer(playerId));
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
                                                            planInputs);
     notifyChanged(before);

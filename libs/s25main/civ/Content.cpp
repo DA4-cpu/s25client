@@ -417,6 +417,7 @@ Content::Content(const WorldDescription& desc) : Content()
             obj.refillGFs = 0;
         // CivContentDesc.cpp prüft regrow: mindestens 1 Sekunde, nicht bei Gästen
         obj.regrowGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(objDesc.regrow)));
+        obj.overbuild = objDesc.overbuild;
         mapObjects_.push_back(obj);
     }
 
@@ -672,6 +673,16 @@ Content::Content(const WorldDescription& desc) : Content()
     {
         if(IsUsed(bld) && HarvestsPlants(bld))
             plantations_.push_back(bld);
+        const LuaWork* work = GetLuaWork(bld);
+        if(!work || !work->IsPlanter())
+            continue;
+        for(const unsigned plant : work->plantObjects)
+            mapObjects_[plant].isFieldPlant = true;
+    }
+    if(desc.plantGrowth)
+    {
+        minPlantYield_ = desc.plantGrowth->minYield;
+        numBestFields_ = desc.plantGrowth->bestFields;
     }
 
     // Construction costs of built-in buildings: boards and stones unless set in lua. The tags "Boards" and "Stones"
@@ -1483,6 +1494,7 @@ void Content::applyFertilizer(const WorldDescription& desc)
     InputSlot slot = resolveInputs({input}, desc.fertilizer->storage, context).front();
     slot.fertilizer = true;
     fertilizedGrowthSpeed_ = desc.fertilizer->growthSpeed;
+    fertilizedYield_ = desc.fertilizer->yield;
     // Eine Plantage, die eine dieser Waren schon als Eingang nimmt, braucht sie zum Pflanzen: Dort ist sie kein Dünger
     const auto addTo = [&](BldWorkDescription& workDesc) {
         const bool isInput = helpers::contains_if(workDesc.inputs, [&](const InputSlot& other) {
@@ -2032,6 +2044,12 @@ const LuaWork* Content::GetLuaWork(const BuildingType bld) const
         return GetBuilding(bld);
     const BuiltinBuilding& building = builtin_[static_cast<unsigned>(bld)];
     return building.hasLuaWork ? &building.luaWork : nullptr;
+}
+
+unsigned Content::GetHarvestPercent(const unsigned growth, const bool fertilized) const
+{
+    const unsigned percent = minPlantYield_ + ((100u - minPlantYield_) * std::min(growth, 100u) + 50u) / 100u;
+    return fertilized ? (percent * fertilizedYield_ + 50u) / 100u : percent;
 }
 
 bool Content::HarvestsPlants(const BuildingType bld) const

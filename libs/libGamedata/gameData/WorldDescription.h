@@ -102,6 +102,8 @@ struct WorldDescription
     std::vector<WorkshopDesc> workshops;
     /// Dünger der Plantagen (rttr:SetFertilizer). Nicht gesetzt: keiner
     std::optional<FertilizerDesc> fertilizer;
+    /// Wachstum der Feldpflanzen nach dem Klima (rttr:SetPlantGrowth). Nicht gesetzt: Das Klima ändert nur das Tempo
+    std::optional<PlantGrowthDesc> plantGrowth;
     /// Built-in buildings changed in lua (rttr:SetBuilding) in order of definition, at most one entry each
     std::vector<BuiltinBuildingDesc> builtinBuildings;
     /// Tool reform (civilization mode): materials and tools in order of definition

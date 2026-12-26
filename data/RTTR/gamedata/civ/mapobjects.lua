@@ -21,17 +21,28 @@ rttr:AddMapObject{...}:
   growTime  optional: Sekunden, bis ein gepflanztes Objekt ausgewachsen ist. Nötig, damit eine Plantage
          (workshops.lua, plant) das Objekt anbauen kann. Ein gepflanztes Objekt beginnt mit der kleinsten Größe und
          wächst gleichmäßig bis plantSize. Erst dann kann es geerntet werden (auch von Sammlern).
+         Die Zeit gilt für bestes Klima (100 % Wachstum). An einem schlechteren Platz dauert es länger, z.B. bei 50 %
+         doppelt so lang (workshops.lua, rttr:SetPlantGrowth).
   plantSize optional (Standard: sizes): Größe eines ausgewachsenen gepflanzten Objekts = Waren, die es bringt.
   regrow optional: Sekunden (1 bis 3600), bis an einem natürlichen Vorkommen 1 Ware nachwächst. Nicht bei Gästen.
          Beispiel WheatDeposit mit regrow = 200: Ein wildes Weizenfeld hat am Anfang bis zu 3 Waren. Sind alle geerntet,
          bleibt es leer stehen (Bild: halb durchsichtig oder Leer.png, Tooltip "WheatDeposit 0/3 (empty, regrowing)").
          Alle 200 Sekunden kommt 1 Ware dazu, bis es wieder so viele sind wie am Anfang des Spiels. Die Zeit beginnt mit
-         dem ersten Ernten und läuft weiter, während geerntet wird.
+         dem ersten Ernten und läuft weiter, während geerntet wird. Bei Pflanzen, die eine Plantage anbauen kann, gilt
+         die Zeit für bestes Klima: Bei 50 % Wachstum dauert es doppelt so lang (wie growTime).
          Ein leeres Vorkommen versperrt nichts: Gebäude, Fahnen und Straßen dürfen darauf gebaut werden, Plantagen,
          Förster, Bauer, Winzer und Köhler dürfen darauf pflanzen (sie nehmen es erst, wenn es in ihrem ganzen Umkreis
          keinen anderen Platz gibt). Danach ist das Vorkommen endgültig weg.
          Felder, die eine Plantage gepflanzt hat, wachsen nicht nach: Sie verschwinden mit der letzten Ware.
          Ohne regrow verschwindet auch ein natürliches Vorkommen mit der letzten Ware (z.B. Lehm).
+
+  overbuild  optional (Standard false), nicht bei Gästen: true heißt, das Vorkommen verhindert keinen Bau. Gebäude, Fahnen und
+         Straßen dürfen darauf und direkt daneben gebaut werden, auch wenn es Waren hat. Steht etwas darauf, ist das
+         Vorkommen mit seinen Waren endgültig weg. Beispiel: Auf einem wilden Weizenfeld mit 3 Waren darf eine Barracks
+         stehen, die 3 Weizen sind verloren. Plantagen, Förster, Bauer, Winzer und Köhler dürfen es nicht ersetzen.
+         Felder, die eine Plantage gepflanzt hat, sind geschützt. Bei false versperrt ein Vorkommen mit Waren seinen
+         Knoten, und direkt daneben sind nur Fahnen und Straßen möglich (z.B. Lehm).
+         Die KI baut nicht auf solche Vorkommen, solange sie Waren haben, denn von ihnen kommt das erste Saatgut.
 
 rttr:SetFishGrounds{...}: Fischgründe (Knoten im Wasser, an denen der Fischer fischt). Am Anfang hat jeder 4 Fische.
   regrow Pflicht: Sekunden (1 bis 3600), bis an einem Fischgrund 1 Fisch nachwächst, bis es wieder 4 sind. Auch ein
@@ -66,20 +77,20 @@ rttr:AddMapObject{ name = "IronDeposit", title = "IronDeposit", sizes = 6, look 
 
 rttr:AddMapObject{ name = "AsphaltLake", title = "AsphaltLake", sizes = 16, look = "Granite2", tint = 0x111111 }
 
-rttr:AddMapObject{ name = "ReedDeposit", title = "ReedDeposit", sizes = 3, look = "Granite1", tint = 0x1133ff, growTime = 200, plantSize = 3, regrow = 135 }
-rttr:AddMapObject{ name = "HempDeposit", title = "HempDeposit", sizes = 2, look = "Granite1", tint = 0x198035, growTime = 300, plantSize = 2, regrow = 300 }
-rttr:AddMapObject{ name = "LinDeposit", title = "LinDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 100, plantSize = 3, regrow = 65 }
-rttr:AddMapObject{ name = "PapyrusDeposit", title = "Papyrusvorkommen", sizes = 2, look = "Granite1", tint = 0xc0ba10, growTime = 100, plantSize = 2, regrow = 100 }
+rttr:AddMapObject{ name = "ReedDeposit", title = "ReedDeposit", sizes = 3, look = "Granite1", tint = 0x1133ff, growTime = 200, plantSize = 3, regrow = 135, overbuild = true }
+rttr:AddMapObject{ name = "HempDeposit", title = "HempDeposit", sizes = 2, look = "Granite1", tint = 0x198035, growTime = 300, plantSize = 2, regrow = 300, overbuild = true }
+rttr:AddMapObject{ name = "LinDeposit", title = "LinDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 100, plantSize = 3, regrow = 65, overbuild = true }
+rttr:AddMapObject{ name = "PapyrusDeposit", title = "Papyrusvorkommen", sizes = 2, look = "Granite1", tint = 0xc0ba10, growTime = 100, plantSize = 2, regrow = 100, overbuild = true }
 
-rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 300, plantSize = 3, regrow = 200 }
-rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 100, plantSize = 2, regrow = 100 }
-rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 100, plantSize = 4, regrow = 50 }
-rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 100, plantSize = 2, regrow = 100 }
-rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2, regrow = 100 }
-rttr:AddMapObject{ name = "KangarooGrassDeposit", title = "KangarooGrassDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2, regrow = 100 }
-rttr:AddMapObject{ name = "WarrigalGreensDeposit", title = "WarrigalGreensDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 150, plantSize = 2, regrow = 150 }
-rttr:AddMapObject{ name = "OldWorldCottonDeposit", title = "OldWorldCottonDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3, regrow = 135 }
-rttr:AddMapObject{ name = "NewWorldCottonDeposit", title = "NewWorldCottonDeposit", sizes = 2, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 2, regrow = 200 }
+rttr:AddMapObject{ name = "WheatDeposit", title = "WheatDeposit", sizes = 3, look = "Granite1", tint = 0xb3ff00, growTime = 300, plantSize = 3, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "CabbageDeposit", title = "CabbageDeposit", sizes = 2, look = "Granite1", tint = 0x25fad6, growTime = 100, plantSize = 2, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "CornDeposit", title = "CornDeposit", sizes = 4, look = "Granite1", tint = 0xb3ff00, growTime = 100, plantSize = 4, regrow = 50, overbuild = true }
+rttr:AddMapObject{ name = "TomatoDeposit", title = "TomatoDeposit", sizes = 2, look = "Granite1", tint = 0xde1414, growTime = 100, plantSize = 2, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "PotatoDeposit", title = "PotatoDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "KangarooGrassDeposit", title = "KangarooGrassDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 100, plantSize = 2, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "WarrigalGreensDeposit", title = "WarrigalGreensDeposit", sizes = 2, look = "Granite1", tint = 0xe0d648, growTime = 150, plantSize = 2, regrow = 150, overbuild = true }
+rttr:AddMapObject{ name = "OldWorldCottonDeposit", title = "OldWorldCottonDeposit", sizes = 3, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 3, regrow = 135, overbuild = true }
+rttr:AddMapObject{ name = "NewWorldCottonDeposit", title = "NewWorldCottonDeposit", sizes = 2, look = "Granite1", tint = 0xf582ff, growTime = 200, plantSize = 2, regrow = 200, overbuild = true }
 
 -- Gäste (guest = true): Harz an Nadelbäumen, wilde Bienenstöcke in Laubbäumen (Regeln mit host in world/mapgen.lua)
 rttr:AddMapObject{ name = "ResinDeposit", title = "ResinDeposit", sizes = 1, look = "Granite1", tint = 0xD09030, guest = true, refill = 180 }
@@ -93,26 +104,26 @@ rttr:AddMapObject{ name = "SealColony", title = "SealColony", sizes = 10, look =
 -- Feldpflanzen der Zonen: Die Plantage erntet auch die wilden (workshops.lua: GrainFarm, VegetableFarm, FiberFarm).
 -- sizes = plantSize = Waren je Pflanze, growTime = Sekunden bis zur Ernte. Wo sie wachsen: world/mapgen.lua
 -------------------------------------------------------------------------------
-rttr:AddMapObject{ name = "BarleyDeposit", title = "Barley", sizes = 3, look = "Granite1", tint = 0xE0C860, growTime = 250, plantSize = 3, regrow = 165 }
-rttr:AddMapObject{ name = "RyeDeposit", title = "Rye", sizes = 3, look = "Granite1", tint = 0xC8B070, growTime = 300, plantSize = 3, regrow = 200 }
-rttr:AddMapObject{ name = "SorghumDeposit", title = "Sorghum", sizes = 4, look = "Granite1", tint = 0xB05030, growTime = 300, plantSize = 4, regrow = 150 }
-rttr:AddMapObject{ name = "PearlMilletDeposit", title = "Pearl Millet", sizes = 2, look = "Granite1", tint = 0xD8C090, growTime = 200, plantSize = 2, regrow = 200 }
-rttr:AddMapObject{ name = "RiceDeposit", title = "Rice", sizes = 4, look = "Granite1", tint = 0x90E060, growTime = 400, plantSize = 4, regrow = 200 }
-rttr:AddMapObject{ name = "FoxtailMilletDeposit", title = "Foxtail Millet", sizes = 2, look = "Granite1", tint = 0xE8D050, growTime = 150, plantSize = 2, regrow = 150 }
-rttr:AddMapObject{ name = "QuinoaDeposit", title = "Quinoa", sizes = 3, look = "Granite1", tint = 0xD06080, growTime = 250, plantSize = 3, regrow = 165 }
-rttr:AddMapObject{ name = "ChickpeaDeposit", title = "Chickpea", sizes = 2, look = "Granite1", tint = 0xE0D0A0, growTime = 150, plantSize = 2, regrow = 150 }
-rttr:AddMapObject{ name = "YamDeposit", title = "Yam", sizes = 3, look = "Granite1", tint = 0xA07040, growTime = 300, plantSize = 3, regrow = 200 }
-rttr:AddMapObject{ name = "SoybeanDeposit", title = "Soybean", sizes = 3, look = "Granite1", tint = 0xA0C050, growTime = 200, plantSize = 3, regrow = 135 }
-rttr:AddMapObject{ name = "SquashDeposit", title = "Squash", sizes = 3, look = "Granite1", tint = 0xF09020, growTime = 250, plantSize = 3, regrow = 165 }
-rttr:AddMapObject{ name = "BeanDeposit", title = "Bean", sizes = 2, look = "Granite1", tint = 0x50A040, growTime = 150, plantSize = 2, regrow = 150 }
-rttr:AddMapObject{ name = "CassavaDeposit", title = "Cassava", sizes = 3, look = "Granite1", tint = 0x907050, growTime = 300, plantSize = 3, regrow = 200 }
-rttr:AddMapObject{ name = "TaroDeposit", title = "Taro", sizes = 3, look = "Granite1", tint = 0x60A080, growTime = 250, plantSize = 3, regrow = 165 }
-rttr:AddMapObject{ name = "BananaDeposit", title = "Banana", sizes = 4, look = "Granite1", tint = 0xF0E030, growTime = 400, plantSize = 4, regrow = 200 }
-rttr:AddMapObject{ name = "YamDaisyDeposit", title = "Yam Daisy", sizes = 2, look = "Granite1", tint = 0xFFE070, growTime = 200, plantSize = 2, regrow = 200 }
-rttr:AddMapObject{ name = "AgaveDeposit", title = "Agave", sizes = 3, look = "Granite1", tint = 0x70A090, growTime = 350, plantSize = 3, regrow = 235 }
-rttr:AddMapObject{ name = "BambooDeposit", title = "Bamboo", sizes = 4, look = "Granite1", tint = 0x80C040, growTime = 250, plantSize = 4, regrow = 125 }
-rttr:AddMapObject{ name = "TeaDeposit", title = "Tea Shrub", sizes = 2, look = "Granite1", tint = 0x408040, growTime = 300, plantSize = 2, regrow = 300 }
-rttr:AddMapObject{ name = "CocaDeposit", title = "Coca Shrub", sizes = 2, look = "Granite1", tint = 0x609060, growTime = 300, plantSize = 2, regrow = 300 }
+rttr:AddMapObject{ name = "BarleyDeposit", title = "Barley", sizes = 3, look = "Granite1", tint = 0xE0C860, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
+rttr:AddMapObject{ name = "RyeDeposit", title = "Rye", sizes = 3, look = "Granite1", tint = 0xC8B070, growTime = 300, plantSize = 3, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "SorghumDeposit", title = "Sorghum", sizes = 4, look = "Granite1", tint = 0xB05030, growTime = 300, plantSize = 4, regrow = 150, overbuild = true }
+rttr:AddMapObject{ name = "PearlMilletDeposit", title = "Pearl Millet", sizes = 2, look = "Granite1", tint = 0xD8C090, growTime = 200, plantSize = 2, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "RiceDeposit", title = "Rice", sizes = 4, look = "Granite1", tint = 0x90E060, growTime = 400, plantSize = 4, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "FoxtailMilletDeposit", title = "Foxtail Millet", sizes = 2, look = "Granite1", tint = 0xE8D050, growTime = 150, plantSize = 2, regrow = 150, overbuild = true }
+rttr:AddMapObject{ name = "QuinoaDeposit", title = "Quinoa", sizes = 3, look = "Granite1", tint = 0xD06080, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
+rttr:AddMapObject{ name = "ChickpeaDeposit", title = "Chickpea", sizes = 2, look = "Granite1", tint = 0xE0D0A0, growTime = 150, plantSize = 2, regrow = 150, overbuild = true }
+rttr:AddMapObject{ name = "YamDeposit", title = "Yam", sizes = 3, look = "Granite1", tint = 0xA07040, growTime = 300, plantSize = 3, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "SoybeanDeposit", title = "Soybean", sizes = 3, look = "Granite1", tint = 0xA0C050, growTime = 200, plantSize = 3, regrow = 135, overbuild = true }
+rttr:AddMapObject{ name = "SquashDeposit", title = "Squash", sizes = 3, look = "Granite1", tint = 0xF09020, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
+rttr:AddMapObject{ name = "BeanDeposit", title = "Bean", sizes = 2, look = "Granite1", tint = 0x50A040, growTime = 150, plantSize = 2, regrow = 150, overbuild = true }
+rttr:AddMapObject{ name = "CassavaDeposit", title = "Cassava", sizes = 3, look = "Granite1", tint = 0x907050, growTime = 300, plantSize = 3, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "TaroDeposit", title = "Taro", sizes = 3, look = "Granite1", tint = 0x60A080, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
+rttr:AddMapObject{ name = "BananaDeposit", title = "Banana", sizes = 4, look = "Granite1", tint = 0xF0E030, growTime = 400, plantSize = 4, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "YamDaisyDeposit", title = "Yam Daisy", sizes = 2, look = "Granite1", tint = 0xFFE070, growTime = 200, plantSize = 2, regrow = 200, overbuild = true }
+rttr:AddMapObject{ name = "AgaveDeposit", title = "Agave", sizes = 3, look = "Granite1", tint = 0x70A090, growTime = 350, plantSize = 3, regrow = 235, overbuild = true }
+rttr:AddMapObject{ name = "BambooDeposit", title = "Bamboo", sizes = 4, look = "Granite1", tint = 0x80C040, growTime = 250, plantSize = 4, regrow = 125, overbuild = true }
+rttr:AddMapObject{ name = "TeaDeposit", title = "Tea Shrub", sizes = 2, look = "Granite1", tint = 0x408040, growTime = 300, plantSize = 2, regrow = 300, overbuild = true }
+rttr:AddMapObject{ name = "CocaDeposit", title = "Coca Shrub", sizes = 2, look = "Granite1", tint = 0x609060, growTime = 300, plantSize = 2, regrow = 300, overbuild = true }
 
 -------------------------------------------------------------------------------
 -- Früchte, Säfte und Harze (Gäste): Sie sitzen auf den Bäumen, die world/mapgen.lua mit host nennt, und wachsen nach.

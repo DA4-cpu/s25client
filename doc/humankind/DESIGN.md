@@ -661,15 +661,132 @@ Nicht nachwachsend: LoamDeposit, LimeDeposit, PeatDeposit, ObsidianDeposit, TinD
 (empty, regrowing)“, „Underground: Fish 2/4 (regrowing)“. Auf der Übersichtskarte sieht ein leeres Vorkommen aus wie freies Land.
 
 **Code:** `noDeposit` (`Collect`, `IsEmpty`, `CanBeCollected`, `HandleRegrowEvent`), `noBase::CanBeReplaced` (darf das Objekt
-verschwinden, wenn hier gebaut oder gepflanzt wird: Zierobjekte, Schilder, leere Vorkommen), `civ/FishGrounds.*`,
+verschwinden, wenn hier gepflanzt wird: Zierobjekte, Schilder, leere Vorkommen), `civ/FishGrounds.*`,
 `drawEmptyMapObject`. Spielstand-Version 47, ältere laden nicht. Tests: `CivRegrowSuite`.
+
+### Wilde Pflanzen überbauen (Stand 2026-12-26, T58, F-169 „Wer darf überbauen“)
+
+```lua
+rttr:AddMapObject{ name = "WheatDeposit", ..., regrow = 200, overbuild = true }
+```
+
+1. Ein natürliches Vorkommen mit `overbuild = true` verhindert keinen Bau. Gebäude, Fahnen und Straßen dürfen auf seinen
+   Knoten und direkt daneben, auch wenn es Waren hat. Beispiel: Auf einem wilden Weizenfeld mit 3 Waren darf eine Barracks
+   stehen. Das Feld mit den 3 Weizen ist dann endgültig weg.
+2. **Nur Gebäude, Fahnen und Straßen.** Plantagen, Förster, Bauer, Winzer und Köhler pflanzen nicht auf eine wilde Pflanze mit
+   Waren, nur auf ein leeres Vorkommen (Abschnitt „Nachwachsende Vorkommen“). Neben ihr darf ein Meiler stehen.
+3. **Gesäte Felder bleiben geschützt.** Sie versperren ihren Knoten, direkt daneben sind nur Fahnen und Straßen möglich.
+4. Gesetzt bei den 33 wilden Feldpflanzen. Nicht bei Gestein, Lehm, Torf, Erzen, AsphaltLake, SealColony und SeaTurtleColony.
+5. **KI:** Sie baut nicht auf eine wilde Pflanze mit Waren, auch nicht mit der Fahne, dem Anbau eines großen Gebäudes oder einer
+   Straße, denn von diesen Pflanzen kommt ihr erstes Saatgut. Direkt daneben baut sie. Leere überbaut sie wie bisher. Ein
+   Hafen ist ausgenommen: Er geht vor, weil es für ihn nur wenige Plätze gibt.
+
+**Code:** `noDeposit::CanBeOverbuilt` und `GetBM`, `GameWorld::HasRemovableObjForRoad`, `nofForester::GetPointQuality`,
+`nofCharburner::CanPlacePileAt`; KI: `AIInterface::IsWildPlant`, `GetBuildingQuality`, `IsRoadNodeOk`. Tests:
+`CivRegrowSuite/WildPlantsAreOverbuilt`, `OnlyBuildingsReplaceWildPlants`, `AIKeepsWildPlants`.
+
+### Wachstum nach Klima (Stand 2026-12-26, T9 Schritt A)
+
+**Was es ist:** Vorher wuchs jede Pflanze überall gleich schnell, das Klima entschied nur, ob sie an einem Knoten wachsen darf.
+Jetzt hat jede Pflanze an jedem Knoten einen Wachstumswert von 1 bis 100 %. Er bestimmt die Zeit bis zur Ernte und ihre Größe.
+Gilt für die Gebäude, die ein Kartenobjekt pflanzen: GrainFarm, VegetableFarm und FiberFarm.
+
+```lua
+-- civ/workshops.lua
+rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }
+rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 1.25, storage = 2 }
+```
+
+**Regeln**
+
+1. **Wachstumswert:** das Produkt der Faktoren in `weights` der Regel dieser Pflanze in `world/mapgen.lua`, für Temperatur,
+   Feuchtigkeit und Höhe des Knotens. Außerhalb der Grenzen der Regel wächst sie nicht. Beispiel Corn: Temperatur 50 (Faktor
+   0,67) und Feuchtigkeit 70 (Faktor 1) sind 67 %. Temperatur 30 (0,33) und Feuchtigkeit 85 (0,75) sind 25 %.
+   - 13 Pflanzen haben `weights`: Reed, Hemp, Lin, Papyrus, Wheat, Cabbage, Corn, Tomato, Potato, KangarooGrass, WarrigalGreens,
+     OldWorldCotton und NewWorldCotton. Die übrigen 20 haben nur Grenzen und wachsen innerhalb davon überall mit 100 %. Der
+     Nutzer hat am 26.12. entschieden, dass Claude keine `weights` für sie einträgt (F-242).
+   - Karten ohne Klima (nicht mit dem Kartengenerator erzeugt): überall 100 %.
+2. **Zeit:** `growTime` ÷ Wachstumswert. Beispiel Corn: 100 Sekunden bei 100 %, 400 Sekunden bei 25 %. Wilde Pflanzen wachsen nach
+   derselben Regel nach (`regrow` ÷ Wachstumswert).
+3. **Ernte:** Produkte je Ernte × (`minYield` + (1 − `minYield`) × Wachstumswert). Bruchteile werden angespart wie bei
+   `outputRatio`. **Das Saatgut kommt immer voll zurück**, sonst stürbe eine Pflanze an einem schlechten Ort aus. Das gilt auch, wenn
+   eine Farm eine wilde Pflanze erntet.
+
+   | Wachstumswert | 100 % | 75 % | 50 % | 25 % |
+   | --- | --- | --- | --- | --- |
+   | Ernte | 100 % | 88 % | 75 % | 63 % |
+
+   Grund: Nur langsameres Wachstum kostete eine Farm wenig. Der Bauer ist der Engpass, er sät dann mehr Felder und hat trotzdem
+   immer etwas zu ernten.
+4. **Kompost** beschleunigt das Feld 1,5-mal und bringt 25 % mehr Ernte (`yield`, F-243).
+5. **Wo gesät wird:** auf dem freien Knoten mit dem höchsten Wert aus Ernte ÷ (Arbeitszeit + Weg hin und zurück), bei Gleichstand
+   dort, wo die Pflanze besser wächst, dann auf dem näheren. Leere wilde Vorkommen kommen zuletzt. Geerntet wird vor dem Säen.
+   Beispiel mit 1 080 GF Arbeitszeit:
+
+   | Knoten | Wachstum | Ernte | Arbeitszeit + Weg | Ergebnis |
+   | --- | --- | --- | --- | --- |
+   | 1 entfernt | 50 % | 75 % | 1 160 GF | 0,065 |
+   | 4 entfernt | 75 % | 88 % | 1 280 GF | **0,069** (gewinnt) |
+   | 4 entfernt | 60 % | 80 % | 1 280 GF | 0,063 (verliert gegen den nahen) |
+6. **Wie gut eine Pflanze bei einer Farm wächst:** das Mittel der `bestFields` = 8 besten Knoten im Umkreis, die frei sind oder ein
+   gesätes Feld tragen. Fehlende zählen 0. Beispiel: Farm X hat 10 Knoten mit 100 % und 40 mit 0 %, Farm Y 50 mit 50 %. X zählt
+   100 %, Y 50 %, denn eine Farm nutzt nur wenige Knoten gleichzeitig. Neu berechnet alle 200 GF mit der Gesamtverteilung.
+7. **Welche Pflanze:** Wert der Produkte × Ernte (Regel 3) × (Wachstum hier ÷ bestes Wachstum bei allen eigenen Farmen dieses Typs,
+   die einen Arbeiter haben und nicht angehalten sind) ÷ (Felder dieser Pflanze + 1). Überschuss wird wie bisher gar nicht angebaut.
+   Beispiel mit 12 Feldern, Corn und Rye je 6 wert:
+
+   | | Corn wächst | Rye wächst | Wert Corn | Wert Rye | Felder |
+   | --- | --- | --- | --- | --- | --- |
+   | Farm A | 100 % | 90 % | 6,0 | 5,1 | 7 Corn, 5 Rye |
+   | Farm B | 25 % | 100 % | 0,9 | 6,0 | 1 Corn, 11 Rye |
+
+   Gibt es Farm A nicht, ist Farm B die beste für Corn und baut es an, solange es gebraucht wird.
+8. **Wer das Saatgut bekommt:** Jede Farm holt ihr Saatgut selbst (Abschnitt „Transport“). Liegt davon in den Lagern höchstens so
+   viel, wie es eigene Farmen gibt, bei denen diese Pflanze besser wächst und mehr wert ist und die es gerade holen würden, lässt sie
+   es liegen. Beispiel: Im Lager liegt 1 CornSeed. Farm B fragt zuerst und lässt es liegen, Farm A holt es. Bei 2 CornSeed holt sich
+   auch Farm B eines. Eine Farm „würde es holen“, wenn sie einen Arbeiter hat, nicht angehalten ist, Platz dafür hat und entweder noch
+   gar kein Saatgut besitzt oder gerade jemand gehen kann. So wartet keine Farm auf eine, die gar nicht kommt.
+9. **Prognose und Warenwerte** rechnen mit der Ernte am Platz jeder Farm. Beispiel: Zwei GrainFarms,
+   eine mit 100 % und eine mit 25 % Wachstum, zählen für dieses Getreide zusammen wie 1,63 GrainFarms mit 100 %.
+10. **KI:** Sie rechnet eine neue Farm mit der Ernte, die im eigenen Land zu erwarten ist: Mittel des Wachstums auf allen Knoten, auf
+    denen die Pflanze wächst, oder das Mittel ihrer Farmen für diese Pflanze, wenn es größer ist. Den Platz sucht sie bis zu 10 Knoten
+    weiter als den nächsten möglichen (`PLANTATION_PLACE_BAND`). Es gewinnt der Platz mit der größten Ernte: 1 % mehr Ernte ist einen
+    halben Knoten Entfernung wert. Mindestens 4 Feldknoten müssen es weiter sein.
+
+**Anzeige:** Im Gebäudefenster steht beim Saatgut „growth 25%“, im Tooltip dazu „Growth here: 25%, yield 63%“ und, wenn sie bei einer
+anderen Farm besser wächst, wie gut dort. Der Tooltip am Mauszeiger (Taste O) zeigt „Growth: Corn 75%, Rye 40%“: die Pflanze, die dort
+steht, und alle, für die der Spieler Saatgut hat. So sieht er vor dem Bau, was an einem Ort wächst.
+
+**Gemessen** (Karten 3, 5, 9 und 21, 512 × 512, je 4 KI, 3 Stunden, 16 KI zusammen, 2026-12-26):
+
+| Messung | vorher | nachher |
+| --- | --- | --- |
+| Wachstumswert der gesäten Felder im Mittel | 51 % | 64 % |
+| dasselbe, wenn der Spieler für den Farmtyp mindestens 2 Pflanzen hat | 65 % | 81 % |
+| dasselbe, wenn er nur eine hat | 42 % | 46 % |
+| Aussaaten, bei denen im Umkreis ein besserer Knoten frei war | 38 % | 10 % |
+| Farmen, Aussaaten, Ernten | 191, 2 372, 10 460 | 238, 3 075, 12 183 |
+| Land je KI | 15 579 | 16 518 |
+| Militärstärke aller KI | 3 185 | 3 170 |
+
+Die 10 % sind gewollt: Der bessere Knoten liegt dort so weit weg, dass der Weg mehr kostet, als er bringt. Hat ein Spieler für einen
+Farmtyp nur Saatgut einer Pflanze, muss jede dieser Farmen sie anbauen, auch an einem schlechten Ort. Das trifft vor allem Reed: Es wächst
+nur am Ufer, dort liegt die Feuchtigkeit meist über 80, und dafür steht in `mapgen.lua` der Faktor 0,25.
+
+**Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen.
+
+**Code:** `ClimateMap::GetGrowth` (mit Zwischenspeicher je Pflanze und Knoten), `nofCustomPlanter::GetGrowthAt`, `FindPlantPoint`,
+`GetHarvestPercent`; `Content::GetHarvestPercent`; `civ::findPlantGrowthAt`, `updatePlantShares`, `isSeedForBetterPlace`
+(`civ/SourcesAtPlace.*`); `civ::calcPlaceWorth`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`, `GetPlantShare`;
+`EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
+`CivSeveralSourcesSuite/CivPlantGrowthSuite`, `CivFertilizerSuite/FertilizedFieldBringsMore`.
 
 ### Dünger: Kompost (Stand 2026-12-22, T31, F-66)
 
 Eine Zeile in `workshops.lua` (unter dem Composter) stellt alles ein:
 
 ```lua
-rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage = 2 }
+rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 1.25, storage = 2 }
 ```
 
 | Feld | Bedeutung | Standard |
@@ -677,6 +794,7 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage 
 | `tags` | Tag der Waren, die als Dünger gelten (Pflicht; Compost hat `kind = "Fertilizer"`) | – |
 | `amount` | Waren je Pflanzung, über 0 bis 99, auch mit Komma: 0.5 = eine Ware für 2 Pflanzungen | 1 |
 | `growthSpeed` | Wachstumstempo mit Dünger, 1 bis 10. 1.5 = 1,5-mal so schnell | 1.5 |
+| `yield` | Ernte mit Dünger, 1 bis 10. 1.25 = 25 % mehr Produkte je Ernte, das Saatgut bleibt gleich (seit 2026-12-26, F-243) | 1 |
 | `storage` | Plätze für Dünger in jeder Plantage, 1 bis 99, mindestens `amount` | 2 |
 
 **Regeln**
@@ -685,9 +803,10 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, storage 
   zusätzlichen Eingang für den Dünger. Im Gebäudefenster steht dahinter „(fertilizer)“.
 - Der Eingang ist **freiwillig**: Das Gebäude bestellt Dünger, sobald ein Lager welchen hat, wartet aber nie darauf.
 - Liegt **beim Pflanzen** genug Dünger im Gebäude, verbraucht der Arbeiter `amount` davon, und genau dieses Gepflanzte
-  wächst schneller. Reicht er nicht, bleibt er liegen, und das Gepflanzte wächst normal. Ernten verbraucht nichts, und der
-  Ertrag bleibt gleich.
-- Beispiel: WheatDeposit hat `growTime = 300` Sekunden. Mit Compost ist der Weizen nach 300 ÷ 1,5 = 200 Sekunden reif.
+  wächst schneller und bringt mehr Ernte. Reicht er nicht, bleibt er liegen, und das Gepflanzte wächst normal. Ernten verbraucht
+  nichts.
+- Beispiel: WheatDeposit hat `growTime = 300` Sekunden. Mit Compost ist der Weizen bei bestem Klima nach 300 ÷ 1,5 = 200
+  Sekunden reif, und 4 Ernten bringen so viel wie sonst 5.
   Der Tooltip am Mauszeiger zeigt „WheatDeposit 1/3 (growing, fertilized)“.
 - `inputRatio` der Werkzeuge gilt nicht für den Dünger.
 - Nicht betroffen sind die Getreidefelder, Weinfelder und Bäume des Originalspiels (`plant` ohne `object`).
@@ -747,7 +866,8 @@ rttr:SetBuilding{ name = "Farm", enabled = false }
 3. **Plantage** (GrainFarm, VegetableFarm, FiberFarm), in dieser Reihenfolge:
    - Reife Felder ernten, deren Ware gebraucht wird, die wertvollste zuerst.
    - Pflanzen: Nur Pflanzen, die am Platz wachsen können, gebraucht werden und deren Saatgut im Gebäude liegt. Der Wert
-     einer Pflanze zählt dabei geteilt durch (ihre Felder im Umkreis + 1). Beispiel: Wheat ist 6 wert, Corn 3. Auf 2
+     einer Pflanze hängt auch davon ab, wie gut sie hier wächst (Abschnitt „Wachstum nach Klima“). Er zählt geteilt durch
+     (ihre Felder im Umkreis + 1). Beispiel: Beide wachsen hier voll, Wheat ist 6 wert, Corn 3. Auf 2
      Felder Wheat kommt 1 Feld Corn. Ohne diese Teilung stünde bis zur ersten Ernte nur Wheat da.
    - Reife Felder ernten, deren Ware gerade nicht gebraucht wird. So wird der Platz wieder frei.
 4. **Was am Platz möglich ist** (F-203 „Saatgut und Unerreichbares“, Nutzer 2026-12-24, `civ::findSourcesAt` in
@@ -765,7 +885,8 @@ rttr:SetBuilding{ name = "Farm", enabled = false }
    Vorher galt jede Pflanze immer als gebraucht, weil ihr Saatgut fehlte, und keine Farm hielt je an.
 6. **6 Saatgut zusammen** (F-203): Eine Plantage lagert und bestellt höchstens 6 Saatgut für alle gebrauchten Pflanzen
    zusammen, nicht 6 je Pflanze (`GetNumMissingSeeds`, `OrderSeed`). Sie bestellt zuerst die Pflanze mit dem höchsten Wert
-   geteilt durch (Felder + Saatgut + 1).
+   geteilt durch (Felder + Saatgut + 1). Knappes Saatgut lässt sie der Farm, die mehr daraus macht (Abschnitt „Wachstum nach
+   Klima“, Regel 8).
 7. **Anhalten:** Das Gebäude hält an, wenn alle Gruppen, die an diesem Platz möglich sind, nur Überschuss bringen.
    Beispiel: Beim OreCollector liegt nur Kupfer, CopperOre ist Überschuss. Er hält an, auch wenn TinOre fehlt.
 8. **Nichts mehr da:** Liegt bei einem Sammler oder einer Mine nichts mehr, bekommt der Spieler einmal die Nachricht
@@ -1311,6 +1432,8 @@ Treibstoff* = Ware, die ein Transportmittel oder Werkzeug beim Benutzen verbrauc
 | 2026-12-26 | **Das Tragegestell ist eine eigene Ware** (F-236, „Ja, eigene Ware“). |
 | 2026-12-26 | **Manche Transportmittel und Werkzeuge brauchen zusätzlichen Input** (Nutzer: „wie zB. Grain oder Treibstoff für jeden Transportschritt“). |
 | 2026-12-26 | **Gänge bündeln** (F-237, „Ja“): Ein Träger eines Gebäudes wartet, bis seine Ladung voll ist oder der Vorrat nur noch für die Gehzeit reicht. So lange hilft er im Haus. |
+| 2026-12-26 | **Pflanzen wachsen nach Klima** (T9, Schritt A, F-241 „Ernte nach Klima“: „Ja“, F-242 „Abstufung für 20 Pflanzen eintragen“: „Nein“, F-243 „Kompost erhöht die Ernte“: „Ja“): Der Wert aus den Klimaregeln (1 bis 100 %) bestimmt Wachstumszeit und Ernte. Farmen säen dort, wo ein Schritt samt Weg am meisten bringt, bauen bevorzugt an, was bei ihnen besser wächst als bei den anderen Farmen, und lassen knappes Saatgut der Farm, die mehr daraus macht. Die Klimawerte in `mapgen.lua` bleiben unverändert. Abschnitt „Wachstum nach Klima“. Spielstand-Version 55. |
+| 2026-12-26 | **Wilde Pflanzen verhindern keinen Bau** (T58, F-169 „Wer darf überbauen“, Nutzer 24.12.: „Pflanzen und Treibholz haben in Realität nie einen Bau verhindert und können einfach überbaut werden“, 26.12.: „Ja“ zu „nur Gebäude, Fahnen und Straßen, gesäte Felder bleiben geschützt“): Feld `overbuild` in `rttr:AddMapObject`, gesetzt bei den 33 wilden Feldpflanzen. Abschnitt „Wilde Pflanzen überbauen“. |
 
 ### Volumen
 
@@ -2249,6 +2372,8 @@ Code der alten KI an das Lager statt an den Holzfäller; Lager hatten keine Abst
   fest; nur Plätze bis `PLACE_BAND` = 2 weiter kommen in Frage. Unter ihnen entscheiden die Vorlieben des Nutzers:
   Vorkommen in Reichweite (Abbauer, bis 40), −10 je Gebäude gleichen Typs in der Nähe (Abbauer doppelte Reichweite,
   sonst 8), −0,5 je Feld Abstand zum nächsten Partner (verarbeitende Gebäude). Gleich: der nächste am Anker.
+  Plantagen dürfen bis zu 10 Knoten weiter weg, wenn ihre Pflanze dort mehr Ernte bringt (seit 2026-12-26, Abschnitt
+  „Wachstum nach Klima“, Regel 10).
 - **Regeln für jeden Platz:** erreichbar, eigenes Gebiet, Bauplatzgröße, Abstand zur Grenze außer Militär (11.11.),
   nicht an einem Hafenplatz, nicht auf Feldern und möglichen Feldplätzen von Plantagen; Mindestmenge in Reichweite
   (rodender Holzfäller 8 Bäume, dauerhafter Abbauer einer Quelle mit Erneuerer `RENEW_BELOW`, sonst 1); Bauernhof und
@@ -4151,7 +4276,8 @@ Daten (Vorschlag von Claude, F-36):
 - Pech (F5): Werkstatt PitchBoiler, `inputs = { "BirchBark", "Firewood" }`, `outputs = { "Pitch" }`.
 
 Später (Nutzer 04.12.):
-- Das Wachstum der Pflanzen hängt vom Klima ab. Plantagen und der Förster setzen die Art, die in ihrem Gebiet am besten
+- **Für Plantagen umgesetzt am 2026-12-26** (Abschnitt „Wachstum nach Klima“), für Förster und Bäume noch offen:
+  Das Wachstum der Pflanzen hängt vom Klima ab. Plantagen und der Förster setzen die Art, die in ihrem Gebiet am besten
   wächst und gebraucht wird: gut wachsende und benötigte am häufigsten, schlecht wachsende und nicht benötigte selten
   bis nie. Die Wachstumsraten ergeben sich aus den Bedingungen des Kartengenerators (Temperatur, Feuchtigkeit, Höhe).
 - Teil B: Wirt und Gast (Harz, Bienenstöcke), siehe Konzept.
@@ -4243,7 +4369,8 @@ Multiplizieren um“ übernommen.
 - Grenzen gehören zu beiden Bereichen: 80 passt zu `{60, 80}` und `{80, 100}`, es gilt der obere Eintrag der Liste.
 - Beispiel Schilf: Feuchtigkeit 70 (`{60, 80}` → 0,8), Temperatur 30 (`{20, 40}` → 0,6): 0,48. Vorher galt nur 0,8,
   weil die Feuchtigkeitseinträge 0 bis 100 abdecken und vor den Temperatureinträgen stehen.
-- Wirkt überall, wo `getWeight` gilt: Verteilung im Generator, wo Plantagen pflanzen dürfen (Faktor > 0), Gäste.
+- Wirkt überall, wo `getWeight` gilt: Verteilung im Generator, wo Plantagen pflanzen dürfen (Faktor > 0) und wie gut es dort
+  wächst (Abschnitt „Wachstum nach Klima“), Gäste.
 - Daten: In der Regel „Wald“ standen drei Höhen-Einträge in einer Lua-Tabelle (`{ height = {60, 100}, factor = 0,
   height = {40, 60}, ... }`); Lua behält davon nur den letzten (`height = {0, 40}, factor = 1`). Jetzt drei Einträge.
 - Tests: `GameData/WeightsAreMultipliedByGroups`.
@@ -4262,6 +4389,7 @@ Multiplizieren um“ übernommen.
   Surface: Oak (grown)
   Guests: Beehive 2/3
   Animals: Deer
+  Growth: Corn 75%, Rye 40%
   Underground: Coal 7
   ```
   - Höhe in Prozent des höchsten Punkts wie in den Regeln von `mapgen.lua` (F-44).
@@ -4269,6 +4397,8 @@ Multiplizieren um“ übernommen.
     1 bis 6 Steine), Kartenobjekt (Anzeigename, Einheiten/voll, `growing`), Getreide- und Weinfeld (`ripe`, wenn
     erntereif), Kohlenmeiler. Sonst „-“ (Gebäude, Fahnen, Deko zählen nicht).
   - „Guests“ nur auf Wirten mit Gästen (Einheiten jetzt/voll), „Animals“ nur, wenn Tiere auf dem Knoten stehen.
+  - „Growth“ (seit 2026-12-26): so gut wachsen hier die Pflanze, die da steht, und alle, für die der Spieler Saatgut hat, beste
+    zuerst, 4 je Zeile. „-“: keine davon wächst hier. Ohne solche Pflanzen fehlt die Zeile.
   - Untergrund: Eisen, Gold, Kohle, Granit, Grundwasser, Fische, Erze aus `rttr:AddOre` (Anzeigename) mit Menge.
   - Gezeigt wird alles, auch Nebel, unerforschtes Land und Bodenschätze ohne Geologen (F-43).
 - Klima und Zone nur, wenn die Welt ein Klima hat (`GameWorldBase::HasClimate()`, damit der Tooltip außerhalb des

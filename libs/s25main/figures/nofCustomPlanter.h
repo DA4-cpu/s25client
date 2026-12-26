@@ -26,6 +26,9 @@ class nofCustomPlanter : public nofFarmhand
     bool harvest_;
     /// Mehrere Pflanzen: Die laufende Suche nimmt nur reife Felder (true) oder nur Plätze zum Pflanzen (false)
     std::optional<bool> searchHarvest_;
+    /// Ernte des Felds, das er gerade abgeerntet hat, in Prozent (Klima und Dünger, Content::GetHarvestPercent). Gilt
+    /// nur bis ProducedWare im selben GF
+    unsigned harvestPercent_ = 100;
 
     /// Arbeitsweise des Arbeitsplatzes (Content::GetLuaWork)
     const civ::LuaWork& GetWork() const;
@@ -47,6 +50,13 @@ class nofCustomPlanter : public nofFarmhand
     /// dem höchsten Wert je Feld (civ::getRecipeOrder), deren Eingänge da sind und die hier irgendwo wachsen kann, 3.
     /// reife Felder der anderen: Sie machen Platz
     MapPoint FindWorkPoint(bool& wait) override;
+    /// Der Platz, an dem ein neues Feld am meisten bringt (T9, Nutzer 2026-12-26: „möglichst nah an der Farm und auf
+    /// den Knoten mit den möglichst besten Wachstumsbedingungen“): die größte Ernte ÷ (Arbeitszeit + Weg). Bei
+    /// Gleichstand das bessere Wachstum, dann der nähere. Ein leeres nachwachsendes Vorkommen nur, wenn es sonst keinen
+    /// Platz gibt Beispiel mit 1080 GF Arbeitszeit: Der Knoten daneben hat 50 % Wachstum (75 % Ernte), einer in 4
+    /// Knoten Entfernung 75 % (88 % Ernte). Er nimmt den entfernten
+    MapPoint FindPlantPoint() const;
+    unsigned GetHarvestPercent() const override { return harvestPercent_; }
     bool ChoosesRecipeOutside() const override;
     /// Kartenobjekt, das er auf diesem Gang pflanzt oder erntet. Nicht GetObject: windows.h macht daraus per Makro
     /// GetObjectW
@@ -67,6 +77,9 @@ public:
     /// True if the map object (index) grows naturally at the point: According to the rules of the map generator for
     /// this object (world/mapgen.lua) without the zones. Objects without a rule grow on land
     static bool GrowsNaturallyAt(const GameWorldBase& world, MapPoint pt, unsigned objIdx);
+    /// Wie gut es dort wächst: Wachstumswert in Prozent (ClimateMap::GetGrowth), der höchste aller Regeln des Objekts.
+    /// 0: gar nicht. Ohne Regel 100 auf Land. So viel vom vollen Tempo hat ein Feld an diesem Knoten
+    static unsigned GetGrowthAt(const GameWorldBase& world, MapPoint pt, unsigned objIdx);
     /// Die Regeln des Kartengenerators für das Kartenobjekt (Index). Für viele Punkte nacheinander: einmal suchen, dann
     /// GrowsNaturallyAt mit den Regeln fragen
     static std::vector<const MapResourceDesc*> GetGrowRules(const GameWorldBase& world, unsigned objIdx);
@@ -76,6 +89,8 @@ public:
     /// True if the plantation can plant its map object at the point: The point is free (or has only decoration), no
     /// road, no buildings or other fields/objects next to it (flags are allowed) and the object grows naturally there
     static bool CanPlantAt(const GameWorldBase& world, MapPoint pt, unsigned objIdx);
+    /// Der erste Teil davon: Der Platz ist frei, egal für welche Pflanze
+    static bool IsFreeForPlants(const GameWorldBase& world, MapPoint pt);
     /// Dasselbe für irgendeine Pflanze der Plantage. Keine Plantage: nein
     static bool CanPlantAnyAt(const GameWorldBase& world, MapPoint pt, const civ::LuaWork& work);
 };

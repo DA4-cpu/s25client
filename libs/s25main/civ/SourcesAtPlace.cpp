@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "civ/SourcesAtPlace.h"
+#include "BuildingRegister.h"
 #include "GamePlayer.h"
+#include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobUsual.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/Guests.h"
 #include "civ/Recipes.h"
@@ -17,9 +20,11 @@
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noTree.h"
+#include "gameData/BuildingConsts.h"
 #include "gameData/GameConsts.h"
 #include "gameData/JobConsts.h"
 #include <algorithm>
+#include <array>
 
 namespace civ {
 
@@ -108,6 +113,128 @@ bool canPlantGrowAt(const GameWorldBase& world, const BuildingType bld, const Ma
     return world.CheckPointsInRadius(
       pos, work->plantRadius,
       [&](const MapPoint pt, unsigned) { return nofCustomPlanter::GrowsNaturallyAt(world, pt, plant); }, false);
+}
+
+std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, const BuildingType bld, const MapPoint pos,
+                                       const bool placed)
+{
+    const Content& content = getActiveContent();
+    const LuaWork* work = content.GetLuaWork(bld);
+    if(!work || !work->IsPlanter())
+        return {};
+    const auto numPlants = static_cast<unsigned>(work->plantObjects.size());
+    // Je Pflanze: So viele Knoten haben diesen Wachstumswert
+    using Histogram = std::array<uint16_t, MAX_GROWTH + 1u>;
+    std::vector<Histogram> nodes(numPlants, Histogram{});
+    const MapPoint flagPt = world.GetNeighbour(pos, Direction::SouthEast);
+    for(const MapPoint pt : world.GetPointsInRadius(pos, work->plantRadius))
+    {
+        if(!placed && (world.CalcDistance(pt, pos) <= 1u || world.CalcDistance(pt, flagPt) <= 1u))
+            continue;
+        const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+        const bool isField =
+          deposit && deposit->IsPlanted() && helpers::contains(work->plantObjects, deposit->GetObjectIdx());
+        if(!isField && !nofCustomPlanter::IsFreeForPlants(world, pt))
+            continue;
+        for(unsigned i = 0; i < numPlants; ++i)
+            ++nodes[i][nofCustomPlanter::GetGrowthAt(world, pt, work->plantObjects[i])];
+    }
+    // Ein kleiner Umkreis hat weniger Knoten, als eine große Plantage nutzt
+    const unsigned area = 3u * work->plantRadius * (work->plantRadius + 1u);
+    const unsigned numBest = std::max(1u, std::min(content.GetNumBestFields(), area));
+    std::vector<uint8_t> result;
+    for(const Histogram& histogram : nodes)
+    {
+        unsigned sum = 0, left = numBest;
+        for(unsigned growth = MAX_GROWTH; growth > 0 && left > 0; --growth)
+        {
+            const unsigned used = std::min<unsigned>(left, histogram[growth]);
+            sum += used * growth;
+            left -= used;
+        }
+        // Wächst sie irgendwo ein wenig, ist es mindestens 1
+        result.push_back(static_cast<uint8_t>((sum + numBest - 1u) / numBest));
+    }
+    return result;
+}
+
+void updatePlantShares(GamePlayer& player)
+{
+    for(const BuildingType bld : getActiveContent().GetPlantations())
+    {
+        const auto& plantations = player.GetBuildingRegister().GetBuildings(bld);
+        if(plantations.empty())
+            continue;
+        std::vector<unsigned> best(plantations.front()->GetNumRecipes(), 0u);
+        for(const nobUsual* plantation : plantations)
+        {
+            if(!plantation->HasWorker() || plantation->IsProductionDisabled())
+                continue;
+            for(unsigned recipe = 0; recipe < best.size(); ++recipe)
+                best[recipe] = std::max(best[recipe], plantation->GetPlantGrowth(recipe));
+        }
+        for(nobUsual* plantation : plantations)
+        {
+            for(unsigned recipe = 0; recipe < best.size(); ++recipe)
+            {
+                const unsigned growth = plantation->GetPlantGrowth(recipe);
+                plantation->SetPlantShare(recipe, growth >= best[recipe] ? 100u : growth * 100u / best[recipe]);
+            }
+        }
+    }
+}
+
+bool isSeedForBetterPlace(const GameWorldBase& world, const nobUsual& plantation, const unsigned recipe)
+{
+    const BuildingType bld = plantation.GetBuildingType();
+    const std::vector<GoodType>& seeds = getBuildingProducts(world, bld).GetOwnSeeds(recipe);
+    if(seeds.empty())
+        return false;
+    const BuildingRegister& buildings = world.GetPlayer(plantation.GetPlayer()).GetBuildingRegister();
+    unsigned numSeeds = 0;
+    for(const nobBaseWarehouse* wh : buildings.GetStorehouses())
+    {
+        for(const GoodType seed : seeds)
+            numSeeds += wh->GetNumRealWares(seed);
+    }
+    const auto getWorth = [&](const nobUsual& other) {
+        const std::vector<unsigned> counts = other.CountFieldsAndSeeds();
+        return calcPlaceWorth(world, other, recipe)
+               / static_cast<Worth>((recipe < counts.size() ? counts[recipe] : 0u) + 1u);
+    };
+    const Worth worth = getWorth(plantation);
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bld].inputs;
+    // Sie holt es jetzt: Sie arbeitet, will die Pflanze, hat Anschluss an eine Straße und entweder noch gar kein
+    // Saatgut (sonst sät ihr Arbeiter erst das) oder gerade jemanden frei
+    const auto wouldFetch = [&](const nobUsual& other) {
+        if(!other.HasWorker() || other.IsProductionStopped() || !other.IsConnected()
+           || !isRecipeWanted(world, other, recipe))
+            return false;
+        bool hasSeeds = false, hasSpace = false, hasHands = false;
+        for(unsigned i = 0; i < slots.size(); ++i)
+        {
+            if(!other.IsSharedSeedInput(i))
+                continue;
+            hasSeeds |= other.GetNumStoredAndOrdered(i) > 0;
+            if(slots[i].IsUsedBy(recipe) && other.HasSpaceInInput(i))
+            {
+                hasSpace = true;
+                hasHands |= other.HasHandsForInput(i);
+            }
+        }
+        return hasSpace && (!hasSeeds || hasHands);
+    };
+    unsigned numBetter = 0;
+    for(const nobUsual* other : buildings.GetBuildings(bld))
+    {
+        // Gleich gut: wer zuerst fragt
+        if(other == &plantation || other->GetPlantGrowth(recipe) <= plantation.GetPlantGrowth(recipe)
+           || !wouldFetch(*other) || getWorth(*other) <= worth)
+            continue;
+        if(++numBetter >= numSeeds)
+            return true;
+    }
+    return false;
 }
 
 std::vector<bool> findSourcesAt(const GameWorldBase& world, const unsigned playerId, const BuildingType bld,

@@ -390,6 +390,11 @@ public:
     static constexpr unsigned SEARCH_RADIUS = 15;
     /// Places up to this much further than the nearest place meeting all rules compete by the preferences
     static constexpr unsigned PLACE_BAND = 2;
+    /// Dasselbe für Plantagen: Ein besserer Boden ist einen weiteren Weg der Träger wert (T9, Werte von Claude)
+    static constexpr unsigned PLANTATION_PLACE_BAND = 10;
+    /// So viele Knoten weiter weg darf eine Plantage stehen, wenn sie dort 1 % der üblichen Ernte mehr bringt.
+    /// Beispiel: 10 Knoten weiter für 20 % mehr
+    static constexpr double PLACE_NODES_PER_HARVEST = 0.5;
     /// Military buildings: regions whose center is at most this far from an own military building or warehouse
     static constexpr unsigned MAX_TERRITORY_DISTANCE = 24;
     /// Zielplanung: Für eine Quelle, die die Zielwirtschaft braucht und die nur außerhalb liegt, auch Regionen bis zu
@@ -454,7 +459,8 @@ public:
     /// Womit für dieses Rezept geplant wird: das Gebäude oder, bei mehreren Quellen, seine Gruppe
     PlanType TypeOf(const Recipe& recipe) const;
     /// Für welche Gruppe ein Gebäude mit mehreren Quellen an diesem Platz zählt: die, für die es gebaut wurde, solange
-    /// ihre Quelle in Reichweite ist, sonst die mit dem größten Vorkommen. -1: Gebäude ohne mehrere Quellen
+    /// ihre Quelle in Reichweite ist, sonst die mit dem größten Vorkommen (Plantage: die Pflanze, die dort am besten
+    /// wächst). -1: Gebäude ohne mehrere Quellen
     int GetGroupAt(BuildingType bld, MapPoint pt) const;
     /// Quelle des Rezepts in Reichweite des Platzes (Plantage: Die Pflanze kann dort wachsen)
     bool HasSourceAt(const Recipe& recipe, MapPoint pt) const;
@@ -803,6 +809,13 @@ private:
     bool IsForestFree(const Recipe& recipe) const;
     /// Bauplätze (klein), die ein Gebäude allein nutzt: Wald eines dauerhaften Holzfällers, Felder einer Plantage
     double GetExclusivePlaces(const Recipe& recipe) const;
+    /// Plantage: So gut wächst die Pflanze des Rezepts bei einem neuen Gebäude voraussichtlich, von 0,01 bis 1 (T9).
+    /// Das größere von zwei Mitteln: bei den eigenen Plantagen, die für diese Pflanze zählen, und auf allen Knoten im
+    /// eigenen Land, auf denen sie wächst. Andere Rezepte: 1
+    double GetExpectedGrowth(const Recipe& recipe) const;
+    /// So viel der üblichen Menge dieser Ware bringt ein Arbeitsschritt bei diesem Wachstum
+    /// (Content::GetHarvestPercent, 1 = alles). Eigenes Saatgut und andere Gebäude: 1
+    double GetHarvestFactor(const Recipe& recipe, GoodType good) const;
 
     /// Werkzeuge für vorhandene Gebäude mit leerem Werkzeugplatz als Möglichkeit, mehr herzustellen (Konzept 7.8)
     struct ToolOption
@@ -839,6 +852,7 @@ private:
     /// den Spieldaten (gemessen teilen sie ihre Zeit auf die Produkte auf)
     /// Bestimmt der gefällte Baum, ob etwas entsteht (DependsOnTheTree), gilt die untere Grenze nicht: 0, wenn die
     /// Holzfäller nichts davon brachten
+    /// Plantage: nach den Spieldaten mal der Ernte, die das Klima erwarten lässt (GetHarvestFactor)
     double PlanOutputPerBuilding(const Recipe& recipe, GoodType good, const std::vector<GoodType>& wares) const;
     /// Der Bedarf nimmt vom Holzfäller nur, was von einzelnen Baumarten kommt (LindenBast, BirchBark, ein bestimmtes
     /// Holz), nicht jedes Holz: Wie viel er davon bringt, hängt von den Bäumen in seiner Nähe ab. Ebenso beim Jäger
@@ -972,7 +986,8 @@ private:
     /// Ein Gebäude auf dem Platz lässt sich an das Straßennetz anschließen. Wenn nicht, merkt es sich der Planer
     bool CanConnect(MapPoint pt);
     /// Place near the anchor: the nearest place meeting all rules, among those up to PLACE_BAND further the best by the
-    /// preferences of the user (more of the source, fewer of the same type nearby, near the partners)
+    /// preferences of the user (more of the source, fewer of the same type nearby, near the partners). Plantage: bis
+    /// PLANTATION_PLACE_BAND weiter, wo ihre Pflanze mehr Ernte bringt
     MapPoint FindPlaceNear(const Order& order, const Recipe* recipe, MapPoint anchor, unsigned radius,
                            const std::vector<MapPoint>& partners);
     /// All rules for the place of the building of the order
@@ -1373,6 +1388,7 @@ private:
     std::unique_ptr<helpers::EnumArray<bool, GoodType>> lackingOnSites_;
     mutable std::map<PlanType, double> fixedCostCache_;
     mutable std::map<BuildingType, double> outputMinutesCache_;
+    mutable std::map<PlanType, double> growthCache_;
     mutable std::map<civ::KnowledgeType, double> knowledgePriceCache_;
     /// Zahl der Kreise beim Rechnen der Zulieferketten (Ergebnisse mit einem Kreis werden nicht gemerkt)
     unsigned supplyLoops_ = 0;

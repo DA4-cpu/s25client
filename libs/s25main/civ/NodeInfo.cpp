@@ -4,12 +4,17 @@
 
 #include "civ/NodeInfo.h"
 #include "EventManager.h"
+#include "GamePlayer.h"
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/WareDistribution.h"
+#include "civ/WareGuide.h"
+#include "figures/nofCustomPlanter.h"
+#include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
 #include "mygettext/mygettext.h"
 #include "world/GameWorldBase.h"
@@ -23,6 +28,8 @@
 #include "gameTypes/Resource.h"
 #include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
+#include <algorithm>
+#include <utility>
 
 namespace civ {
 
@@ -151,6 +158,62 @@ namespace {
         return result;
     }
 
+    /// Wachstum der Pflanzen, höchstens PLANTS_PER_LINE je Zeile (siehe describeNode)
+    std::vector<std::string> describeGrowth(const GameWorldBase& world, const MapPoint pt, const Content& content,
+                                            const std::optional<unsigned> playerId)
+    {
+        constexpr unsigned PLANTS_PER_LINE = 4;
+        const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+        std::vector<std::pair<unsigned, std::string>> plants;
+        std::vector<unsigned> known;
+        for(const BuildingType bld : content.GetPlantations())
+        {
+            const LuaWork* work = content.GetLuaWork(bld);
+            const Products* products = content.GetProducts(bld);
+            if(!work || !work->IsPlanter() || !products)
+                continue;
+            for(unsigned i = 0; i < work->plantObjects.size() && i < products->recipes.size(); ++i)
+            {
+                const unsigned objIdx = work->plantObjects[i];
+                const std::vector<RecipeProduct>& made = products->recipes[i].products;
+                if(made.empty() || helpers::contains(known, objIdx))
+                    continue;
+                const auto isOwned = [&](const GoodType seed) {
+                    return world.GetPlayer(*playerId).GetInventory()[seed] > 0;
+                };
+                const bool stands = deposit && deposit->GetObjectIdx() == objIdx;
+                if(!stands
+                   && !(playerId && helpers::contains_if(getBuildingProducts(world, bld).GetOwnSeeds(i), isOwned)))
+                    continue;
+                known.push_back(objIdx);
+                plants.emplace_back(nofCustomPlanter::GetGrowthAt(world, pt, objIdx), getWareTitle(made.front().ware));
+            }
+        }
+        if(known.empty())
+            return {};
+        std::stable_sort(plants.begin(), plants.end(),
+                         [](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
+        std::vector<std::string> entries;
+        for(const auto& [growth, title] : plants)
+        {
+            if(growth == 0)
+                break;
+            entries.push_back(title + " " + std::to_string(growth) + "%");
+        }
+        std::vector<std::string> result;
+        for(unsigned i = 0; i < entries.size(); ++i)
+        {
+            if(i % PLANTS_PER_LINE == 0)
+                result.push_back(i == 0 ? std::string(_("Growth:")) + " " : "  ");
+            else
+                result.back() += ", ";
+            result.back() += entries[i];
+        }
+        if(result.empty())
+            result.push_back(std::string(_("Growth:")) + " -");
+        return result;
+    }
+
     /// Bodenschatz, Fische oder Grundwasser mit Menge, sonst leer
     std::string describeUnderground(const GameWorldBase& world, const MapPoint pt, const Content& content)
     {
@@ -188,7 +251,8 @@ namespace {
     }
 } // namespace
 
-std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint pt)
+std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint pt,
+                                      const std::optional<unsigned> playerId)
 {
     const Content& content = getContent(world);
     std::vector<std::string> lines;
@@ -217,6 +281,8 @@ std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint
     const std::vector<std::string> animals = describeAnimals(world, pt);
     if(!animals.empty())
         lines.push_back(helpers::format(_("Animals: %1%"), joinOrDash(animals)));
+    const std::vector<std::string> growth = describeGrowth(world, pt, content, playerId);
+    lines.insert(lines.end(), growth.begin(), growth.end());
     const std::string underground = describeUnderground(world, pt, content);
     lines.push_back(helpers::format(_("Underground: %1%"), underground.empty() ? std::string("-") : underground));
     return lines;

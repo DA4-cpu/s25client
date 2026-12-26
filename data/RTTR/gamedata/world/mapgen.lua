@@ -329,6 +329,8 @@ rttr:AddMapZone{
 --     Feuchtigkeit 90, Temperatur 50, Höhe 10: 1 (kein Temperatur-Eintrag passt, die Gruppe zählt 1)
 --     Höhe 70: 0 (egal was Feuchtigkeit und Temperatur ergeben)
 --   Faktor 0 heißt auch: Eine Plantage kann das Objekt dort nicht pflanzen (siehe Mögliche Objekte).
+--   Bei Pflanzen, die eine Plantage anbauen kann, ist der Faktor auch ihr Wachstum: Faktor 0.48 heißt, sie wächst dort
+--   mit 48 %. Das verlängert die Zeit und verkleinert die Ernte (civ/workshops.lua, rttr:SetPlantGrowth).
 --
 -- Mögliche Objekte:
 --   "trees"        Bäume. Die Baumart kommt aus dem Paket der Zone (siehe oben).

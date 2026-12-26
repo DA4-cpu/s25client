@@ -18,13 +18,23 @@
 #include "helpers/containerUtils.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
+#include "random/Random.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noDeposit.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/JobConsts.h"
 #include "gameData/MapGenDesc.h"
 #include <algorithm>
+#include <tuple>
 #include <vector>
+
+namespace {
+/// So lange läuft eine Figur einen Knoten weit
+constexpr unsigned WALK_GFS_PER_NODE = 20;
+/// Ernte ÷ Zeit in ganzen Zahlen (FindPlantPoint): fein genug für Unterschiede von weniger als 1 %
+constexpr unsigned WORTH_PER_PERCENT = 100000;
+constexpr unsigned MAX_WORTH = 0xFFFFFFFF;
+} // namespace
 
 nofCustomPlanter::nofCustomPlanter(const Job job, const MapPoint pos, const unsigned char player, nobUsual* workplace)
     : nofFarmhand(job, pos, player, workplace), harvest_(false)
@@ -72,19 +82,22 @@ bool nofCustomPlanter::ChoosesRecipeOutside() const
 MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
 {
     const civ::LuaWork& work = GetWork();
-    if(!work.HasSeveralSources())
-        return SearchPoint(wait);
-    const auto search = [&](const unsigned recipe, const bool harvest) {
-        workplace->SetChosenRecipe(recipe);
-        searchHarvest_ = harvest;
+    const auto searchHarvest = [&]() {
+        searchHarvest_ = true;
         const MapPoint result = SearchPoint(wait);
         searchHarvest_ = std::nullopt;
         return result;
     };
+    if(!work.HasSeveralSources())
+    {
+        const MapPoint result = searchHarvest();
+        return result.isValid() ? result : FindPlantPoint();
+    }
     const std::vector<unsigned> wanted = civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::Any);
     for(const unsigned recipe : wanted)
     {
-        const MapPoint result = search(recipe, true);
+        workplace->SetChosenRecipe(recipe);
+        const MapPoint result = searchHarvest();
         if(result.isValid())
             return result;
     }
@@ -93,7 +106,8 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
     const std::vector<unsigned> fields = civ::countFieldsOfRecipes(*world, *workplace);
     for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding, fields))
     {
-        const MapPoint result = search(recipe, false);
+        workplace->SetChosenRecipe(recipe);
+        const MapPoint result = FindPlantPoint();
         if(result.isValid())
             return result;
     }
@@ -101,11 +115,59 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
     {
         if(fields[recipe] == 0 || helpers::contains(wanted, recipe))
             continue;
-        const MapPoint result = search(recipe, true);
+        workplace->SetChosenRecipe(recipe);
+        const MapPoint result = searchHarvest();
         if(result.isValid())
             return result;
     }
     workplace->SetChosenRecipe(std::nullopt);
+    return MapPoint::Invalid();
+}
+
+MapPoint nofCustomPlanter::FindPlantPoint() const
+{
+    if(!HasWaresToPlant())
+        return MapPoint::Invalid();
+    struct Place
+    {
+        MapPoint pt;
+        bool onEmptyDeposit;
+        unsigned worth, growth, distance;
+        /// Der bessere Platz zuerst
+        auto GetKey() const { return std::make_tuple(onEmptyDeposit, MAX_WORTH - worth, MAX_WORTH - growth, distance); }
+    };
+    const unsigned objIdx = GetObjectIdx();
+    const civ::Content& content = civ::getActiveContent();
+    const unsigned stepGFs = workplace->GetStepGFs();
+    std::vector<Place> places;
+    for(const MapPoint pt : world->GetPointsInRadius(pos, GetWork().plantRadius))
+    {
+        if(world->GetNode(pt).reserved || !CanPlantAt(*world, pt, objIdx))
+            continue;
+        const unsigned growth = GetGrowthAt(*world, pt, objIdx);
+        const unsigned distance = world->CalcDistance(pos, pt);
+        // Hin und zurück, dazu der Weg zwischen Haus und Fahne
+        const unsigned walkGFs = 2u * (distance + 1u) * WALK_GFS_PER_NODE;
+        places.push_back({pt, world->GetNO(pt)->GetType() == NodalObjectType::Deposit,
+                          content.GetHarvestPercent(growth, false) * WORTH_PER_PERCENT / (stepGFs + walkGFs), growth,
+                          distance});
+    }
+    std::stable_sort(places.begin(), places.end(),
+                     [](const Place& lhs, const Place& rhs) { return lhs.GetKey() < rhs.GetKey(); });
+    // Unter gleich guten würfelt er. Den Weg erst jetzt suchen, fast immer passt gleich der erste
+    for(auto it = places.begin(); it != places.end();)
+    {
+        const auto end =
+          std::find_if(it, places.end(), [&](const Place& place) { return it->GetKey() < place.GetKey(); });
+        std::vector<MapPoint> reachable;
+        for(; it != end; ++it)
+        {
+            if(world->FindHumanPath(pos, it->pt, 20))
+                reachable.push_back(it->pt);
+        }
+        if(!reachable.empty())
+            return RANDOM_ELEMENT(reachable);
+    }
     return MapPoint::Invalid();
 }
 
@@ -116,15 +178,25 @@ bool nofCustomPlanter::HasInputs() const
 
 bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
 {
+    return GetGrowthAt(world, pt, objIdx) > 0;
+}
+
+unsigned nofCustomPlanter::GetGrowthAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
+{
     if(!world.GetTechTree().GetContent().GetMapObject(objIdx))
-        return false;
+        return 0;
     // Klima und Gelände ändern sich im Spiel nicht: einmal je Knoten berechnen (ClimateMap::GetGrowthCache)
     const civ::ClimateMap& climate = world.GetClimate();
-    if(const uint8_t cached = climate.GetGrowthCache(objIdx, pt))
-        return cached == 2;
-    const bool grows = GrowsNaturallyAt(world, pt, GetGrowRules(world, objIdx));
-    climate.SetGrowthCache(objIdx, pt, grows);
-    return grows;
+    if(const std::optional<unsigned> cached = climate.GetGrowthCache(objIdx, pt))
+        return *cached;
+    const std::vector<const MapResourceDesc*> rules = GetGrowRules(world, objIdx);
+    unsigned growth = 0;
+    if(rules.empty())
+        growth = GrowsNaturallyAt(world, pt, rules) ? civ::MAX_GROWTH : 0u;
+    for(const MapResourceDesc* rule : rules)
+        growth = std::max(growth, climate.GetGrowth(pt, *rule));
+    climate.SetGrowthCache(objIdx, pt, growth);
+    return growth;
 }
 
 std::vector<const MapResourceDesc*> nofCustomPlanter::GetGrowRules(const GameWorldBase& world, const unsigned objIdx)
@@ -161,6 +233,11 @@ bool nofCustomPlanter::CanPlantAnyAt(const GameWorldBase& world, const MapPoint 
 
 bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
 {
+    return IsFreeForPlants(world, pt) && GrowsNaturallyAt(world, pt, objIdx);
+}
+
+bool nofCustomPlanter::IsFreeForPlants(const GameWorldBase& world, const MapPoint pt)
+{
     // Only decoration, signs and empty deposits may be removed
     if(!world.GetNO(pt)->CanBeReplaced())
         return false;
@@ -186,7 +263,7 @@ bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt,
             default: break;
         }
     }
-    return GrowsNaturallyAt(world, pt, objIdx);
+    return true;
 }
 
 bool nofCustomPlanter::HasWaresToPlant() const
@@ -268,6 +345,11 @@ bool nofCustomPlanter::HarvestPiece()
     auto* deposit = world->GetSpecObj<noDeposit>(pos);
     if(!deposit || !deposit->CanBeCollected() || deposit->GetObjectIdx() != GetObjectIdx())
         return false;
+    // Die Ernte hängt am Klima (T9). Wo die Regeln die Pflanze nicht wachsen lassen, steht sie nur, wenn jemand sie
+    // dorthin gesetzt hat: volle Ernte
+    const unsigned growth = GetGrowthAt(*world, pos, GetObjectIdx());
+    harvestPercent_ =
+      civ::getActiveContent().GetHarvestPercent(growth > 0 ? growth : civ::MAX_GROWTH, deposit->IsFertilized());
     if(deposit->DisappearsWithNextWare())
     {
         // Last ware: The object disappears
@@ -301,9 +383,11 @@ void nofCustomPlanter::WorkFinished()
             workplace->ConsumeWares(&fertilized);
         }
         world->DestroyNO(pos, false);
-        // Mit Dünger (rttr:SetFertilizer, z. B. Compost) wächst es schneller
-        const unsigned growthSpeed = fertilized ? civ::getActiveContent().GetFertilizedGrowthSpeed() : 100u;
-        world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx, growthSpeed));
+        // Das Tempo hängt am Klima des Knotens (T9). Mit Dünger (rttr:SetFertilizer, z. B. Compost) wächst es schneller
+        // Beispiel: 25 % Wachstum und 1,5-faches Tempo durch Dünger sind 37 % des vollen Tempos
+        const unsigned fertilizedSpeed = fertilized ? civ::getActiveContent().GetFertilizedGrowthSpeed() : 100u;
+        const unsigned growthSpeed = std::max(1u, GetGrowthAt(*world, pos, objIdx) * fertilizedSpeed / 100u);
+        world->SetNO(pos, noDeposit::CreatePlanted(pos, objIdx, growthSpeed, fertilized));
         world->RecalcBQAroundPoint(pos);
     }
     if(world->GetGameInterface())

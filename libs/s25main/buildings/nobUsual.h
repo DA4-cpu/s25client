@@ -144,6 +144,8 @@ protected:
     /// Was es an diesem Platz gibt (civ::findSourcesAt): je Gruppe, Baumart oder Tierart. Neu bestimmt vor jeder
     /// Rechnung der Gesamtverteilung (UpdateSources). Leer: Dieses Gebäude unterscheidet nichts
     std::vector<bool> sourcesHere_;
+    /// Plantage: je Gruppe GetPlantGrowth und GetPlantShare in Prozent, neu bestimmt wie sourcesHere_. Sonst leer
+    std::vector<uint8_t> plantGrowth_, plantShare_;
     /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
     const civ::Products* GetRecipes() const;
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
@@ -153,6 +155,10 @@ protected:
     std::vector<GoodType> GetToolsInUse() const;
     /// Output ratio with these tools in use (GetOutputRatio)
     unsigned CalcOutputRatio(const std::vector<GoodType>& tools, helpers::OptionalEnum<GoodType> product) const;
+    /// So viele Hundertstel bringt der laufende Schritt dieser Ware (ohne feste Menge): outputRatio und Werkzeuge mal
+    /// Ertrag des Tiers mal Ernte des Felds (nicht beim eigenen Saatgut)
+    unsigned GetStepRatioOf(unsigned recipe, GoodType ware, std::optional<unsigned> huntedAnimal,
+                            unsigned harvestPercent) const;
     /// Änderung der Menge je Schritt durch diese Werkzeuge (inputRatio) für den Eingang, in Hundertsteln
     int CalcInputBonus(unsigned input, const std::vector<GoodType>& tools) const;
     /// Waren je Schritt in Hundertsteln einer Ware des Eingangs (Index in InputSlot::wares) mit diesen Werkzeugen:
@@ -385,19 +391,23 @@ public:
     unsigned GetStepOutputRatio(helpers::OptionalEnum<GoodType> product) const;
     /// Called by the worker when the current work step was done on the product: The output ratio of the step is
     /// saved for this product. Returns how many of it are made (saved steps / work steps of the product, 0 if they do
-    /// not suffice yet), the rest stays saved for the product
-    unsigned TakeNumProducts(GoodType product);
+    /// not suffice yet), the rest stays saved for the product. harvestPercent: siehe TakeRecipeProducts
+    unsigned TakeNumProducts(GoodType product, unsigned harvestPercent = 100);
     /// Gruppen (recipes): Der Arbeitsschritt der gewählten Gruppe ist fertig. Jedes ihrer Produkte (erforscht, bei
     /// tree nur mit der gefällten Baumart) kommt einen Schritt weiter; zurück kommen die fertigen Waren, das
     /// Hauptprodukt zuerst. mainWare: die Ware des Hauptprodukts (Holzfäller: das Holz der gefällten Art). Danach ist
     /// keine Gruppe mehr gewählt
     /// huntedAnimal: Tierart, die der Jäger erlegt hat. Produkte mit animal gibt es nur bei ihren Arten, und ihr
     /// Ertrag (yield) vervielfacht alle Produkte ohne feste Menge
+    /// harvestPercent: So viel Prozent der üblichen Menge bringt das geerntete Feld (Klima und Dünger, T9). Das eigene
+    /// Saatgut kommt immer voll zurück, sonst stürbe eine Pflanze an einem schlechten Ort aus. Bruchteile werden
+    /// angespart wie bei outputRatio
     std::vector<GoodType> TakeRecipeProducts(GoodType mainWare, std::optional<unsigned> felledTree,
-                                             std::optional<unsigned> huntedAnimal = std::nullopt);
+                                             std::optional<unsigned> huntedAnimal = std::nullopt,
+                                             unsigned harvestPercent = 100);
     /// So viele Stück dieses Produkts der Gruppe macht der laufende Arbeitsschritt
     unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware,
-                              std::optional<unsigned> huntedAnimal = std::nullopt) const;
+                              std::optional<unsigned> huntedAnimal = std::nullopt, unsigned harvestPercent = 100) const;
     /// Zucht (capture): so viele Zuchttiere fehlen noch im Gebäude. Andere Gebäude: 0
     unsigned GetNumMissingBreeders() const;
     /// Zucht: so viele fehlen noch und sind auch nicht als Ware unterwegs
@@ -415,8 +425,19 @@ public:
     bool HasSourceForRecipe(unsigned recipe) const;
     /// Kann die Pflanze der Gruppe hier wachsen (civ::canPlantGrowAt)? Ob es Saatgut gibt, zählt nicht
     bool CanPlantGrowHere(unsigned recipe) const;
-    /// Bestimmt neu, was es an diesem Platz gibt (civ::findSourcesAt)
+    /// Bestimmt neu, was es an diesem Platz gibt (civ::findSourcesAt) und wie gut die Pflanzen hier wachsen
     void UpdateSources();
+    /// Plantage: So gut wächst die Pflanze der Gruppe hier, in Prozent (civ::findPlantGrowthAt). Andere Gebäude: 100
+    unsigned GetPlantGrowth(unsigned recipe) const
+    {
+        return recipe < plantGrowth_.size() ? plantGrowth_[recipe] : 100u;
+    }
+    /// Plantage: Wachstum hier ÷ bestes Wachstum bei allen eigenen Plantagen dieses Typs, in Prozent (T9, Nutzer
+    /// 2026-12-26: Eine Pflanze, die anderswo besser wächst, wird hier seltener angebaut). Beispiel: Corn wächst hier
+    /// zu 25 %, bei der besten GrainFarm zu 100 %: 25. Steht dort keine andere: 100. Andere Gebäude: 100
+    unsigned GetPlantShare(unsigned recipe) const { return recipe < plantShare_.size() ? plantShare_[recipe] : 100u; }
+    /// Von der Gesamtverteilung nach UpdateSources aller Plantagen (civ::updatePlantShares)
+    void SetPlantShare(unsigned recipe, unsigned percent);
     /// Gibt es hier die Quelle mit dieser Nummer (Gruppe, beim Holzfäller Baumart, beim Jäger Tierart)? Gebäude, die
     /// nichts unterscheiden: ja
     bool IsSourceHere(unsigned idx) const { return idx >= sourcesHere_.size() || sourcesHere_[idx]; }
@@ -429,8 +450,16 @@ public:
     /// da sein, wie ein Eingang fasst (Nutzer, F-203). Beispiel: 6 NewWorldCottonSeed im Gebäude: Es fehlt keins, auch
     /// wenn sie Lin anbauen würde
     unsigned GetNumMissingSeeds() const;
+    /// Plantage mit mehreren Pflanzen: je Gruppe ihre Felder im Umkreis und ihr Saatgut im Gebäude und unterwegs
+    std::vector<unsigned> CountFieldsAndSeeds() const;
+    /// Kann der Arbeiter oder ein Träger gerade eine Ware des Eingangs holen?
+    bool HasHandsForInput(unsigned input) const;
     /// Der Eingang hat noch Platz für eine Ware (mit denen unterwegs)
     bool HasSpaceInInput(unsigned input) const;
+    /// Wares of the input in the building and on their way
+    unsigned GetNumStoredAndOrdered(unsigned input) const;
+    /// So viele GF dauert ein Arbeitsschritt mit den Werkzeugen des Gebäudes
+    unsigned GetStepGFs() const;
     void SetChosenRecipe(std::optional<unsigned> recipe) { chosenRecipe_ = recipe; }
     /// Saved work steps of the product in hundredths (productSavings_)
     unsigned GetSavedSteps(GoodType product) const;
@@ -498,8 +527,6 @@ private:
     /// Zivilisationsmodus: Jemand kann für diesen Eingang oder diesen Werkzeugplatz (-1: keiner davon) losgehen und
     /// diese Ware tragen
     bool HasHandsFor(int input, int toolSlot, GoodType good) const;
-    /// Dasselbe für irgendeine Ware des Eingangs
-    bool HasHandsForInput(unsigned input) const;
     /// Lohnt es sich, dass ein Träger jetzt für diesen Eingang oder Werkzeugplatz (-1: keiner davon) losgeht und diese
     /// Ware holt (F-237 „Gänge bündeln“)? Ja, wenn
     /// - an der nächsten Quelle dieser Ware so viel für das Gebäude bereitliegt, dass seine Ladung voll wird, oder
@@ -511,8 +538,6 @@ private:
     bool IsWorthATrip(int input, int toolSlot, GoodType good) const;
     /// Berechnet, für welche Waren welcher Eingänge es sich gerade lohnt (tripCheck_)
     void UpdateTripCheck() const;
-    /// So viele GF dauert ein Arbeitsschritt mit den Werkzeugen des Gebäudes
-    unsigned GetStepGFs() const;
     /// Ein freier Träger, der diese Ware jetzt holen kann und für den sich der Gang lohnt, sonst nullptr
     nofPorter* FindFreePorterFor(int input, int toolSlot, GoodType good) const;
     /// Der Arbeiter wartet im Gebäude und dürfte für diesen Eingang oder Werkzeugplatz gehen, weil der nächste
@@ -565,11 +590,10 @@ private:
     /// Order one ware for the input from the next warehouse having any of its wares
     Ware* OrderInput(unsigned input);
     /// Plantage: bestellt 1 Saatgut, wenn welches fehlt: von der Pflanze, die sie als Nächstes am liebsten hätte und
-    /// von der Saatgut in einem Lager liegt
+    /// von der Saatgut in einem Lager liegt. Reicht es nicht für alle, lässt sie es der Plantage, die am meisten daraus
+    /// macht (civ::isSeedForBetterPlace)
     Ware* OrderSeed();
     /// Nimmt der Eingang diese Ware? Ein Platz „nur Überschuss“ (InputSlot::surplusOnly) nur Waren, die die
     /// Gesamtverteilung des Spielers gerade nicht will, und nie ein Produkt dieses Gebäudes
     bool AcceptsWare(unsigned input, GoodType good) const;
-    /// Wares of the input in the building and on their way
-    unsigned GetNumStoredAndOrdered(unsigned input) const;
 };

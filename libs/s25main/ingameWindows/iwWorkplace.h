@@ -69,6 +69,8 @@ private:
     void UpdateRows();
     void AddRow(RowType type, const std::string& text, unsigned color);
     void AddInputs();
+    /// Saatgut einer Plantage: wie gut die Pflanze hier wächst (T9), z. B. "growth 25%", im Tooltip auch die Ernte
+    void AddGrowth(Row& row, unsigned plant) const;
     void AddProducts();
     void AddTools();
     void AddMedia();

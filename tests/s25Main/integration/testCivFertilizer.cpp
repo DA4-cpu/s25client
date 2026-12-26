@@ -153,11 +153,13 @@ BOOST_AUTO_TEST_CASE(FertilizerFromLua)
     {
         // Alle Felder
         WorldDescription desc;
-        BOOST_TEST_REQUIRE(
-          loadLua("rttr:SetFertilizer{ tags = \"Fertilizer\", amount = 0.5, growthSpeed = 2.25, storage = 3 }", desc));
+        BOOST_TEST_REQUIRE(loadLua(
+          "rttr:SetFertilizer{ tags = \"Fertilizer\", amount = 0.5, growthSpeed = 2.25, yield = 1.25, storage = 3 }",
+          desc));
         BOOST_TEST_REQUIRE(desc.fertilizer.has_value());
         BOOST_TEST(desc.fertilizer->amount == 50u);
         BOOST_TEST(desc.fertilizer->growthSpeed == 225u);
+        BOOST_TEST(desc.fertilizer->yield == 125u);
         BOOST_TEST(desc.fertilizer->storage == 3u);
     }
     {
@@ -167,11 +169,13 @@ BOOST_AUTO_TEST_CASE(FertilizerFromLua)
         BOOST_TEST_REQUIRE(desc.fertilizer.has_value());
         BOOST_TEST(desc.fertilizer->amount == 100u);
         BOOST_TEST(desc.fertilizer->growthSpeed == 150u);
+        BOOST_TEST(desc.fertilizer->yield == 100u);
         BOOST_TEST(desc.fertilizer->storage == 2u);
     }
     for(const std::string invalid :
         {"rttr:SetFertilizer{ growthSpeed = 1.5 }", "rttr:SetFertilizer{ tags = \"Fertilizer\", growthSpeed = 0.9 }",
          "rttr:SetFertilizer{ tags = \"Fertilizer\", growthSpeed = 10.5 }",
+         "rttr:SetFertilizer{ tags = \"Fertilizer\", yield = 0.9 }",
          "rttr:SetFertilizer{ tags = \"Fertilizer\", amount = 3, storage = 2 }",
          "rttr:SetFertilizer{ tags = \"Fertilizer\", storage = 0 }",
          "rttr:SetFertilizer{ tags = \"Fertilizer\", speed = 2 }",
@@ -226,7 +230,7 @@ BOOST_FIXTURE_TEST_CASE(GrowsWithTheSpeedOfLua, FertilizerFixture)
     const MapPoint normalPt = world.MakeMapPoint(hqPos + Position(4, 4));
     const MapPoint fastPt = world.MakeMapPoint(hqPos + Position(-4, 4));
     world.SetNO(normalPt, noDeposit::CreatePlanted(normalPt, 0));
-    world.SetNO(fastPt, noDeposit::CreatePlanted(fastPt, 0, 150));
+    world.SetNO(fastPt, noDeposit::CreatePlanted(fastPt, 0, 150, true));
     const auto& normal = *world.GetSpecObj<noDeposit>(normalPt);
     const auto& fast = *world.GetSpecObj<noDeposit>(fastPt);
     BOOST_TEST(!normal.IsFertilized());
@@ -236,7 +240,7 @@ BOOST_FIXTURE_TEST_CASE(GrowsWithTheSpeedOfLua, FertilizerFixture)
     BOOST_TEST(fast.IsGrowing());
     RTTR_SKIP_GFS(4);
     BOOST_TEST(!fast.IsGrowing());
-    BOOST_TEST(!fast.IsFertilized());
+    BOOST_TEST(fast.IsFertilized()); // Bis zur Ernte: Sie fällt größer aus
     BOOST_TEST(fast.GetSize() == 1u);
     BOOST_TEST(normal.IsGrowing());
     RTTR_SKIP_GFS(GROW_GFS / 3u - 4u);
@@ -261,6 +265,24 @@ BOOST_FIXTURE_TEST_CASE(PlantingUsesTheFertilizer, FertilizerFixture)
     BOOST_TEST(!bld.InputSufficesForStep(0));
     // Je Pflanzung 2 Stücke, wie ohne Dünger: Er ändert nur das Tempo
     RTTR_EXEC_TILL(20000, inInventory(REED) == 6u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FertilizedFieldBringsMore, FertilizerFixture)
+{
+    // Ernte mit Dünger + 25 % (Nutzer 2026-12-26): 4 Pflanzungen zu 2 Schilf bringen 10 statt 8
+    WorldDescription desc = makeDesc();
+    desc.fertilizer->yield = 125;
+    init(desc);
+    BOOST_TEST(civ::getActiveContent().GetHarvestPercent(100, true) == 125u);
+    BOOST_TEST(civ::getActiveContent().GetHarvestPercent(100, false) == 100u);
+    hq().AddToInventory(GoodCounts::make(COMPOST, 4), true);
+    const nobUsual& bld = *world.GetSpecObj<nobUsual>(placePlantation());
+    RTTR_EXEC_TILL(4000, bld.HasWorker() && bld.GetNumWares(1) == 2u);
+    hq().AddToInventory(GoodCounts::make(GoodType::Water, 4), true);
+    RTTR_EXEC_TILL(30000, inInventory(REED) == 10u);
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(REED) == 10u);
+    BOOST_TEST(inInventory(COMPOST) == 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(OnlyWhatWasPlantedWithItGrowsFaster, FertilizerFixture)
@@ -306,7 +328,7 @@ BOOST_FIXTURE_TEST_CASE(SerializeFertilizedField, FertilizerFixture)
     desc.mapObjects[0].plantSize = 3;
     init(desc);
     const MapPoint pt = world.MakeMapPoint(hqPos + Position(4, 4));
-    world.SetNO(pt, noDeposit::CreatePlanted(pt, 0, 150));
+    world.SetNO(pt, noDeposit::CreatePlanted(pt, 0, 150, true));
     RTTR_SKIP_GFS(100);
 
     SerializedGameData sgd;

@@ -30,8 +30,10 @@ class noDeposit final : public noCoordBase
     bool planted_;
     /// Leer: Alle Waren sind gesammelt, es wächst nach (state ist dann 0)
     bool empty_;
-    /// Wachstumstempo in Prozent (mit Dünger gepflanzt: mehr als 100)
+    /// Wachstumstempo in Prozent: Wachstumswert des Knotens (Klima, T9), mit Dünger gepflanzt mal dessen growthSpeed
     uint16_t growthSpeed_;
+    /// Mit Dünger gepflanzt: Es wächst schneller und bringt mehr Ernte
+    bool fertilized_;
     /// Next growth step or nullptr if grown
     const GameEvent* growEvent;
     /// Die nächste Ware wächst nach oder nullptr, wenn das Vorkommen voll ist
@@ -42,13 +44,17 @@ class noDeposit final : public noCoordBase
     void HandleRegrowEvent();
     /// Bauplätze rundum und Übersichtskarte, nachdem es leer geworden oder nicht mehr leer ist
     void EmptyStateChanged();
+    /// Meldet den Bauplatz, wenn eine wilde Pflanze (overbuild) leer wird, wieder Waren hat oder verschwindet: Für den
+    /// Spieler ändert er sich nicht, für die KI schon (AIInterface::GetBuildingQuality)
+    void NotifyAboutBuildingPlace() const;
 
 public:
     noDeposit(MapPoint pos, unsigned objIdx, unsigned state);
     noDeposit(SerializedGameData& sgd, unsigned obj_id);
     /// New planted object of the map object (index): Smallest size, grows to its plantSize within its growTime.
-    /// growthSpeed: Wachstumstempo in Prozent, 150 wächst 1,5-mal so schnell (Dünger, rttr:SetFertilizer)
-    static noDeposit* CreatePlanted(MapPoint pos, unsigned objIdx, unsigned growthSpeed = 100);
+    /// growthSpeed: Wachstumstempo in Prozent, 50 braucht doppelt so lange (Klima), 150 wächst 1,5-mal so schnell.
+    /// fertilized: mit Dünger gepflanzt (rttr:SetFertilizer), sein Tempo steckt schon in growthSpeed
+    static noDeposit* CreatePlanted(MapPoint pos, unsigned objIdx, unsigned growthSpeed = 100, bool fertilized = false);
 
     void Destroy() override;
     void Serialize(SerializedGameData& sgd) const override;
@@ -59,9 +65,17 @@ public:
     void Draw(DrawPoint drawPt) override;
 
     /// Nur Fahnen daneben, keine Straße und kein Gebäude darauf. Figuren laufen trotzdem hindurch wie durch Bäume
-    /// (PathConditionHuman, Nutzer 2026-12-15, F-109). Ein leeres Vorkommen versperrt nichts (Nutzer 2026-12-24)
-    BlockingManner GetBM() const override { return empty_ ? BlockingManner::None : BlockingManner::FlagsAround; }
+    /// (PathConditionHuman, Nutzer 2026-12-15, F-109). Was überbaut werden darf, versperrt nichts
+    BlockingManner GetBM() const override
+    {
+        return CanBeOverbuilt() ? BlockingManner::None : BlockingManner::FlagsAround;
+    }
+    /// Pflanzen und Bäume dürfen nur auf ein leeres Vorkommen
     bool CanBeReplaced() const override { return empty_; }
+    /// Gebäude, Fahnen und Straßen dürfen auf ein leeres Vorkommen (Nutzer 2026-12-24) und auf ein natürliches
+    /// Vorkommen mit overbuild = true (wilde Pflanzen, T58, Nutzer 2026-12-26), auch wenn es Waren hat. Dann ist es
+    /// weg. Felder, die eine Plantage gepflanzt hat, sind geschützt
+    bool CanBeOverbuilt() const;
 
     std::unique_ptr<FOWObject> CreateFOWObject() const override;
 
@@ -76,7 +90,8 @@ public:
     unsigned GetLastingAmount() const { return Regrows() ? GetFullAmount() : GetAmount(); }
     /// Verschwindet das Objekt mit der nächsten Ware? Nachwachsende Vorkommen bleiben leer stehen
     bool DisappearsWithNextWare() const { return state == 0 && !Regrows(); }
-    /// GFs je Ware, die nachwächst. 0: Es wächst nicht nach
+    /// GFs je Ware, die nachwächst. 0: Es wächst nicht nach. Eine wilde Feldpflanze wächst nach dem Klima an ihrem
+    /// Knoten (T9): Bei 50 % Wachstum braucht sie doppelt so lange wie regrow
     unsigned GetRegrowGFs() const;
     /// Nachwachsendes Vorkommen (natürlich entstanden und regrow in rttr:AddMapObject)
     bool Regrows() const { return GetRegrowGFs() > 0; }
@@ -86,8 +101,10 @@ public:
     bool CanBeCollected() const { return !empty_ && !IsGrowing(); }
     /// True while a planted object grows (it can not be collected yet)
     bool IsGrowing() const { return growEvent != nullptr; }
-    /// Mit Dünger gepflanzt und noch im Wachsen
-    bool IsFertilized() const { return IsGrowing() && growthSpeed_ > 100u; }
+    /// Mit Dünger gepflanzt
+    bool IsFertilized() const { return fertilized_; }
+    /// Von einer Plantage gepflanzt (kein natürliches Vorkommen)
+    bool IsPlanted() const { return planted_; }
     /// Collect one ware: one size smaller. Ein nachwachsendes Vorkommen ist nach der letzten Ware leer. Verschwindet
     /// das Objekt mit dieser Ware (DisappearsWithNextWare), entfernt es der Aufrufer
     void Collect();

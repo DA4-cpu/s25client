@@ -21,6 +21,7 @@
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
 #include <boost/container/static_vector.hpp>
@@ -175,6 +176,9 @@ nofFarmhand::PointQuality nofForester::GetPointQuality(const MapPoint pt, bool /
     BlockingManner bm = world->GetNO(pt)->GetBM();
 
     if(bm != BlockingManner::None)
+        return PointQuality::NotPossible;
+    // Auf eine wilde Pflanze dürfen nur Gebäude, Fahnen und Straßen
+    if(const auto* deposit = world->GetSpecObj<noDeposit>(pt); deposit && !deposit->CanBeReplaced())
         return PointQuality::NotPossible;
 
     // Kein Grenzstein darf da stehen

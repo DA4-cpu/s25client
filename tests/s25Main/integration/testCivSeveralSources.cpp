@@ -8,6 +8,7 @@
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
+#include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
@@ -19,38 +20,49 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/EconomyForecast.h"
+#include "civ/NodeInfo.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
 #include "factories/AIFactory.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
+#include "figures/nofCustomPlanter.h"
 #include "helpers/containerUtils.h"
 #include "ingameWindows/iwWareDistribution.h"
+#include "ingameWindows/iwWorkplace.h"
 #include "lua/GameDataLoader.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/PostManager.h"
 #include "uiHelper/uiHelpers.hpp"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
 #include "nodeObjs/noDeposit.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/GoodConsts.h"
+#include "gameData/MapGenDesc.h"
 #include "gameData/WorldDescription.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "libsiedler2/ArchivItem_Map_Header.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -697,5 +709,472 @@ BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixtur
     BOOST_TEST(base >= perPiece * 9 / 10);
     BOOST_TEST(base <= perPiece * 2);
 }
+
+// Wachstum nach Klima (T9, Nutzer 2026-12-26, claude/konzept-2026-12-26-pflanzenwachstum.md)
+BOOST_AUTO_TEST_SUITE(CivPlantGrowthSuite)
+
+namespace {
+const std::string growthLua = shopLua("GrainFarm", R"(size = "small", plant = { radius = 3 }, recipes = {
+    { object = "RyeField", inputs = { "RyeSeed" }, outputs = { "Rye", "RyeSeed" } },
+    { object = "OatField", inputs = { "OatSeed" }, outputs = { "Oat", "OatSeed" } } })")
+                              + "rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }\n";
+
+/// Roggen wächst so gut, wie es warm ist: bei Temperatur 100 mit 100 %, bei 75, 60, 50 und 25 mit diesem Prozentsatz,
+/// unter 10 gar nicht. Hafer wächst überall mit 100 %, wo er darf (Temperatur ab 10)
+struct GrowthFixture : public WorldWithGCExecution<1, 40, 40>
+{
+    using TemperatureAt = std::function<unsigned(MapPoint)>;
+
+    void init(const TemperatureAt& temperatureAt, const std::string& lua = growthLua)
+    {
+        WorldDescription desc;
+        BOOST_TEST_REQUIRE(loadLua(waresLua + lua, desc));
+        ggs.setSelection(AddonId::CIVILIZATION, 1);
+        world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        auto& rules = world.GetDescriptionWriteable().mapGen.resources;
+        rules.clear();
+        for(const std::string& object : {std::string("RyeField"), std::string("OatField")})
+        {
+            MapResourceDesc rule;
+            rule.object = object;
+            rule.terrain = toFlag(MapGenTerrain::Land);
+            rule.climate.temperature = MapGenRange{10, 100};
+            if(object == "RyeField")
+            {
+                for(const uint8_t temperature : {100, 75, 60, 50, 25})
+                {
+                    MapResourceWeight weight;
+                    weight.climate.temperature = MapGenRange{temperature, 100};
+                    weight.factor = temperature / 100.;
+                    weight.values = 1;
+                    rule.weights.push_back(weight);
+                }
+            }
+            rules.push_back(rule);
+        }
+        civ::startGame(world);
+        setClimate(temperatureAt);
+        civ::updateDistribution(world, 0);
+    }
+    void setClimate(const TemperatureAt& temperatureAt)
+    {
+        libsiedler2::ArchivItem_Map map;
+        auto header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+        header->setWidth(world.GetWidth());
+        header->setHeight(world.GetHeight());
+        map.init(std::move(header));
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown7, pt.x, pt.y,
+                             static_cast<uint8_t>(civ::CLIMATE_MARKER | temperatureAt(pt)));
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown9, pt.x, pt.y, 50);
+            map.setMapDataAt(libsiedler2::MapLayer::Unknown10, pt.x, pt.y, 0);
+        }
+        auto climate = std::make_unique<civ::ClimateMap>();
+        climate->Init(world, &map);
+        world.SetClimate(std::move(climate));
+        BOOST_TEST_REQUIRE(world.GetClimate().HasClimate());
+    }
+    nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
+    void add(GoodType good, unsigned num) { hq().AddToInventory(GoodCounts::make(good, num), true); }
+    unsigned countInHQ(GoodType good) { return hq().GetNumRealWares(good); }
+    unsigned growthAt(MapPoint pt, unsigned objIdx = RYE_FIELD)
+    {
+        return nofCustomPlanter::GetGrowthAt(world, pt, objIdx);
+    }
+    /// Farm A östlich des HQs, Farm B westlich
+    MapPoint posA() { return world.MakeMapPoint(hqPos + Position(6, 1)); }
+    MapPoint posB() { return world.MakeMapPoint(hqPos + Position(-6, 1)); }
+    /// Bei Farm A 100 %, bei Farm B temperatureB
+    TemperatureAt twoHalves(unsigned temperatureB)
+    {
+        return [this, temperatureB](const MapPoint pt) { return pt.x >= hqPos.x ? 100u : temperatureB; };
+    }
+    nobUsual& placeFarm(MapPoint pos)
+    {
+        BuildingFactory::CreateBuilding(world, SHOP, pos, 0, Nation::Romans);
+        BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+        this->BuildRoadForBlds(pos, hqPos);
+        return *world.GetSpecObj<nobUsual>(pos);
+    }
+    /// Der Spieler hält die Ware an: Sie wird nicht gebraucht
+    void setPaused(GoodType good)
+    {
+        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+        setting.autoPause = false;
+        setting.paused = true;
+        this->SetWareDistribution({{good, setting}});
+        civ::updateDistribution(world, 0);
+    }
+    std::vector<MapPoint> findFields(MapPoint pos, unsigned objIdx = RYE_FIELD)
+    {
+        std::vector<MapPoint> result;
+        for(const MapPoint pt : world.GetPointsInRadius(pos, 3))
+        {
+            const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+            if(deposit && deposit->GetObjectIdx() == objIdx)
+                result.push_back(pt);
+        }
+        return result;
+    }
+    /// Jeder Knoten im Umkreis der Farm außer diesen ist belegt: ein Lehmvorkommen aus Kupfer
+    void blockAllBut(MapPoint pos, const std::vector<MapPoint>& free)
+    {
+        for(const MapPoint pt : world.GetPointsInRadius(pos, 3))
+        {
+            if(helpers::contains(free, pt) || !nofCustomPlanter::IsFreeForPlants(world, pt))
+                continue;
+            world.DestroyNO(pt, false);
+            world.SetNO(pt, new noDeposit(pt, COPPER_DEPOSIT, 0));
+        }
+    }
+    void saveAndLoad()
+    {
+        SerializedGameData sgd;
+        sgd.MakeSnapshot(*game);
+        MockLocalGameState lgs;
+        em.Clear();
+        world.Unload();
+        sgd.ReadSnapshot(*game, lgs);
+        civ::startGame(world);
+    }
+};
+} // namespace
+
+BOOST_AUTO_TEST_CASE(SettingsFromLua)
+{
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua("rttr:SetPlantGrowth{ minYield = 0.4, bestFields = 5 }", desc));
+    BOOST_TEST_REQUIRE(desc.plantGrowth.has_value());
+    const civ::Content content(desc);
+    BOOST_TEST(content.GetNumBestFields() == 5u);
+    BOOST_TEST(content.GetHarvestPercent(100, false) == 100u);
+    BOOST_TEST(content.GetHarvestPercent(50, false) == 70u);
+    // Ohne die Zeile ändert das Klima nur die Zeit
+    const civ::Content standard{WorldDescription()};
+    BOOST_TEST(standard.GetNumBestFields() == 8u);
+    BOOST_TEST(standard.GetHarvestPercent(1, false) == 100u);
+    for(const std::string invalid :
+        {"rttr:SetPlantGrowth{ minYield = 1.1 }", "rttr:SetPlantGrowth{ minYield = -0.1 }",
+         "rttr:SetPlantGrowth{ bestFields = 0 }", "rttr:SetPlantGrowth{ bestFields = 101 }",
+         "rttr:SetPlantGrowth{ unknown = 1 }", "rttr:SetPlantGrowth{ }\nrttr:SetPlantGrowth{ }"})
+    {
+        WorldDescription invalidDesc;
+        BOOST_TEST_INFO(invalid);
+        BOOST_TEST(!loadLua(invalid, invalidDesc));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(GrowthFollowsTheRulesOfTheMap)
+{
+    // Corn aus dem Konzept: Temperatur 50 (0,67) und Feuchtigkeit 70 (1) sind 67 %, Temperatur 30 (0,33) und
+    // Feuchtigkeit 85 (0,75) sind 25 %
+    MapResourceDesc rule;
+    rule.terrain = toFlag(MapGenTerrain::Land);
+    const auto addWeight = [&](const MapGenRange temperature, const MapGenRange humidity, double factor,
+                               uint8_t values) {
+        MapResourceWeight weight;
+        weight.climate.temperature = temperature;
+        weight.climate.humidity = humidity;
+        weight.factor = factor;
+        weight.values = values;
+        rule.weights.push_back(weight);
+    };
+    addWeight({60, 100}, {}, 1., 1);
+    addWeight({40, 60}, {}, 0.67, 1);
+    addWeight({20, 40}, {}, 0.33, 1);
+    addWeight({}, {80, 100}, 0.75, 2);
+    BOOST_TEST(std::lround(rule.getWeight(50, 70, 0) * 100) == 67);
+    BOOST_TEST(std::lround(rule.getWeight(30, 85, 0) * 100) == 25);
+    BOOST_TEST(std::lround(rule.getWeight(80, 60, 0) * 100) == 100);
+}
+
+BOOST_FIXTURE_TEST_CASE(GrowthOfANode, GrowthFixture)
+{
+    // Jede Spalte mit einer anderen Temperatur
+    const std::vector<unsigned> temperatures{100, 75, 60, 50, 25, 5};
+    init([&](const MapPoint pt) { return temperatures[pt.x % temperatures.size()]; });
+    for(unsigned x = 0; x < temperatures.size(); ++x)
+    {
+        const MapPoint pt(x, 3);
+        const unsigned expected = temperatures[x] < 10 ? 0u : temperatures[x];
+        BOOST_TEST_INFO(temperatures[x]);
+        BOOST_TEST(growthAt(pt) == expected);
+        BOOST_TEST(growthAt(pt) == expected); // aus dem Zwischenspeicher
+        BOOST_TEST(growthAt(pt, OAT_FIELD) == (expected ? 100u : 0u));
+        BOOST_TEST(nofCustomPlanter::GrowsNaturallyAt(world, pt, RYE_FIELD) == (expected > 0));
+    }
+    // Karte ohne Klima (nicht erzeugt): überall 100 %
+    world.SetClimate(nullptr);
+    for(unsigned x = 0; x < temperatures.size(); ++x)
+        BOOST_TEST(growthAt(MapPoint(x, 3)) == 100u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FieldTakesLongerAndBringsLess, GrowthFixture)
+{
+    // Überall 25 %: Roggen braucht 400 statt 100 GF und bringt 63 % der Ernte. Das Saatgut kommt voll zurück
+    init([](MapPoint) { return 25u; });
+    const civ::Content& content = civ::getActiveContent();
+    BOOST_TEST(content.GetHarvestPercent(100, false) == 100u);
+    BOOST_TEST(content.GetHarvestPercent(50, false) == 75u);
+    BOOST_TEST(content.GetHarvestPercent(25, false) == 63u);
+    setPaused(OAT);
+    add(RYE_SEED, 1);
+    const nobUsual& farm = placeFarm(posA());
+    RTTR_EXEC_TILL(4000, !findFields(posA()).empty());
+    const MapPoint fieldPt = findFields(posA()).front();
+    const auto& field = *world.GetSpecObj<noDeposit>(fieldPt);
+    BOOST_TEST(field.IsPlanted());
+    BOOST_TEST(!field.IsFertilized());
+    RTTR_SKIP_GFS(395);
+    BOOST_TEST(field.IsGrowing());
+    RTTR_SKIP_GFS(10);
+    BOOST_TEST(!field.IsGrowing());
+    // Nach 8 Ernten: 8 × 63 % = 5,04 Roggen, und das eine Saatgut ist noch da
+    unsigned numHarvests = 0;
+    bool hadField = true;
+    for(unsigned gf = 0; gf < 30000 && numHarvests < 8u; ++gf)
+    {
+        em.ExecuteNextGF();
+        const bool hasField = !findFields(posA()).empty();
+        numHarvests += hadField && !hasField;
+        hadField = hasField;
+    }
+    BOOST_TEST_REQUIRE(numHarvests == 8u);
+    RTTR_SKIP_GFS(300);
+    BOOST_TEST(world.GetPlayer(0).GetInventory()[RYE] == 5u);
+    BOOST_TEST(world.GetPlayer(0).GetInventory()[RYE_SEED] + findFields(posA()).size() == 1u);
+    BOOST_TEST(farm.GetPlantGrowth(0) == 25u);
+    BOOST_TEST(farm.GetPlantGrowth(1) == 100u);
+    BOOST_TEST(civ::getHarvestAt(farm, 0) == 63u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FarmSowsWhereAStepBringsMost, GrowthFixture)
+{
+    // Zwei freie Knoten: nah am Haus mit 50 %, 3 Knoten weiter weg mit farGrowth. Ein Arbeitsschritt dauert wie im
+    // Spiel 1080 GF, der Weg hin und zurück 40 GF je Knoten (und 40 GF zwischen Haus und Fahne). Bei 75 % lohnt sich
+    // der ferne
+    unsigned farGrowth = 75;
+    MapPoint nearPt, farPt;
+    const std::string slowLua =
+      R"(rttr:AddWorkshop{ name = "GrainFarm", cost = { Boards = 2 }, look = "Quarry", worker = { look = "Planer" },
+    workTime = 120, waitTime = 960, size = "small", plant = { radius = 3 }, recipes = {
+    { object = "RyeField", inputs = { "RyeSeed" }, outputs = { "Rye" } },
+    { object = "OatField", inputs = { "OatSeed" }, outputs = { "Oat" } } } }
+rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 })";
+    init([](MapPoint) { return 100u; }, slowLua);
+    setPaused(OAT);
+    add(RYE_SEED, 1);
+    placeFarm(posA());
+    for(const MapPoint pt : world.GetPointsInRadius(posA(), 3))
+    {
+        if(!nofCustomPlanter::IsFreeForPlants(world, pt))
+            continue;
+        const unsigned distance = world.CalcDistance(pt, posA());
+        if(distance <= 2u && !nearPt.isValid())
+            nearPt = pt;
+        if(distance == 3u)
+            farPt = pt;
+    }
+    BOOST_TEST_REQUIRE((nearPt.isValid() && farPt.isValid()));
+    const unsigned nearDistance = world.CalcDistance(nearPt, posA());
+    blockAllBut(posA(), {nearPt, farPt});
+    const auto climateWithFar = [&](const MapPoint pt) { return pt == farPt ? farGrowth : 50u; };
+    // Ernte ÷ Zeit, wie die Farm rechnet
+    const auto worth = [&](unsigned growth, unsigned distance) {
+        return civ::getActiveContent().GetHarvestPercent(growth, false) / (1080. + 40. * (distance + 1u));
+    };
+    BOOST_TEST_REQUIRE(worth(75, 3) > worth(50, nearDistance));
+    setClimate(climateWithFar);
+    RTTR_EXEC_TILL(8000, !findFields(posA()).empty());
+    BOOST_TEST((findFields(posA()).front() == farPt));
+    // Gleich gut: Der nahe Knoten gewinnt
+    farGrowth = 50;
+    world.DestroyNO(farPt);
+    setClimate(climateWithFar);
+    add(RYE_SEED, 1);
+    BOOST_TEST_REQUIRE(worth(50, 3) < worth(50, nearDistance));
+    RTTR_EXEC_TILL(8000, !findFields(posA()).empty());
+    BOOST_TEST((findFields(posA()).front() == nearPt));
+}
+
+BOOST_FIXTURE_TEST_CASE(OnlyTheBestNodesCount, GrowthFixture)
+{
+    // Farm X hat viele Knoten mit 100 % und die meisten mit 0 %, Farm Y überall 50 %: X zählt 100, Y 50. Fehlen gute
+    // Knoten, zählen sie 0: 4 Knoten mit 100 % und sonst nichts sind 4 ÷ 8 = 50 %
+    init([](MapPoint) { return 50u; });
+    placeFarm(posA());
+    std::vector<MapPoint> nodes;
+    for(const MapPoint pt : world.GetPointsInRadius(posA(), 3))
+    {
+        if(nofCustomPlanter::IsFreeForPlants(world, pt))
+            nodes.push_back(pt);
+    }
+    BOOST_TEST_REQUIRE(nodes.size() > 12u);
+    using Growth = std::vector<uint8_t>;
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{50, 100}));
+    const auto setBest = [&](unsigned numBest) {
+        setClimate([&](const MapPoint pt) {
+            return std::find(nodes.begin(), nodes.begin() + numBest, pt) != nodes.begin() + numBest ? 100u : 5u;
+        });
+    };
+    setBest(8);
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{100, 100}));
+    setBest(4);
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{50, 50}));
+    // Ein einziger brauchbarer Knoten genügt nicht mehr: ein Achtel, aufgerundet
+    setBest(1);
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{13, 13}));
+    // Ein Feld der Farm zählt weiter, ein wildes Vorkommen belegt den Knoten
+    world.SetNO(nodes[0], noDeposit::CreatePlanted(nodes[0], RYE_FIELD), true);
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{13, 13}));
+    world.DestroyNO(nodes[0]);
+    world.SetNO(nodes[0], new noDeposit(nodes[0], COPPER_DEPOSIT, 0));
+    BOOST_TEST((civ::findPlantGrowthAt(world, SHOP, posA(), true) == Growth{0, 0}));
+    // Andere Gebäude: leer
+    BOOST_TEST(civ::findPlantGrowthAt(world, BuildingType::Brewery, posA(), true).empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(PlantsGoWhereTheyGrowBest, GrowthFixture)
+{
+    // Roggen wächst bei Farm A zu 100, bei Farm B zu 25 %, Hafer bei beiden zu 100 %
+    init(twoHalves(25));
+    nobUsual& farmA = placeFarm(posA());
+    nobUsual& farmB = placeFarm(posB());
+    RTTR_EXEC_TILL(4000, farmA.HasWorker() && farmB.HasWorker());
+    add(RYE_SEED, 1);
+    add(OAT_SEED, 1);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farmA.GetPlantGrowth(0) == 100u);
+    BOOST_TEST(farmA.GetPlantShare(0) == 100u);
+    BOOST_TEST(farmB.GetPlantGrowth(0) == 25u);
+    BOOST_TEST(farmB.GetPlantShare(0) == 25u);
+    BOOST_TEST(farmB.GetPlantGrowth(1) == 100u);
+    BOOST_TEST(farmB.GetPlantShare(1) == 100u);
+    // Hafer ist überall gleich viel wert. Roggen bei Farm B nur 63 % (Ernte) × 25 % (besser bei Farm A) = 15,75 %. Nur
+    // die Produkte, das Saatgut zählt in der Wahl nicht
+    BOOST_TEST(civ::calcPlaceWorth(world, farmA, 1) == civ::calcPlaceWorth(world, farmB, 1));
+    const double full = static_cast<double>(civ::calcPlaceWorth(world, farmA, 0));
+    BOOST_TEST_REQUIRE(full > 0);
+    BOOST_TEST(static_cast<double>(civ::calcPlaceWorth(world, farmB, 0)) / full == 0.1575,
+               boost::test_tools::tolerance(0.02));
+    // 12 Felder: Farm A teilt sie auf beide auf, Farm B sät 1 Roggen und 11 Hafer (gleicher Wert beider Waren)
+    const auto countRye = [&](const nobUsual& farm) {
+        std::vector<unsigned> fields(2);
+        for(unsigned i = 0; i < 12u; ++i)
+            ++fields[civ::getRecipeOrder(world, farm, civ::RecipeInputs::Any, fields).front()];
+        return fields[0];
+    };
+    BOOST_TEST(countRye(farmA) == 6u);
+    BOOST_TEST(countRye(farmB) == 1u);
+    // Farm A ist angehalten: Jetzt ist Farm B die beste, der Vergleich fällt weg
+    this->SetProductionEnabled(posA(), false);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
+    BOOST_TEST(countRye(farmB) > 1u);
+    this->SetProductionEnabled(posA(), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farmB.GetPlantShare(0) == 25u);
+    saveAndLoad();
+    const nobUsual& loaded = *world.GetSpecObj<nobUsual>(posB());
+    BOOST_TEST(loaded.GetPlantGrowth(0) == 25u);
+    BOOST_TEST(loaded.GetPlantShare(0) == 25u);
+}
+
+BOOST_FIXTURE_TEST_CASE(SeedGoesToTheBetterFarm, GrowthFixture)
+{
+    init(twoHalves(25));
+    setPaused(OAT);
+    // Farm B steht zuerst und fragt zuerst
+    nobUsual& farmB = placeFarm(posB());
+    nobUsual& farmA = placeFarm(posA());
+    RTTR_EXEC_TILL(4000, farmA.HasWorker() && farmB.HasWorker());
+    add(RYE_SEED, 1);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(civ::isSeedForBetterPlace(world, farmB, 0));
+    BOOST_TEST(!civ::isSeedForBetterPlace(world, farmA, 0));
+    RTTR_EXEC_TILL(6000, !findFields(posA()).empty());
+    BOOST_TEST(findFields(posB()).empty());
+    // Genug für beide: Auch Farm B bekommt welches
+    add(RYE_SEED, 20);
+    BOOST_TEST(!civ::isSeedForBetterPlace(world, farmB, 0));
+    RTTR_EXEC_TILL(6000, !findFields(posB()).empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(OnlyFarmGrowsWhatIsNeeded, GrowthFixture)
+{
+    // Ohne Farm A baut Farm B Roggen an, auch wenn er dort schlecht wächst
+    init(twoHalves(25));
+    setPaused(OAT);
+    const nobUsual& farmB = placeFarm(posB());
+    add(RYE_SEED, 1);
+    civ::updateDistribution(world, 0);
+    RTTR_EXEC_TILL(6000, !findFields(posB()).empty());
+    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
+    // Farm A steht, hat aber keinen Arbeiter: Sie nimmt niemandem etwas weg
+    BuildingFactory::CreateBuilding(world, SHOP, posA(), 0, Nation::Romans);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ForecastCountsTheHarvestOfThePlace, GrowthFixture)
+{
+    // Eine Farm mit 100 und eine mit 25 % Wachstum: Prognose für Roggen 100 und 63 % (Hafer angehalten)
+    init(twoHalves(25));
+    setPaused(OAT);
+    const auto getProduction = [&]() {
+        civ::EconomyForecast forecast(world.GetDistributionData().graph);
+        forecast.Compute(world.GetPlayer(0), em.GetCurrentGF(), takeEconomySnapshot(world.GetPlayer(0)), {});
+        return static_cast<double>(forecast.GetWare(RYE).production);
+    };
+    add(RYE_SEED, 20);
+    placeFarm(posA());
+    civ::updateDistribution(world, 0);
+    const double one = getProduction();
+    BOOST_TEST_REQUIRE(one > 0);
+    placeFarm(posB());
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(getProduction() / one == 1.63, boost::test_tools::tolerance(0.01));
+}
+
+BOOST_FIXTURE_TEST_CASE(WindowAndTooltipShowTheGrowth, GrowthFixture)
+{
+    init(twoHalves(25));
+    nobUsual& farmA = placeFarm(posA());
+    nobUsual& farmB = placeFarm(posB());
+    RTTR_EXEC_TILL(4000, farmA.HasWorker() && farmB.HasWorker());
+    civ::updateDistribution(world, 0);
+    // Der Tooltip auf der Karte zeigt nur Pflanzen, für die der Spieler Saatgut hat
+    const MapPoint pt = world.MakeMapPoint(hqPos + Position(-6, 6));
+    const auto getGrowthLine = [&]() -> std::string {
+        for(const std::string& line : civ::describeNode(world, pt, 0u))
+        {
+            if(line.compare(0, 7, "Growth:") == 0)
+                return line;
+        }
+        return "";
+    };
+    BOOST_TEST(getGrowthLine() == "");
+    add(RYE_SEED, 1);
+    BOOST_TEST(getGrowthLine() == "Growth: Rye 25%");
+    add(OAT_SEED, 1);
+    BOOST_TEST(getGrowthLine() == "Growth: Oat 100%, Rye 25%");
+    civ::updateDistribution(world, 0);
+    uiHelper::initGUITests();
+    GameWorldViewer gwv(0, world);
+    GameWorldView view(gwv, Position(0, 0), Extent(800, 600));
+    iwWorkplace wnd(view, *this, &farmB);
+    const std::vector<std::string> texts = wnd.GetTexts();
+    const auto shows = [&](const std::string& seed, const std::string& growth) {
+        return helpers::contains_if(texts, [&](const std::string& text) {
+            return text.find(seed) != std::string::npos && text.find(growth) != std::string::npos;
+        });
+    };
+    BOOST_TEST(shows("Rye Seed", "growth 25%"));
+    BOOST_TEST(shows("Oat Seed", "growth 100%"));
+    wnd.Close();
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -30,6 +30,7 @@
 #include "gameData/const_gui_ids.h"
 #include <algorithm>
 #include <list>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -102,6 +103,27 @@ std::vector<unsigned> getShownInputs(const nobUsual& building)
         }
     }
     return result;
+}
+
+/// Plantage: die Pflanze (Gruppe), deren Saatgut dieser Eingang nimmt
+std::optional<unsigned> getPlantOfSeeds(const nobUsual& building, const unsigned input)
+{
+    const BuildingType bld = building.GetBuildingType();
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
+    const civ::Products* products = civ::getActiveContent().GetProducts(bld);
+    if(!work || !work->IsPlanter() || !products)
+        return std::nullopt;
+    const InputSlot& slot = BLD_WORK_DESC[bld].inputs[input];
+    const unsigned numRecipes = std::min<unsigned>(building.GetNumRecipes(), products->recipes.size());
+    for(unsigned recipe = 0; recipe < numRecipes; ++recipe)
+    {
+        const auto isSeed = [&](const civ::RecipeProduct& product) {
+            return helpers::contains(slot.wares, product.ware);
+        };
+        if(slot.IsUsedBy(recipe) && helpers::contains_if(products->recipes[recipe].products, isSeed))
+            return recipe;
+    }
+    return std::nullopt;
 }
 
 /// Grün: mehr als die Hälfte, gelb: mehr als ein Fünftel, sonst rot
@@ -226,6 +248,8 @@ void iwWorkplace::AddInputs()
           title + content + "\n" + civ::formatHundredths(building_->GetInputAmount(input)) + " " + _("per work step");
         if(slot.breeding || slot.fertilizer || slot.surplusOnly)
             row.tooltip = title + content + "\n" + row.note;
+        if(const std::optional<unsigned> plant = getPlantOfSeeds(*building_, input))
+            AddGrowth(row, *plant);
         if(!isUsedNow)
             row.tooltip += "\n" + std::string(_("Not needed for what it makes now"));
         if(const unsigned ordered = building_->GetNumOrderedWares(input))
@@ -239,6 +263,19 @@ void iwWorkplace::AddInputs()
             row.tooltip +=
               "\n" + std::string(_("Any of:")) + " " + names + (slot.wares.size() > MAX_NAMES ? ", ..." : "");
         }
+    }
+}
+
+void iwWorkplace::AddGrowth(Row& row, const unsigned plant) const
+{
+    const unsigned growth = building_->GetPlantGrowth(plant);
+    row.note = std::string(_("growth")) + " " + helpers::toString(growth) + "%";
+    row.tooltip += "\n" + std::string(_("Growth here:")) + " " + helpers::toString(growth) + "%, " + _("yield") + " "
+                   + helpers::toString(civ::getHarvestAt(*building_, plant)) + "%";
+    if(const unsigned share = building_->GetPlantShare(plant); share < 100u)
+    {
+        row.tooltip += "\n" + std::string(_("It grows better at another building of this type:")) + " "
+                       + helpers::toString(growth * 100u / std::max(share, 1u)) + "%";
     }
 }
 

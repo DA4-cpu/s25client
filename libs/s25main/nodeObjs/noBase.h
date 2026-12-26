@@ -42,8 +42,9 @@ public:
     virtual std::unique_ptr<FOWObject> CreateFOWObject() const;
 
     virtual BlockingManner GetBM() const;
-    /// Darf das Objekt verschwinden, wenn auf seinem Knoten etwas gepflanzt, gebaut oder gesetzt wird? Nur Zierobjekte,
-    /// Schilder und leere nachwachsende Vorkommen (noDeposit)
+    /// Darf das Objekt verschwinden, wenn auf seinem Knoten etwas gepflanzt oder gesetzt wird? Nur Zierobjekte,
+    /// Schilder und leere nachwachsende Vorkommen (noDeposit). Gebäude, Fahnen und Straßen dürfen auf jeden Knoten mit
+    /// BlockingManner::None, also auch auf eine wilde Pflanze (noDeposit::CanBeOverbuilt)
     virtual bool CanBeReplaced() const
     {
         return nop == NodalObjectType::Nothing || nop == NodalObjectType::Environment;

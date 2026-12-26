@@ -173,6 +173,13 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     sourcesHere_.resize(sgd.PopUnsignedChar());
     for(unsigned i = 0; i < sourcesHere_.size(); ++i)
         sourcesHere_[i] = sgd.PopBool();
+    plantGrowth_.resize(sgd.PopUnsignedChar());
+    plantShare_.resize(plantGrowth_.size());
+    for(unsigned i = 0; i < plantGrowth_.size(); ++i)
+    {
+        plantGrowth_[i] = sgd.PopUnsignedChar();
+        plantShare_[i] = sgd.PopUnsignedChar();
+    }
     // The lua files may have changed (and older savegames have no tools): Buildings start without the new tools
     const std::size_t numSlots = GetToolsDesc().slots.size();
     for(std::size_t i = numSlots; i < toolSlots_.size(); ++i)
@@ -264,6 +271,12 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedChar(static_cast<uint8_t>(sourcesHere_.size()));
     for(const bool isHere : sourcesHere_)
         sgd.PushBool(isHere);
+    sgd.PushUnsignedChar(static_cast<uint8_t>(plantGrowth_.size()));
+    for(unsigned i = 0; i < plantGrowth_.size(); ++i)
+    {
+        sgd.PushUnsignedChar(plantGrowth_[i]);
+        sgd.PushUnsignedChar(plantShare_[i]);
+    }
     porters_.Serialize(sgd);
     sgd.PushUnsignedInt(lossSince_);
     sgd.PushUnsignedInt(lossGFs_);
@@ -942,7 +955,17 @@ bool nobUsual::CanPlantGrowHere(const unsigned recipe) const
 void nobUsual::UpdateSources()
 {
     if(civ::isDistributionActive(*world))
+    {
         sourcesHere_ = civ::findSourcesAt(*world, player, bldType_, pos);
+        plantGrowth_ = civ::findPlantGrowthAt(*world, bldType_, pos, true);
+        plantShare_.resize(plantGrowth_.size(), 100u);
+    }
+}
+
+void nobUsual::SetPlantShare(const unsigned recipe, const unsigned percent)
+{
+    if(recipe < plantShare_.size())
+        plantShare_[recipe] = static_cast<uint8_t>(std::min(percent, 100u));
 }
 
 bool nobUsual::HasAnySourceHere() const
@@ -1173,10 +1196,8 @@ Ware* nobUsual::OrderInput(const unsigned input)
     return ware;
 }
 
-Ware* nobUsual::OrderSeed()
+std::vector<unsigned> nobUsual::CountFieldsAndSeeds() const
 {
-    if(GetNumMissingSeeds() == 0)
-        return nullptr;
     // Felder und Saatgut zählen zusammen: Sonst bestellte sie nur Saatgut der wertvollsten Pflanze
     std::vector<unsigned> counts = civ::countFieldsOfRecipes(*world, *this);
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
@@ -1190,11 +1211,21 @@ Ware* nobUsual::OrderSeed()
                 counts[r] += GetNumStoredAndOrdered(i);
         }
     }
+    return counts;
+}
+
+Ware* nobUsual::OrderSeed()
+{
+    if(GetNumMissingSeeds() == 0)
+        return nullptr;
+    const std::vector<unsigned> counts = CountFieldsAndSeeds();
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
     for(const unsigned recipe : civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any, counts))
     {
         for(unsigned i = 0; i < slots.size(); ++i)
         {
-            if(!slots[i].IsUsedBy(recipe) || !IsSharedSeedInput(i) || !HasSpaceInInput(i))
+            if(!slots[i].IsUsedBy(recipe) || !IsSharedSeedInput(i) || !HasSpaceInInput(i)
+               || civ::isSeedForBetterPlace(*world, *this, recipe))
                 continue;
             if(Ware* ware = OrderInput(i))
                 return ware;
@@ -1495,10 +1526,10 @@ unsigned nobUsual::GetNumMadeInStep(const GoodType product) const
     return (GetSavedSteps(product) + GetStepOutputRatio(product)) / GetProductSteps(product);
 }
 
-unsigned nobUsual::TakeNumProducts(const GoodType product)
+unsigned nobUsual::TakeNumProducts(const GoodType product, const unsigned harvestPercent)
 {
     const unsigned steps = GetProductSteps(product);
-    const unsigned total = GetSavedSteps(product) + GetStepOutputRatio(product);
+    const unsigned total = GetSavedSteps(product) + GetStepRatioOf(0, product, std::nullopt, harvestPercent);
     SetSaving(0, product, total % steps);
     return total / steps;
 }
@@ -1513,17 +1544,27 @@ unsigned getYield(const std::optional<unsigned> huntedAnimal)
 } // namespace
 
 unsigned nobUsual::GetNumMadeInStep(const unsigned recipe, const civ::RecipeProduct& product, const GoodType ware,
-                                    const std::optional<unsigned> huntedAnimal) const
+                                    const std::optional<unsigned> huntedAnimal, const unsigned harvestPercent) const
 {
     // Eine feste Menge kommt mit jedem Schritt dazu, ohne outputRatio und Werkzeuge
     const unsigned saved = GetSaving(recipe, ware);
     if(product.fixedAmount > 0)
         return (saved + product.fixedAmount) / 100u;
-    return (saved + GetStepOutputRatio(ware) * getYield(huntedAnimal) / 100u) / product.steps;
+    return (saved + GetStepRatioOf(recipe, ware, huntedAnimal, harvestPercent)) / product.steps;
+}
+
+unsigned nobUsual::GetStepRatioOf(const unsigned recipe, const GoodType ware,
+                                  const std::optional<unsigned> huntedAnimal, const unsigned harvestPercent) const
+{
+    const unsigned ratio = GetStepOutputRatio(ware) * getYield(huntedAnimal) / 100u;
+    if(harvestPercent == 100u || civ::getBuildingProducts(*world, bldType_).IsOwnSeed(recipe, ware))
+        return ratio;
+    return ratio * harvestPercent / 100u;
 }
 
 std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, const std::optional<unsigned> felledTree,
-                                                   const std::optional<unsigned> huntedAnimal)
+                                                   const std::optional<unsigned> huntedAnimal,
+                                                   const unsigned harvestPercent)
 {
     std::vector<GoodType> result;
     const civ::Products* products = GetRecipes();
@@ -1543,7 +1584,7 @@ std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, cons
             const bool isFixed = entry.fixedAmount > 0;
             const unsigned total =
               GetSaving(recipe, ware)
-              + (isFixed ? entry.fixedAmount : GetStepOutputRatio(ware) * getYield(huntedAnimal) / 100u);
+              + (isFixed ? entry.fixedAmount : GetStepRatioOf(recipe, ware, huntedAnimal, harvestPercent));
             const unsigned perPiece = isFixed ? 100u : entry.steps;
             SetSaving(recipe, ware, total % perPiece);
             // Schilde: Die Gruppe nennt das Schild der Römer, hergestellt wird das Schild des eigenen Volkes

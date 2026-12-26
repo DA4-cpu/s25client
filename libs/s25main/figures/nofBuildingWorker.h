@@ -163,6 +163,9 @@ protected:
     /// Tierart, die der Arbeiter für das jetzige Produkt erlegt hat (Jäger), für Produkte mit animal und den Ertrag
     /// des Tiers (yield in rttr:AddAnimal)
     virtual std::optional<unsigned> GetHuntedAnimal() const { return std::nullopt; }
+    /// So viel Prozent der üblichen Menge bringt der jetzige Arbeitsschritt (Plantage: Klima und Dünger des geernteten
+    /// Felds, T9). Eigenes Saatgut kommt immer voll zurück
+    virtual unsigned GetHarvestPercent() const { return 100; }
     /// Er kommt mit einer Ware ins Gebäude. True: Er lässt sie dort (Züchter mit einem Zuchttier). Sonst wartet er
     /// auf Platz an der Flagge, um sie hinauszutragen
     virtual bool LeaveWareInBuilding() { return false; }
