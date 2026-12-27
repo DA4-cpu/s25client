@@ -201,6 +201,17 @@ WorldDescription makeCollectorDesc(unsigned radius = 6)
     return desc;
 }
 
+/// Eine Technologie, für die noch Punkte jeder Art fehlen. Ohne sie wären alle Wissensmedien Überschuss (F-152)
+WorldDescription addOpenTechnology(WorldDescription desc)
+{
+    TechnologyDesc tech;
+    tech.name = "open";
+    tech.title = "Open";
+    tech.knowledge = {1000, 1000, 1000};
+    desc.technologies.add(tech);
+    return desc;
+}
+
 /// Sets the content as active for the lifetime of this object
 struct ActiveContent
 {
@@ -801,16 +812,12 @@ rttr:AddTechnology{ name = "bones", title = "Bones", knowledge = { LWP = 1 }, un
 BOOST_AUTO_TEST_CASE(KnowledgeMediaAndLibrary)
 {
     WorldDescription desc = makeLibraryDesc(20);
-    desc.knowledgeDistribution = KnowledgeValues{10, 3, 0};
     const civ::Content content(desc);
     const std::vector<GoodType> media{getCustomGood(1), getCustomGood(2), getCustomGood(3)};
     BOOST_TEST((content.GetKnowledgeMedia() == media));
     BOOST_TEST(content.GetKnowledgeOf(getCustomGood(2))[civ::KnowledgeType::Industry] == 1);
     BOOST_TEST(content.GetKnowledgeOf(GoodType::Custom0)[civ::KnowledgeType::Industry] == 0);
     BOOST_TEST(content.GetKnowledgeOf(GoodType::Boards)[civ::KnowledgeType::Agriculture] == 0);
-    BOOST_TEST(content.GetDefaultKnowledgeDistribution()[civ::KnowledgeType::Agriculture] == 10u);
-    BOOST_TEST(content.GetDefaultKnowledgeDistribution()[civ::KnowledgeType::Industry] == 3u);
-    BOOST_TEST(content.GetDefaultKnowledgeDistribution()[civ::KnowledgeType::Military] == 0u);
     // Product choices know their knowledge type
     const civ::CustomBuilding& carver = *content.GetBuilding(BuildingType::Custom0);
     BOOST_TEST((carver.productChoiceTypes
@@ -822,8 +829,6 @@ BOOST_AUTO_TEST_CASE(KnowledgeMediaAndLibrary)
     BOOST_TEST(library.libraryCapacity == 20u);
     BOOST_TEST(library.workDesc.inputs.empty());
     BOOST_TEST(!carver.IsLibrary());
-    // Without lua setting: all equal
-    BOOST_TEST(civ::Content(makeLibraryDesc()).GetDefaultKnowledgeDistribution()[civ::KnowledgeType::Military] == 5u);
     {
         // A library needs media
         WorldDescription noMedia = makeSimpleDesc();
@@ -838,7 +843,7 @@ BOOST_AUTO_TEST_CASE(KnowledgeMediaAndLibrary)
     }
 }
 
-BOOST_AUTO_TEST_CASE(LibraryAndRegulatorFromLua)
+BOOST_AUTO_TEST_CASE(LibraryFromLua)
 {
     rttr::test::TmpFolder tmp;
     const auto load = [&tmp](const std::string& script, WorldDescription& desc) {
@@ -859,11 +864,9 @@ rttr:AddWorkshop{ name = "Library", size = "medium", cost = { Boards = 2 }, look
 )";
     {
         WorldDescription desc;
-        BOOST_TEST_REQUIRE(load(wares + library + "rttr:SetKnowledgeDistribution{ LWP = 10, MWP = 2 }", desc));
+        BOOST_TEST_REQUIRE(load(wares + library, desc));
         BOOST_TEST_REQUIRE(desc.workshops.size() == 1u);
         BOOST_TEST(desc.workshops[0].libraryCapacity == 20u);
-        BOOST_TEST_REQUIRE(desc.knowledgeDistribution.has_value());
-        BOOST_TEST(((*desc.knowledgeDistribution) == KnowledgeValues{10, 0, 2}));
         BOOST_TEST(civ::Content(desc).GetBuilding(BuildingType::Custom0)->IsLibrary());
     }
     const auto replaced = [&library](const std::string& search, const std::string& replacement) {
@@ -871,15 +874,13 @@ rttr:AddWorkshop{ name = "Library", size = "medium", cost = { Boards = 2 }, look
         result.replace(result.find(search), search.size(), replacement);
         return result;
     };
-    for(const std::string& invalid :
-        {wares + library + "rttr:SetKnowledgeDistribution{ LWP = 11 }",
-         wares + library + "rttr:SetKnowledgeDistribution{ LWP = 1 }\nrttr:SetKnowledgeDistribution{ LWP = 1 }",
-         wares + library + "rttr:SetKnowledgeDistribution{ XWP = 1 }",
-         wares + replaced("capacity = 20", "capacity = 0"),
-         wares + replaced("capacity = 20", "capacity = 20, typo = 1"),
-         wares + replaced("library =", "inputs = { \"CarvedL\" }, library ="),
-         wares + replaced("library =", "outputs = { \"CarvedL\" }, library ="),
-         wares + replaced("library =", "workTime = 200, library =")})
+    for(const std::string& invalid : {// Den Regler gibt es nicht mehr (T90 „Wissensmedien nach Bedarf“)
+                                      wares + library + "rttr:SetKnowledgeDistribution{ LWP = 1 }",
+                                      wares + replaced("capacity = 20", "capacity = 0"),
+                                      wares + replaced("capacity = 20", "capacity = 20, typo = 1"),
+                                      wares + replaced("library =", "inputs = { \"CarvedL\" }, library ="),
+                                      wares + replaced("library =", "outputs = { \"CarvedL\" }, library ="),
+                                      wares + replaced("library =", "workTime = 200, library =")})
     {
         WorldDescription desc;
         BOOST_TEST_INFO(invalid);
@@ -1333,8 +1334,8 @@ BOOST_FIXTURE_TEST_CASE(WorkshopChoosesProductByKnowledge, ContentWorldFixture)
         return countInHQ(getCustomGood(1)) + countInHQ(getCustomGood(2)) + countInHQ(getCustomGood(3));
     };
     RTTR_EXEC_TILL(30000, numCarved() == numBones);
-    // Until the regulator exists, all types are made (12 tries: chance that one is missing is < 2.5%, but the game
-    // RNG is seeded the same in every test run)
+    // Nichts wird erforscht: Alle Arten entstehen (12 tries: chance that one is missing is < 2.5%, but the game RNG is
+    // seeded the same in every test run)
     for(unsigned i = 1; i <= 3; ++i)
         BOOST_TEST(countInHQ(getCustomGood(i)) > 0u);
 }
@@ -1342,7 +1343,7 @@ BOOST_FIXTURE_TEST_CASE(WorkshopChoosesProductByKnowledge, ContentWorldFixture)
 namespace {
 struct LibraryWorldFixture : public ContentWorldFixture
 {
-    LibraryWorldFixture() : ContentWorldFixture(makeLibraryDesc(20)) {}
+    LibraryWorldFixture() : ContentWorldFixture(addOpenTechnology(makeLibraryDesc(20))) {}
     const GoodType mediumL = getCustomGood(1), mediumI = getCustomGood(2), mediumM = getCustomGood(3);
     const BuildingType carver = BuildingType::Custom0, library = getCustomBuilding(1);
     civ::KnowledgePoints total() { return civ::calcTotalKnowledge(world.GetPlayer(0)); }
@@ -1351,33 +1352,13 @@ struct LibraryWorldFixture : public ContentWorldFixture
 };
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(RegulatorCommandAndDefaults, LibraryWorldFixture)
+BOOST_FIXTURE_TEST_CASE(NeedChoosesMedium, LibraryWorldFixture)
 {
-    // Default from the tech tree (lua), here all equal
-    auto distribution = research().GetKnowledgeDistribution(world.GetTechTree());
-    BOOST_TEST(distribution[civ::KnowledgeType::Agriculture] == 5u);
-    this->SetKnowledgeDistribution({10, 2, 0});
-    distribution = research().GetKnowledgeDistribution(world.GetTechTree());
-    BOOST_TEST(distribution[civ::KnowledgeType::Agriculture] == 10u);
-    BOOST_TEST(distribution[civ::KnowledgeType::Industry] == 2u);
-    BOOST_TEST(distribution[civ::KnowledgeType::Military] == 0u);
-    // Values above 10 are limited
-    this->SetKnowledgeDistribution({200, 2, 0});
-    BOOST_TEST(research().GetKnowledgeDistribution(world.GetTechTree())[civ::KnowledgeType::Agriculture] == 10u);
-}
-
-BOOST_FIXTURE_TEST_CASE(RegulatorIgnoredWithoutCivMode, LibraryWorldFixture)
-{
-    ggs.setSelection(AddonId::CIVILIZATION, 0);
-    this->SetKnowledgeDistribution({10, 0, 0});
-    ggs.setSelection(AddonId::CIVILIZATION, 1);
-    BOOST_TEST(research().GetKnowledgeDistribution(world.GetTechTree())[civ::KnowledgeType::Military] == 5u);
-}
-
-BOOST_FIXTURE_TEST_CASE(RegulatorChoosesMedium, LibraryWorldFixture)
-{
-    // Only LWP media
-    this->SetKnowledgeDistribution({10, 0, 0});
+    // Wie bei jeder Ware bestimmt der Bedarf (T90, Nutzer 2026-12-26). Hier stellt ihn der Spieler ein: nur LWP
+    civ::WareSetting needed;
+    needed.autoValue = false;
+    needed.manualScarcity = 4000;
+    BOOST_TEST_REQUIRE(this->SetWareDistribution({{mediumL, needed}}));
     constexpr unsigned numBones = 6;
     hq().AddToInventory(GoodCounts::make(GoodType::Custom0, numBones), true);
     hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
@@ -1385,6 +1366,23 @@ BOOST_FIXTURE_TEST_CASE(RegulatorChoosesMedium, LibraryWorldFixture)
     RTTR_EXEC_TILL(20000, countInHQ(mediumL) == numBones);
     BOOST_TEST(inInventory(mediumI) == 0u);
     BOOST_TEST(inInventory(mediumM) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(OrderedMediumFirst, LibraryWorldFixture)
+{
+    // Eine Bestellung geht vor, auch wenn ein anderes Medium mehr fehlt
+    civ::WareSetting needed;
+    needed.autoValue = false;
+    needed.manualScarcity = 4000;
+    BOOST_TEST_REQUIRE(this->SetWareDistribution({{mediumL, needed}}));
+    BOOST_TEST_REQUIRE(this->ChangeWareOrders(mediumM, 2));
+    hq().AddToInventory(GoodCounts::make(GoodType::Custom0, 4), true);
+    hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
+    placeConnectedBuilding(carver);
+    RTTR_EXEC_TILL(20000, countInHQ(mediumL) + countInHQ(mediumM) == 4u);
+    BOOST_TEST(countInHQ(mediumM) == 2u);
+    BOOST_TEST(countInHQ(mediumL) == 2u);
+    BOOST_TEST(world.GetPlayer(0).GetWareDistribution().GetOrders(mediumM) == 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(MediaCountHalfInWarehouses, LibraryWorldFixture)
@@ -1482,7 +1480,7 @@ WorldDescription makeMediaFactorDesc()
 }
 struct MediaFactorFixture : public ContentWorldFixture
 {
-    MediaFactorFixture() : ContentWorldFixture(makeMediaFactorDesc()) {}
+    MediaFactorFixture() : ContentWorldFixture(addOpenTechnology(makeMediaFactorDesc())) {}
     const GoodType mediumL = getCustomGood(1), mediumI = getCustomGood(2), mediumM = getCustomGood(3);
     const BuildingType carver = BuildingType::Custom0, library = getCustomBuilding(1);
     civ::KnowledgePoints total() { return civ::calcTotalKnowledge(world.GetPlayer(0)); }
@@ -1530,7 +1528,11 @@ BOOST_FIXTURE_TEST_CASE(NewMediaGoWhereTheyCountMost, MediaFactorFixture)
     // Bibliothek, Medium I in das Hauptquartier
     hq().AddToInventory(GoodCounts::make(GoodType::Custom0, 8), true);
     hq().AddToInventory(GoodCounts::make(GoodType::Saw, 1), true);
-    this->SetKnowledgeDistribution({5, 5, 0});
+    // MWP-Medien nicht: Der Spieler hält sie an
+    civ::WareSetting stopped;
+    stopped.autoPause = false;
+    stopped.paused = true;
+    BOOST_TEST_REQUIRE(this->SetWareDistribution({{getCustomGood(3), stopped}}));
     const MapPoint libPos = world.MakeMapPoint(hqPos + Position(-4, 2));
     BuildingFactory::CreateBuilding(world, library, libPos, 0, Nation::Romans);
     this->BuildRoadForBlds(libPos, hqPos);
@@ -1614,9 +1616,8 @@ BOOST_AUTO_TEST_CASE(MediaFactorFromLua)
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(SerializeLibraryAndRegulator, LibraryWorldFixture)
+BOOST_FIXTURE_TEST_CASE(SerializeLibrary, LibraryWorldFixture)
 {
-    this->SetKnowledgeDistribution({7, 1, 3});
     hq().AddToInventory(GoodCounts::make(mediumL, 8), true);
     const MapPoint bldPos = placeConnectedBuilding(library);
     RTTR_EXEC_TILL(20000, world.GetSpecObj<nobUsual>(bldPos)->GetNumLibraryMedia() >= 3u);
@@ -1639,10 +1640,6 @@ BOOST_FIXTURE_TEST_CASE(SerializeLibraryAndRegulator, LibraryWorldFixture)
     const civ::KnowledgePoints knowledgeAfter = total();
     for(const auto type : helpers::enumRange<civ::KnowledgeType>())
         BOOST_TEST(knowledgeAfter[type] == knowledgeBefore[type]);
-    const auto distribution = research().GetKnowledgeDistribution(world.GetTechTree());
-    BOOST_TEST(distribution[civ::KnowledgeType::Agriculture] == 7u);
-    BOOST_TEST(distribution[civ::KnowledgeType::Industry] == 1u);
-    BOOST_TEST(distribution[civ::KnowledgeType::Military] == 3u);
     // Media on the way arrive after loading
     RTTR_EXEC_TILL(20000, lib->GetNumLibraryMedia() == 8u);
 }
@@ -1746,53 +1743,6 @@ BOOST_FIXTURE_TEST_CASE(AIBuildsCollectorNextToDeposits, BiggerCivWorldFixture)
     // In range of the deposits
     BOOST_TEST(
       helpers::contains_if(deposits, [&](const MapPoint& pt) { return world.CalcDistance(pt, collectorPos) <= 4u; }));
-}
-
-BOOST_FIXTURE_TEST_CASE(AISetsRegulatorForResearch, BiggerCivWorldFixture)
-{
-    ggs.setSelection(AddonId::CIVILIZATION, 1);
-    WorldDescription desc = makeLibraryDesc(20);
-    desc.knowledgeDistribution = KnowledgeValues{4, 4, 4};
-    // Needs 10 LWP and 5 IWP, the HQ gives no points here
-    TechnologyDesc tech;
-    tech.name = "tech";
-    tech.title = "Tech";
-    tech.knowledge = {10, 5, 0};
-    desc.technologies.add(tech);
-    world.SetTechTree(std::make_unique<civ::TechTree>(desc));
-    civ::startGame(world);
-    addStartResources();
-    world.InitAfterLoad();
-    civ::PlayerResearch& research = world.GetPlayer(curPlayer).GetResearch();
-    const auto setting = [&research, this]() {
-        const auto distribution = research.GetKnowledgeDistribution(world.GetTechTree());
-        return std::array<unsigned, 3>{distribution[civ::KnowledgeType::Agriculture],
-                                       distribution[civ::KnowledgeType::Industry],
-                                       distribution[civ::KnowledgeType::Military]};
-    };
-    auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), curPlayer, world);
-    const auto runAI = [&ai, this](unsigned numGFs) {
-        for(unsigned gf = 0; gf < numGFs;)
-        {
-            std::vector<gc::GameCommandPtr> aiGcs = ai->FetchGameCommands();
-            for(unsigned i = 0; i < 5; i++, gf++)
-            {
-                em.ExecuteNextGF();
-                ai->RunGF(em.GetCurrentGF(), i == 0);
-            }
-            for(gc::GameCommandPtr& gc : aiGcs)
-                gc->Execute(world, curPlayer);
-        }
-    };
-    // The AI researches the technology and sets the regulator after the missing points: LWP 10, IWP 5, MWP 0
-    runAI(600);
-    BOOST_TEST_REQUIRE(research.GetCurrent().has_value());
-    BOOST_TEST((setting() == std::array<unsigned, 3>{10, 5, 0}));
-    // Nothing to research anymore -> default from lua
-    research.SetResearched(0);
-    runAI(600);
-    BOOST_TEST(!research.GetCurrent().has_value());
-    BOOST_TEST((setting() == std::array<unsigned, 3>{4, 4, 4}));
 }
 
 namespace {

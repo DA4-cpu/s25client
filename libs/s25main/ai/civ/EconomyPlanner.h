@@ -532,9 +532,9 @@ public:
     unsigned GetMaterialForKnowledge(BuildingType bld) const;
     /// Wissenspunkte der Art, die ein Gebäude in den nächsten MEDIA_MINUTES Minuten mit seinen Wissensmedien bringt
     /// (F-156, Nutzer 2026-12-23): volle Arbeitszeit, aber nur so viel, wie die freien Eingänge reichen; davon der
-    /// Teil, den die Art an den fehlenden Punkten hat (danach stellt die KI den Regler „Wissen“). Macht es auch andere
-    /// Waren, die gebraucht werden, teilt es seine Zeit gleichmäßig auf die Gruppen auf. Beispiel: BoneCarver, 1,2
-    /// Carved Bones je Minute, im Lager je 0,5 Punkte: 18 Punkte. Reichen die Bones nur für die Hälfte: 9
+    /// Teil, den die Art an den fehlenden Punkten hat (danach wählt die Werkstatt, civ::getMediaWeights). Macht es auch
+    /// andere Waren, die gebraucht werden, teilt es seine Zeit gleichmäßig auf die Gruppen auf. Beispiel: BoneCarver,
+    /// 1,2 Carved Bones je Minute, im Lager je 0,5 Punkte: 18 Punkte. Reichen die Bones nur für die Hälfte: 9
     ///
     /// @param numOwn So viele Gebäude des Typs gibt es schon, ihr Verbrauch ist von den freien Eingängen abgezogen. Das
     ///   Ergebnis gilt für eins davon. 0: für ein neues
@@ -835,9 +835,6 @@ private:
         bool stalled = false;
     };
     void UpdateToolOptions();
-    /// Materialvorrang des Reglers „Werkzeuge“ nach Nutzen und Wert: das Material mit dem kleinsten Wert je
-    /// zusätzlicher Ware zuerst
-    void UpdateToolMaterials();
     /// Zeile der Zielwirtschaft für den Gebäudetyp (angelegt, wenn es sie nicht gibt)
     PlanLine& GetPlanLine(const PlanType& type, PlanGoal goal, unsigned depth);
     /// Name für Bericht und Entscheidungen, bei mehreren Quellen mit der Quelle: "OreCollector (Copper Deposit)"
@@ -1420,9 +1417,6 @@ private:
     /// GetSpareMilitaryBuildings dieses Schritts
     double spareMilitaryBuildings_ = 0;
     double ComputeSpareMilitaryBuildings() const;
-    /// Materialvorrang der Werkzeuge: wann zuletzt geprüft, und was zuletzt gesetzt wurde
-    unsigned lastToolMaterialGF_ = 0;
-    std::vector<uint8_t> toolMaterialPriorities_;
     /// Quellen, die die Zielwirtschaft braucht und die nur außerhalb des Gebiets liegen (die Ausdehnung zieht dorthin)
     std::vector<std::pair<Source, GoodType>> outsideSources_;
     /// Rücklage an Baumaterial, das kein fertiges Gebäude herstellt: so viel davon im Lager bekommen nur Aufträge der

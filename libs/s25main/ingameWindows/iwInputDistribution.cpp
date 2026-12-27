@@ -5,12 +5,11 @@
 #include "iwInputDistribution.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "Settings.h"
 #include "WindowManager.h"
 #include "civ/Content.h"
 #include "civ/InputDistribution.h"
-#include "civ/PlayerResearch.h"
 #include "civ/Population.h"
-#include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
@@ -41,7 +40,7 @@ constexpr unsigned PAGE_WIDTH = 540;
 constexpr unsigned WIDE_LIST_ROW_HEIGHT = 20;
 constexpr unsigned WIDE_PAGE_ROW_HEIGHT = 26;
 constexpr int PAGE_X = LIST_WIDTH + 2 * MARGIN;
-constexpr int TOP = MARGIN + 30;
+constexpr int TOP = MARGIN;
 constexpr unsigned WIDE_LIST_Y = TOP + 50;
 /// Schmale Fassung
 constexpr unsigned NARROW_MARGIN = 4;
@@ -50,9 +49,6 @@ constexpr unsigned NARROW_ROW_HEIGHT = 17;
 /// Überschriften der Spalten über der Liste
 constexpr unsigned NARROW_HEAD_HEIGHT = 16;
 constexpr unsigned UPDATE_INTERVAL = 500;
-constexpr unsigned MAX_REGULATOR = 10;
-/// So lange nach einer Änderung zeigt das Fenster den Wert des Spielers statt den des Spiels (Millisekunden)
-constexpr unsigned COMMAND_DELAY = 3000;
 
 enum
 {
@@ -61,7 +57,7 @@ enum
     ID_Default,
     ID_List,
     ID_Page,
-    ID_Tab = 10,
+    ID_Group,
     ID_Filter = 20
 };
 
@@ -80,11 +76,11 @@ iwInputDistribution::iwInputDistribution(const GameWorldViewer& gwv, GameCommand
              _("Input distribution")),
       gwv_(gwv), gcFactory_(gcFactory), guide_(getWareGuide(gwv.GetWorld())), isReplay_(GAMECLIENT.IsReplayModeOn())
 {
-    for(unsigned i = 0; i < NUM_TABS; ++i)
-        AddFlatButton(ID_Tab + i, DrawPoint(0, 0), Extent(130, 24), "");
-    AddFlatButton(ID_Default, DrawPoint(0, 0), Extent(90, 24), _("Default"),
-                  _("Everything on this page automatic or as at the start of the game"));
+    AddFlatButton(ID_Default, DrawPoint(0, 0), Extent(90, 24), _("Default"), _("All shares automatic"));
     AddFlatButton(ID_Help, DrawPoint(0, 0), Extent(24, 24), "?", _("Help"));
+    AddFlatButton(ID_Group, DrawPoint(0, 0), Extent(42, 20), _("Tags"),
+                  _("Group by tag: wares that replace each other are shown as one, for example Fibers. Click it to see "
+                    "its wares"));
 
     AddSearch(ID_Search, DrawPoint(0, 0), LIST_WIDTH);
     const std::array<std::pair<const char*, const char*>, NUM_FILTERS> filters = {
@@ -103,10 +99,12 @@ iwInputDistribution::iwInputDistribution(const GameWorldViewer& gwv, GameCommand
         SelectWare(shown.front());
     else if(!wares_.empty())
     {
-        SetFilter(Filter::All);
+        // Leer, oder es sind nur zugeklappte Gruppen da
+        if(listRows_.empty())
+            SetFilter(Filter::All);
         SelectWare(wares_.front().good);
     }
-    SetTab(Tab::Wares);
+    Layout(GetIwSize());
 }
 
 unsigned iwInputDistribution::GetWideHeight() const
@@ -122,22 +120,18 @@ unsigned iwInputDistribution::GetWideHeight() const
 
 void iwInputDistribution::Layout(const Extent& size)
 {
-    const bool isWares = tab_ == Tab::Wares;
     auto* list = GetCtrl<ctrlRowList>(ID_List);
     auto* page = GetCtrl<ctrlRowList>(ID_Page);
-    const std::array<const char*, NUM_TABS> tabs = {gettext_noop("Wares"), gettext_noop("Knowledge"),
-                                                    gettext_noop("Tool materials")};
     columns_ = Columns();
     if(IsNarrow())
     {
         constexpr int x = NARROW_MARGIN;
         const unsigned width = size.x - 2u * NARROW_MARGIN;
         int y = NARROW_MARGIN;
-        PlaceRow(ID_Tab, NUM_TABS, DrawPoint(x, y), width, 20);
-        y += 22;
-        const unsigned searchWidth = width - 90u;
+        const unsigned searchWidth = width - 134u;
         Place(ID_Search, DrawPoint(x, y), Extent(searchWidth, 20));
-        Place(ID_Default, DrawPoint(x + static_cast<int>(searchWidth) + 2, y), Extent(66, 20));
+        Place(ID_Group, DrawPoint(x + static_cast<int>(searchWidth) + 2, y), Extent(42, 20));
+        Place(ID_Default, DrawPoint(x + static_cast<int>(searchWidth) + 46, y), Extent(66, 20));
         Place(ID_Help, DrawPoint(x + static_cast<int>(width) - 20, y), Extent(20, 20));
         y += 22;
         PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(x, y), width, 18);
@@ -145,17 +139,9 @@ void iwInputDistribution::Layout(const Extent& size)
         list->SetRowHeight(NARROW_ROW_HEIGHT);
         page->SetRowHeight(NARROW_ROW_HEIGHT);
         const int bottom = static_cast<int>(size.y) - static_cast<int>(NARROW_MARGIN);
-        if(isWares)
-        {
-            pageHeadPos_ = DrawPoint(x, y);
-            y += static_cast<int>(NARROW_HEAD_HEIGHT);
-            Place(ID_Page, DrawPoint(x, y), Extent(width, static_cast<unsigned>(std::max(0, bottom - y))));
-        } else
-        {
-            // Zwei Zeilen Erklärung über den Reglern
-            pageHeadPos_ = DrawPoint(x, y);
-            Place(ID_Page, DrawPoint(x, y + 38), Extent(width, static_cast<unsigned>(std::max(0, bottom - y - 38))));
-        }
+        pageHeadPos_ = DrawPoint(x, y);
+        y += static_cast<int>(NARROW_HEAD_HEIGHT);
+        Place(ID_Page, DrawPoint(x, y), Extent(width, static_cast<unsigned>(std::max(0, bottom - y))));
         pageWidth_ = width;
         const auto right = static_cast<int>(page->GetRowWidth());
         columns_.amount = {right - 38, 36};
@@ -166,14 +152,10 @@ void iwInputDistribution::Layout(const Extent& size)
         columns_.name = {33, static_cast<unsigned>(columns_.share.x - 35)};
     } else
     {
-        for(unsigned i = 0; i < NUM_TABS; ++i)
-        {
-            Place(ID_Tab + i, DrawPoint(MARGIN + static_cast<int>(i) * 134, MARGIN), Extent(130, 24));
-            GetCtrl<ctrlFlatButton>(ID_Tab + i)->SetFont(NormalFont);
-        }
-        Place(ID_Default, DrawPoint(PAGE_X + static_cast<int>(PAGE_WIDTH) - 118, MARGIN), Extent(90, 24));
-        Place(ID_Help, DrawPoint(PAGE_X + static_cast<int>(PAGE_WIDTH) - 24, MARGIN), Extent(24, 24));
-        Place(ID_Search, DrawPoint(MARGIN, TOP), Extent(LIST_WIDTH, 22));
+        Place(ID_Search, DrawPoint(MARGIN, TOP), Extent(LIST_WIDTH - 144u, 22));
+        Place(ID_Group, DrawPoint(MARGIN + static_cast<int>(LIST_WIDTH) - 140, TOP), Extent(42, 22));
+        Place(ID_Default, DrawPoint(MARGIN + static_cast<int>(LIST_WIDTH) - 94, TOP), Extent(68, 22));
+        Place(ID_Help, DrawPoint(MARGIN + static_cast<int>(LIST_WIDTH) - 22, TOP), Extent(22, 22));
         PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN, TOP + 26), LIST_WIDTH, 20);
         list->SetRowHeight(WIDE_LIST_ROW_HEIGHT);
         page->SetRowHeight(WIDE_PAGE_ROW_HEIGHT);
@@ -189,23 +171,11 @@ void iwInputDistribution::Layout(const Extent& size)
         columns_.amount = {394, 60};
         columns_.worth = {460, 60};
     }
-    for(unsigned i = 0; i < NUM_TABS; ++i)
-    {
-        auto* button = GetCtrl<ctrlFlatButton>(ID_Tab + i);
-        // Schmal passt nur ein Wort auf den Knopf
-        const bool isShort = IsNarrow() && static_cast<Tab>(i) == Tab::ToolMaterials;
-        button->SetText(isShort ? _("Tools") : _(tabs[i]));
-        button->SetTooltip(isShort ? _(tabs[i]) : "");
-        button->SetVisible(HasTab(static_cast<Tab>(i)));
-    }
-    GetCtrl<Window>(ID_Search)->SetVisible(isWares);
-    list->SetVisible(isWares && !IsNarrow());
-    for(unsigned i = 0; i < NUM_FILTERS; ++i)
-        GetCtrl<Window>(ID_Filter + i)->SetVisible(isWares);
-    if(ShowsShareRows())
+    list->SetVisible(!IsNarrow());
+    if(IsNarrow())
         UpdateShareRows();
     else
-        page->SetNumRows(static_cast<unsigned>(isWares ? GetConsumers().size() : regulatorNames_.size()));
+        page->SetNumRows(static_cast<unsigned>(GetConsumers().size()));
 }
 
 void iwInputDistribution::UpdateShareRows()
@@ -215,6 +185,8 @@ void iwInputDistribution::UpdateShareRows()
     shareRows_.clear();
     for(const ListRow& listRow : listRows_)
     {
+        if(listRow.group)
+            shareRows_.push_back({GoodType::Nothing, std::nullopt, 0, listRow.group});
         const GoodType good = listRow.good;
         if(good == GoodType::Nothing)
             continue;
@@ -245,20 +217,11 @@ std::vector<std::string> iwInputDistribution::GetNarrowTexts() const
 {
     std::vector<std::string> result;
     for(const ShareRow& row : shareRows_)
-        result.push_back(row.consumer ? GetConsumerTitle(*row.consumer) : civ::getWareTitle(row.good));
-    return result;
-}
-
-bool iwInputDistribution::HasTab(const Tab tab) const
-{
-    const civ::Content& content = civ::getActiveContent();
-    switch(tab)
     {
-        case Tab::Wares: return true;
-        case Tab::Knowledge: return !content.GetKnowledgeMedia().empty();
-        case Tab::ToolMaterials: return content.HasToolReform();
+        result.push_back(row.group ? guide_->GetGroups()[*row.group].title :
+                                     row.consumer ? GetConsumerTitle(*row.consumer) : civ::getWareTitle(row.good));
     }
-    return false;
+    return result;
 }
 
 void iwInputDistribution::FindWares()
@@ -300,8 +263,7 @@ void iwInputDistribution::UpdateList()
     CheckButton(ID_Filter, NUM_FILTERS, static_cast<unsigned>(filter_));
     const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
-    listRows_.clear();
-    std::optional<civ::WareCategory> last;
+    std::vector<GoodType> shown;
     for(const WareEntry& ware : wares_)
     {
         // Die Suche trifft auch die Abnehmer: „bakery“ zeigt alles, was die Bakery sich mit anderen teilt
@@ -321,14 +283,41 @@ void iwInputDistribution::UpdateList()
         });
         if(!isShown)
             continue;
-        const civ::WareCategory category = guide_->GetCategory(ware.good);
+        shown.push_back(ware.good);
+    }
+    listRows_.clear();
+    const bool isGrouped = SETTINGS.groupWares.inputDistribution;
+    GetCtrl<ctrlFlatButton>(ID_Group)->SetChecked(isGrouped);
+    if(isGrouped)
+    {
+        // Zuerst die Gruppen, darunter die aufgeklappten Waren. Danach nur noch Waren ohne Gruppe
+        const std::vector<unsigned> groups = guide_->FindGroupsOf(shown);
+        if(!groups.empty())
+            listRows_.push_back({_("Groups")});
+        for(const unsigned group : groups)
+        {
+            listRows_.push_back({"", GoodType::Nothing, group});
+            if(!helpers::contains(expandedGroups_, group))
+                continue;
+            for(const GoodType good : guide_->GetGroups()[group].wares)
+            {
+                if(helpers::contains(shown, good))
+                    listRows_.push_back({"", good, std::nullopt, true});
+            }
+        }
+        helpers::erase_if(shown, [this](const GoodType good) { return guide_->IsInGroup(good); });
+    }
+    std::optional<civ::WareCategory> last;
+    for(const GoodType good : shown)
+    {
+        const civ::WareCategory category = guide_->GetCategory(good);
         if(last != category)
             listRows_.push_back({_(civ::getCategoryTitle(category))});
         last = category;
-        listRows_.push_back({"", ware.good});
+        listRows_.push_back({"", good});
     }
     GetCtrl<ctrlRowList>(ID_List)->SetNumRows(static_cast<unsigned>(listRows_.size()));
-    if(ShowsShareRows())
+    if(IsNarrow())
         UpdateShareRows();
 }
 
@@ -350,6 +339,72 @@ std::vector<GoodType> iwInputDistribution::GetShownWares() const
     return result;
 }
 
+std::vector<std::string> iwInputDistribution::GetShownGroups() const
+{
+    std::vector<std::string> result;
+    for(const ListRow& row : listRows_)
+    {
+        if(row.group)
+            result.push_back(guide_->GetGroups()[*row.group].title);
+    }
+    return result;
+}
+
+void iwInputDistribution::ToggleGroup(const unsigned group)
+{
+    if(helpers::contains(expandedGroups_, group))
+        helpers::erase(expandedGroups_, group);
+    else
+        expandedGroups_.push_back(group);
+    UpdateList();
+}
+
+int64_t iwInputDistribution::GetTotalAmount(const GoodType good) const
+{
+    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const auto it = helpers::find_if(wares_, [good](const WareEntry& ware) { return ware.good == good; });
+    int64_t total = 0;
+    if(it != wares_.end())
+    {
+        for(const BuildingType consumer : it->consumers)
+            total += distribution.GetAmount(good, consumer);
+    }
+    return total;
+}
+
+std::string iwInputDistribution::GetGroupTooltip(const unsigned group) const
+{
+    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    std::vector<std::pair<BuildingType, int64_t>> amounts;
+    int64_t total = 0;
+    for(const GoodType good : guide_->GetGroups()[group].wares)
+    {
+        const auto it = helpers::find_if(wares_, [good](const WareEntry& ware) { return ware.good == good; });
+        if(it == wares_.end())
+            continue;
+        for(const BuildingType consumer : it->consumers)
+        {
+            const int64_t amount = distribution.GetAmount(good, consumer);
+            total += amount;
+            const auto entry = helpers::find_if(amounts, [&](const auto& cur) { return cur.first == consumer; });
+            if(entry == amounts.end())
+                amounts.emplace_back(consumer, amount);
+            else
+                entry->second += amount;
+        }
+    }
+    std::stable_sort(amounts.begin(), amounts.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.second > rhs.second; });
+    std::string text = guide_->GetGroups()[group].title + "\n" + withOneDecimal(total, civ::AMOUNT_UNIT) + " "
+                       + _("pieces in 10 minutes");
+    for(const auto& [consumer, amount] : amounts)
+    {
+        if(amount > 0)
+            text += "\n" + withOneDecimal(amount, civ::AMOUNT_UNIT) + " " + GetConsumerTitle(consumer);
+    }
+    return text + "\n\n" + _("Click: show or hide its wares");
+}
+
 const std::vector<BuildingType>& iwInputDistribution::GetConsumers() const
 {
     static const std::vector<BuildingType> none;
@@ -367,59 +422,12 @@ std::string iwInputDistribution::GetConsumerTitle(const BuildingType consumer) c
 void iwInputDistribution::SelectWare(const GoodType good)
 {
     selected_ = good;
-    if(tab_ == Tab::Wares && !IsNarrow())
+    if(!IsNarrow())
     {
         auto* page = GetCtrl<ctrlRowList>(ID_Page);
         page->SetNumRows(static_cast<unsigned>(GetConsumers().size()));
         page->SetFirstRow(0);
     }
-}
-
-void iwInputDistribution::SetTab(const Tab tab)
-{
-    if(!HasTab(tab))
-        return;
-    tab_ = tab;
-    CheckButton(ID_Tab, NUM_TABS, static_cast<unsigned>(tab));
-    regulatorChanged_ = false;
-    regulatorNames_.clear();
-    if(tab == Tab::Knowledge)
-        regulatorNames_ = {_("Agriculture (LWP)"), _("Industry (IWP)"), _("Military (MWP)")};
-    else if(tab == Tab::ToolMaterials)
-    {
-        for(const civ::ToolMaterial& material : civ::getActiveContent().GetToolMaterials())
-            regulatorNames_.push_back(civ::splitName(material.title));
-    }
-    ReadRegulators();
-    Layout(GetIwSize());
-    GetCtrl<ctrlRowList>(ID_Page)->SetFirstRow(0);
-}
-
-void iwInputDistribution::ReadRegulators()
-{
-    if(tab_ == Tab::Wares)
-        return;
-    const civ::PlayerResearch& research = gwv_.GetPlayer().GetResearch();
-    if(tab_ == Tab::Knowledge)
-    {
-        const auto values = research.GetKnowledgeDistribution(gwv_.GetWorld().GetTechTree());
-        regulators_ = {values[civ::KnowledgeType::Agriculture], values[civ::KnowledgeType::Industry],
-                       values[civ::KnowledgeType::Military]};
-    } else
-        regulators_ = research.GetToolMaterialPriorities(civ::getActiveContent());
-}
-
-void iwInputDistribution::SetRegulator(const unsigned idx, const unsigned value)
-{
-    if(isReplay_ || idx >= regulators_.size() || regulators_[idx] == value || value > MAX_REGULATOR)
-        return;
-    regulators_[idx] = static_cast<uint8_t>(value);
-    regulatorChanged_ = true;
-    regulatorChangedTime_ = VIDEODRIVER.GetTickCount();
-    if(tab_ == Tab::Knowledge)
-        gcFactory_.SetKnowledgeDistribution({regulators_[0], regulators_[1], regulators_[2]});
-    else if(tab_ == Tab::ToolMaterials)
-        gcFactory_.SetToolMaterialPriorities(regulators_);
 }
 
 void iwInputDistribution::SetShare(const BuildingType consumer, const unsigned percent)
@@ -448,55 +456,22 @@ void iwInputDistribution::SetDefaults()
 {
     if(isReplay_)
         return;
-    const civ::Content& content = civ::getActiveContent();
-    if(tab_ == Tab::Wares)
+    // Alle Anteile wieder automatisch
+    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    for(const WareEntry& ware : wares_)
     {
-        // Alle Anteile wieder automatisch
-        const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
-        for(const WareEntry& ware : wares_)
+        for(const BuildingType consumer : ware.consumers)
         {
-            for(const BuildingType consumer : ware.consumers)
-            {
-                if(distribution.GetManualPercent(ware.good, consumer))
-                    gcFactory_.SetInputShare(ware.good, consumer, std::nullopt);
-            }
+            if(distribution.GetManualPercent(ware.good, consumer))
+                gcFactory_.SetInputShare(ware.good, consumer, std::nullopt);
         }
-        return;
     }
-    if(tab_ == Tab::Knowledge)
-    {
-        const auto& defaults = content.GetDefaultKnowledgeDistribution();
-        regulators_ = {defaults[civ::KnowledgeType::Agriculture], defaults[civ::KnowledgeType::Industry],
-                       defaults[civ::KnowledgeType::Military]};
-        gcFactory_.SetKnowledgeDistribution({regulators_[0], regulators_[1], regulators_[2]});
-    } else
-    {
-        regulators_.clear();
-        for(const civ::ToolMaterial& material : content.GetToolMaterials())
-            regulators_.push_back(material.defaultPriority);
-        gcFactory_.SetToolMaterialPriorities(regulators_);
-    }
-    regulatorChanged_ = true;
-    regulatorChangedTime_ = VIDEODRIVER.GetTickCount();
 }
 
 void iwInputDistribution::DrawContent()
 {
     // Kopf der Abnehmer: die Ware mit ihrer Menge, darunter die Spalten
     const DrawPoint pos = GetContentPos(pageHeadPos_);
-    if(tab_ != Tab::Wares)
-    {
-        const std::string text = tab_ == Tab::Knowledge ?
-                                   _("Which knowledge media workshops make. Higher: more of them, 0: none") :
-                                   _("Which tool buildings order first. Higher: preferred, 0: never");
-        int y = 0;
-        for(const std::string& line : flat::wrapText(text, pageWidth_))
-        {
-            flat::drawText(Rect(pos + DrawPoint(0, y), Extent(pageWidth_, 18)), line, flat::TEXT);
-            y += 18;
-        }
-        return;
-    }
     if(!IsNarrow())
     {
         if(selected_ == GoodType::Nothing)
@@ -530,6 +505,24 @@ void iwInputDistribution::DrawContent()
     drawHeader(columns_.worth, _("Worth"), FontStyle::AlignH::RIGHT);
 }
 
+void iwInputDistribution::DrawGroup(const unsigned group, const Rect& area) const
+{
+    // Links das Symbol der Ware mit dem größten Vorrat, rechts die Menge aller Waren und das Dreieck zum Aufklappen
+    const civ::WareGroupValues values = guide_->CalcGroupValues(gwv_.GetPlayer(), group);
+    int64_t total = 0;
+    for(const GoodType good : guide_->GetGroups()[group].wares)
+        total += GetTotalAmount(good);
+    const DrawPoint pos = area.getOrigin();
+    const Extent size = area.getSize();
+    flat::drawWare(values.mostStocked, Rect(pos + DrawPoint(3, 1), Extent(20, size.y - 2u)));
+    flat::drawText(Rect(pos + DrawPoint(28, 0), Extent(size.x - 92u, size.y)), guide_->GetGroups()[group].title,
+                   flat::TEXT_HEAD);
+    flat::drawText(Rect(pos, Extent(size.x - 18u, size.y)), withOneDecimal(total, civ::AMOUNT_UNIT), flat::TEXT_DIM,
+                   NormalFont, FontStyle::AlignH::RIGHT);
+    flat::drawTriangle(pos + DrawPoint(static_cast<int>(size.x) - 8, static_cast<int>(size.y) / 2),
+                       !helpers::contains(expandedGroups_, group));
+}
+
 void iwInputDistribution::DrawRow(const unsigned listId, const unsigned row, const Rect& area,
                                   const std::optional<DrawPoint>& mousePos)
 {
@@ -544,31 +537,33 @@ void iwInputDistribution::DrawRow(const unsigned listId, const unsigned row, con
             DrawHeading(area, listRows_[row].heading);
             return;
         }
+        if(listRows_[row].group)
+        {
+            DrawRectangle(area, background);
+            DrawGroup(*listRows_[row].group, area);
+            return;
+        }
         const GoodType good = listRows_[row].good;
+        const int indent = listRows_[row].isInGroup ? 12 : 0;
         DrawRectangle(area, good == selected_ ? flat::SELECTED : background);
-        flat::drawWare(good, Rect(area.getOrigin() + DrawPoint(3, 1), Extent(20, area.getSize().y - 2u)));
-        flat::drawText(Rect(area.getOrigin() + DrawPoint(28, 0), Extent(area.getSize().x - 32u, area.getSize().y)),
+        flat::drawWare(good, Rect(area.getOrigin() + DrawPoint(3 + indent, 1), Extent(20, area.getSize().y - 2u)));
+        flat::drawText(Rect(area.getOrigin() + DrawPoint(28 + indent, 0),
+                            Extent(area.getSize().x - 32u - static_cast<unsigned>(indent), area.getSize().y)),
                        civ::getWareTitle(good));
         return;
     }
     DrawRectangle(area, background);
-    const int padding = IsNarrow() ? 1 : 4;
-    if(tab_ != Tab::Wares)
-    {
-        if(row >= regulatorNames_.size() || row >= regulators_.size())
-            return;
-        flat::drawText(Rect(area.getOrigin() + DrawPoint(4, 0),
-                            Extent(static_cast<unsigned>(columns_.share.x) - 8u, area.getSize().y)),
-                       regulatorNames_[row]);
-        flat::drawBar(flat::getColumn(area, columns_.share, padding), regulators_[row], MAX_REGULATOR, flat::SELECTED,
-                      helpers::toString(regulators_[row]));
-        return;
-    }
-    if(ShowsShareRows())
+    if(IsNarrow())
     {
         if(row >= shareRows_.size())
             return;
         const ShareRow& entry = shareRows_[row];
+        if(entry.group)
+        {
+            DrawRectangle(area, mousePos ? flat::SELECTED : flat::HEADING);
+            DrawGroup(*entry.group, area);
+            return;
+        }
         if(entry.consumer)
         {
             DrawConsumer(entry.good, *entry.consumer, area, mousePos);
@@ -581,12 +576,9 @@ void iwInputDistribution::DrawRow(const unsigned listId, const unsigned row, con
         flat::drawText(Rect(area.getOrigin() + DrawPoint(23, 0),
                             Extent(static_cast<unsigned>(columns_.amount.x) - 25u, area.getSize().y)),
                        civ::getWareTitle(entry.good) + more, flat::TEXT_HEAD);
-        civ::Amount total = 0;
-        const auto it = helpers::find_if(wares_, [&](const WareEntry& ware) { return ware.good == entry.good; });
-        for(const BuildingType consumer : it->consumers)
-            total += distribution.GetAmount(entry.good, consumer);
-        flat::drawText(flat::getColumn(area, columns_.amount), withOneDecimal(total, civ::AMOUNT_UNIT), flat::TEXT_HEAD,
-                       NormalFont, FontStyle::AlignH::RIGHT);
+        flat::drawText(flat::getColumn(area, columns_.amount),
+                       withOneDecimal(GetTotalAmount(entry.good), civ::AMOUNT_UNIT), flat::TEXT_HEAD, NormalFont,
+                       FontStyle::AlignH::RIGHT);
         return;
     }
     const std::vector<BuildingType>& consumers = GetConsumers();
@@ -624,27 +616,31 @@ void iwInputDistribution::ClickRow(const unsigned listId, const unsigned row, co
 {
     if(listId == ID_List)
     {
-        if(!isDrag && row < listRows_.size() && listRows_[row].good != GoodType::Nothing)
+        if(isDrag || row >= listRows_.size())
+            return;
+        if(const auto group = listRows_[row].group)
+            ToggleGroup(*group);
+        else if(listRows_[row].good != GoodType::Nothing)
             SelectWare(listRows_[row].good);
         return;
     }
-    // Wert unter dem Mauszeiger: am linken Rand 0, am rechten der höchste
-    const auto getValue = [&](const unsigned maximum) {
+    // Wert unter dem Mauszeiger: am linken Rand 0, am rechten 100 Prozent
+    const auto getPercent = [&]() {
         const int offset = std::clamp(pos.x - columns_.share.x, 0, static_cast<int>(columns_.share.width) - 1);
-        return (static_cast<unsigned>(offset) * maximum + columns_.share.width / 2u) / (columns_.share.width - 1u);
+        return std::min(
+          (static_cast<unsigned>(offset) * 100u + columns_.share.width / 2u) / (columns_.share.width - 1u), 100u);
     };
-    const bool isOnBar = flat::isInColumn(pos, columns_.share) || isDrag;
-    if(tab_ != Tab::Wares)
-    {
-        if(isOnBar)
-            SetRegulator(row, std::min(getValue(MAX_REGULATOR), MAX_REGULATOR));
-        return;
-    }
-    if(ShowsShareRows())
+    if(IsNarrow())
     {
         if(row >= shareRows_.size())
             return;
         const ShareRow entry = shareRows_[row];
+        if(entry.group)
+        {
+            if(!isDrag)
+                ToggleGroup(*entry.group);
+            return;
+        }
         if(!entry.consumer)
         {
             if(!isDrag)
@@ -657,9 +653,9 @@ void iwInputDistribution::ClickRow(const unsigned listId, const unsigned row, co
         selected_ = entry.good;
     } else if(row >= GetConsumers().size())
         return;
-    const BuildingType consumer = ShowsShareRows() ? *shareRows_[row].consumer : GetConsumers()[row];
+    const BuildingType consumer = IsNarrow() ? *shareRows_[row].consumer : GetConsumers()[row];
     if(flat::isInColumn(pos, columns_.share))
-        SetShare(consumer, std::min(getValue(100), 100u));
+        SetShare(consumer, getPercent());
     else if(isDrag)
         return;
     else if(flat::isInColumn(pos, columns_.mode))
@@ -674,6 +670,8 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
     if(listId == ID_List)
     {
         // Wer wie viel bekommt, ohne die Ware anzuklicken
+        if(row < listRows_.size() && listRows_[row].group)
+            return GetGroupTooltip(*listRows_[row].group);
         if(row >= listRows_.size() || listRows_[row].good == GoodType::Nothing)
             return "";
         const GoodType good = listRows_[row].good;
@@ -688,15 +686,15 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
         }
         return text;
     }
-    if(tab_ != Tab::Wares)
-        return flat::isInColumn(pos, columns_.share) ? _("Click or drag to change") : "";
-    if(ShowsShareRows() ? row >= shareRows_.size() : row >= GetConsumers().size())
+    if(IsNarrow() ? row >= shareRows_.size() : row >= GetConsumers().size())
         return "";
-    if(ShowsShareRows() && !shareRows_[row].consumer)
+    if(IsNarrow() && shareRows_[row].group)
+        return GetGroupTooltip(*shareRows_[row].group);
+    if(IsNarrow() && !shareRows_[row].consumer)
         return civ::getWareTitle(shareRows_[row].good) + "\n"
                + (shareRows_[row].numHidden > 0 ? _("Click: show also those who get nothing now") :
                                                   _("Click: show only those who get something"));
-    const GoodType good = ShowsShareRows() ? shareRows_[row].good : selected_;
+    const GoodType good = IsNarrow() ? shareRows_[row].good : selected_;
     if(flat::isInColumn(pos, columns_.share))
         return _("Click or drag: set the share yourself");
     if(flat::isInColumn(pos, columns_.mode))
@@ -705,7 +703,7 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
         return _("Pieces in the next 10 minutes");
     if(flat::isInColumn(pos, columns_.worth))
         return _("What one piece is worth here, in minutes of work");
-    const BuildingType consumer = ShowsShareRows() ? *shareRows_[row].consumer : GetConsumers()[row];
+    const BuildingType consumer = IsNarrow() ? *shareRows_[row].consumer : GetConsumers()[row];
     // Schmal gibt es keine Spalte für den Wert
     const std::string worth =
       IsNarrow() ? std::string(_("One piece is worth here:")) + " "
@@ -727,13 +725,17 @@ void iwInputDistribution::Msg_EditChange(const unsigned /*ctrl_id*/)
 
 void iwInputDistribution::Msg_ButtonClick(const unsigned ctrl_id)
 {
-    if(ctrl_id >= ID_Tab && ctrl_id < ID_Tab + NUM_TABS)
-        SetTab(static_cast<Tab>(ctrl_id - ID_Tab));
-    else if(ctrl_id >= ID_Filter && ctrl_id < ID_Filter + NUM_FILTERS)
+    if(ctrl_id >= ID_Filter && ctrl_id < ID_Filter + NUM_FILTERS)
         SetFilter(static_cast<Filter>(ctrl_id - ID_Filter));
     else if(ctrl_id == ID_Default)
         SetDefaults();
-    else if(ctrl_id == ID_Help)
+    else if(ctrl_id == ID_Group)
+    {
+        SETTINGS.groupWares.inputDistribution = !SETTINGS.groupWares.inputDistribution;
+        UpdateList();
+        GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
+        GetCtrl<ctrlRowList>(ID_Page)->SetFirstRow(0);
+    } else if(ctrl_id == ID_Help)
     {
         WINDOWMANAGER.ReplaceWindow(std::make_unique<iwHelp>(
           _("Input distribution: who gets how much of a ware. It sets itself so that all buildings together make the "
@@ -748,19 +750,11 @@ void iwInputDistribution::Msg_ButtonClick(const unsigned ctrl_id)
 void iwInputDistribution::Msg_PaintBefore()
 {
     iwFlat::Msg_PaintBefore();
-    if(tab_ == Tab::Wares)
+    // Mengen und Abnehmer ändern sich von selbst. Nicht, solange der Spieler einen Balken zieht
+    const unsigned now = VIDEODRIVER.GetTickCount();
+    if(now - lastUpdate_ >= UPDATE_INTERVAL && !VIDEODRIVER.IsLeftDown())
     {
-        // Mengen und Abnehmer ändern sich von selbst. Nicht, solange der Spieler einen Balken zieht
-        const unsigned now = VIDEODRIVER.GetTickCount();
-        if(now - lastUpdate_ >= UPDATE_INTERVAL && !VIDEODRIVER.IsLeftDown())
-        {
-            lastUpdate_ = now;
-            UpdateList();
-        }
-        return;
+        lastUpdate_ = now;
+        UpdateList();
     }
-    if(regulatorChanged_ && VIDEODRIVER.GetTickCount() - regulatorChangedTime_ < COMMAND_DELAY)
-        return;
-    regulatorChanged_ = false;
-    ReadRegulators();
 }

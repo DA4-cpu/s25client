@@ -544,14 +544,12 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
             for(const civ::GuideTool::Entry& entry : tool.tools)
             {
                 AddWare(entry.ware, 2u * INDENT);
-                std::string bonus;
-                if(entry.speed > 0)
-                    bonus = "+" + helpers::toString(entry.speed) + "% " + _("speed");
-                if(entry.output != 0)
-                    bonus += (bonus.empty() ? "" : ", ") + std::string(entry.output > 0 ? "+" : "")
-                             + civ::formatHundredths(entry.output) + " " + _("output");
-                if(!bonus.empty())
-                    AddText("(" + bonus + ")", flat::TEXT_DIM, 2u * INDENT);
+                const std::vector<std::string> values = GetToolValues(entry.ware);
+                for(const std::string& value : values)
+                {
+                    AddText((&value == &values.front() ? "(" : "") + value + (&value == &values.back() ? ")" : ","),
+                            flat::TEXT_DIM, 2u * INDENT);
+                }
             }
         }
     }
@@ -575,6 +573,74 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
                 INDENT);
     }
     AddGroups(bld);
+}
+
+std::vector<std::string> iwGuide::GetToolValues(const GoodType tool) const
+{
+    std::vector<std::string> result;
+    const civ::ToolInfo* info = civ::getActiveContent().GetTool(tool);
+    if(!info)
+        return result;
+    const auto signedNumber = [](const int hundredths) {
+        return std::string(hundredths > 0 ? "+" : "") + civ::formatHundredths(hundredths);
+    };
+    if(info->speed > 0)
+        result.push_back("+" + helpers::toString(info->speed) + "% " + _("speed"));
+    if(info->outputRatio != 0)
+        result.push_back(signedNumber(info->outputRatio) + " " + _("output"));
+    for(const civ::ToolInfo::TagBonus& bonus : info->outputRatioByTag)
+        result.push_back(signedNumber(bonus.bonus) + " " + _("output of") + " " + guide_->GetGroupTitle(bonus.wares));
+    if(info->inputRatio != 0)
+        result.push_back(signedNumber(info->inputRatio) + " " + _("of each input"));
+    for(const civ::ToolInfo::TagBonus& bonus : info->inputRatioByTag)
+        result.push_back(signedNumber(bonus.bonus) + " " + guide_->GetGroupTitle(bonus.wares) + " " + _("needed"));
+    result.push_back(std::string(_("lasts")) + " " + helpers::toString(info->durability) + " " + _("work steps"));
+    return result;
+}
+
+void iwGuide::AddToolValues(const GoodType good)
+{
+    const civ::Content& content = civ::getActiveContent();
+    if(!content.GetTool(good))
+        return;
+    std::vector<GoodType> tools{good};
+    for(const BuildingType bld : guide_->GetBuildings())
+    {
+        for(const civ::GuideTool& place : guide_->GetBuilding(bld).tools)
+        {
+            const auto isTool = [good](const civ::GuideTool::Entry& entry) { return entry.ware == good; };
+            if(!helpers::contains_if(place.tools, isTool))
+                continue;
+            for(const civ::GuideTool::Entry& entry : place.tools)
+            {
+                if(!helpers::contains(tools, entry.ware))
+                    tools.push_back(entry.ware);
+            }
+        }
+    }
+    // Welches einem Gebäude am meisten nützt, hängt auch von seinen Waren ab (civ::sortToolsByBenefit). Hier: Tempo mal
+    // Ertrag, bei Gleichstand das haltbarere
+    const auto getUse = [&content](const GoodType tool) {
+        const civ::ToolInfo& info = *content.GetTool(tool);
+        return std::make_pair((100 + static_cast<int>(info.speed)) * (100 + info.GetBestOutputBonus()),
+                              info.durability);
+    };
+    std::stable_sort(tools.begin(), tools.end(),
+                     [&](const GoodType lhs, const GoodType rhs) { return getUse(lhs) > getUse(rhs); });
+    AddHeading(tools.size() > 1u ? _("Tools of this kind") : _("As a tool"));
+    const std::vector<civ::ToolMaterial>& materials = content.GetToolMaterials();
+    for(const GoodType tool : tools)
+    {
+        const unsigned material = content.GetTool(tool)->material;
+        NewLine(INDENT);
+        AddWare(tool, 3u * INDENT);
+        std::vector<std::string> values = GetToolValues(tool);
+        if(material < materials.size())
+            values.insert(values.begin(), civ::splitName(materials[material].title));
+        for(const std::string& value : values)
+            AddText(value + (&value == &values.back() ? "" : ","), tool == good ? flat::GOOD : flat::TEXT_DIM,
+                    3u * INDENT);
+    }
 }
 
 void iwGuide::AddFuel(const GoodType good)
@@ -664,6 +730,7 @@ void iwGuide::MakeWarePage(const GoodType good)
 
     const civ::Content& content = civ::getActiveContent();
     const civ::TransportGear* gear = content.GetTransportGear(good);
+    AddToolValues(good);
     if(civ::usesPorters(gwv_.GetWorld()))
         AddTransport(good);
 

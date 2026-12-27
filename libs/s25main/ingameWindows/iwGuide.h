@@ -117,6 +117,11 @@ private:
     void MakeWarePage(GoodType good);
     /// Wie viele Stück eine Person auf einmal trägt, ohne und mit jedem Transportmittel (T85)
     void AddTransport(GoodType good);
+    /// Werte eines Werkzeugs und aller Werkzeuge, die in dieselben Plätze passen, das nützlichste zuerst (T93, Nutzer
+    /// 2026-12-26)
+    void AddToolValues(GoodType good);
+    /// Die Werte eines Werkzeugs einzeln, z. B. "+30% speed", "+0.30 output", "lasts 200 work steps"
+    std::vector<std::string> GetToolValues(GoodType tool) const;
     /// Futter oder Treibstoff, den dieses Transportmittel oder Werkzeug verbraucht
     void AddFuel(GoodType good);
 

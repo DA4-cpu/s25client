@@ -139,7 +139,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     outputs    Produkte wie bei rttr:AddWorkshop (mit steps je Produkt), z.B. outputs = { "Boards" }. Ersetzen die
                Produkte des Originalspiels. Ohne outputs bleiben die des Originalspiels. Sammler, Plantagen und Minen
                haben genau ein Produkt. Mehrere Produkte (z.B. Schlosserei, Waffenschmiede) wählt die
-               Gesamtverteilung, mit outputChoice = "knowledge" der Regler "Wissen". "IronShield" ergibt das Schild des
+               Gesamtverteilung, auch die Art eines Wissensmediums (outputChoice = "knowledge"). "IronShield" ergibt das Schild des
                eigenen Volkes. Ein anderes Produkt als das des Originalspiels trägt der Arbeiter wie ein Träger (die
                Grafik der Ware).
                Wichtig: Jeder Eintrag ist eine Tag-Abfrage. Deshalb tragen die eingebauten Waren, deren Name auch eine
@@ -339,7 +339,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Sonst haben Sammler und Plantagen genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
               die Eingänge, das Ernten bringt die Produkte. Beim Sammler verbraucht das Einsammeln die Eingänge.
               Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
-              ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht eins davon nach dem Regler "Wissen", dazu die
+              ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht das, was gerade am meisten fehlt, dazu die
               anderen Produkte der Gruppe.
               Wann recipes, wann outputs: Mit outputs wählt das Gebäude je Arbeitsschritt EINS seiner Produkte (die
               Schlosserei eine Axt oder eine Säge). Mit recipes macht es ALLE Produkte der Gruppe.
@@ -364,9 +364,9 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               genau 1 Einheit ihres Erzes bzw. Objekts, egal wie viele Waren herauskommen. Der Arbeiter legt alle
               zusammen an die Fahne, mehr als 8 nacheinander.
               Eingebaute Gebäude: outputRatio in rttr:SetBuilding.
-  outputChoice optional, nur "knowledge": Die Produkte (mehrere) werden nach dem Regler "Wissen" im Fenster
-              "Verteilung" gewählt (z.B. geritzte Knochen für LWP, IWP und MWP). Jedes Produkt braucht knowledge in
-              wares.lua (genau eine Art).
+  outputChoice optional, nur "knowledge": Die Produkte (mehrere) sind Wissensmedien (z.B. geritzte Knochen für LWP,
+              IWP und MWP). Die Werkstatt macht das, wovon der laufenden Forschung am meisten fehlt (Spalte "Needed" im
+              Fenster "Ware distribution"). Jedes Produkt braucht knowledge in wares.lua (genau eine Art).
               Ohne outputChoice: Hat die Werkstatt mehrere Produkte, steuert sie die Gesamtverteilung (Fenster
               "Gesamtverteilung"): Zu Beginn jedes Arbeitsschritts wählt sie gewichtet nach den Werten ihrer Produkte,
               Bestelltes zuerst (siehe outputRatio).
@@ -493,8 +493,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Arten: LWP = Landwirtschaft, IWP = Industrie, MWP = Militär. Fehlende Arten zählen 0, negative Werte sind
               erlaubt (das Katapult hat MWP = -5). Jedes FERTIGE Gebäude bringt seinem Besitzer diese Punkte, solange
               es steht (Baustellen zählen nicht). Gebäude ohne knowledge bringen keine WP.
-              Die WP-Kosten der Technologien stehen in techtree.lua unter "knowledge", die Startwerte des Reglers
-              "Wissen" in distribution.lua.
+              Die WP-Kosten der Technologien stehen in techtree.lua unter "knowledge".
   tools       optional, nur mit der Werkzeugreform (tools.lua): Werkzeuge der Werkstatt und ihr Tempo ohne Werkzeug,
               z.B. tools = { baseSpeed = 25, tools = { "Scythe", "Plough" } }. baseSpeed in Prozent (Standard 0 = ohne
               Werkzeug keine Arbeit), tools = Werkzeugtypen als Tag-Abfragen (höchstens 4). Von jedem Typ liegt
@@ -1190,7 +1189,7 @@ rttr:AddWorkshop{
     recipes = { -- hier sollen noch Amphoren, Krüge, Kannen, Schalen hinzukommen, aber welchen Zweck sollen sie erfüllen?
         { inputs = { "Clay", "Firewood", { tags = "Fibers", amount = 0.6 } }, outputs = { "ClayMold" } },
         { inputs = { "Clay", "Firewood" }, outputs = { "ClayCrucible" } },
-        { inputs = { "Clay" }, outputs = { "ClayTablet" } }, -- Tontafel: ein Wissensmedium nach dem Regler "Wissen"
+        { inputs = { "Clay" }, outputs = { "ClayTablet" } }, -- Tontafel: das Wissensmedium, das am meisten fehlt
     },
     outputChoice = "knowledge",
     outputRatio = 1,
@@ -1227,7 +1226,7 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
     look = "Slaughterhouse",
     worker = { title = "Presser", look = "Miller" },
-    -- Je Arbeitsschritt eine Schriftrolle nach dem Regler "Wissen" (sie kostet 4 Schritte)
+    -- Je Arbeitsschritt die Schriftrolle, die am meisten fehlt (sie kostet 4 Schritte)
     recipes = {
         { inputs = { "PapyrusPlant", "Water" },
           outputs = { { "Scroll", "Papyrus", steps = 4 }, { "WoodenBucket", amount = 0.9 } } },

@@ -170,42 +170,43 @@ bool nofForester::ConsumePlantWares()
     return true;
 }
 
-nofFarmhand::PointQuality nofForester::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
+bool nofForester::CanPlantTreeAt(const GameWorldBase& world, const MapPoint pt)
 {
     // Der Platz muss frei sein
-    BlockingManner bm = world->GetNO(pt)->GetBM();
-
-    if(bm != BlockingManner::None)
-        return PointQuality::NotPossible;
+    if(world.GetNO(pt)->GetBM() != BlockingManner::None)
+        return false;
     // Auf eine wilde Pflanze dürfen nur Gebäude, Fahnen und Straßen
-    if(const auto* deposit = world->GetSpecObj<noDeposit>(pt); deposit && !deposit->CanBeReplaced())
-        return PointQuality::NotPossible;
+    if(const auto* deposit = world.GetSpecObj<noDeposit>(pt); deposit && !deposit->CanBeReplaced())
+        return false;
 
     // Kein Grenzstein darf da stehen
-    if(world->GetNode(pt).boundary_stones[BorderStonePos::OnPoint])
-        return PointQuality::NotPossible;
+    if(world.GetNode(pt).boundary_stones[BorderStonePos::OnPoint])
+        return false;
 
     // darf außerdem nich auf einer Straße liegen
     for(const auto dir : helpers::EnumRange<Direction>{})
     {
-        if(world->GetPointRoad(pt, dir) != PointRoad::None)
-            return PointQuality::NotPossible;
+        if(world.GetPointRoad(pt, dir) != PointRoad::None)
+            return false;
     }
 
     // es dürfen außerdem keine Gebäude rund um den Baum stehen
-    for(const MapPoint nb : world->GetNeighbours(pt))
+    for(const MapPoint nb : world.GetNeighbours(pt))
     {
-        if(world->GetNO(nb)->GetType() == NodalObjectType::Building)
-            return PointQuality::NotPossible;
+        if(world.GetNO(nb)->GetType() == NodalObjectType::Building)
+            return false;
     }
 
+    // Terrain untersuchen
+    return world.IsOfTerrain(pt, [](const auto& desc) { return desc.IsVital(); });
+}
+
+nofFarmhand::PointQuality nofForester::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
+{
+    if(!CanPlantTreeAt(*world, pt))
+        return PointQuality::NotPossible;
     if(world->GetGGS().isEnabled(AddonId::FORESTER_FARM_FIELD_AVOIDANCE)
        && IsPotentialNewFieldForOwnFarm(*world, pt, player))
         return PointQuality::NotPossible;
-
-    // Terrain untersuchen
-    if(world->IsOfTerrain(pt, [](const auto& desc) { return desc.IsVital(); }))
-        return PointQuality::Class1;
-    else
-        return PointQuality::NotPossible;
+    return PointQuality::Class1;
 }

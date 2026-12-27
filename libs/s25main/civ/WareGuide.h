@@ -174,6 +174,28 @@ struct WareNeed
     unsigned stock = 0;
 };
 
+/// Waren, die ein Eingang, eine Baustelle oder ein Werkzeugplatz gleich gern nimmt, z. B. "Fibers" (F-247, Nutzer
+/// 2026-12-27). Eine Ware kann zu mehreren gehören: Reed zu Fibers und zu Basic Roof Material
+struct WareGroup
+{
+    std::string title;
+    std::vector<GoodType> wares;
+};
+
+/// Alle Waren einer Gruppe zusammen
+struct WareGroupValues
+{
+    unsigned stock = 0;
+    /// Summe der Warenzahlen (WareDistribution::GetNumber) in Hundertsteln
+    Amount free = 0;
+    /// Wert eines Stücks der wertvollsten
+    Worth worth = 0;
+    /// Bedarf ÷ Angebot der ganzen Gruppe in Tausendsteln
+    unsigned scarcity = MIN_SCARCITY;
+    /// Die Ware, von der am meisten im Lager liegt
+    GoodType mostStocked = GoodType::Nothing;
+};
+
 class WareGuide
 {
 public:
@@ -195,6 +217,17 @@ public:
 
     /// Name einer Warengruppe: eine Ware ihr Name, sonst der Tag, der genau diese Waren trifft (z. B. "Fibers")
     std::string GetGroupTitle(std::vector<GoodType> wares) const;
+
+    /// Alle Gruppen mit mindestens zwei Waren, nach Name sortiert
+    const std::vector<WareGroup>& GetGroups() const { return groups_; }
+    bool IsInGroup(GoodType good) const;
+    /// Gruppen (Nummern in GetGroups), zu denen mindestens eine dieser Waren gehört
+    std::vector<unsigned> FindGroupsOf(const std::vector<GoodType>& wares) const;
+    /// Nachfrager der Gruppe zusammen, oder was von ihr am wenigsten fehlt: 20 CopperAxe im Lager heißt, dass Axe
+    /// niemandem fehlt, auch wenn es keine IronAxe gibt
+    WareGroupValues CalcGroupValues(const GamePlayer& player, unsigned group) const;
+    /// Für Tooltips: was von jeder Ware im Lager liegt, die meisten zuerst, je Zeile eine
+    std::string DescribeGroup(const GamePlayer& player, unsigned group) const;
 
     const GuideBuilding& GetBuilding(BuildingType bld) const { return guide_[bld]; }
     /// Gebäude und Gruppen, die die Ware herstellen
@@ -219,6 +252,7 @@ private:
     void FindCategories(const GameWorldBase& world);
     void DescribeBuildings(const GameWorldBase& world);
     void FindUses(const GameWorldBase& world);
+    void FindGroups(const GameWorldBase& world);
     std::string DescribeSource(const civai::Source& source) const;
 
     std::vector<GoodType> wares_;
@@ -231,6 +265,15 @@ private:
     helpers::EnumArray<std::string, GoodType> wareSearchText_;
     helpers::EnumArray<std::string, BuildingType> buildingSearchText_;
     mutable std::map<std::vector<GoodType>, std::string> groupTitles_;
+    std::vector<WareGroup> groups_;
+    /// Bedarf je Name einer Gruppe, gerechnet für diesen Spieler in diesem Abschnitt des Spiels
+    /// (DISTRIBUTION_INTERVAL), damit nicht jede Zeile neu rechnet
+    struct GroupScarcities
+    {
+        unsigned player = 0, interval = 0;
+        std::map<std::string, unsigned> values;
+    };
+    mutable std::optional<GroupScarcities> groupScarcities_;
 };
 
 } // namespace civ

@@ -17,9 +17,10 @@
 class GameCommandFactory;
 
 /// Fenster der Inputverteilung (civ::InputDistribution, Nutzer 2026-12-24, übersichtlicher seit 2026-12-25).
-/// Reiter „Wares“: links die Waren mit mindestens zwei Abnehmern, mit Suche und Kategorie, rechts die Abnehmer der
-/// gewählten Ware mit Anteil, Stück in 10 Minuten und Wert. Balken verschieben legt den Anteil von Hand fest (M).
-/// Reiter „Knowledge“: welche Art Wissensmedien Werkstätten machen. Reiter „Tool materials“: Vorrang der Materialien.
+/// Links die Waren mit mindestens zwei Abnehmern, mit Suche und Kategorie, rechts die Abnehmer der gewählten Ware mit
+/// Anteil, Stück in 10 Minuten und Wert. Balken verschieben legt den Anteil von Hand fest (M).
+/// „Group by tag“ (T92): Waren, die jemand gleich gern nimmt, sind in der Liste ein Eintrag, ein Klick darauf zeigt sie
+/// einzeln.
 /// Schmale Fassung: alle Waren mit ihren Abnehmern in einer Liste. Wer nichts bekommt, ist ausgeblendet; ein Klick auf
 /// die Ware zeigt auch ihn
 class iwInputDistribution final : public iwFlat
@@ -27,13 +28,6 @@ class iwInputDistribution final : public iwFlat
 public:
     iwInputDistribution(const GameWorldViewer& gwv, GameCommandFactory& gcFactory);
 
-    enum class Tab : uint8_t
-    {
-        Wares,
-        Knowledge,
-        ToolMaterials
-    };
-    static constexpr unsigned NUM_TABS = 3;
     enum class Filter : uint8_t
     {
         /// Davon ist in den nächsten 10 Minuten etwas zu verteilen
@@ -44,21 +38,19 @@ public:
     };
     static constexpr unsigned NUM_FILTERS = 3;
     void SetFilter(Filter filter);
-    void SetTab(Tab tab);
-    bool HasTab(Tab tab) const;
     void SelectWare(GoodType good);
     GoodType GetSelectedWare() const { return selected_; }
     /// Zeilen der schmalen Fassung: Waren und Abnehmer
     std::vector<std::string> GetNarrowTexts() const;
     /// Waren in der Liste links
     std::vector<GoodType> GetShownWares() const;
+    /// Namen der Warengruppen in der Liste
+    std::vector<std::string> GetShownGroups() const;
     /// Abnehmer der gewählten Ware. Headquarters: Baustellen
     const std::vector<BuildingType>& GetConsumers() const;
-    /// Wie der Spieler: Anteil festlegen, zwischen automatisch und von Hand wechseln, einen Regler stellen
+    /// Wie der Spieler: Anteil festlegen, zwischen automatisch und von Hand wechseln
     void SetShare(BuildingType consumer, unsigned percent);
     void ToggleShareMode(BuildingType consumer);
-    void SetRegulator(unsigned idx, unsigned value);
-    const std::vector<uint8_t>& GetRegulators() const { return regulators_; }
 
 private:
     struct WareEntry
@@ -70,6 +62,10 @@ private:
     {
         std::string heading;
         GoodType good = GoodType::Nothing;
+        /// Warengruppe (Nummer in civ::WareGuide::GetGroups)
+        std::optional<unsigned> group = std::nullopt;
+        /// Ware einer aufgeklappten Gruppe: eingerückt
+        bool isInGroup = false;
     };
 
     /// Spalten der Abnehmer. Breite 0: In dieser Fassung gibt es sie nicht
@@ -88,24 +84,28 @@ private:
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
-    /// Zeile der schmalen Fassung: eine Ware oder einer ihrer Abnehmer
+    /// Zeile der schmalen Fassung: eine Warengruppe, eine Ware oder einer ihrer Abnehmer
     struct ShareRow
     {
         GoodType good;
         std::optional<BuildingType> consumer;
         /// Bei einer Ware: So viele Abnehmer sind ausgeblendet
         unsigned numHidden = 0;
+        std::optional<unsigned> group = std::nullopt;
     };
     void UpdateShareRows();
-    /// Die schmale Fassung zeigt gerade die Waren mit ihren Abnehmern
-    bool ShowsShareRows() const { return IsNarrow() && tab_ == Tab::Wares; }
     void DrawConsumer(GoodType good, BuildingType consumer, const Rect& area,
                       const std::optional<DrawPoint>& mousePos) const;
 
+    void ToggleGroup(unsigned group);
+    void DrawGroup(unsigned group, const Rect& area) const;
+    /// Stück der nächsten 10 Minuten, die alle Abnehmer der Ware bekommen
+    int64_t GetTotalAmount(GoodType good) const;
+    /// Wer wie viel von allen Waren der Gruppe bekommt
+    std::string GetGroupTooltip(unsigned group) const;
+
     void FindWares();
     void UpdateList();
-    /// Liest die Werte der Regler des Reiters aus dem Spiel
-    void ReadRegulators();
     void SetDefaults();
     std::string GetConsumerTitle(BuildingType consumer) const;
 
@@ -114,6 +114,7 @@ private:
     std::shared_ptr<const civ::WareGuide> guide_;
     std::vector<WareEntry> wares_;
     std::vector<ListRow> listRows_;
+    std::vector<unsigned> expandedGroups_;
     Columns columns_;
     /// Kopf der Abnehmer: Name der Ware und Spalten
     DrawPoint pageHeadPos_ = DrawPoint(0, 0);
@@ -123,12 +124,6 @@ private:
     GoodType expanded_ = GoodType::Nothing;
     unsigned lastUpdate_ = 0;
     GoodType selected_ = GoodType::Nothing;
-    Tab tab_ = Tab::Wares;
     Filter filter_ = Filter::InUse;
-    std::vector<std::string> regulatorNames_;
-    std::vector<uint8_t> regulators_;
-    /// Der Spieler hat gerade einen Regler verstellt: bis der Befehl ankommt, nicht aus dem Spiel lesen
-    unsigned regulatorChangedTime_ = 0;
-    bool regulatorChanged_ = false;
     bool isReplay_;
 };

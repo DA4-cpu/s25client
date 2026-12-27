@@ -64,8 +64,6 @@ enum class GCType : uint8_t
     SetTempleProductionMode,
     SetArmorAllowed,
     SetResearch,
-    SetKnowledgeDistribution,
-    SetToolMaterialPriorities,
     SetWareDistribution,
     SetClearingWoodcutter,
     ChangeWareOrders,

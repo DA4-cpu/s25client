@@ -290,8 +290,6 @@ namespace {
 
 Content::Content()
 {
-    // Regulator "Wissen": all knowledge types equal unless set in lua
-    std::fill(defaultKnowledgeDistribution_.begin(), defaultKnowledgeDistribution_.end(), static_cast<uint8_t>(5));
     std::fill(outputRatios_.begin(), outputRatios_.end(), static_cast<uint16_t>(100));
     std::fill(volumes_.begin(), volumes_.end(), 100u);
     for(const auto good : helpers::enumRange<GoodType>())
@@ -369,14 +367,6 @@ Content::Content(const WorldDescription& desc) : Content()
     {
         if(std::any_of(wares_[i].knowledge.begin(), wares_[i].knowledge.end(), [](int points) { return points != 0; }))
             knowledgeMedia_.push_back(getCustomGood(i));
-    }
-    if(desc.knowledgeDistribution)
-    {
-        for(const auto type : helpers::enumRange<KnowledgeType>())
-        {
-            defaultKnowledgeDistribution_[type] =
-              static_cast<uint8_t>((*desc.knowledgeDistribution)[static_cast<unsigned>(type)]);
-        }
     }
 
     // Baumarten (vor den Kartenobjekten: sie können wie Bäume aussehen)
@@ -772,7 +762,7 @@ Content::Content(const WorldDescription& desc) : Content()
     // Tool reform: materials, tools and the tools of the buildings
     if(desc.toolMaterials.empty())
     {
-        if(!desc.tools.empty() || !desc.buildingTools.empty() || !desc.toolMaterialPriorities.empty())
+        if(!desc.tools.empty() || !desc.buildingTools.empty())
             throw GameDataError("Tools need tool materials (rttr:AddToolMaterial)");
         for(const WorkshopDesc& wsDesc : desc.workshops)
         {
@@ -786,19 +776,7 @@ Content::Content(const WorldDescription& desc) : Content()
         ToolMaterial material;
         material.name = materialDesc.name;
         material.title = materialDesc.title;
-        const auto itPriority = desc.toolMaterialPriorities.find(material.name);
-        if(itPriority != desc.toolMaterialPriorities.end())
-            material.defaultPriority = static_cast<uint8_t>(itPriority->second);
         toolMaterials_.push_back(std::move(material));
-    }
-    for(const auto& entry : desc.toolMaterialPriorities)
-    {
-        if(!helpers::contains_if(toolMaterials_,
-                                 [&](const ToolMaterial& material) { return material.name == entry.first; }))
-        {
-            throw GameDataError("rttr:SetToolMaterialPriorities: unknown tool material '" + entry.first
-                                + "' (define it with rttr:AddToolMaterial)");
-        }
     }
     for(const ToolDesc& toolDesc : desc.tools)
     {
@@ -1505,7 +1483,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
             product.animals = resolveAnimals(output.animals, outputContext);
             if(matches.size() > 1u)
             {
-                // Mehrere Waren: nur Wissensmedien, dann wählt der Regler "Wissen" eins je Arbeitsschritt
+                // Mehrere Waren: nur Wissensmedien. Der Arbeitsschritt macht das, das am meisten fehlt
                 if(outputChoice.empty())
                 {
                     std::string names;
@@ -2328,6 +2306,11 @@ bool Content::IsUsed(BuildingType bld) const
 bool Content::IsUsed(Job job) const
 {
     return !isCustomJob(job) || GetWorker(job) != nullptr;
+}
+
+bool Content::IsKnowledgeMedium(const GoodType good) const
+{
+    return helpers::contains(knowledgeMedia_, good);
 }
 
 KnowledgePoints Content::GetKnowledgeOf(GoodType good) const

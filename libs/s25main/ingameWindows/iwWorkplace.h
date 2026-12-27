@@ -18,7 +18,8 @@ class GameWorldView;
 class nobUsual;
 
 /// Fenster eines arbeitenden Gebäudes im Zivilisationsmodus (Nutzer 2026-12-25): alles steht mit Namen da. Oben
-/// Produktivität, Tempo und Ertrag, darunter die Eingänge mit Bestand, was es gerade herstellt und die Werkzeugplätze.
+/// Produktivität, Tempo und Ertrag, darunter die Eingänge mit Bestand, was es gerade herstellt, was es in den letzten
+/// 10 Minuten verbraucht und hergestellt hat und die Werkzeugplätze.
 /// Ein Klick auf eine Ware öffnet ihre Seite im Nachschlagefenster, „Details“ die Seite des Gebäudes.
 /// Der Tempel behält sein Fenster (iwTempleBuilding)
 class iwWorkplace final : public iwFlat
@@ -75,6 +76,8 @@ private:
     void AddGrowth(Row& row, unsigned plant) const;
     void AddProducts();
     void AddTools();
+    /// Was es in den letzten 10 Minuten verbraucht und hergestellt hat (T75, Nutzer 2026-12-26)
+    void AddRecentWares();
     void AddMedia();
     /// Träger des Gebäudes und wie viel Arbeitszeit das Holen kostet
     void AddPorters();

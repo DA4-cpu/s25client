@@ -66,6 +66,9 @@ public:
     void ImpossibleForBWU(unsigned bwu_id);
 
 private:
+    /// Vernichtet alle Waren, die hier liegen, und sagt ihren Zielen Bescheid
+    void DestroyWares();
+
     unsigned short ani_offset;
     FlagType flagtype;
 

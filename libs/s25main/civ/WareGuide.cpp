@@ -14,6 +14,7 @@
 #include "civ/TechTree.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "helpers/toString.h"
 #include "world/GameWorld.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingConsts.h"
@@ -234,6 +235,7 @@ WareGuide::WareGuide(const GameWorldBase& world)
     DescribeBuildings(world);
     FindUses(world);
     FindCategories(world);
+    FindGroups(world);
 }
 
 std::string WareGuide::GetGroupTitle(std::vector<GoodType> wares) const
@@ -510,6 +512,70 @@ void WareGuide::DescribeBuildings(const GameWorldBase& world)
     });
 }
 
+void WareGuide::FindGroups(const GameWorldBase& world)
+{
+    const auto add = [this](const std::vector<GoodType>& wares) {
+        if(wares.size() < 2u)
+            return;
+        // Dieselbe Gruppe mit und ohne eine Ware, die ein früherer Eingang nimmt, ist eine
+        const std::string title = GetGroupTitle(wares);
+        auto it = helpers::find_if(groups_, [&title](const WareGroup& group) { return group.title == title; });
+        if(it == groups_.end())
+            it = groups_.insert(groups_.end(), WareGroup{title, {}});
+        for(const GoodType good : wares)
+        {
+            if(good != GoodType::Nothing && !helpers::contains(it->wares, good))
+                it->wares.push_back(good);
+        }
+    };
+    for(const std::vector<GoodType>& wares : world.GetDistributionData().consumers)
+        add(wares);
+    for(const BuildingType bld : buildings_)
+    {
+        for(const BuildingTools::Slot& slot : getActiveContent().GetBuildingTools(bld).slots)
+            add({slot.wares.begin(), slot.wares.end()});
+    }
+    std::sort(groups_.begin(), groups_.end(),
+              [](const WareGroup& lhs, const WareGroup& rhs) { return lhs.title < rhs.title; });
+    // In der Reihenfolge des Nachschlagewerks
+    for(WareGroup& group : groups_)
+    {
+        std::sort(group.wares.begin(), group.wares.end(), [this](const GoodType lhs, const GoodType rhs) {
+            return std::find(wares_.begin(), wares_.end(), lhs) < std::find(wares_.begin(), wares_.end(), rhs);
+        });
+    }
+}
+
+bool WareGuide::IsInGroup(const GoodType good) const
+{
+    return helpers::contains_if(groups_,
+                                [good](const WareGroup& group) { return helpers::contains(group.wares, good); });
+}
+
+std::vector<unsigned> WareGuide::FindGroupsOf(const std::vector<GoodType>& wares) const
+{
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < groups_.size(); ++i)
+    {
+        if(helpers::contains_if(groups_[i].wares, [&](const GoodType good) { return helpers::contains(wares, good); }))
+            result.push_back(i);
+    }
+    return result;
+}
+
+std::string WareGuide::DescribeGroup(const GamePlayer& player, const unsigned group) const
+{
+    std::vector<GoodType> wares = groups_[group].wares;
+    const Inventory& inventory = player.GetInventory();
+    std::stable_sort(wares.begin(), wares.end(),
+                     [&](const GoodType lhs, const GoodType rhs) { return inventory[lhs] > inventory[rhs]; });
+    constexpr std::size_t MAX_LINES = 14;
+    std::string result;
+    for(std::size_t i = 0; i < std::min(wares.size(), MAX_LINES); ++i)
+        result += (i ? "\n" : "") + helpers::toString(inventory[wares[i]]) + " " + getWareTitle(wares[i]);
+    return result + (wares.size() > MAX_LINES ? "\n..." : "");
+}
+
 void WareGuide::FindUses(const GameWorldBase& world)
 {
     for(const BuildingType bld : buildings_)
@@ -765,6 +831,41 @@ namespace {
         return result;
     }
 } // namespace
+
+WareGroupValues WareGuide::CalcGroupValues(const GamePlayer& player, const unsigned group) const
+{
+    const unsigned interval = player.GetGameWorld().GetEvMgr().GetCurrentGF() / DISTRIBUTION_INTERVAL;
+    if(!groupScarcities_ || groupScarcities_->player != player.GetPlayerId() || groupScarcities_->interval != interval)
+    {
+        groupScarcities_ = GroupScarcities{player.GetPlayerId(), interval, {}};
+        for(const WareNeed& need : findDemands(player))
+        {
+            if(need.wares.size() < 2u)
+                continue;
+            unsigned& scarcity = groupScarcities_->values[GetGroupTitle(need.wares)];
+            scarcity = std::max(scarcity, need.scarcity);
+        }
+    }
+    const WareDistribution& distribution = player.GetWareDistribution();
+    WareGroupValues result;
+    unsigned lowest = MAX_SCARCITY, highestStock = 0;
+    for(const GoodType good : groups_[group].wares)
+    {
+        const unsigned stock = player.GetInventory()[good];
+        result.stock += stock;
+        result.free += distribution.GetNumber(good);
+        result.worth = std::max(result.worth, distribution.GetWorths().GetWorth(good));
+        lowest = std::min(lowest, distribution.GetScarcity(good));
+        if(result.mostStocked == GoodType::Nothing || stock > highestStock)
+        {
+            highestStock = stock;
+            result.mostStocked = good;
+        }
+    }
+    const auto it = groupScarcities_->values.find(groups_[group].title);
+    result.scarcity = it != groupScarcities_->values.end() ? it->second : lowest;
+    return result;
+}
 
 std::vector<WareNeed> WareGuide::FindDemandsOf(const GamePlayer& player, const GoodType good) const
 {

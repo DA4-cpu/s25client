@@ -146,7 +146,7 @@ enum class ProductChoice : uint8_t
 {
     /// Exactly one product (or one per input with inheritProperties)
     None,
-    /// By knowledge type (regulator "Wissen", outputChoice = "knowledge")
+    /// Wissensmedien (outputChoice = "knowledge"): das, von dem der Forschung am meisten fehlt (civ::getMediaWeights)
     Knowledge,
     /// By the distribution of all wares (civ::WareDistribution): every workshop with several products
     Distribution
@@ -308,8 +308,8 @@ struct WorkTimes
 struct RecipeProduct
 {
     GoodType ware = GoodType::Nothing;
-    /// outputChoice = "knowledge": die Wissensmedien, von denen der Arbeitsschritt eins macht (nach dem Regler
-    /// "Wissen"), und ihre Wissensart. ware ist dann das erste. Sonst leer
+    /// outputChoice = "knowledge": die Wissensmedien, von denen der Arbeitsschritt eins macht (das, das am
+    /// meisten fehlt), und ihre Wissensart. ware ist dann das erste. Sonst leer
     std::vector<GoodType> media;
     std::vector<KnowledgeType> mediaTypes;
     /// Arbeitsschritte je Stück in Hundertsteln. Jeder Schritt spart die Ausbeute des Gebäudes (outputRatio) dafür an
@@ -481,8 +481,6 @@ struct CustomBuilding : Products, LuaWork
 struct ToolMaterial
 {
     std::string name, title;
-    /// Default priority 0..10 of the regulator "Werkzeuge" (rttr:SetToolMaterialPriorities)
-    uint8_t defaultPriority = 5;
 };
 
 /// Properties of a ware which is a tool used in buildings (rttr:AddTool)
@@ -619,11 +617,8 @@ public:
     /// Wissenspunktefaktor in Zehnteln (Nutzer 2026-12-23): So viele Zehntel zählt jeder Wissenspunkt des Mediums, wenn
     /// es in diesem Lager oder dieser Bibliothek liegt. Aus mediaFactor der Ware, sonst des Gebäudes. Andere Gebäude: 0
     unsigned GetMediaFactor(GoodType medium, BuildingType bld) const;
-    /// Default setting of the regulator "Wissen" (weight 0..10 per knowledge type)
-    const helpers::EnumArray<uint8_t, KnowledgeType>& GetDefaultKnowledgeDistribution() const
-    {
-        return defaultKnowledgeDistribution_;
-    }
+    /// Die Ware ist ein Wissensmedium
+    bool IsKnowledgeMedium(GoodType good) const;
     /// All usable wares which match the query
     std::vector<GoodType> FindWares(const TagQuery& query) const;
     /// Tool type of the ware: The built-in tools themselves and all wares which have the identifier of exactly one
@@ -854,7 +849,6 @@ private:
     /// Wissenspunktefaktor in Zehnteln je Lager und Bibliothek, dazu die Ausnahmen einzelner Waren
     helpers::EnumArray<unsigned, BuildingType> mediaFactors_{};
     std::map<std::pair<GoodType, BuildingType>, unsigned> mediaFactorsOfWares_;
-    helpers::EnumArray<uint8_t, KnowledgeType> defaultKnowledgeDistribution_;
     std::vector<ToolMaterial> toolMaterials_;
     helpers::EnumArray<std::optional<ToolInfo>, GoodType> tools_;
     helpers::EnumArray<BuildingTools, BuildingType> buildingTools_;

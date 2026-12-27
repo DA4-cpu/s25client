@@ -608,39 +608,6 @@ public:
     }
 };
 
-/// Civilization mode, tool reform: Set the regulator "Werkzeuge" (priority 0..10 per tool material)
-class SetToolMaterialPriorities : public GameCommand
-{
-    GC_FRIEND_DECL;
-    const std::vector<uint8_t> values;
-
-protected:
-    SetToolMaterialPriorities(std::vector<uint8_t> values)
-        : GameCommand(GCType::SetToolMaterialPriorities), values(std::move(values))
-    {}
-    SetToolMaterialPriorities(Serializer& ser) : GameCommand(GCType::SetToolMaterialPriorities), values(popValues(ser))
-    {}
-
-public:
-    void Execute(GameWorld& world, uint8_t playerId) override;
-    void Serialize(Serializer& ser) const override
-    {
-        GameCommand::Serialize(ser);
-        ser.PushUnsignedChar(static_cast<uint8_t>(values.size()));
-        for(const uint8_t value : values)
-            ser.PushUnsignedChar(value);
-    }
-
-private:
-    static std::vector<uint8_t> popValues(Serializer& ser)
-    {
-        std::vector<uint8_t> result(ser.PopUnsignedChar());
-        for(uint8_t& value : result)
-            value = ser.PopUnsignedChar();
-        return result;
-    }
-};
-
 /// AI of the civilization mode: mark the woodcutter (or its building site) at the point as clearing the land (no
 /// forester, demolished when no trees are left) or as a woodcutter for good. Kept in the savegame
 class SetClearingWoodcutter : public Coords
@@ -807,40 +774,6 @@ public:
         helpers::pushEnum<uint16_t>(ser, good);
         helpers::pushEnum<uint8_t>(ser, building);
         ser.PushUnsignedChar(percent);
-    }
-};
-
-/// Civilization mode: Set the regulator "Wissen" (weight 0..10 for LWP, IWP, MWP)
-class SetKnowledgeDistribution : public GameCommand
-{
-    GC_FRIEND_DECL;
-
-public:
-    using Values = std::array<uint8_t, 3>;
-
-private:
-    const Values values;
-
-protected:
-    SetKnowledgeDistribution(const Values& values) : GameCommand(GCType::SetKnowledgeDistribution), values(values) {}
-    SetKnowledgeDistribution(Serializer& ser) : GameCommand(GCType::SetKnowledgeDistribution), values(popValues(ser)) {}
-
-public:
-    void Execute(GameWorld& world, uint8_t playerId) override;
-    void Serialize(Serializer& ser) const override
-    {
-        GameCommand::Serialize(ser);
-        for(const uint8_t value : values)
-            ser.PushUnsignedChar(value);
-    }
-
-private:
-    static Values popValues(Serializer& ser)
-    {
-        Values result;
-        for(uint8_t& value : result)
-            value = ser.PopUnsignedChar();
-        return result;
     }
 };
 

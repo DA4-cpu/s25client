@@ -20,7 +20,9 @@ unsigned Deserializer::getCurrentVersion()
     //    commands cannot be read anymore (see Replay::LoadHeader)
     // 5: Gesamtverteilung (SetWareDistribution): vom Spieler festgelegte Knappheit statt eines Werts von 0 bis 1000,
     //    ohne die Wahl zwischen Prognose und Warenzahl
-    return 5;
+    // 6: Ohne die Regler „Wissen“ (SetKnowledgeDistribution) und „Werkzeuge“ (SetToolMaterialPriorities). Die Befehle
+    //    danach haben andere Nummern
+    return 6;
 }
 
 GameCommandPtr GameCommand::Deserialize(Deserializer& ser)
@@ -46,8 +48,6 @@ GameCommandPtr GameCommand::Deserialize(Deserializer& ser)
         case GCType::SetCoinsAllowed: gc = new SetCoinsAllowed(ser); break;
         case GCType::SetArmorAllowed: gc = new SetArmorAllowed(ser); break;
         case GCType::SetResearch: gc = new SetResearch(ser); break;
-        case GCType::SetKnowledgeDistribution: gc = new SetKnowledgeDistribution(ser); break;
-        case GCType::SetToolMaterialPriorities: gc = new SetToolMaterialPriorities(ser); break;
         case GCType::SetWareDistribution: gc = new SetWareDistribution(ser); break;
         case GCType::ChangeWareOrders: gc = new ChangeWareOrders(ser); break;
         case GCType::SetPlannedDemand: gc = new SetPlannedDemand(ser); break;

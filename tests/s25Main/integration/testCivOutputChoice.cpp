@@ -206,7 +206,6 @@ BOOST_AUTO_TEST_CASE(ShippedDistributionLuaIsValid)
     const civ::TechTree tree(shipped);
     const civ::Content& shippedContent = tree.GetContent();
     BOOST_TEST_REQUIRE(shippedContent.HasToolReform());
-    BOOST_TEST(shippedContent.GetToolMaterials()[0].defaultPriority == shipped.toolMaterialPriorities.at("Iron"));
     const auto copperworks = shippedContent.FindBuilding("Copperworks");
     BOOST_TEST_REQUIRE(copperworks.has_value());
     BOOST_TEST((shippedContent.GetBuilding(*copperworks)->productChoice == civ::ProductChoice::Distribution));

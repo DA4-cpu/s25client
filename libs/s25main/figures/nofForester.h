@@ -6,6 +6,7 @@
 
 #include "nofFarmhand.h"
 #include <cstdint>
+class GameWorldBase;
 class SerializedGameData;
 class nobUsual;
 
@@ -41,4 +42,7 @@ public:
     void Serialize(SerializedGameData& sgd) const override;
 
     GO_Type GetGOT() const final { return GO_Type::NofForester; }
+
+    /// Ist dort Platz für einen Baum (frei, keine Straße, kein Gebäude daneben, fruchtbar)?
+    static bool CanPlantTreeAt(const GameWorldBase& world, MapPoint pt);
 };

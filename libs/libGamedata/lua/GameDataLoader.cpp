@@ -77,14 +77,12 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("AddAnimal", &GameDataLoader::AddAnimal)
         .addFunction("SetTree", &GameDataLoader::SetTree)
         .addFunction("AddOre", &GameDataLoader::AddOre)
-        .addFunction("SetKnowledgeDistribution", &GameDataLoader::SetKnowledgeDistribution)
         .addFunction("AddToolMaterial", &GameDataLoader::AddToolMaterial)
         .addFunction("AddTool", &GameDataLoader::AddTool)
         .addFunction("SetBuildingTools", &GameDataLoader::SetBuildingTools)
         .addFunction("SetToolReorder", &GameDataLoader::SetToolReorder)
         .addFunction("SetBuildingOutputRatio", &GameDataLoader::SetBuildingOutputRatio)
         .addFunction("SetBuildingCost", &GameDataLoader::SetBuildingCost)
-        .addFunction("SetToolMaterialPriorities", &GameDataLoader::SetToolMaterialPriorities)
         .addFunction("SetMapClimate", &GameDataLoader::SetMapClimate)
         .addFunction("AddMapZone", &GameDataLoader::AddMapZone)
         .addFunction("AddMapResource", &GameDataLoader::AddMapResource));
@@ -252,20 +250,6 @@ void GameDataLoader::SetTree(const kaguya::LuaTable& data)
     }
 }
 
-void GameDataLoader::SetKnowledgeDistribution(const kaguya::LuaTable& data)
-{
-    const std::string context = "Knowledge distribution (regulator \"Wissen\")";
-    if(worldDesc_.knowledgeDistribution)
-        throw GameDataError(context + " is defined twice");
-    const KnowledgeValues values = parseKnowledge(data, false, context);
-    for(const int value : values)
-    {
-        if(value > 10)
-            throw GameDataError(context + ": values must be in [0, 10]");
-    }
-    worldDesc_.knowledgeDistribution = values;
-}
-
 void GameDataLoader::AddToolMaterial(const kaguya::LuaTable& data)
 {
     ToolMaterialDesc material(data);
@@ -316,27 +300,6 @@ void GameDataLoader::SetBuildingOutputRatio(const kaguya::LuaTable& /*data*/)
     throw GameDataError("rttr:SetBuildingOutputRatio does not exist anymore: output ratios are set in "
                         "rttr:SetBuilding{ name = \"...\", outputRatio = 1.5 } "
                         "(workshops.lua)");
-}
-
-void GameDataLoader::SetToolMaterialPriorities(const kaguya::LuaTable& data)
-{
-    const std::string context = "Tool material priorities (regulator \"Werkzeuge\")";
-    if(!worldDesc_.toolMaterialPriorities.empty())
-        throw GameDataError(context + " are defined twice");
-    for(const std::string& material : data.keys<std::string>())
-    {
-        const kaguya::LuaRef value = data[material];
-        if(value.type() != kaguya::LuaRef::TYPE_NUMBER)
-            throw GameDataError(context + ": the value of '" + material + "' must be a number in [0, 10]");
-        // Kommazahlen wie 3.5 werden abgeschnitten (wie Lua 5.2 unter Windows): Lua 5.3/5.4 wandeln sie nicht in int
-        const double number = value.get<double>();
-        if(number < 0 || number > 10)
-            throw GameDataError(context + ": the value of '" + material + "' must be in [0, 10]");
-        const int priority = static_cast<int>(number);
-        worldDesc_.toolMaterialPriorities[material] = static_cast<unsigned>(priority);
-    }
-    if(worldDesc_.toolMaterialPriorities.empty())
-        throw GameDataError(context + ": no material given, e.g. { Iron = 8 }");
 }
 
 void GameDataLoader::SetMapClimate(const kaguya::LuaTable& data)

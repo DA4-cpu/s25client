@@ -89,26 +89,77 @@ std::vector<unsigned> getMediaWeights(const GameWorldBase& world, const unsigned
                                       const std::vector<GoodType>& media, const std::vector<KnowledgeType>& types,
                                       const std::function<bool(GoodType)>& canMake)
 {
-    const GamePlayer& player = world.GetPlayer(playerId);
-    const WareDistribution& distribution = player.GetWareDistribution();
-    std::vector<bool> possible;
-    for(const GoodType good : media)
-        possible.push_back(canMake(good) && !distribution.IsUnwanted(good));
-    if(std::none_of(possible.begin(), possible.end(), [](const bool value) { return value; }))
-        possible.assign(possible.size(), true);
-    const auto regulator = player.GetResearch().GetKnowledgeDistribution(world.GetTechTree());
-    std::vector<unsigned> weights;
-    for(unsigned i = 0; i < media.size(); ++i)
-        weights.push_back(possible[i] ? regulator[types[i]] : 0u);
-    if(std::all_of(weights.begin(), weights.end(), [](const unsigned weight) { return weight == 0; }))
-    {
+    const WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
+    // Wie bei jeder Ware: zuerst bestellte, dann gebrauchte. Gibt es keine davon, alle, die das Gebäude machen kann
+    std::vector<unsigned> candidates;
+    const auto select = [&](const auto& isCandidate) {
         for(unsigned i = 0; i < media.size(); ++i)
-            weights[i] = possible[i] ? 1u : 0u;
+        {
+            if(isCandidate(media[i]))
+                candidates.push_back(i);
+        }
+        return !candidates.empty();
+    };
+    const bool isOrdered =
+      select([&](const GoodType good) { return canMake(good) && distribution.GetOrders(good) > 0; });
+    if(!isOrdered && !select([&](const GoodType good) { return canMake(good) && !distribution.IsUnwanted(good); })
+       && !select(canMake))
+        select([](const GoodType) { return true; });
+    // Davon gewichtet nach dem Bedarf, wie eine Werkstatt mit mehreren Produkten (getScarcityWeights)
+    std::vector<GoodType> wares;
+    for(const unsigned i : candidates)
+        wares.push_back(media[i]);
+    std::vector<unsigned> weights = getScarcityWeights(distribution, wares, isOrdered ? 1u : 0u);
+    // Fehlen alle gleich sehr (z. B. keins, weil nichts erforscht wird): nach den Punkten, die für alle Technologien
+    // fehlen, die der Spieler noch erforschen kann. Fehlen auch davon keine, zählen sie gleich
+    if(std::all_of(weights.begin(), weights.end(), [&](const unsigned weight) { return weight == weights.front(); }))
+    {
+        std::vector<unsigned> open;
+        for(const unsigned i : candidates)
+            open.push_back(static_cast<unsigned>(std::max(0, distribution.GetOpenKnowledge()[types[i]])));
+        if(helpers::contains_if(open, [](const unsigned weight) { return weight > 0; }))
+            weights = open;
     }
-    return weights;
+    std::vector<unsigned> result(media.size(), 0u);
+    for(unsigned i = 0; i < candidates.size(); ++i)
+        result[candidates[i]] = weights[i];
+    return result;
+}
+
+Worth calcInputsWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe,
+                      const std::vector<GoodType>& tools)
+{
+    const WareDistribution& distribution = getOwner(world, building).GetWareDistribution();
+    Worth result = 0;
+    const auto& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
+    for(unsigned i = 0; i < slots.size(); ++i)
+    {
+        const InputSlot& slot = slots[i];
+        if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer || slot.breeding)
+            continue;
+        // Die billigste Ware des Eingangs, die der Spieler bekommen kann (nach ihrer Menge je Schritt)
+        std::optional<Worth> cheapest, cheapestOfAll;
+        for(unsigned w = 0; w < slot.wares.size(); ++w)
+        {
+            const Worth worth = static_cast<Worth>(building.CalcWareAmount(i, w, tools, recipe))
+                                * getInputPrice(distribution, slot.wares[w]);
+            if(!cheapestOfAll || worth < *cheapestOfAll)
+                cheapestOfAll = worth;
+            if(distribution.GetWorths().IsObtainable(slot.wares[w]) && (!cheapest || worth < *cheapest))
+                cheapest = worth;
+        }
+        result += cheapest ? *cheapest : cheapestOfAll.value_or(0);
+    }
+    return result;
 }
 
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe)
+{
+    return calcRecipeWorth(world, building, recipe, building.GetToolsInUse());
+}
+
+Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe,
+                      const std::vector<GoodType>& tools)
 {
     const ProductionRecipe* desc = getRecipe(building, recipe);
     if(!desc)
@@ -126,7 +177,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         const auto worthOf = [&](const GoodType good) {
             Worth perStep = product.fixedAmount > 0 ?
                               static_cast<Worth>(product.fixedAmount) :
-                              static_cast<Worth>(building.GetOutputRatio(good)) * 100 / product.steps;
+                              static_cast<Worth>(building.CalcOutputRatio(tools, good)) * 100 / product.steps;
             if(harvest != 100 && product.fixedAmount == 0 && !all.IsOwnSeed(recipe, good))
                 perStep = perStep * harvest / 100;
             return perStep * getChoiceWorth(distribution, good);
@@ -138,7 +189,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         }
         const std::vector<unsigned> weights =
           getMediaWeights(world, building.GetPlayer(), product.media, product.mediaTypes,
-                          [&](const GoodType good) { return building.GetOutputRatio(good) > 0; });
+                          [&](const GoodType good) { return building.CalcOutputRatio(tools, good) > 0; });
         Worth sum = 0, total = 0;
         for(unsigned i = 0; i < product.media.size(); ++i)
         {
@@ -147,26 +198,7 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
         }
         result += sum / std::max<Worth>(1, total);
     }
-    const auto& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
-    for(unsigned i = 0; i < slots.size(); ++i)
-    {
-        const InputSlot& slot = slots[i];
-        if(!slot.IsUsedBy(recipe) || slot.surplusOnly || slot.fertilizer || slot.breeding)
-            continue;
-        // Die billigste Ware des Eingangs, die der Spieler bekommen kann (nach ihrer Menge je Schritt)
-        std::optional<Worth> cheapest, cheapestOfAll;
-        for(unsigned w = 0; w < slot.wares.size(); ++w)
-        {
-            const Worth worth =
-              static_cast<Worth>(slot.GetAmount(w, recipe)) * getInputPrice(distribution, slot.wares[w]);
-            if(!cheapestOfAll || worth < *cheapestOfAll)
-                cheapestOfAll = worth;
-            if(distribution.GetWorths().IsObtainable(slot.wares[w]) && (!cheapest || worth < *cheapest))
-                cheapest = worth;
-        }
-        result -= cheapest ? *cheapest : cheapestOfAll.value_or(0);
-    }
-    return result;
+    return result - calcInputsWorth(world, building, recipe, tools);
 }
 
 unsigned getHarvestAt(const nobUsual& building, const unsigned recipe)
@@ -217,7 +249,9 @@ std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual&
         const ProductionRecipe* desc = getRecipe(building, r);
         const bool ordered = desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
                                  return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
-                                        && distribution.GetOrders(product.ware) > 0;
+                                        && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
+                                               return distribution.GetOrders(good) > 0;
+                                           });
                              });
         Worth worth = calcPlaceWorth(world, building, r);
         if(r < fields.size() && worth > 0)

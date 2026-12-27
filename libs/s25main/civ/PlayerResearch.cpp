@@ -57,42 +57,6 @@ void PlayerResearch::AddSpentKnowledge(const KnowledgePoints& tenths)
         spentKnowledge_[type] += tenths[type];
 }
 
-PlayerResearch::KnowledgeDistribution PlayerResearch::GetKnowledgeDistribution(const TechTree& techTree) const
-{
-    return knowledgeDistribution_ ? *knowledgeDistribution_ : techTree.GetContent().GetDefaultKnowledgeDistribution();
-}
-
-void PlayerResearch::SetKnowledgeDistribution(const KnowledgeDistribution& distribution)
-{
-    KnowledgeDistribution clamped = distribution;
-    for(uint8_t& value : clamped)
-        value = std::min(value, static_cast<uint8_t>(10));
-    knowledgeDistribution_ = clamped;
-}
-
-PlayerResearch::ToolMaterialPriorities PlayerResearch::GetToolMaterialPriorities(const Content& content) const
-{
-    const auto& materials = content.GetToolMaterials();
-    ToolMaterialPriorities result(materials.size());
-    for(unsigned i = 0; i < materials.size(); ++i)
-    {
-        // Materials added to the lua files after the player changed the setting get their default
-        if(toolMaterialPriorities_ && i < toolMaterialPriorities_->size())
-            result[i] = (*toolMaterialPriorities_)[i];
-        else
-            result[i] = materials[i].defaultPriority;
-    }
-    return result;
-}
-
-void PlayerResearch::SetToolMaterialPriorities(const ToolMaterialPriorities& priorities)
-{
-    ToolMaterialPriorities clamped = priorities;
-    for(uint8_t& value : clamped)
-        value = std::min(value, static_cast<uint8_t>(10));
-    toolMaterialPriorities_ = clamped;
-}
-
 // Technologies are stored by name and costs by their tags so that changes of the (Lua) tech tree
 // don't break existing savegames. Unknown technologies are dropped when loading.
 void PlayerResearch::Serialize(SerializedGameData& sgd, const TechTree& techTree) const
@@ -133,21 +97,6 @@ void PlayerResearch::Serialize(SerializedGameData& sgd, const TechTree& techTree
 
     for(const int spent : spentKnowledge_)
         sgd.PushSignedInt(spent);
-
-    sgd.PushBool(knowledgeDistribution_.has_value());
-    if(knowledgeDistribution_)
-    {
-        for(const uint8_t value : *knowledgeDistribution_)
-            sgd.PushUnsignedChar(value);
-    }
-
-    sgd.PushBool(toolMaterialPriorities_.has_value());
-    if(toolMaterialPriorities_)
-    {
-        sgd.PushUnsignedInt(static_cast<unsigned>(toolMaterialPriorities_->size()));
-        for(const uint8_t value : *toolMaterialPriorities_)
-            sgd.PushUnsignedChar(value);
-    }
 }
 
 void PlayerResearch::Deserialize(SerializedGameData& sgd, const TechTree& techTree)
@@ -156,8 +105,6 @@ void PlayerResearch::Deserialize(SerializedGameData& sgd, const TechTree& techTr
     current_.reset();
     progress_.clear();
     spentKnowledge_ = KnowledgePoints{};
-    knowledgeDistribution_.reset();
-    toolMaterialPriorities_.reset();
 
     const unsigned numResearched = sgd.PopUnsignedInt();
     for(unsigned i = 0; i < numResearched; ++i)
@@ -210,50 +157,8 @@ void PlayerResearch::Deserialize(SerializedGameData& sgd, const TechTree& techTr
     if(current_ && IsResearched(*current_))
         current_.reset();
 
-    if(sgd.GetGameDataVersion() >= 17)
-    {
-        for(int& spent : spentKnowledge_)
-            spent = sgd.PopSignedInt();
-    } else
-    {
-        // Savegames from before knowledge points: Act as if the current costs were paid
-        for(TechIdx tech = 0; tech < researched_.size(); ++tech)
-        {
-            if(researched_[tech])
-                AddSpentKnowledge(toTenths(techTree.get(tech).knowledgeCost));
-        }
-    }
-
-    // Regulator "Wissen" (older savegames: default)
-    if(sgd.GetGameDataVersion() >= 19 && sgd.PopBool())
-    {
-        KnowledgeDistribution distribution;
-        for(uint8_t& value : distribution)
-            value = sgd.PopUnsignedChar();
-        SetKnowledgeDistribution(distribution);
-    }
-
-    // Regulator "Werkzeuge" (older savegames: default)
-    if(sgd.GetGameDataVersion() >= 22 && sgd.PopBool())
-    {
-        ToolMaterialPriorities priorities(sgd.PopUnsignedInt());
-        for(uint8_t& value : priorities)
-            value = sgd.PopUnsignedChar();
-        SetToolMaterialPriorities(priorities);
-    }
-
-    // Own regulators of older savegames (removed: the distribution of all wares steers the workshops)
-    if(sgd.GetGameDataVersion() >= 23 && sgd.GetGameDataVersion() < 30)
-    {
-        const unsigned numRegulators = sgd.PopUnsignedInt();
-        for(unsigned i = 0; i < numRegulators; ++i)
-        {
-            sgd.PopString();
-            const unsigned numValues = sgd.PopUnsignedInt();
-            for(unsigned v = 0; v < numValues; ++v)
-                sgd.PopUnsignedChar();
-        }
-    }
+    for(int& spent : spentKnowledge_)
+        spent = sgd.PopSignedInt();
 }
 
 } // namespace civ

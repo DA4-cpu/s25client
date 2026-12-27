@@ -13,8 +13,10 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/ToolBenefit.h"
 #include "civ/WareDistribution.h"
 #include "factories/BuildingFactory.h"
 #include "figures/nofBuildingWorker.h"
@@ -58,7 +60,7 @@ ToolDesc makeTool(const std::string& ware, const std::string& material, unsigned
     return desc;
 }
 
-/// Materials iron (priority 5) and copper (priority 3, see rttr:SetToolMaterialPriorities).
+/// Materials iron and copper.
 /// The woodcutter uses an axe: the built-in one (iron) or the new copper axe (ware 0).
 /// The sawmill works slowly without tools and uses the new test saw (ware 1, copper, 10 work steps).
 /// Replacements are ordered at once (the carriers are busy with the wood, so they take some time)
@@ -73,7 +75,6 @@ WorldDescription makeDesc()
     copper.name = "Copper";
     copper.title = "Kupfer";
     desc.toolMaterials = {iron, copper};
-    desc.toolMaterialPriorities = {{"Iron", 5}, {"Copper", 3}};
     desc.tools = {makeTool("Axe", "Iron", 4, 100), makeTool("CopperAxe", "Copper", 2, 50),
                   makeTool("TestSaw", "Copper", 10, 100)};
     BuildingToolsDesc woodcutter, sawmill;
@@ -138,7 +139,6 @@ rttr:AddWare{ name = "CopperScythe", kind = "Scythe", look = "Scythe", transport
 rttr:AddWare{ name = "Plough", look = "Hammer", transport = "Hammer" }
 rttr:AddToolMaterial{ name = "Iron", title = "Eisen" }
 rttr:AddToolMaterial{ name = "Copper" }
-rttr:SetToolMaterialPriorities{ Iron = 7 }
 rttr:AddTool{ ware = "Scythe", material = "Iron", durability = 100, speed = 100 }
 rttr:AddTool{ ware = "CopperScythe", material = "Copper", durability = 40, speed = 60 }
 rttr:AddTool{ ware = "Plough", material = "Iron", durability = 300, speed = 50 }
@@ -159,9 +159,7 @@ rttr:AddWorkshop{ name = "Thresher", size = "small", cost = { Boards = 2 }, look
     BOOST_TEST_REQUIRE(content.HasToolReform());
     BOOST_TEST_REQUIRE(content.GetToolMaterials().size() == 2u);
     BOOST_TEST(content.GetToolMaterials()[0].title == "Eisen");
-    BOOST_TEST(content.GetToolMaterials()[0].defaultPriority == 7u);
     BOOST_TEST(content.GetToolMaterials()[1].title == "Copper");
-    BOOST_TEST(content.GetToolMaterials()[1].defaultPriority == 5u);
 
     const GoodType copperScythe = GoodType::Custom0;
     const GoodType plough = getCustomGood(1);
@@ -223,8 +221,8 @@ rttr:AddWorkshop{ name = "Thresher", size = "small", cost = { Boards = 2 }, look
         return result.replace(pos, from.size(), to);
     };
     for(const std::string& invalid :
-        {replaced("Iron = 7", "Iron = 11"), replaced("Iron = 7", "Iron = \"high\""),
-         replaced("title = \"Eisen\" }", "title = \"Eisen\", priority = 7 }"),
+        {replaced("title = \"Eisen\" }", "title = \"Eisen\", priority = 7 }"),
+         // Den Vorrang der Materialien gibt es nicht mehr (T90 „Werkzeuge nach Nutzen“)
          base + "\nrttr:SetToolMaterialPriorities{ Copper = 2 }", replaced("durability = 100", "durability = 0"),
          replaced("speed = 60", "speed = 2000"), replaced("rttr:SetToolReorder(20)", "rttr:SetToolReorder(101)"),
          replaced("tools = { baseSpeed = 70 }", "tools = { baseSpeed = 0 }"),
@@ -246,10 +244,8 @@ rttr:AddWorkshop{ name = "Thresher", size = "small", cost = { Boards = 2 }, look
          replaced("tools = { \"Scythe\", \"Plough\" }", "tools = { \"Sickle\" }"),
          replaced("tools = { \"Scythe\", \"Plough\" }", "tools = { \"Scythe\", \"CopperScythe\" }"),
          replaced("name = \"Mill\"", "name = \"Barracks\""), replaced("name = \"Mill\"", "name = \"Joinery\""),
-         replaced("Iron = 7", "Bronze = 7"),
          replaced("rttr:AddToolMaterial{ name = \"Iron\", title = \"Eisen\" }\n"
-                  "rttr:AddToolMaterial{ name = \"Copper\" }\n"
-                  "rttr:SetToolMaterialPriorities{ Iron = 7 }",
+                  "rttr:AddToolMaterial{ name = \"Copper\" }",
                   "")})
     {
         WorldDescription invalidDesc;
@@ -364,8 +360,7 @@ BOOST_FIXTURE_TEST_CASE(WorkersNeedNoToolButBuildingsDo, ToolWorldFixture)
     BOOST_TEST(sawmill.ScaleWorkDuration(100) == 400u);
 
     // The woodcutter does not work at all without an axe (base speed 0)
-    const unsigned numAxes = countInHQ(GoodType::Axe);
-    this->SetToolMaterialPriorities({0, 0}); // order no tools
+    hq().TakeWares(GoodType::Axe, countInHQ(GoodType::Axe), WareUse::Lost);
     const nobUsual& woodcutter = placeConnectedBuilding(BuildingType::Woodcutter, Position(-5, 2));
     RTTR_EXEC_TILL(1000, woodcutter.HasWorker());
     RTTR_SKIP_GFS(500);
@@ -376,7 +371,6 @@ BOOST_FIXTURE_TEST_CASE(WorkersNeedNoToolButBuildingsDo, ToolWorldFixture)
     BOOST_TEST(woodcutter.GetNumMissingTools(COPPER_AXE) == 1u);
     BOOST_TEST(woodcutter.GetNumMissingTools(GoodType::Saw) == 0u);
     BOOST_TEST((woodcutter.GetWorker()->GetState() == nofBuildingWorker::State::WaitingForWaresOrProductionStopped));
-    BOOST_TEST(countInHQ(GoodType::Axe) == numAxes);
 }
 
 BOOST_FIXTURE_TEST_CASE(ToolsWearOutAndAreReplaced, ToolWorldFixture)
@@ -426,32 +420,84 @@ BOOST_FIXTURE_TEST_CASE(ToolsWearOutAndAreReplaced, ToolWorldFixture)
     BOOST_TEST(sawmill.GetWorkSpeed() == 125u);
 }
 
-BOOST_FIXTURE_TEST_CASE(MaterialPriorities, ToolWorldFixture)
+BOOST_FIXTURE_TEST_CASE(BuildingsOrderTheMostUsefulTool, ToolWorldFixture)
 {
+    // T90 „Werkzeuge nach Nutzen“ (Nutzer 2026-12-26): Axe +100 % Tempo, CopperAxe +50 %
     civ::startNewGame(world);
-    const civ::Content& content = world.GetTechTree().GetContent();
-    const civ::PlayerResearch& research = world.GetPlayer(0).GetResearch();
-    using Priorities = civ::PlayerResearch::ToolMaterialPriorities;
-    BOOST_TEST(research.GetToolMaterialPriorities(content) == (Priorities{5, 3}), boost::test_tools::per_element());
-    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) >= 2u);
+    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) >= 1u);
     hq().AddToInventory(GoodCounts::make(COPPER_AXE, 2), true);
-
-    // Default: iron before copper
     const nobUsual& woodcutter1 = placeConnectedBuilding(BuildingType::Woodcutter);
     RTTR_EXEC_TILL(1000, woodcutter1.GetToolSlots()[0].tool != GoodType::Nothing);
     BOOST_TEST((woodcutter1.GetToolSlots()[0].tool == GoodType::Axe));
     BOOST_TEST(woodcutter1.GetWorkSpeed() == 100u);
 
-    // Wrong number of values: ignored
-    this->SetToolMaterialPriorities({1, 2, 3});
-    BOOST_TEST(research.GetToolMaterialPriorities(content) == (Priorities{5, 3}), boost::test_tools::per_element());
-    // Copper before iron, values above 10 are limited
-    this->SetToolMaterialPriorities({2, 12});
-    BOOST_TEST(research.GetToolMaterialPriorities(content) == (Priorities{2, 10}), boost::test_tools::per_element());
+    // Liegt keine bessere mehr im Lager, holt er die schwächere
+    hq().TakeWares(GoodType::Axe, countInHQ(GoodType::Axe), WareUse::Lost);
     const nobUsual& woodcutter2 = placeConnectedBuilding(BuildingType::Woodcutter, Position(-5, 2));
     RTTR_EXEC_TILL(1000, woodcutter2.GetToolSlots()[0].tool != GoodType::Nothing);
     BOOST_TEST((woodcutter2.GetToolSlots()[0].tool == COPPER_AXE));
     BOOST_TEST(woodcutter2.GetWorkSpeed() == 50u);
+}
+
+namespace {
+/// Vier Sägen: Fast (Tempo), Rich (Ertrag), Lasting (wie Fast, hält länger) und Weak
+WorldDescription makeSawsDesc()
+{
+    WorldDescription desc = makeDesc();
+    const auto addSaw = [&desc](const std::string& name, const unsigned speed, const int output,
+                                const unsigned durability) {
+        desc.wares.push_back(makeWare(name, "", "Saw"));
+        ToolDesc tool = makeTool(name, "Copper", durability, speed);
+        tool.outputRatio = output;
+        desc.tools.push_back(tool);
+    };
+    addSaw("FastSaw", 100, 0, 10);
+    addSaw("RichSaw", 25, 100, 10);
+    addSaw("LastingSaw", 100, 0, 50);
+    addSaw("WeakSaw", 10, 10, 200);
+    return desc;
+}
+const GoodType FAST_SAW = getCustomGood(2), RICH_SAW = getCustomGood(3), LASTING_SAW = getCustomGood(4),
+               WEAK_SAW = getCustomGood(5);
+struct SawsFixture : public ToolWorldFixture
+{
+    SawsFixture() : ToolWorldFixture(makeSawsDesc()) {}
+    void setScarcity(const GoodType good, const uint16_t scarcity)
+    {
+        civ::WareSetting setting;
+        setting.autoValue = false;
+        setting.manualScarcity = scarcity;
+        BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(ToolBenefitIsTheWorthPerMinute, SawsFixture)
+{
+    // Sägewerk: 25 % Tempo ohne Werkzeug, 1 Board je Schritt
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    const std::vector<GoodType> saws{WEAK_SAW, FAST_SAW, RICH_SAW, LASTING_SAW};
+    for(unsigned i = 0; i < 20; i++)
+        civ::updateDistribution(world, 0);
+    // Tempo × (Wert der Boards - Wert des Holzes): Der Nutzen steigt mit jedem Bonus
+    const auto getWorth = [&](const std::vector<GoodType>& tools) {
+        return civ::calcToolBenefit(world, sawmill, tools).worth;
+    };
+    setScarcity(GoodType::Boards, 10000);
+    setScarcity(GoodType::Wood, 100);
+    BOOST_TEST_REQUIRE(getWorth({}) > 0);
+    // Doppeltes Tempo: doppelter Nutzen
+    BOOST_TEST(getWorth({FAST_SAW}) == 5 * getWorth({}));
+    // Bei gleichem Nutzen das haltbarere zuerst: LastingSaw hält 50 Schritte, FastSaw 10
+    const std::vector<GoodType> sorted = civ::sortToolsByBenefit(world, sawmill, {}, saws);
+    BOOST_TEST((sorted == std::vector<GoodType>{LASTING_SAW, FAST_SAW, RICH_SAW, WEAK_SAW}));
+    // Sind Boards kaum mehr wert als das Holz, lohnt sich Ertrag mehr als Tempo: Er macht aus demselben Holz mehr
+    setScarcity(GoodType::Boards, 1000);
+    const civ::Worth board = civ::getChoiceWorth(world.GetPlayer(0).GetWareDistribution(), GoodType::Boards);
+    const civ::Worth log = civ::calcInputsWorth(world, sawmill, 0, {}) / 100;
+    BOOST_TEST_REQUIRE(board > log);
+    BOOST_TEST(getWorth({RICH_SAW}) == 2 * 50 * (200 * board - 100 * log));
+    BOOST_TEST(getWorth({FAST_SAW}) == 2 * 125 * (100 * board - 100 * log));
 }
 
 BOOST_FIXTURE_TEST_CASE(BetterToolsMakeWorseOnesSurplus, ToolWorldFixture)
@@ -561,11 +607,45 @@ BOOST_FIXTURE_TEST_CASE(ToolReserveOnlyFromSpareInputs, ToolReserveFixture)
     BOOST_TEST(!copperworks->IsProductionStopped());
 }
 
+BOOST_FIXTURE_TEST_CASE(UsedToolsAreNoReserve, ToolReserveFixture)
+{
+    // T88 „Pottery macht ClayTablet statt ClayMold“ (Nutzer 2026-12-26): Niemand fragt gerade eine Säge an, aber in den
+    // letzten 10 Minuten gingen 8 weg, und nur 3 liegen noch da. Sie wird weiter gemacht, auch wenn Coal knapp ist
+    hq().AddToInventory(GoodCounts::make(TEST_SAW, 8), true);
+    hq().TakeWares(TEST_SAW, 8, WareUse::Tool);
+    BOOST_TEST_REQUIRE(countInHQ(TEST_SAW) == 3u);
+    updateAll();
+    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
+    BOOST_TEST(!distribution().IsUnwanted(TEST_SAW));
+    BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::Valued));
+}
+
+namespace {
+struct OnlyToolMakerFixture : public ToolWorldFixture
+{
+    OnlyToolMakerFixture() : ToolWorldFixture(makeToolMakerDesc()) {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OwnInputsAreNotMissingForOthers, OnlyToolMakerFixture)
+{
+    // T88: Coal ist knapp, aber nur die Copperworks nimmt sie, denn ein Smelter steht nicht. Für wen sollte sie sparen?
+    placeConnectedBuilding(COPPERWORKS);
+    hq().AddToInventory(GoodCounts::make(TEST_SAW, 3), true);
+    for(unsigned i = 0; i < 20; i++)
+        civ::updateDistribution(world, 0);
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    BOOST_TEST_REQUIRE(distribution.GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
+    BOOST_TEST((distribution.GetState(TEST_SAW) == civ::WareDistState::Valued));
+}
+
 BOOST_FIXTURE_TEST_CASE(NeededToolIsMadeFromLackingInputs, ToolReserveFixture)
 {
     // Gegenprobe: Ein Sägewerk fragt eine Säge an, im Lager liegt keine. Die Copperworks arbeitet, auch wenn Coal knapp
     // ist
     hq().TakeWares(TEST_SAW, 3, WareUse::Lost);
+    // Der Verlust zählt 10 Minuten lang als Verbrauch (T88)
+    RTTR_SKIP_GFS(13200);
     updateAll();
     BOOST_TEST_REQUIRE(copperworks->IsProductionStopped());
     MapPoint pos = MapPoint::Invalid();
@@ -616,7 +696,6 @@ BOOST_FIXTURE_TEST_CASE(SerializeTools, ToolWorldFixture)
 {
     civ::startNewGame(world);
     hq().AddToInventory(GoodCounts::make(TEST_SAW, 3), true);
-    this->SetToolMaterialPriorities({4, 9});
     const MapPoint bldPos = placeConnectedBuilding(BuildingType::Sawmill).GetPos();
     RTTR_EXEC_TILL(2000, world.GetSpecObj<nobUsual>(bldPos)->GetToolSlots()[0].tool == TEST_SAW);
     hq().AddToInventory(GoodCounts::make(GoodType::Wood, 40), true);
@@ -644,10 +723,6 @@ BOOST_FIXTURE_TEST_CASE(SerializeTools, ToolWorldFixture)
     BOOST_TEST_REQUIRE(slot.ordered);
     BOOST_TEST((slot.ordered->type == TEST_SAW));
     BOOST_TEST(sawmill->ScaleWorkDuration(100) == speedBefore);
-    using Priorities = civ::PlayerResearch::ToolMaterialPriorities;
-    BOOST_TEST(world.GetPlayer(0).GetResearch().GetToolMaterialPriorities(world.GetTechTree().GetContent())
-                 == (Priorities{4, 9}),
-               boost::test_tools::per_element());
     // It goes on: The replacement arrives and all 3 saws are used up
     RTTR_EXEC_TILL(6000, world.GetSpecObj<nobUsual>(bldPos)->GetToolSlots()[0].spare == TEST_SAW);
     RTTR_EXEC_TILL(30000, world.GetSpecObj<nobUsual>(bldPos)->GetToolSlots()[0].tool == GoodType::Nothing);

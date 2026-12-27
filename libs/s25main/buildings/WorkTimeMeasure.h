@@ -4,8 +4,11 @@
 
 #pragma once
 
+#include "gameTypes/GoodTypes.h"
 #include <array>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 class SerializedGameData;
 
@@ -19,7 +22,7 @@ class SerializedGameData;
 /// - Wartezeit auf Eingänge: die Zeit davon, in der es nicht arbeiten konnte, weil die Waren für einen Arbeitsschritt
 ///   fehlten, und wie oft das anfing.
 /// - Zeit für das Holen: die Zeit davon, in der es stand, weil der Arbeiter oder ein Träger die Waren gerade holte.
-/// - Hergestellte Waren: an die Fahne gelegt (Produkte und Nebenprodukte, wie die Wirtschaftsstatistik zählt).
+/// - Waren (T75, Nutzer 2026-12-26): wie viele von jeder Ware es verbraucht und hergestellt hat (WareFlow).
 /// Produktivität = Ist-Arbeitszeit / Soll-Arbeitszeit. Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht
 /// angehalten (Soll 9 Minuten), 3 Minuten wartete er auf Eingänge, 1,5 Minuten war die Fahne voll, 4,5 Minuten
 /// arbeitete er: Produktivität 50 %, Wartezeit auf Eingänge 33 % der Soll-Arbeitszeit
@@ -41,6 +44,16 @@ public:
         /// Wartet aus einem anderen Grund (Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen
         /// ...)
         WaitingOther
+    };
+
+    enum class WareFlow : uint8_t
+    {
+        /// Eingänge, Dünger, Futter und Treibstoff (beim Einlagern) und Werkzeuge und Transportmittel, die kaputtgingen
+        Used,
+        /// An die Fahne gelegt: Produkte und Nebenprodukte, wie die Wirtschaftsstatistik zählt
+        Made,
+        /// Was die Bewohner des Gebäudes für ihre Bedürfnisse nach Hause geholt haben (T18 „Wohnhäuser“)
+        Residents
     };
 
     /// Länge der Messung in Spielminuten (gleich civ::BALANCE_MINUTES, geprüft in EconomyForecast.cpp)
@@ -73,8 +86,9 @@ public:
     /// Das Gebäude tut ab `gf` etwas anderes. Beginnt das Warten auf Eingänge, zählt es einmal
     void SetMode(Mode mode, unsigned gf);
     Mode GetMode() const { return mode_; }
-    /// Es hat `count` Waren an die Fahne gelegt
-    void AddProduced(unsigned count, unsigned gf);
+    void AddWare(WareFlow flow, GoodType good, unsigned gf);
+    /// Waren der letzten NUM_MINUTES Minuten bis `gf` mit ihrer Anzahl, die meisten zuerst
+    std::vector<std::pair<GoodType, unsigned>> GetWares(WareFlow flow, unsigned gf) const;
     /// Summen über die letzten NUM_MINUTES Minuten bis `gf` (mit der laufenden Zeit des aktuellen Zustands)
     Totals Get(unsigned gf) const;
 
@@ -82,13 +96,20 @@ public:
     void Deserialize(SerializedGameData& sgd);
 
 private:
+    struct WareCount
+    {
+        WareFlow flow = WareFlow::Used;
+        GoodType good = GoodType::Nothing;
+        uint16_t count = 0;
+    };
     /// Zählung einer Spielminute
     struct Minute
     {
         /// Spielminute seit Spielbeginn (gf / GFs je Minute), NO_MINUTE: leer
         uint32_t minute = NO_MINUTE;
         uint32_t targetGFs = 0, workedGFs = 0, inputWaitGFs = 0, fetchGFs = 0;
-        uint16_t inputMissingCount = 0, produced = 0;
+        uint16_t inputMissingCount = 0;
+        std::vector<WareCount> wares;
     };
     static constexpr uint32_t NO_MINUTE = 0xFFFFFFFF;
 

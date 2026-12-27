@@ -6,6 +6,7 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "Settings.h"
 #include "WindowManager.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
@@ -64,6 +65,7 @@ enum
     ID_DetailMinus,
     ID_DetailPlus,
     ID_DetailState,
+    ID_Group,
     ID_Filter = 10,
     ID_Header = 20,
     ID_HeaderMode = ID_Header + iwWareDistribution::NUM_SORT_COLUMNS,
@@ -94,7 +96,7 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
             continue;
         for(const GoodType good : civ::getBuildingProducts(gwv.GetWorld(), bld).products)
         {
-            if(civ::isInDistribution(good) && !helpers::contains(wares_, good))
+            if(good != GoodType::Nothing && !helpers::contains(wares_, good))
                 wares_.push_back(good);
         }
     }
@@ -115,6 +117,9 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
         AddFlatButton(ID_Filter + i, DrawPoint(0, 0), Extent(86, 22), _(filters[i].first), _(filters[i].second));
     AddFlatButton(ID_Help, DrawPoint(0, 0), Extent(24, 22), "?", _("Help"));
+    AddFlatButton(ID_Group, DrawPoint(0, 0), Extent(46, 22), _("Tags"),
+                  _("Wares that replace each other are shown as one row, for example Fibers. Click the row to see its "
+                    "wares"));
 
     std::vector<std::string> categories{_("All wares")};
     for(unsigned i = 0; i < NUM_WARE_CATEGORIES; ++i)
@@ -187,7 +192,8 @@ void iwWareDistribution::Layout(const Extent& size)
         constexpr int x = NARROW_MARGIN;
         const unsigned width = size.x - 2u * NARROW_MARGIN;
         int y = NARROW_MARGIN;
-        Place(ID_Search, DrawPoint(x, y), Extent(width - 22u, 20));
+        Place(ID_Search, DrawPoint(x, y), Extent(width - 66u, 20));
+        Place(ID_Group, DrawPoint(x + static_cast<int>(width) - 64, y), Extent(42, 20));
         Place(ID_Help, DrawPoint(x + static_cast<int>(width) - 20, y), Extent(20, 20));
         y += 22;
         constexpr unsigned filtersPerRow = NUM_FILTERS / 2u;
@@ -242,8 +248,9 @@ void iwWareDistribution::Layout(const Extent& size)
     } else
     {
         listX = SIDE_WIDTH + 2 * MARGIN;
-        Place(ID_Search, DrawPoint(listX, MARGIN), Extent(150, 22));
-        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(listX + 156, MARGIN), LIST_WIDTH - 156u - 28u, 22);
+        Place(ID_Search, DrawPoint(listX, MARGIN), Extent(130, 22));
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(listX + 136, MARGIN), LIST_WIDTH - 136u - 78u, 22);
+        Place(ID_Group, DrawPoint(listX + static_cast<int>(LIST_WIDTH) - 74, MARGIN), Extent(46, 22));
         Place(ID_Help, DrawPoint(listX + static_cast<int>(LIST_WIDTH) - 24, MARGIN), Extent(24, 22));
         PlaceCategories(ID_Category, NUM_CATEGORIES, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, tooltips);
         headerY = MARGIN + 28;
@@ -340,6 +347,8 @@ void iwWareDistribution::UpdateRows()
 
     const GamePlayer& player = gwv_.GetPlayer();
     const civ::WareDistribution& distribution = player.GetWareDistribution();
+    const bool isGrouped = SETTINGS.groupWares.wareDistribution;
+    GetCtrl<ctrlFlatButton>(ID_Group)->SetChecked(isGrouped);
     rows_.clear();
     if(category_ == LAND_AND_PEOPLE)
     {
@@ -353,8 +362,26 @@ void iwWareDistribution::UpdateRows()
             if(IsShown(good))
                 shown.push_back(good);
         }
+        // Die Gruppen dieser Waren, dahinter die aufgeklappten Waren. Die übrigen Zeilen zeigen dann nur den Rest
+        const std::vector<unsigned> groups = isGrouped ? guide_->FindGroupsOf(shown) : std::vector<unsigned>();
+        const auto addGroupRows = [this, shown](const unsigned group) {
+            rows_.push_back({"", GoodType::Nothing, std::nullopt, group});
+            if(!helpers::contains(expandedGroups_, group))
+                return;
+            for(const GoodType good : guide_->GetGroups()[group].wares)
+            {
+                if(helpers::contains(shown, good))
+                    rows_.push_back({"", good, std::nullopt, std::nullopt, true});
+            }
+        };
+        if(isGrouped)
+            helpers::erase_if(shown, [this](const GoodType good) { return guide_->IsInGroup(good); });
         if(sortColumn_ == Column::Name && !sortDescending_)
         {
+            if(!groups.empty())
+                rows_.push_back({_("Groups")});
+            for(const unsigned group : groups)
+                addGroupRows(group);
             // Unter Überschriften, außer in einer einzelnen Kategorie
             std::optional<civ::WareCategory> last;
             for(const GoodType good : shown)
@@ -368,28 +395,47 @@ void iwWareDistribution::UpdateRows()
             }
         } else
         {
-            if(sortColumn_ == Column::Name)
+            // Gruppen und einzelne Waren gemischt
+            struct Entry
             {
-                std::sort(shown.begin(), shown.end(), [](const GoodType lhs, const GoodType rhs) {
-                    return civ::getWareTitle(lhs) > civ::getWareTitle(rhs);
-                });
-            } else
+                std::string title;
+                int64_t value;
+                std::optional<unsigned> group;
+                GoodType good;
+            };
+            std::vector<Entry> entries;
+            for(const unsigned group : groups)
             {
-                const auto getValue = [&](const GoodType good) -> int64_t {
-                    switch(sortColumn_)
-                    {
-                        case Column::Stock: return player.GetInventory()[good];
-                        case Column::Free: return distribution.GetNumber(good);
-                        case Column::Worth: return distribution.GetWorths().GetWorth(good);
-                        default: return distribution.GetScarcity(good);
-                    }
-                };
-                std::stable_sort(shown.begin(), shown.end(), [&](const GoodType lhs, const GoodType rhs) {
-                    return sortDescending_ ? getValue(lhs) > getValue(rhs) : getValue(lhs) < getValue(rhs);
-                });
+                const civ::WareGroupValues values = guide_->CalcGroupValues(player, group);
+                const int64_t value = sortColumn_ == Column::Stock ?
+                                        values.stock :
+                                        sortColumn_ == Column::Free ?
+                                        values.free :
+                                        sortColumn_ == Column::Worth ? values.worth : values.scarcity;
+                entries.push_back({guide_->GetGroups()[group].title, value, group, GoodType::Nothing});
             }
             for(const GoodType good : shown)
-                rows_.push_back({"", good});
+            {
+                const int64_t value = sortColumn_ == Column::Stock ?
+                                        player.GetInventory()[good] :
+                                        sortColumn_ == Column::Free ?
+                                        distribution.GetNumber(good) :
+                                        sortColumn_ == Column::Worth ? distribution.GetWorths().GetWorth(good) :
+                                                                       distribution.GetScarcity(good);
+                entries.push_back({civ::getWareTitle(good), value, std::nullopt, good});
+            }
+            std::stable_sort(entries.begin(), entries.end(), [&](const Entry& lhs, const Entry& rhs) {
+                if(sortColumn_ == Column::Name)
+                    return sortDescending_ ? lhs.title > rhs.title : lhs.title < rhs.title;
+                return sortDescending_ ? lhs.value > rhs.value : lhs.value < rhs.value;
+            });
+            for(const Entry& entry : entries)
+            {
+                if(entry.group)
+                    addGroupRows(*entry.group);
+                else
+                    rows_.push_back({"", entry.good});
+            }
         }
     }
     GetCtrl<ctrlRowList>(ID_List)->SetNumRows(static_cast<unsigned>(rows_.size()));
@@ -404,6 +450,35 @@ std::vector<GoodType> iwWareDistribution::GetShownWares() const
             result.push_back(row.good);
     }
     return result;
+}
+
+std::vector<std::string> iwWareDistribution::GetShownGroups() const
+{
+    std::vector<std::string> result;
+    for(const Row& row : rows_)
+    {
+        if(row.group)
+            result.push_back(guide_->GetGroups()[*row.group].title);
+    }
+    return result;
+}
+
+void iwWareDistribution::ToggleGroup(const std::string& title)
+{
+    for(unsigned i = 0; i < guide_->GetGroups().size(); ++i)
+    {
+        if(guide_->GetGroups()[i].title == title)
+            ToggleGroup(i);
+    }
+}
+
+void iwWareDistribution::ToggleGroup(const unsigned group)
+{
+    if(helpers::contains(expandedGroups_, group))
+        helpers::erase(expandedGroups_, group);
+    else
+        expandedGroups_.push_back(group);
+    UpdateRows();
 }
 
 void iwWareDistribution::SetFilter(const Filter filter)
@@ -522,6 +597,32 @@ void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area) const
                    flat::TEXT_DIM, NormalFont, FontStyle::AlignH::RIGHT);
 }
 
+void iwWareDistribution::DrawGroupRow(const unsigned group, const Rect& area, const bool isHovered) const
+{
+    const GamePlayer& player = gwv_.GetPlayer();
+    const civ::WareGroupValues values = guide_->CalcGroupValues(player, group);
+    flat::drawWare(convertShieldToNation(values.mostStocked, player.nation), flat::getColumn(area, columns_.icon, 1));
+    // Dreieck hinter dem Namen: Hier klappt etwas auf
+    const Rect nameArea = flat::getColumn(area, columns_.name);
+    flat::drawText(Rect(nameArea.getOrigin(), Extent(nameArea.getSize().x - 14u, nameArea.getSize().y)),
+                   guide_->GetGroups()[group].title, flat::TEXT_HEAD);
+    flat::drawTriangle(DrawPoint(nameArea.right - 7, nameArea.top + static_cast<int>(nameArea.getSize().y) / 2),
+                       !helpers::contains(expandedGroups_, group));
+    flat::drawText(flat::getColumn(area, columns_.stock), helpers::toString(values.stock),
+                   values.stock == 0 ? flat::TEXT_DIM : flat::TEXT_HEAD, NormalFont, FontStyle::AlignH::RIGHT);
+    flat::drawText(flat::getColumn(area, columns_.free), helpers::toString(values.free / civ::AMOUNT_UNIT),
+                   values.free < 0 ? flat::BAD : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::RIGHT);
+    flat::drawBar(flat::getColumn(area, columns_.need, IsNarrow() ? 1 : 2), civ::getScarcityStep(values.scarcity) + 1u,
+                  static_cast<unsigned>(civ::SCARCITY_STEPS.size()), flat::getNeedColor(values.scarcity),
+                  civ::formatScarcity(values.scarcity));
+    if(!IsNarrow())
+    {
+        flat::drawText(Rect(area.getOrigin() + DrawPoint(columns_.mode.x, 0),
+                            Extent(area.getSize().x - static_cast<unsigned>(columns_.mode.x), area.getSize().y)),
+                       isHovered ? _("Click: show or hide its wares") : "", flat::TEXT_DIM);
+    }
+}
+
 void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect& area,
                                  const std::optional<DrawPoint>& mousePos)
 {
@@ -540,6 +641,11 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
         DrawSpecialRow(entry, area);
         return;
     }
+    if(entry.group)
+    {
+        DrawGroupRow(*entry.group, area, mousePos.has_value());
+        return;
+    }
     const GoodType good = entry.good;
     const GamePlayer& player = gwv_.GetPlayer();
     const civ::WareDistribution& distribution = player.GetWareDistribution();
@@ -547,9 +653,12 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
     const RowTexts texts = GetRowTexts(good);
     const auto isHovered = [&](const flat::Column& column) { return mousePos && flat::isInColumn(*mousePos, column); };
 
-    flat::drawWare(convertShieldToNation(good, player.nation), flat::getColumn(area, columns_.icon, 1));
-    flat::drawText(flat::getColumn(area, columns_.name), civ::getWareTitle(good),
-                   isHovered(columns_.name) ? flat::TEXT_HEAD : flat::TEXT);
+    // Waren einer aufgeklappten Gruppe eingerückt
+    const int indent = entry.isInGroup ? 10 : 0;
+    flat::drawWare(convertShieldToNation(good, player.nation),
+                   flat::getColumn(area, {columns_.icon.x + indent, columns_.icon.width}, 1));
+    flat::drawText(flat::getColumn(area, {columns_.name.x + indent, columns_.name.width - indent}),
+                   civ::getWareTitle(good), isHovered(columns_.name) ? flat::TEXT_HEAD : flat::TEXT);
     flat::drawText(flat::getColumn(area, columns_.stock), texts.stock,
                    texts.stock == "0" ? flat::TEXT_DIM : flat::TEXT_HEAD, NormalFont, FontStyle::AlignH::RIGHT);
     flat::drawText(flat::getColumn(area, columns_.free), texts.free,
@@ -652,7 +761,7 @@ std::string iwWareDistribution::GetStateTooltip(const GoodType good) const
     switch(gwv_.GetPlayer().GetWareDistribution().GetState(good))
     {
         case civ::WareDistState::SavesInputs:
-            return _("No building needs this tool now, and its inputs are missing for other wares. Click: set by you");
+            return _("Nobody needs this ware now, and its inputs are missing for other wares. Click: set by you");
         case civ::WareDistState::NoBuilding: return _("None of your buildings makes it. Click: set by you");
         case civ::WareDistState::NotPossible:
             return _("You have a building for it, but none can make it at its place, for example because the deposit "
@@ -672,6 +781,15 @@ std::string iwWareDistribution::GetWareTooltip(const GoodType good) const
 
 std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
 {
+    if(row < rows_.size() && rows_[row].group)
+    {
+        const unsigned group = *rows_[row].group;
+        const civ::WareGroupValues values = guide_->CalcGroupValues(gwv_.GetPlayer(), group);
+        return guide_->GetGroups()[group].title + "\n" + _("In stock:") + " " + helpers::toString(values.stock) + "\n"
+               + _("Free:") + " " + helpers::toString(values.free / civ::AMOUNT_UNIT) + "\n" + _("Needed:") + " "
+               + civ::formatScarcity(values.scarcity) + "\n\n" + guide_->DescribeGroup(gwv_.GetPlayer(), group) + "\n\n"
+               + _("Click: show or hide its wares");
+    }
     if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
         return "";
     const GoodType good = rows_[row].good;
@@ -744,6 +862,12 @@ void iwWareDistribution::ChangeOrders(const GoodType good, const int change)
 void iwWareDistribution::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos,
                                   const bool isDrag)
 {
+    if(row < rows_.size() && rows_[row].group && !isDrag)
+    {
+        const unsigned group = *rows_[row].group;
+        ToggleGroup(group);
+        return;
+    }
     if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
         return;
     const GoodType good = rows_[row].good;
@@ -788,15 +912,23 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
           "four times as much is needed as there is. x0.10: nobody needs it. Buildings with several products choose by "
           "it, ordered wares first. Buildings stop when all their wares are in surplus (more than ten times the "
           "consumption per minute, at least 16; wares that replace each other count together). Seed never keeps a farm "
-          "running. Click or drag the bar to set the need yourself.\n\n"
+          "running. Knowledge media are needed as long as the current research lacks their points. Click or drag the "
+          "bar to set the need yourself.\n\n"
           "Free: in the warehouses and on the way to them, minus what is already requested.\n\n"
           "Worth: what one unit is worth now, in minutes of work of one building. It is the work in the ware (raw "
           "material, own work, wear of the tools) times its need. Building places, workers and soldiers are valued on "
           "the same scale: a place by the cost of the military building that gets new land, a worker by his part of a "
-          "storehouse, a soldier by his weapons and beer.")));
+          "storehouse, a soldier by his weapons and beer.\n\n"
+          "Tags: one row for all wares that can be used for the same thing, e.g. Fibers. Click it to see its "
+          "wares.")));
         return;
     }
-    if(ctrl_id == ID_DetailGuide)
+    if(ctrl_id == ID_Group)
+    {
+        SETTINGS.groupWares.wareDistribution = !SETTINGS.groupWares.wareDistribution;
+        GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
+        UpdateRows();
+    } else if(ctrl_id == ID_DetailGuide)
         iwGuide::Open(gwv_, selected_);
     else if(ctrl_id == ID_DetailMode)
         ToggleNeedMode(selected_);

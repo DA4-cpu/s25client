@@ -77,10 +77,6 @@ public:
     bool SetTempleProductionMode(MapPoint pt, ProductionMode mode);
     /// Civilization mode: Research the technology with the given index (nullopt: stop researching)
     bool SetResearch(std::optional<unsigned> techIdx);
-    /// Civilization mode: Regulator "Wissen", weights 0..10 for LWP, IWP, MWP
-    bool SetKnowledgeDistribution(const std::array<uint8_t, 3>& values);
-    /// Civilization mode, tool reform: Set the regulator "Werkzeuge" (priority 0..10 per tool material)
-    bool SetToolMaterialPriorities(const std::vector<uint8_t>& values);
     /// Civilization mode: settings of wares in the distribution of all wares
     bool SetWareDistribution(const std::vector<std::pair<GoodType, civ::WareSetting>>& settings);
     /// Civilization mode: change the orders of a ware by `change`

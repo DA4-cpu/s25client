@@ -5,6 +5,7 @@
 #pragma once
 
 #include "civ/EconomyForecast.h"
+#include "civ/Knowledge.h"
 #include "civ/WareValues.h"
 #include "helpers/EnumArray.h"
 #include "helpers/containerUtils.h"
@@ -57,8 +58,8 @@ enum class WareDistState : uint8_t
     Surplus,
     /// Stopped by the player (manual stop)
     Paused,
-    /// Ein Werkzeug, das gerade kein Gebäude braucht, und seine Eingänge fehlen anderen (F-210): Es wird erst wieder
-    /// hergestellt, wenn sie reichen oder jemand es braucht
+    /// Ein Werkzeug oder Wissensmedium, das gerade niemand braucht, und seine Eingänge fehlen anderen (F-210): Es wird
+    /// erst wieder hergestellt, wenn sie reichen oder jemand es braucht
     SavesInputs
 };
 constexpr auto maxEnumValue(WareDistState)
@@ -126,8 +127,12 @@ public:
     Amount GetNumber(GoodType good) const { return numbers_[good]; }
     WareDistState GetState(GoodType good) const { return states_[good]; }
     /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it. Wissensmedien sind
-    /// Überschuss, wenn die freien Wissenspunkte für alle noch offenen Technologien reichen (isKnowledgeCovered)
+    /// Überschuss, wenn die freien Wissenspunkte für alle noch offenen Technologien reichen (F-152)
     bool IsUnwanted(GoodType good) const { return unwanted_[good]; }
+
+    /// Zehntelpunkte je Wissensart, die für alle Technologien fehlen, die der Spieler noch erforschen kann. Höchstens
+    /// 0: Es sind genug da
+    const KnowledgePoints& GetOpenKnowledge() const { return openKnowledge_; }
 
     /// Warenwerte: Was eine Einheit jeder Ware gerade wert ist, dazu Bauplatz, Arbeiter und Soldat (DESIGN.md
     /// „Warenwerte“). Sie werden mit jeder Rechnung neu bestimmt
@@ -150,8 +155,8 @@ public:
 
 private:
     void UpdateValues(const GameWorldBase& world, unsigned playerId, const EconomyForecast& forecast);
-    /// Werkzeuge, die gerade kein Gebäude braucht und deren Eingänge anderen fehlen (F-210)
-    helpers::EnumArray<bool, GoodType> GetToolsWaitingForInputs(const GameWorldBase& world, unsigned playerId,
+    /// Werkzeuge und Wissensmedien, die gerade niemand braucht und deren Eingänge anderen fehlen (F-210)
+    helpers::EnumArray<bool, GoodType> GetWaresWaitingForInputs(const GameWorldBase& world, unsigned playerId,
                                                                 const EconomyForecast& forecast) const;
 
     helpers::EnumArray<WareSetting, GoodType> settings_;
@@ -160,6 +165,7 @@ private:
     helpers::EnumArray<WareDistState, GoodType> states_{};
     helpers::EnumArray<bool, GoodType> unwanted_{};
     std::vector<PlannedDemand> planned_;
+    KnowledgePoints openKnowledge_{};
     WareValues worths_;
     std::unique_ptr<InputDistribution> inputs_;
 };
@@ -167,9 +173,6 @@ private:
 /// Was die Gesamtverteilung der Prognose eines Spielers dazugibt: den geplanten Bedarf der KI, ob angehaltene
 /// Gebäude zählen (countsStoppedBuildings) und wie Baustellen zählen (countsSitesFully)
 EconomyForecast::Extra getForecastExtra(const GamePlayer& player);
-/// Is the ware part of the distribution? All wares but the knowledge media (regulator "Wissen"). Ob ein Wissensmedium
-/// gebraucht wird, sagt WareDistribution::IsUnwanted trotzdem
-bool isInDistribution(GoodType good);
 /// Is the distribution of all wares active (civilization mode)?
 bool isDistributionActive(const GameWorldBase& world);
 
@@ -225,6 +228,12 @@ struct DistributionData
     /// der Gruppe. Beispiel: CrabAppleTree: FruitPicker mit der Gruppe der Äpfel
     std::vector<std::vector<std::pair<BuildingType, unsigned>>> collectorsOfTree;
 
+    /// Der Arbeiter geht für jeden Arbeitsschritt hinaus (Holzfäller, Sammler, Felder). Minen, Brunnen und Werkstätten
+    /// nicht
+    helpers::EnumArray<bool, BuildingType> worksOutside{};
+    /// Je Ware: Jemand nimmt sie, der kein Eingang eines Gebäudes ist (Baustellen, Rekrutierung, Treibstoff, Haushalte,
+    /// Technologien)
+    helpers::EnumArray<bool, GoodType> isUsedOutsideInputs{};
     /// Die Baukosten-Einträge unter den Abnehmern (Nummern in consumers)
     std::vector<unsigned> costEntries;
     /// Je Gebäudetyp und Eingang: Die Inputverteilung verteilt seine Waren (isManagedInput)
@@ -247,6 +256,7 @@ private:
     void FindCollectorsOfTrees(const GameWorldBase& world);
     void FindReplacingTools(const GameWorldBase& world);
     void FindOwnSeeds();
+    void FindOtherUses(const GameWorldBase& world);
     void FindManagedInputs(const GameWorldBase& world);
     void FindPlants(const GameWorldBase& world);
     unsigned plantStride_ = 1, plantFieldsX_ = 0;
@@ -278,6 +288,11 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
 void startedWorkStep(GameWorld& world, const nobUsual& building);
 /// The work step of a building makes `numMade` of the ware: as many of its orders are processed
 void processOrders(GameWorld& world, unsigned playerId, GoodType good, unsigned numMade);
+/// Gewichte, nach denen eine Werkstatt zwischen diesen Waren wählt: die mit dem höchsten Bedarf 1000, die mit dem
+/// niedrigsten 0, die anderen dazwischen. Bei gleichem Bedarf alle 1. minWeight 1: Jede bleibt möglich (bestellte
+/// Waren)
+std::vector<unsigned> getScarcityWeights(const WareDistribution& distribution, const std::vector<GoodType>& wares,
+                                         unsigned minWeight);
 /// Choose the product of a work step of a building with several products: the ordered ones first (as many orders are
 /// processed as the step makes of the chosen one: `numMadeOf`), otherwise weighted by the scarcity of the wanted
 /// products, converted for the building (highest 100 %, lowest 0 %). `objId`: object id for the random number

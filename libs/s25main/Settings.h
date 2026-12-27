@@ -144,6 +144,13 @@ public:
         bool sortDescending = false;
     } wareBar;
 
+    /// Zivilisationsmodus: Diese Anzeigen fassen Waren zu Gruppen zusammen (Knopf „Tags“, T92), z. B. eine
+    /// Zeile „Fibers“ statt Reed, Thatch und Hemp
+    struct
+    {
+        bool wareBar = false, wareDistribution = false, inputDistribution = false, inventory = false;
+    } groupWares;
+
     struct
     {
         bool scaleStatistics;

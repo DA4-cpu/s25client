@@ -19,9 +19,10 @@ class GameWorldViewer;
 /// Warenleiste am oberen Rand des Spiels (Nutzer 2026-12-25). Ein Filter bestimmt, was sie zeigt: was am meisten fehlt,
 /// was am reichlichsten da ist, eine Kategorie oder die Waren, die der Spieler angeheftet hat.
 /// Je Ware: Symbol, Name, Bestand, dazu rot, wie viele fehlen. Die Farbe des Strichs darunter zeigt Bedarf ÷ Angebot.
-/// Sortieren wie im Fenster „Ware distribution“. Je mehr Waren, desto kleiner die Zellen, damit möglichst viele auf
-/// einmal zu sehen sind (Nutzer 2026-12-25): erst groß, dann in zwei Reihen mit Namen, zuletzt in zwei Reihen nur mit
-/// Symbol und Bestand. Passt auch das nicht: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im
+/// Knopf „Tags“ (T92, Nutzer 2026-12-26): Waren, die jemand gleich gern nimmt, stehen als eine Zelle da, z. B.
+/// „Fibers“. Sortieren wie im Fenster „Ware distribution“. Je mehr Waren, desto kleiner die Zellen, damit möglichst
+/// viele auf einmal zu sehen sind (Nutzer 2026-12-25): erst groß, dann in zwei Reihen mit Namen, zuletzt in zwei Reihen
+/// nur mit Symbol und Bestand. Passt auch das nicht: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im
 /// Nachschlagefenster
 class ctrlWareBar : public Window, public ctrlBaseTooltip
 {
@@ -109,6 +110,7 @@ private:
     Rect GetSortRect() const;
     /// Rechter Teil des Knopfs für die Sortierung: dreht die Reihenfolge um
     Rect GetReverseRect() const;
+    Rect GetGroupRect() const;
     Rect GetArrowRect(bool right) const;
     Rect GetCellRect(unsigned visibleIdx) const;
     std::optional<unsigned> GetCellAt(const Position& pos) const;
@@ -122,5 +124,6 @@ private:
     unsigned first_ = 0;
     unsigned lastFilter_ = 0;
     std::string lastSorting_;
+    bool wasGrouped_ = false;
     std::optional<unsigned> lastUpdate_;
 };

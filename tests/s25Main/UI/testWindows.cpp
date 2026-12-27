@@ -179,31 +179,14 @@ BOOST_FIXTURE_TEST_CASE(DistributionWindowsOfBothModes, TwoPlayerWorldFixture)
     medium.look = medium.transport = "Stones";
     medium.knowledge = {1, 0, 0};
     desc.wares.push_back(medium);
-    desc.knowledgeDistribution = KnowledgeValues{7, 3, 0};
     world.SetTechTree(std::make_unique<civ::TechTree>(desc));
     civ::startGame(world);
 
-    // Zivilisationsmodus: die Inputverteilung, dazu ein Reiter für das Wissen (kein Reiter für Werkzeugmaterial: Die
-    // Daten dieser Partie haben keins)
+    // Zivilisationsmodus: die Inputverteilung. Reiter für Wissen und Werkzeugmaterial gibt es nicht mehr (F-245 „Reiter
+    // entfernen“, Nutzer 2026-12-27)
     RecordingGCFactory gcFactory;
     iwInputDistribution wnd(gwv, gcFactory);
     BOOST_TEST(wnd.GetTitle() == _("Input distribution"));
-    BOOST_TEST(wnd.HasTab(iwInputDistribution::Tab::Knowledge));
-    BOOST_TEST(!wnd.HasTab(iwInputDistribution::Tab::ToolMaterials));
-    // Die Regler zeigen die Werte aus Lua
-    wnd.SetTab(iwInputDistribution::Tab::Knowledge);
-    BOOST_TEST((wnd.GetRegulators() == std::vector<uint8_t>{7, 3, 0}));
-
-    wnd.SetRegulator(2, 9);
-    BOOST_TEST_REQUIRE(gcFactory.gcs.size() == 1u);
-    BOOST_TEST(dynamic_cast<gc::SetKnowledgeDistribution*>(gcFactory.gcs[0].get()));
-    gcFactory.gcs[0]->Execute(world, 0);
-    const auto distribution = world.GetPlayer(0).GetResearch().GetKnowledgeDistribution(world.GetTechTree());
-    BOOST_TEST(distribution[civ::KnowledgeType::Agriculture] == 7u);
-    BOOST_TEST(distribution[civ::KnowledgeType::Military] == 9u);
-    // Derselbe Wert noch einmal: kein Befehl
-    wnd.SetRegulator(2, 9);
-    BOOST_TEST(gcFactory.gcs.size() == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(InputDistributionWindowSetsShares, TwoPlayerWorldFixture)

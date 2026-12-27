@@ -19,8 +19,9 @@ Ohne Material in dieser Datei bleibt alles beim alten Werkzeugsystem.
 rttr:AddToolMaterial{...}: Material der Werkzeuge
   name      Bezeichner. Nur A-Z, a-z, 0-9 und _.
   title     Anzeigename
-  Höchstens 8 Materialien. Neue Materialien immer hinten anfügen (Spielstände). Den Startwert im Regler "Werkzeuge"
-  (Vorrang beim Bestellen) setzt distribution.lua mit rttr:SetToolMaterialPriorities.
+  Höchstens 8 Materialien. Neue Materialien immer hinten anfügen (Spielstände). Das Material hat keine Wirkung im Spiel:
+  Ein Gebäude bestellt von den Werkzeugen im Lager immer das, mit dem es am meisten Warenwert je Minute herstellt, bei
+  gleichem Nutzen das haltbarere (DESIGN.md "Werkzeuge nach Nutzen").
 
 rttr:AddTool{...}: macht eine Ware (eingebaut oder aus wares.lua) zum Werkzeug
   ware        Bezeichner der Ware

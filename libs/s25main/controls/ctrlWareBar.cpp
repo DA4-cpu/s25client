@@ -33,9 +33,10 @@ namespace {
 constexpr unsigned FILTER_WIDTH = 126;
 constexpr unsigned SORT_WIDTH = 104;
 constexpr unsigned REVERSE_WIDTH = 20;
+constexpr unsigned GROUP_WIDTH = 40;
 constexpr unsigned ARROW_WIDTH = 18;
-/// Linker Rand der Zellen, davor stehen Filter, Sortierung und der Pfeil zurück
-constexpr unsigned CELLS_X = 4 + FILTER_WIDTH + 4 + SORT_WIDTH + 4 + ARROW_WIDTH + 4;
+/// Linker Rand der Zellen, davor stehen Filter, Sortierung, „Tags“ und der Pfeil zurück
+constexpr unsigned CELLS_X = 4 + FILTER_WIDTH + 4 + SORT_WIDTH + 4 + GROUP_WIDTH + 4 + ARROW_WIDTH + 4;
 /// Breite der Zellen in den drei Größen, mindestens
 constexpr unsigned LARGE_CELL_WIDTH = 148;
 constexpr unsigned SMALL_CELL_WIDTH = 116;
@@ -200,6 +201,46 @@ void ctrlWareBar::Update()
         cells_.push_back(std::move(cell));
     };
 
+    const auto addGroup = [&](const unsigned idx) {
+        const civ::WareGroup& group = guide_->GetGroups()[idx];
+        const civ::WareGroupValues values = guide_->CalcGroupValues(player, idx);
+        Cell cell;
+        cell.wares = group.wares;
+        // Das Symbol der Zelle ist die erste
+        std::rotate(cell.wares.begin(), std::find(cell.wares.begin(), cell.wares.end(), values.mostStocked),
+                    cell.wares.end());
+        cell.title = group.title;
+        cell.stock = values.stock;
+        cell.missing = toPieces(-values.free);
+        cell.scarcity = values.scarcity;
+        cell.free = values.free;
+        cell.worth = values.worth;
+        cell.tooltip = cell.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n" + _("Needed:")
+                       + " " + civ::formatScarcity(cell.scarcity);
+        if(cell.missing > 0)
+            cell.tooltip += "\n" + std::string(_("Missing right now:")) + " " + helpers::toString(cell.missing);
+        cell.tooltip += "\n\n" + guide_->DescribeGroup(player, idx);
+        cells_.push_back(std::move(cell));
+    };
+    // Eingeschaltet: zuerst die Gruppen dieser Waren, dann die ohne Gruppe
+    const auto addWares = [&](const std::vector<GoodType>& wares) {
+        const bool isGrouped = SETTINGS.groupWares.wareBar;
+        if(isGrouped)
+        {
+            const std::size_t first = cells_.size();
+            for(const unsigned group : guide_->FindGroupsOf(wares))
+                addGroup(group);
+            // Wie ohne Gruppen: das Meiste zuerst
+            std::stable_sort(cells_.begin() + first, cells_.end(),
+                             [](const Cell& lhs, const Cell& rhs) { return lhs.stock > rhs.stock; });
+        }
+        for(const GoodType good : wares)
+        {
+            if(!isGrouped || !guide_->IsInGroup(good))
+                addWare(good);
+        }
+    };
+
     if(filter == FILTER_NEEDED)
     {
         for(const civ::WareNeed& need : guide_->FindNeeds(player))
@@ -234,11 +275,13 @@ void ctrlWareBar::Update()
         }
     } else if(filter == FILTER_PINNED)
     {
+        std::vector<GoodType> wares;
         for(const std::string& name : getPinnedNames())
         {
             if(const auto good = civ::getActiveContent().FindGood(name))
-                addWare(*good);
+                wares.push_back(*good);
         }
+        addWares(wares);
     } else
     {
         std::vector<GoodType> wares;
@@ -263,9 +306,9 @@ void ctrlWareBar::Update()
                 return player.GetInventory()[lhs] > player.GetInventory()[rhs];
             return getRank(lhs) < getRank(rhs);
         });
-        for(const GoodType good : wares)
-            addWare(good);
+        addWares(wares);
     }
+    wasGrouped_ = SETTINGS.groupWares.wareBar;
     SortCells();
     lastSorting_ = SETTINGS.wareBar.sort + (SETTINGS.wareBar.sortDescending ? "-" : "+");
     ChooseCellSize();
@@ -321,6 +364,11 @@ Rect ctrlWareBar::GetReverseRect() const
     const Rect sort = GetSortRect();
     return Rect(DrawPoint(sort.right - static_cast<int>(REVERSE_WIDTH), sort.top),
                 Extent(REVERSE_WIDTH, sort.getSize().y));
+}
+
+Rect ctrlWareBar::GetGroupRect() const
+{
+    return Rect(DrawPoint(GetSortRect().right + 4, GetSortRect().top), Extent(GROUP_WIDTH, GetSortRect().getSize().y));
 }
 
 Rect ctrlWareBar::GetArrowRect(const bool right) const
@@ -399,6 +447,8 @@ bool ctrlWareBar::Msg_LeftDown(const MouseCoords& mc)
         ReverseSorting();
     else if(IsPointInRect(mc.pos, GetSortRect()))
         iwWareBarFilter::Toggle(iwWareBarFilter::Kind::Sorting, DrawPoint(GetSortRect().left, GetDrawRect().bottom));
+    else if(IsPointInRect(mc.pos, GetGroupRect()))
+        SETTINGS.groupWares.wareBar = !SETTINGS.groupWares.wareBar;
     else if(IsPointInRect(mc.pos, GetArrowRect(false)))
         Scroll(-static_cast<int>(GetNumVisibleCells()));
     else if(IsPointInRect(mc.pos, GetArrowRect(true)))
@@ -443,6 +493,7 @@ bool ctrlWareBar::Msg_WheelDown(const MouseCoords& mc)
 void ctrlWareBar::Draw_()
 {
     if(!lastUpdate_ || VIDEODRIVER.GetTickCount() - *lastUpdate_ >= UPDATE_INTERVAL || GetFilter() != lastFilter_
+       || SETTINGS.groupWares.wareBar != wasGrouped_
        || SETTINGS.wareBar.sort + (SETTINGS.wareBar.sortDescending ? "-" : "+") != lastSorting_)
         Update();
 
@@ -475,6 +526,12 @@ void ctrlWareBar::Draw_()
       sorting.title, flat::TEXT);
     flat::drawBox(reverseRect, isReverseHovered ? flat::SELECTED : flat::HEADING);
     flat::drawTriangle(reverseRect.getOrigin() + DrawPoint(reverseRect.getSize()) / 2, IsSortDescending());
+
+    const Rect groupRect = GetGroupRect();
+    const bool isGrouped = SETTINGS.groupWares.wareBar;
+    flat::drawBox(groupRect, isHovered(groupRect) ? flat::HOVER : (isGrouped ? flat::SELECTED : flat::HEADING));
+    flat::drawText(groupRect, _("Tags"), isGrouped ? flat::TEXT_HEAD : flat::TEXT, NormalFont,
+                   FontStyle::AlignH::CENTER);
 
     const unsigned numVisible = GetNumVisibleCells();
     if(cells_.size() > numVisible)
@@ -511,6 +568,8 @@ void ctrlWareBar::Draw_()
         tooltip = _("Reverse the order");
     else if(isHovered(sortRect))
         tooltip = _("Choose the order of the wares");
+    else if(isHovered(groupRect))
+        tooltip = _("Group by tag: wares that replace each other are shown as one, for example Fibers");
     if(!tooltip.empty())
         ShowTooltip(tooltip);
     else

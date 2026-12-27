@@ -99,11 +99,11 @@ protected:
     /// Zivilisationsmodus: Produkte des Arbeitsplatzes (Werkstatt oder eingebautes Produktionsgebäude, outputs).
     /// nullptr außerhalb des Modus und bei Gebäuden, deren Produkt der Code festlegt (Tempel, Eselzucht ...)
     const civ::Products* GetCivProducts() const;
-    /// Produkt des Arbeitsschritts nach outputChoice: nach der Gesamtverteilung, nach dem Regler "Wissen" oder das eine
+    /// Produkt des Arbeitsschritts nach outputChoice: nach der Gesamtverteilung (auch Wissensmedien) oder das eine
     /// Produkt (mit inheritProperties nach der zuletzt aus dem ersten Eingang verbrauchten Ware). Bei einer Wahl nur
     /// Produkte, die mit den Werkzeugen des Schritts eine Ware ergeben (wenn es solche gibt)
     GoodType ChooseProduct(const civ::Products& products);
-    /// outputChoice = "knowledge": eins der Medien, gewichtet nach dem Regler "Wissen" des Besitzers. types: ihre
+    /// outputChoice = "knowledge": eins der Medien, gewichtet nach dem Bedarf (civ::getMediaWeights). types: ihre
     /// Wissensarten in derselben Reihenfolge
     GoodType ChooseKnowledgeProduct(const std::vector<GoodType>& media,
                                     const std::vector<civ::KnowledgeType>& types) const;

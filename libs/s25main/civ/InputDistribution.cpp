@@ -631,8 +631,9 @@ private:
         constexpr Amount MAX_FACTOR = MAX_SCARCITY / SCARCITY_UNIT;
         if(!wares_.GetSetting(good).autoValue)
             product.fixedWorth = getChoiceWorth(wares_, good);
-        else if(!isInDistribution(good))
-            product.fixedWorth = worths_.GetWorth(good); // Wissensmedien
+        else if(content_.IsKnowledgeMedium(good))
+            // Wissensmedien verbraucht niemand: Ihr Wert folgt dem Bedarf der Forschung. Bestellte wie jede Ware
+            product.fixedWorth = orders > 0 ? product.base * MAX_FACTOR : worths_.GetWorth(good);
         else if(isInput_[good] && distribution_.IsActive())
         {
             product.isIntermediate = true;

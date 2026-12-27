@@ -1244,6 +1244,39 @@ BOOST_FIXTURE_TEST_CASE(SavedWithGear, TransportFixture)
     checkInventory(RAW);
 }
 
+BOOST_FIXTURE_TEST_CASE(SiteForgetsTheWaresOfALostFlag, TransportFixture)
+{
+    // T87 „Absturz beim Speichern“ (Nutzer 2026-12-26): Die 2 Boards einer Baustelle und 2 ohne Ziel liegen an einer
+    // Fahne, die verschwindet. Beim Verlust des zweiten bestellte die Baustelle Ersatz und bekam das erste, das es
+    // schon nicht mehr gab. Beim nächsten Speichern stürzte das Spiel ab
+    init(makeDesc(1));
+    hq().TakeWares(GoodType::Boards, hq().GetNumRealWares(GoodType::Boards), WareUse::Lost);
+    const MapPoint makerPos = place(MAKER, Position(-14, 0));
+    const MapPoint makerFlag = world.GetNeighbour(makerPos, Direction::SouthEast);
+    for(unsigned i = 0; i < 4; ++i)
+        layDown(GoodType::Boards, flagOf(makerPos));
+    const MapPoint pos = world.MakeMapPoint(hqPos + FAR);
+    world.SetBuildingSite(SHOP, pos, 0);
+    this->BuildRoadForBlds(pos, hqPos);
+    const auto& site = get<noBuildingSite>(pos);
+    const auto getOrdered = [&site]() {
+        std::vector<const Ware*> result;
+        for(const auto& material : site.GetMaterials())
+            result.insert(result.end(), material.ordered.begin(), material.ordered.end());
+        return result;
+    };
+    RTTR_EXEC_TILL(300, getOrdered().size() == 2u);
+    BOOST_TEST_REQUIRE(flagOf(makerPos).GetNumWares() == 4u);
+    this->DestroyFlag(makerFlag);
+    BOOST_TEST(player().GetWares().empty());
+    BOOST_TEST(getOrdered().empty());
+    BOOST_TEST(site.GetNumMissing(0) == 2u);
+    BOOST_TEST(inInventory(GoodType::Boards) == 0u);
+    // Erst mit dem nächsten Ereignis verschwindet, was zerstört wurde
+    RTTR_SKIP_GFS(100);
+    saveAndLoad();
+}
+
 BOOST_FIXTURE_TEST_CASE(SavedOnTheWay, TransportFixture)
 {
     // Gespeichert, während ein Träger, der Arbeiter und ein Lagerträger unterwegs sind

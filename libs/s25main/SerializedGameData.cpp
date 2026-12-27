@@ -171,9 +171,11 @@
 /// 55: Wachstum nach Klima (T9): je Plantage, wie gut jede Pflanze hier wächst; je Feld, ob es gedüngt ist
 /// 56: Bevölkerung (T18 „Wohnhäuser“): Behausungen mit Bewohnern und Bedürfnissen, Abholer, das Zuhause jeder Figur,
 ///     WareUse::Household
-static const unsigned currentGameDataVersion = 56;
-/// Oldest game data that can still be loaded (ab 56 steht in jeder Figur ihr Zuhause)
-static const unsigned minGameDataVersion = 56;
+/// 57: Wissensmedien nach Bedarf (T90): fehlende Wissenspunkte je Spieler, die Regler „Wissen“ und „Werkzeuge“ gibt es
+///     nicht mehr. Je Gebäude, was es wann verbraucht und hergestellt hat (T75)
+static const unsigned currentGameDataVersion = 57;
+/// Oldest game data that can still be loaded (ab 57 ohne die Regler „Wissen“ und „Werkzeuge“)
+static const unsigned minGameDataVersion = 57;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)
@@ -322,6 +324,8 @@ void SerializedGameData::MakeSnapshot(const Game& game)
 
     const GameWorldBase& gw = game.world_;
     writeEm = &gw.GetEvMgr();
+    const std::vector<const GameEvent*> events = writeEm->GetEvents();
+    activeEvents_ = std::set<const GameEvent*>(events.begin(), events.end());
 
     // Anzahl Objekte reinschreiben (used for safety checks only)
     expectedNumObjects = GameObject::GetNumObjs();
@@ -358,6 +362,7 @@ void SerializedGameData::MakeSnapshot(const Game& game)
     }
 
     writeEm = nullptr;
+    activeEvents_.clear();
     writtenObjIds.clear();
     writtenEventIds.clear();
 }
@@ -465,7 +470,9 @@ void SerializedGameData::PushObject_(const GameObject* go, const bool known)
     // Objekt serialisieren
     if(debugMode)
         LOG.write("Start serializing %1% at %2%\n") % objId % GetLength();
+    const GameObject* const outerObject = std::exchange(writtenObject_, go);
     go->Serialize(*this);
+    writtenObject_ = outerObject;
     if(debugMode)
         LOG.write("Done serializing %1% at %2%\n") % objId % GetLength();
 
@@ -477,6 +484,16 @@ void SerializedGameData::PushEvent(const GameEvent* event)
 {
     if(!event)
     {
+        PushUnsignedInt(0);
+        return;
+    }
+    // Ein Objekt merkt sich ein Ereignis, das das Spiel schon gelöscht hat (T87 „Absturz beim Speichern“): Es darf
+    // nicht gelesen werden. Das Objekt wird ohne Ereignis gespeichert, damit der Spielstand nicht verloren geht
+    if(writeEm && !helpers::contains(activeEvents_, event))
+    {
+        LOG.write("Savegame: Object %1% (type %2%) refers to an event which does not exist anymore\n")
+          % (writtenObject_ ? writtenObject_->GetObjId() : 0u)
+          % (writtenObject_ ? static_cast<unsigned>(writtenObject_->GetGOT()) : 0u);
         PushUnsignedInt(0);
         return;
     }

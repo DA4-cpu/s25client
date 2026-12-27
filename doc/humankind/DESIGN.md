@@ -117,6 +117,10 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-25 | **Befehle in der Pause, Bildschirm bleibt hell** (T74, Nutzer: „Ich will während Pause (P) auch alle Aktionen machen können“, „Der Screen soll bei Pause nicht dunkler werden“): Spielt nur ein Mensch, wirkt jeder Befehl in der Pause sofort. Mit mehreren Menschen (F-216, Nutzer: „Sammeln“) werden sie gemerkt und wirken in ihrer Reihenfolge, sobald das Spiel weiterläuft. Gilt für alle Spiele, nicht nur im Zivilisationsmodus. Abschnitt „Pause“. |
 | 2026-12-26 | **Volumen und Transportmittel** (T85, Schritt A, Nutzer: „Träger haben nun Standardmäßig 2 Kapazität. Waren bauchen diese Kapazität, wenn sie getragen sind durch ihren Tragewert/Volumen“): Jede Person trägt 2, jede Ware hat ein Volumen (Stamm 2, Kohlkopf 0,6). Korb + 1, Tragegestell + 1,5 und Handkarren + 2 sind Waren mit eigenen Plätzen und nutzen sich je gelaufenem Knoten ab (F-231 bis F-236). Abschnitt „Volumen und Transportmittel“. Spielstand-Version 53. |
 | 2026-12-26 | **Gänge bündeln, Futter, Treibstoff und Esel** (T85, Schritt B, und F-237, Nutzer: „F237: Ja / Setze F237 und Schritt B um.“): Träger der Gebäude warten auf eine volle Ladung. Transportmittel und Werkzeuge können Waren verbrauchen. Der Donkey trägt + 4 und frisst Getreide, er kommt aus der neuen DonkeyFarm. Abschnitt „Volumen und Transportmittel“. Spielstand-Version 54. |
+| 2026-12-27 | **Wissensmedien nach Bedarf, Werkzeuge nach Nutzen, keine Regler mehr** (T90, Nutzer 2026-12-26: „Knowledgemedia wird je nach Bedarf hergestellt wie es bei allen anderen Waren auch der Fall ist. Von Werkstätten werden immer die Tools bestellt, die ihnen am meisten nützen.“, F-245 und F-246 „Ja“): Medien stehen in der Gesamtverteilung wie jede Ware. Ein Gebäude bestellt das Werkzeug, mit dem es am meisten Warenwert je Minute herstellt. Die Reiter „Knowledge“ und „Tool materials“, beide Regler, ihre Spielbefehle, `distribution.lua` und das Einstellen durch die KI entfallen. |
+| 2026-12-27 | **Werkzeugvorrat (F-210) genauer** (T88, Fehler des Nutzers: „Ich habe einen deutlichen Bedarf an ClayMolds und die Pottery stellt ClayTablets her.“): Ein Werkzeug gilt auch dann als gebraucht, wenn in den letzten 10 Minuten welche verschlissen und nicht genug da sind. Ein Eingang fehlt nur, wenn ihn jemand **anderes** braucht. Eine Werkstatt wartet nicht auf die Zutaten der besseren Ware (F-244 „Nein“). |
+| 2026-12-27 | **Zweite Ursache für „Absturz beim Speichern“** (T87, Nutzer 2026-12-26: „als ich auf speichern gedrückt habe, ist das Spiel abgestürzt“): Verschwand eine Fahne, an der mehrere Waren lagen (abgerissen oder vom Gegner übernommen), konnte eine Baustelle als Ersatz für ihre verlorene Ware eine bekommen, die im selben Augenblick vernichtet wurde. Sie merkte sich eine Ware, die es nicht mehr gab. Jetzt nimmt `noFlag::DestroyWares` zuerst alle Waren von der Fahne. Test: `SiteForgetsTheWaresOfALostFlag`. Dazu prüft das Speichern jedes gemerkte Ereignis: Gibt es eins nicht mehr, steht es im Log, und der Spielstand wird trotzdem geschrieben. |
+| 2026-12-27 | **Umkreis vor dem Bauen, Verbrauch je Gebäude, Gruppen, Werte der Werkzeuge** (T91, T75, T92, T93, Nutzer 2026-12-26, F-247 „Ja“): Abschnitt „Oberfläche“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -228,11 +232,13 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Wissenspunkte (Arten, Berechnung) | `libs/s25main/civ/Knowledge.*` |
 | Waren, Werkstätten, Tags aus Lua | `libs/libGamedata/gameData/CivContentDesc.*`, `libs/s25main/civ/Content.*`, `civ/Looks.h`, `figures/nofCustomWorker.*` |
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
-| Regler „Wissen“ | `PlayerResearch::Get/SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`, `iwInputDistribution` (Reiter „Knowledge“), `nofCustomWorker::ProduceWare` |
+| Wahl des Wissensmediums | `civ::getMediaWeights` (`Recipes.*`), `nofBuildingWorker::ChooseKnowledgeProduct`, Bedarf: `calcKnowledgeScarcities` (`WareValues.*`) |
+| Nutzen eines Werkzeugs | `civ/ToolBenefit.*`, `nobUsual::OrderTools` |
+| Umkreis eines Bauplatzes | `civ/PlaceSurvey.*`, `ctrlBuildMenu` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
 | Bevölkerung: Behausungen, Bedürfnisse, neue Siedler | `libs/s25main/civ/Population.*`, Abschnitt „Bevölkerung: Wohnhäuser und Bedürfnisse“ |
 | Medien-WP, Bibliothek | `civ::calcTotalKnowledge` (`Knowledge.cpp`), `nobUsual` (Bibliotheks-Modus), `iwWorkplace`, KI: `BuildingPlanner::UpdateCustomBuildingsWanted` |
-| Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `distribution.lua`, `tools.lua`, `techtree.lua`) |
+| Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `tools.lua`, `techtree.lua`) |
 
 ## Wissenspunkte
 
@@ -368,7 +374,7 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    genau eine Gruppe, ebenso Sammler und Plantagen, die nur ein Vorkommen oder eine Pflanze nutzen. Mehrere Gruppen sind dort
    möglich, wenn jede ihr eigenes `object` hat (Abschnitt „Mehrere Vorkommen, Pflanzen oder Erze in einem Gebäude“). Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
    Produkte. `tree = "Birch"` (nur Woodcutter): Das Produkt entsteht nur, wenn er einen Baum dieser Art gefällt hat.
-   Mit `outputChoice = "knowledge"` darf ein Eintrag je Gruppe mehrere Wissensmedien treffen; der Regler „Wissen“ wählt
+   Mit `outputChoice = "knowledge"` darf ein Eintrag je Gruppe mehrere Wissensmedien treffen; der Bedarf wählt
    eins davon, die anderen Produkte der Gruppe entstehen dazu (PapyrusPress).
 8. **`outputs` ohne Gruppen** heißt weiter: Das Gebäude **wählt** je Schritt **eins** seiner Produkte (Metalworks: eine Axt
    oder eine Säge, WoodWorkshop). `inputs`, `outputs` oder `inheritProperties` neben `recipes` ist ein Ladefehler.
@@ -409,7 +415,7 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   Eintrag trifft genau eine Ware, höchstens 16; nicht für Sammler, Plantagen, Minen und nicht mit `inheritProperties`).
   Aufgelöst in `civ::Content` (`CustomBuilding::productChoice`,
   `productChoices`).
-- `outputChoice = "knowledge"`: nach dem Regler „Wissen“; jedes Produkt braucht `knowledge` in `wares.lua` (genau eine
+- `outputChoice = "knowledge"`: Wissensmedien, nach dem Bedarf der Forschung; jedes Produkt braucht `knowledge` in `wares.lua` (genau eine
   Art).
 - Mehr als ein Produkt ohne `outputChoice`: die Gesamtverteilung wählt (`ProductChoice::Distribution`, Abschnitt
   „Gesamtverteilung“). `outputChoice = "tools"` und eigene Regler (`rttr:AddRegulator`) gibt es seit 2026-11-21 nicht
@@ -472,12 +478,20 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   und Reserven werden greedy auf die passenden Waren verteilt.
 - Spielstand Version 25 (ältere: Bretter/Steine kommen in die Einträge, die sie enthalten).
 
-### Regler „Wissen“ und Bibliothek (Schritte 4b, 4c)
+### Wissensmedien und Bibliothek (Schritte 4b, 4c; ohne Regler seit T90, 2026-12-27)
 
-- Reiter „Wissen“ im Verteilungsfenster (nur im Zivilisationsmodus und wenn es Wissensmedien gibt): drei Regler
-  LWP/IWP/MWP. Eigener Spielbefehl `gc::SetKnowledgeDistribution`, gespeichert in `civ::PlayerResearch`
-  (Spielstand-Version 19). Das normale Verteilungssystem bleibt unverändert.
-- Startwerte: `rttr:SetKnowledgeDistribution{ LWP = 5, IWP = 5, MWP = 5 }` in `distribution.lua` (ohne Angabe 5/5/5).
+- **Welche Art eine Werkstatt macht, bestimmt der Bedarf**, wie bei jeder Werkstatt mit mehreren Produkten (Abschnitt
+  „Gesamtverteilung“, Regel 6, `getMediaWeights`): bestellte Medien zuerst, dann die gebrauchten, gewichtet nach „Needed“.
+  „Needed“ = Punkte, die der laufenden Forschung fehlen ÷ Punkte, die in 10 Minuten dazukommen (x0.10 bis x10).
+  *Beispiel:* Der Forschung fehlen 12 IWP und 0 LWP. IWP-Medien stehen auf x10, LWP-Medien auf x0.10: Der BoneCarver macht
+  nur IWP-Medien. Fehlen auch die 12 IWP nicht mehr, stehen beide auf x0.10.
+- Haben alle Medien denselben Bedarf (z. B. ohne laufende Forschung), zählen die Punkte, die für alle Technologien fehlen,
+  die der Spieler noch erforschen kann. *Beispiel:* offen sind 36 LWP und 12 IWP: im Mittel 3 LWP-Medien auf 1 IWP-Medium.
+- Medien stehen im Fenster „Ware distribution“ mit Needed, Bestellung und A/M wie jede Ware. Überschuss: Regel 4 der
+  Gesamtverteilung (F-152). Fehlt der laufenden Forschung nichts, gilt für sie dasselbe wie für den Werkzeugvorrat: Sie
+  entstehen nur aus Eingängen, die niemand anderem fehlen (Zustand `SavesInputs`).
+- Den Regler „Wissen“ (Startwert 5/5/5, `rttr:SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`) gab es bis
+  Spielstand-Version 56. Ein Aufruf in Lua ist jetzt ein Ladefehler.
 - Bibliothek: Werkstatt mit `library = { capacity = 20 }` (ohne inputs/output/workTime). Sie ist Abnehmer der
   Wissensmedien, die in ihr mehr zählen als im Lager (siehe „Wissenspunktefaktor“), bestellt sie alle 10 Sekunden aus
   den Lagern (eins pro Durchlauf), solange Platz ist. „Produktion
@@ -485,11 +499,8 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
 - KI: Lua-Werkstätten mit Eingängen baut sie, sobald Eingangswaren im Lager liegen (1 + 1 je 10 Waren, höchstens 3),
   Werkstätten ohne Eingang einmal, Bibliotheken, wenn mehr Medien in Lagern warten als die vorhandenen noch aufnehmen
   (höchstens 5). Werkzeuge bestellt sie nicht: Die Gesamtverteilung steuert die Werkzeughersteller.
-- KI und Regler (Wunsch des Nutzers 2026-10-23): Alle 200 GF (10 Sekunden) stellt die KI den Regler nach den WP ein,
-  die ihrer aktuellen Forschung noch fehlen: die am meisten fehlende Art 10, andere fehlende anteilig (mindestens 1),
-  nicht benötigte 0. Forscht sie nichts oder fehlen keine WP: Startwerte aus `distribution.lua`. Einstellbar oben in
-  `libs/s25main/ai/aijh/AIPlayerJH.cpp` (`KNOWLEDGE_DISTRIBUTION_INTERVAL_GF`, `KNOWLEDGE_WEIGHT_NOT_NEEDED`,
-  `KNOWLEDGE_WEIGHT_MOST_NEEDED`), Logik in `AIPlayerJH::AdjustKnowledgeDistribution`.
+- KI: Sie stellt nichts ein. Ihre Werkstätten machen nach derselben Regel wie die eines Menschen die Medien, die ihrer
+  laufenden Forschung fehlen.
 
 #### Wissenspunktefaktor (`mediaFactor`, T6, F-52, Nutzer 2026-12-23)
 
@@ -1083,15 +1094,27 @@ sonst gilt das alte System.
 - **Bestellen:** Das Gebäude bestellt selbst aus den Lagern, sobald es einen Arbeiter hat, dann alle 210 GF und nach
   jedem Schritt (`OrderTools`). Ersatz, wenn höchstens `rttr:SetToolReorder(n)` Prozent Haltbarkeit übrig sind.
   Werkzeuge haben eine niedrige Transportpriorität; bei vollen Straßen dauert die Lieferung.
-- **Material:** Regler „Werkzeuge“ je Spieler (`PlayerResearch::GetToolMaterialPriorities`, Befehl
-  `gc::SetToolMaterialPriorities`). Bestellt wird das vorrätige Werkzeug mit dem höchsten Wert, bei Gleichstand das
-  schnellere; 0 = nie. Startwerte seit 2026-11-12 in `distribution.lua` (`rttr:SetToolMaterialPriorities`).
+- **Welches Werkzeug** (T90, F-246, Nutzer 2026-12-27; `civ/ToolBenefit.*`): von denen, die im Lager liegen, das mit dem
+  höchsten Nutzen. Nutzen = Arbeitstempo × (Wert der Produkte eines Schritts − Wert seiner Eingänge − Treibstoff der
+  Werkzeuge), also der Warenwert, den das Gebäude damit je Minute herstellt. Gerechnet wird mit den Werkzeugen, die an den
+  anderen Plätzen in Gebrauch sind, und mit dem wertvollsten Produkt (oder der wertvollsten Gruppe), das gebraucht wird.
+  Geht der Arbeiter für jeden Schritt hinaus (Holzfäller, Sammler, Farmen), zählt das Tempo des Werkzeugs halb: Der Weg wird
+  nicht kürzer.
+  - *Beispiel Sawmill* (Tempo 25 % ohne Werkzeug), 1 Pole ist 3 wert, 1 Stamm kostet 1: CopperSaw (+20 %, +0,20) 45 % ×
+    (1,2 × 3 − 1) = 1,17. IronSaw (+30 %, +0,30) 55 % × (1,3 × 3 − 1) = 1,60. Liegen beide da, holt sie die IronSaw.
+  - Gleicher Nutzen: das haltbarere. ObsidianSaw und IronSaw bringen beide +30 % und +0,30, die IronSaw hält 200 statt 50
+    Schritte und wird genommen.
+  - Ist mit einem der Werkzeuge der Wert eines Schritts nicht positiv, zählt bei allen Tempo × Ertrag.
+  - Ein Werkzeug, dessen Treibstoff der Spieler nicht bekommt, zählt, als wäre es nicht da.
+  - Getauscht wird nicht: Das Gebäude bestellt erst, wenn sein Werkzeug fast verbraucht ist (F-168, zweite Hälfte offen).
+  - Den Regler „Werkzeuge“ (Vorrang je Material) gab es bis Spielstand-Version 56. Tests: `BuildingsOrderTheMostUsefulTool`,
+    `ToolBenefitIsTheWorthPerMinute`.
 - **Inventar:** Werkzeuge im Gebäude zählen nicht mehr zum Inventar des Spielers (wie verbrauchte Waren). So stimmen
   die Formeln der KI „Werkzeuge + Arbeiter“ weiter.
 - **Abriss:** Der Arbeiter nimmt Werkzeuge mit mindestens halber Haltbarkeit und den Ersatz mit ins Lager
   (`nofBuildingWorker::TakeTools`). Abgenutztere gehen verloren. Ohne Arbeiter im Gebäude gehen alle verloren.
 - **Fenster:** Gebäudefenster zeigt links die Werkzeuge mit Haltbarkeitsbalken, „+1“ für Ersatz, „...“ für bestellt und
-  rechts das Tempo. Verteilungsfenster hat den Reiter „Werkzeuge“.
+  rechts das Tempo.
 - **KI:** Im Zivilisationsmodus stellt sie keine Werkzeug-Regler ein und bestellt keine Werkzeuge (Gesamtverteilung,
   2026-11-21). Sie gibt der Schlosserei Eisen und Bretter vor der Waffenschmiede (Verteilung der Eingänge). Der Bauplaner zählt Spitzhacken im Lager als mögliche Bergleute und
   Steinmetze. Seit 2026-11-12 zählt sie alle Werkzeuge eines Typs (auch Kupferäxte) und stellt die Werkzeug-Regler
@@ -1103,7 +1126,7 @@ sonst gilt das alte System.
 
 ### Startwerte in `tools.lua` (von Claude gesetzt, der Nutzer balanciert)
 
-- Material Eisen, alle 12 Werkzeuge: Haltbarkeit 150 Schritte, Tempo +100. Vorrang in `distribution.lua`.
+- Material Eisen, alle 12 Werkzeuge: Haltbarkeit 150 Schritte, Tempo +100.
 - `baseSpeed` 0 für alle Gebäude mit Werkzeug, außer der Kette, die neue Werkzeuge ermöglicht: Holzfäller, Sägewerk,
   Steinbruch, alle Minen und Eisenschmelze 25, Schlosserei 50. Sonst gäbe es nach dem Bruch des letzten Werkzeugs nie
   wieder welche.
@@ -3416,9 +3439,8 @@ Abschreibungszeit (F-115).
 
 - **Mehrausstoß** eines Werkzeugs (`GetToolGain`): (1 + Tempo) × (1 + Ausbeute) − 1. Bronzeaxt: Tempo 25 %, Ausbeute 25 %
   → 56 %. Bei Arbeitern, die zu ihrer Quelle gehen (Holzfäller, Sammler), zählt das Tempo halb: Der Weg wird nicht kürzer.
-- **Material** (`UpdateToolMaterials`, jede Minute): Die KI ordnet den Regler „Werkzeuge“ nach Wert des Werkzeugs ÷
-  zusätzliche Waren über seine Haltbarkeit, das kleinste zuerst. Ohne Eisenkette ist die Eisenaxt teuer, dann kommt Kupfer
-  oder Bronze zuerst. Liegen viele Eisenäxte im Lager, sinkt ihr Wert, und sie kommen zuerst. Log: `WERKZEUGE Vorrang …`.
+- **Material:** Bis 2026-12-26 ordnete die KI den Regler „Werkzeuge“. Seit T90 holt jedes Gebäude von selbst das
+  nützlichste Werkzeug (Abschnitt „Werkzeugreform“).
 - Die Werft (Shipyard) ist jetzt der Erzeuger der Ware Boat (Werkzeug der Fishery). Die KI darf sie dafür überall bauen.
   Schiffe baut sie nur an einem Hafenplatz.
 
@@ -3449,7 +3471,7 @@ Abschreibungszeit (F-115).
   Lagerorts × 30. Beispiel BoneCarver: 1,2 × 1 × 0,5 × 30 = 18, die Fishery bringt 2 beim Bau.
   - Nur so viel, wie die freien Eingänge reichen: Halb so viele Bones bringen 9 Punkte. Solche Gebäude dürfen auch ohne volle
     Eingänge kommen, die KI vergleicht die Kosten je Punkt mit und ohne neue Zulieferer.
-  - Fehlen mehrere Arten, teilen sie sich die Punkte nach dem, was fehlt (danach stellt die KI den Regler „Wissen“).
+  - Fehlen mehrere Arten, teilen sie sich die Punkte nach dem, was fehlt (danach wählt die Werkstatt, `getMediaWeights`).
   - Macht das Gebäude auch andere gebrauchte Waren (Pottery, CordageShop), teilt es seine Zeit gleichmäßig auf.
   - Was vorhandene Gebäude und Baustellen in den nächsten 30 Minuten an Medien machen, fehlt nicht mehr (`GetComingMedia`).
   - **Militärpunkte** kommen damit auch aus Medien, nicht nur aus neuen Militärgebäuden.
@@ -4369,7 +4391,7 @@ Regeln:
 - Sammler (Holzfäller, Steinbruch, Fischer, Jäger): genau 1 Produkt, `inputs` seit 2026-12-23 erlaubt (vorher nicht). Förster: `inputs` (je Pflanzen
   verbraucht), keine `outputs`. Bauernhof, Weinberg: `inputs` je Pflanzen verbraucht, Ernten braucht nichts, genau 1
   Produkt. Köhler: siehe oben, genau 1 Produkt. Minen: genau 1 Produkt. Alle anderen: bis zu 10 Eingänge, beliebig
-  viele Produkte (Gesamtverteilung, `outputChoice = "knowledge"` nach dem Regler „Wissen“).
+  viele Produkte (Gesamtverteilung, `outputChoice = "knowledge"` nach dem Bedarf der Forschung).
 - Eselzucht, Werft, Katapult, Spähturm, Tempel, Lager und Militärgebäude haben keine dieser Felder.
 - Ein Eingang aus Lua: jeder Arbeitsschritt braucht von jedem Eingang seine Menge (`useOneWareEach`); Plätze `storage`
   des Eingangs, sonst `storage` des Eintrags, sonst die Zahl des Originalspiels.
@@ -4775,8 +4797,7 @@ können? Das passt nicht zum Spiel.“
 
 1. **Spielregel für alle Spieler** (Variante 1): Jeder Rechner rechnet für jeden Spieler, nur mit ganzen Zahlen
    (Hundertstel einer Ware, `civ::Amount`), nur aus dem Spielzustand. Nur im Zivilisationsmodus.
-2. **Waren:** alle Waren außer den Wissensmedien (der Regler „Wissen“ bleibt ein eigener Regler). Der Regler
-   „Werkzeuge“ (Materialvorrang) bleibt und spielt für die Gesamtverteilung keine Rolle.
+2. **Waren:** alle Waren, seit T90 (Nutzer 2026-12-26) auch die Wissensmedien (Abschnitt „Wissensmedien und Bibliothek“).
 3. **Prognose und Warenzahl je Ware.** Aus der Prognose kommt der Wert (Regel 5), aus der Warenzahl der Überschuss (Regel
    4). Den Schalter „Werte aus Prognose oder Warenzahlen“ gibt es seit 2026-12-24 nicht mehr (F-204).
    - Prognose = (Lagerbestand + reserviert − offen − unterwegs zu Abnehmern − geplant) + Herstellung − Verbrauch, für
@@ -4828,31 +4849,38 @@ können? Das passt nicht zum Spiel.“
    BronzeAxe oder ObsidianAxe mehr. Umgekehrt ersetzen 17 CopperAxe keine IronAxe. IronHammer, IronShovel und Bow braucht
    der Spieler genau so für Bauarbeiter, Planierer, Geologen und Späher, sie zählen allein. Tests:
    `BetterToolsMakeWorseOnesSurplus`, `WorseToolsStopWithEnoughBetterOnes`.
-   **Werkzeugvorrat nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25, nach seiner Regel vom 12.12. zu F-96: „Der
-   Vorrat ist kein Bedarf, sondern Überschuss!“): Ein Werkzeug, das gerade kein Gebäude braucht, ist unerwünscht, solange
-   einem anderen Abnehmer ein Eingang fehlt, aus dem es entsteht (`WareDistribution::GetToolsWaitingForInputs`).
-   - *Gebraucht:* Jemand fragt es an (allein oder als eines von mehreren), eine Baustelle oder ein Auftrag der KI plant es,
-     oder es wird in den nächsten 10 Minuten verbraucht (so viel wie in den letzten 10), und im Lager und auf dem Weg
-     dorthin liegt dafür nicht genug. Der Werkzeugvorrat (`TOOLS_IN_STOCK`) zählt nicht als gebraucht.
-   - *Ein Eingang fehlt:* Von jeder seiner Waren wird mehr gebraucht, als da ist und kommt (Wert über x1).
+   **Vorrat an Werkzeugen und Wissensmedien nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25, nach seiner Regel vom
+   12.12. zu F-96: „Der Vorrat ist kein Bedarf, sondern Überschuss!“; genauer seit T88, 2026-12-27): Ein Werkzeug oder
+   Medium, das gerade niemand braucht, ist unerwünscht, solange einem **anderen** Abnehmer ein Eingang fehlt, aus dem es
+   entsteht (`WareDistribution::GetWaresWaitingForInputs`).
+   - *Werkzeug gebraucht:* Jemand fragt es an (allein oder als eines von mehreren), eine Baustelle oder ein Auftrag der KI
+     plant es, oder in den letzten 10 Minuten wurden welche verbraucht, und im Lager und auf dem Weg dorthin liegt dafür
+     nicht genug. Werkzeuge, die es ersetzen, zählen mit. Der Werkzeugvorrat (`TOOLS_IN_STOCK`) zählt nicht als gebraucht.
+     *Beispiel:* Metalworks und Bronzeworks haben in 10 Minuten 5 ClayMold verschlissen, 1 liegt im Lager, gerade fragt
+     niemand eine an: ClayMold ist gebraucht. (Bis T88 zählte sie als Vorrat, und die Pottery machte Tafeln.)
+   - *Medium gebraucht:* Der laufenden Forschung fehlen Punkte seiner Art.
+   - *Ein Eingang fehlt anderen:* Von jeder seiner Waren wird mehr gebraucht, als da ist und kommt (Wert über x1), und außer
+     dem Gebäudetyp, der das Werkzeug macht, nimmt sie noch jemand: ein anderer Gebäudetyp des Spielers, Baustellen,
+     Rekrutierung, Treibstoff, Haushalte oder Technologien. *Beispiel:* Clay nimmt nur die Pottery. Dass er knapp ist, hält
+     sie nicht von der ClayMold ab.
    - Zustand `SavesInputs`, im Fenster „A: saves input“. Eine Bestellung des Spielers geht vor.
    - Beispiel: 3 CopperSaw liegen im Lager, kein Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die
      Copperworks macht keine CopperSaw mehr, nur noch Waffen. Reicht die Coal wieder, füllt sie den Vorrat bis 16 auf.
    - Nicht für Waren der Rekrutierung (Speere). Tests: `ToolReserveOnlyFromSpareInputs`,
-     `NeededToolIsMadeFromLackingInputs`.
+     `NeededToolIsMadeFromLackingInputs`, `UsedToolsAreNoReserve`, `OwnInputsAreNotMissingForOthers`,
+     `MediaOnlyFromSpareInputs`.
    **Wissensmedien** (F-152, Nutzer, 2026-12-23): Ein Medium ist Überschuss, wenn für jede Art von Wissenspunkten, die es
    bringt, die freien Punkte des Spielers mindestens so hoch sind wie die Kosten aller Technologien zusammen, die er
    noch erforschen kann (`getOpenKnowledge`; ohne erforschte, ohne von anderen genommene und ohne solche, die nur über
    diese erreichbar wären). Dann stellt kein Gebäude mehr Medien dieser Art her. Beispiel: Offen sind Technologien für 20
-   LWP und 30 IWP, frei sind 25 LWP und 10 IWP: Der BoneCarver macht keine Medien mit LWP mehr, nur noch die mit IWP. Der
-   Regler „Wissen“ verteilt nur unter den gebrauchten Medien. Test: `MediaStopWhenAllTechnologiesAreCovered`.
+   LWP und 30 IWP, frei sind 25 LWP und 10 IWP: Der BoneCarver macht keine Medien mit LWP mehr, nur noch die mit IWP. Test: `MediaStopWhenAllTechnologiesAreCovered`.
 5. **Wert nach Bedarf** (F-204, Nutzer 2026-12-24): Wert = Bedarf ÷ Angebot in den nächsten 10 Minuten, von x0.10 bis x10.
    Es ist die Knappheit der Warenwerte (Abschnitt „Warenwerte“). x1: ausgeglichen. x4: Viermal so viel wird gebraucht, wie
    da ist. x0.10: Niemand braucht die Ware. Bis dahin verglich ein Wert von 0 bis 1000 (im Fenster in Prozent) die Stückzahl
    aller Waren miteinander. Beispiel: OldWorldCottonSeed stand bei 0 Stück auf 100 %, obwohl niemand es brauchte.
    Zustände: `Valued` (hat einen Wert), `Surplus`, `Paused`, `NoBuilding` (kein Gebäude des Spielers stellt sie her) und
    `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“)
-   und `SavesInputs` (Werkzeugvorrat, dessen Eingänge anderen fehlen, F-210).
+   und `SavesInputs` (Vorrat an Werkzeugen und Medien, dessen Eingänge anderen fehlen, F-210).
    Der Spieler kann den Wert selbst festlegen (`WareSetting::manualScarcity`).
 6. **Gebäude, die ein Produkt wählen** (`outputs` mit mehreren Produkten, Schlosserei, Waffenschmiede; Gebäude mit
    Gruppen siehe „Gruppen aus Eingängen und Produkten“) wählen bei jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
@@ -5025,9 +5053,9 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   dem Faktor ihres Lagerorts, dazu die Punkte der Baustellen). Beispiel: 12 LWP fehlen, 4 kommen: Knappheit 3. Ohne laufende
   Forschung oder wenn nichts fehlt: 0,1. Folge: Pottery und CordageShop machen eher Medien, solange Punkte fehlen. Je mehr
   sie machen, desto weniger ist das nächste wert, dann kommen wieder ihre anderen Waren dran. Welche Art ein
-  Arbeitsschritt macht, bestimmt weiter der Regler „Wissen“; der Wert der Gruppe ist das Mittel der Medien nach diesen
-  Gewichten (`getMediaWeights`). Tests: `MediaAreWorthMoreWhileKnowledgeIsMissing`, `ScarcityOfKnowledgePoints`,
-  `WorthOfAMediumFollowsTheRegulator`.
+  Arbeitsschritt macht, bestimmt derselbe Bedarf (`getMediaWeights`, seit T90); der Wert der Gruppe ist das Mittel der
+  Medien nach diesen Gewichten. Tests: `MediaAreWorthMoreWhileKnowledgeIsMissing`, `ScarcityOfKnowledgePoints`,
+  `MediaFollowTheMissingPoints`.
 - **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe, die der Spieler bekommen kann. Auf der Baustelle ist
   1 Brett so viel wert wie 1 Stamm. Waren, die ein Gebäude als Hauptprodukt herstellt, gehen vor Waren, die nur nebenbei
   entstehen (Thatch): Von diesen gibt es nicht mehr, nur weil jemand sie braucht (`GetCheapestOf`).
@@ -5173,8 +5201,8 @@ Es ersetzt im Zivilisationsmodus „Distribution of goods“. Links steht jede W
 Anteil in Prozent als Balken, die Stück in 10 Minuten und der Wert eines Stücks für ihn. Die Baustellen heißen „Construction sites“.
 Verschiebt der Spieler einen Balken, gilt der Anteil von Hand (M). Der Knopf A/M schaltet zurück auf automatisch, der Knopf „Default“
 alle Anteile. Ein Anteil von Hand ist der Teil des Angebots, den der Gebäudetyp bekommt. Kann er nicht so viel verbrauchen, geht der
-Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Die Reiter „Knowledge“ und „Tool materials“
-stellen die Art der Wissensmedien und den Vorrang der Werkzeugmaterialien ein. Suche und Filter: Abschnitt „Oberfläche“.
+Rest an die anderen. 0 % heißt: gar nichts, auch keine übrigen Waren. Suche, Filter und Gruppen: Abschnitt „Oberfläche“. Die
+Reiter „Knowledge“ und „Tool materials“ gibt es seit T90 (2026-12-27) nicht mehr.
 
 ### Behobene Fehler
 
@@ -5303,6 +5331,58 @@ Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht 
   Building Material. Dann steht dort „Basic Building Material“ und nicht PineLog, Boards und Adobe einzeln.
 - **My selection:** Waren, die der Spieler auf ihrer Seite im Nachschlagefenster mit „Pin to bar“ angeheftet hat.
 - Passt auch das nicht hinein: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im Nachschlagefenster.
+
+### Umkreis vor dem Bauen (T91, Nutzer 2026-12-26, umgesetzt 2026-12-27)
+
+Das Baumenü zeigt hinter dem Namen, was das Gebäude an genau diesem Bauplatz vorfände: **rot**, wenn der Platz nicht taugt, **gelb**,
+wenn der Platz taugt, aber das Saatgut fehlt. Der Tooltip nennt die Einzelheiten (`civ::PlaceSurvey`). Es ist nur eine Anzeige und wird
+einmal beim Öffnen gerechnet. Das Menü ist dafür bis zu 960 Pixel breit (vorher 652), auf kleineren Bildschirmen so breit wie der Bildschirm.
+Gezählt wird, was ein Arbeiter von der Fahne aus in höchstens 20 Schritten erreicht. Erze stehen auch ohne Geologen da.
+
+| Gebäude | In der Zeile | Im Tooltip |
+|---|---|---|
+| Charburner | „4 piles“ | Meiler, die gleichzeitig Platz haben (`countPilePlaces`, dieselbe Rechnung wie bei der KI) |
+| Farmen | „23 fields“ | freie Knoten, auf denen eine seiner Pflanzen wächst; je Pflanze das Wachstum, z. B. „Corn 80%“, „Rye 55%, no seeds“ |
+| Forester | „40 fields“ | freie Plätze für Bäume |
+| Hunter | „5 animals“ | je Tierart die Zahl |
+| Höfe mit `capture` | „3 wild“ | wie viele Tiere er zum Anfangen braucht, je Art die Zahl, Zuchttiere im Lager |
+| Woodcutter, Quarry, Fishery, Well | „34 trees“, „20 stones“, „60 fish“, „14 water“ | je Baumart die Zahl, junge Bäume, erschöpfte Fischgründe |
+| Sammler | „34 wares“ | je Vorkommen die Menge |
+| Mine | „34 ore“ | je Erz die Menge |
+
+*Anlass:* Ein Charburner ohne Platz für einen Meiler meldet gleich nach dem Bau „No space for a charcoal pile in range“, und das
+Addon „Gebäude ohne Rohstoffe abreißen“ reißt ihn dann sofort ab. Test: `PlaceSurveyCountsWhatIsInReach`.
+
+### Verbrauch und Herstellung je Gebäude (T75, Nutzer 2026-12-26, umgesetzt 2026-12-27)
+
+Das Gebäudefenster hat den Abschnitt „Last 10 min“. *Beispiel Pottery:* „Used: Clay 4, Firewood 4, Reed 2“, „Made: Clay Mold 3,
+Clay Tablet 1“. Steht das Gebäude kürzer, steht dort z. B. „Last 4 min“. Gezählt wird je Ware und Spielminute in `WorkTimeMeasure`
+(`WareFlow`):
+- *Used:* Eingänge und Dünger beim Verbrauch, Futter und Treibstoff beim Einlagern, Werkzeuge und Transportmittel, wenn sie
+  verschlissen sind.
+- *Made:* was an die Fahne kommt, auch Nebenprodukte und zurückgegebene Eimer.
+- *Residents used:* was die Bewohner des Gebäudes für ihre Bedürfnisse geholt haben (nur, wenn es etwas gibt).
+
+### Waren nach Tag zusammenfassen (T92, F-247, Nutzer 2026-12-26, umgesetzt 2026-12-27)
+
+Knopf „Tags“ (im breiten Stock „Group by tag“) in Warenleiste, Ware distribution, Input distribution und Stock, je Fenster in den Einstellungen
+gemerkt (`Settings::groupWares`). Eingeschaltet steht eine Zeile je Warengruppe statt der einzelnen Waren. *Beispiel:* „Fibers 7“ statt
+Reed 3, Thatch 4, Hemp 0, Lin 0. Ein Klick auf die Zeile zeigt ihre Waren darunter, der Tooltip nennt sie mit ihrem Bestand.
+- **Gruppen** (`WareGuide::GetGroups`): nur, was ein Eingang, eine Baustelle, ein Werkzeugplatz, die Rekrutierung, ein Haushalt oder
+  eine Technologie genau so verlangt, mit mindestens zwei Waren. Eine Ware kann in mehreren stehen: Reed bei Fibers und bei Basic Roof
+  Material. Waren ohne Gruppe bleiben einzeln.
+- **Needed der Gruppe:** Bedarf ÷ Angebot aller ihrer Waren zusammen. Verlangt gerade niemand die Gruppe, gilt der Wert der Ware, die am
+  wenigsten fehlt: Bei 20 CopperAxe im Lager fehlt Axe niemandem, auch wenn es keine IronAxe gibt.
+- „Most needed“ in der Warenleiste zeigt schon immer Gruppen.
+
+Test: `WaresGroupedByTag`.
+
+### Werte der Werkzeuge (T93, Nutzer 2026-12-26, umgesetzt 2026-12-27)
+
+Die Seite eines Werkzeugs im Fenster „Wares and buildings“ hat den Abschnitt „Tools of this kind“: Material,
+Tempo, Ertrag (auch je Produkt), Änderung der Eingänge und Haltbarkeit in Arbeitsschritten, darunter alle Werkzeuge, die in dieselben
+Plätze passen. Zuerst steht das mit dem höchsten Tempo × Ertrag, bei Gleichstand das haltbarere. *Beispiel:* „Iron Saw: Iron, +30% speed,
++0.3 output, lasts 200 work steps“. Auf der Seite des Gebäudes stehen dieselben Werte hinter jedem Werkzeug.
 
 ### Zwei Fehler, die dabei behoben wurden
 

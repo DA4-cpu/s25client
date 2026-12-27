@@ -19,6 +19,7 @@
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/SourcesAtPlace.h"
+#include "civ/ToolBenefit.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofPigbreeder.h"
@@ -569,6 +570,7 @@ void nobUsual::AddWare(std::unique_ptr<Ware> ware)
         porters_.GetFuel().AddWare(*kind);
         GamePlayer& owner = world->GetPlayer(player);
         owner.DecreaseInventoryWare(ware->type, 1, WareUse::Fuel);
+        CountWare(WorkTimeMeasure::WareFlow::Used, ware->type);
         owner.RemoveWare(*ware);
         if(worker)
             worker->GotWareOrProductionAllowed();
@@ -1094,6 +1096,7 @@ std::vector<GoodType> nobUsual::ConsumeWares(bool* fertilized)
         const GoodType good = workDesc.inputs[i].wares[w];
         owner.DecreaseInventoryWare(good, 1, WareUse::Production);
         owner.CountUsedBy(GetBuildingType(), good);
+        CountWare(WorkTimeMeasure::WareFlow::Used, good);
         consumed.push_back(good);
         return good;
     };
@@ -1678,6 +1681,7 @@ bool nobUsual::BeginWorkStep()
             --slot.stepsLeft;
         if(slot.stepsLeft == 0)
         {
+            CountWare(WorkTimeMeasure::WareFlow::Used, slot.tool);
             slot.tool = slot.spare;
             slot.spare = GoodType::Nothing;
             const civ::ToolInfo* info = content.GetTool(slot.tool);
@@ -1731,29 +1735,29 @@ void nobUsual::OrderTools()
 {
     if(toolSlots_.empty() || IsProductionStopped())
         return;
-    const civ::Content& content = civ::getActiveContent();
     const auto& slotDescs = GetToolsDesc().slots;
     GamePlayer& owner = world->GetPlayer(player);
-    const auto priorities = owner.GetResearch().GetToolMaterialPriorities(content);
+    const std::vector<bool> isReady = GetReadyToolSlots();
     for(unsigned i = 0; i < toolSlots_.size(); ++i)
     {
         ToolSlot& slot = toolSlots_[i];
         if(!NeedsToolOrder(slot))
             continue;
-        // Tools by the priority of their material (regulator "Werkzeuge"), then by speed. Priority 0: never
-        std::vector<GoodType> candidates;
-        for(const GoodType good : slotDescs[i].wares)
-        {
-            if(priorities[content.GetTool(good)->material] > 0)
-                candidates.push_back(good);
-        }
-        std::stable_sort(candidates.begin(), candidates.end(), [&](const GoodType lhs, const GoodType rhs) {
-            const civ::ToolInfo& lhsInfo = *content.GetTool(lhs);
-            const civ::ToolInfo& rhsInfo = *content.GetTool(rhs);
-            if(priorities[lhsInfo.material] != priorities[rhsInfo.material])
-                return priorities[lhsInfo.material] > priorities[rhsInfo.material];
-            return lhsInfo.speed > rhsInfo.speed;
+        // Das nützlichste, das im Lager liegt (T90 „Werkzeuge nach Nutzen“)
+        std::vector<GoodType> candidates = slotDescs[i].wares;
+        const auto numInStock = std::count_if(candidates.begin(), candidates.end(), [&owner](const GoodType good) {
+            return owner.GetInventory().goods[good] > 0;
         });
+        if(numInStock > 1)
+        {
+            std::vector<GoodType> others;
+            for(unsigned k = 0; k < toolSlots_.size(); ++k)
+            {
+                if(k != i && isReady[k])
+                    others.push_back(toolSlots_[k].tool);
+            }
+            candidates = civ::sortToolsByBenefit(*world, *this, others, std::move(candidates));
+        }
         for(const GoodType good : candidates)
         {
             orderingToolSlot_ = static_cast<int>(i);
@@ -1974,9 +1978,14 @@ void nobUsual::RefreshWorkMode()
     SetWorkMode(GetNotWorkingMode(flagFull));
 }
 
-void nobUsual::CountProduced(const unsigned count)
+void nobUsual::CountWare(const WorkTimeMeasure::WareFlow flow, const GoodType good)
 {
-    workMeasure_.AddProduced(count, GetEvMgr().GetCurrentGF());
+    workMeasure_.AddWare(flow, good, GetEvMgr().GetCurrentGF());
+}
+
+std::vector<std::pair<GoodType, unsigned>> nobUsual::GetRecentWares(const WorkTimeMeasure::WareFlow flow) const
+{
+    return workMeasure_.GetWares(flow, GetEvMgr().GetCurrentGF());
 }
 
 WorkTimeMeasure::Totals nobUsual::GetWorkTotals() const

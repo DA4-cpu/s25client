@@ -291,7 +291,7 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
         GamePlayer& owner = world->GetPlayer(player);
         owner.IncreaseInventoryWare(good, 1, WareSource::Production);
         owner.CountProducedBy(workplace->GetBuildingType(), good);
-        workplace->CountProduced(1);
+        workplace->CountWare(WorkTimeMeasure::WareFlow::Made, good);
         owner.IncreaseMerchandiseStatistic(good);
         return;
     }
@@ -301,9 +301,10 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
         GamePlayer& owner = world->GetPlayer(player);
         owner.IncreaseInventoryWare(good, 1, WareSource::Production);
         owner.CountProducedBy(workplace->GetBuildingType(), good);
-        workplace->CountProduced(1);
+        workplace->CountWare(WorkTimeMeasure::WareFlow::Made, good);
         owner.IncreaseMerchandiseStatistic(good);
         owner.DecreaseInventoryWare(good, 1, WareUse::Household);
+        workplace->CountWare(WorkTimeMeasure::WareFlow::Residents, good);
         return;
     }
     noFlag* flag = workplace->GetFlag();
@@ -315,7 +316,7 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
     world->GetPlayer(player).IncreaseInventoryWare(ware_type, 1, WareSource::Production);
     world->GetPlayer(player).CountProducedBy(workplace->GetBuildingType(), ware_type);
     // Messung der Arbeitszeit des Gebäudes: hergestellte Waren (F-111)
-    workplace->CountProduced(1);
+    workplace->CountWare(WorkTimeMeasure::WareFlow::Made, ware_type);
     // Zivilisationsmodus: Sie bleibt an der Fahne, bis ein Käufer oder ein Lagerträger sie holt (civ::Haulage)
     if(!civ::usesPorters(*world))
     {
@@ -551,10 +552,7 @@ const civ::Products* nofBuildingWorker::GetCivProducts() const
 GoodType nofBuildingWorker::ChooseKnowledgeProduct(const std::vector<GoodType>& media,
                                                    const std::vector<civ::KnowledgeType>& types) const
 {
-    // Gewichtet nach dem Regler "Wissen" des Besitzers (synchroner Zufall des Spiels, alle Rechner wählen gleich).
-    // Sind alle Gewichte der möglichen Produkte 0, sind alle gleich wahrscheinlich. Produkte, die mit den Werkzeugen
-    // des Schritts keine Ware ergeben, sind nicht möglich (außer keines ergibt eine), Medien, deren Punkte für keine
-    // Technologie mehr fehlen, auch nicht (F-152, Nutzer 2026-12-23)
+    // Gewichtet nach dem Bedarf (synchroner Zufall des Spiels, alle Rechner wählen gleich)
     const std::vector<unsigned> weights = civ::getMediaWeights(
       *world, player, media, types, [this](const GoodType good) { return workplace->GetStepOutputRatio(good) > 0; });
     unsigned totalWeight = 0;
@@ -658,9 +656,11 @@ GoodType nofBuildingWorker::ChooseProduct(const civ::Products& products)
                 media.push_back(good);
                 types.push_back(products.productChoiceTypes[i]);
             }
-            if(media.empty())
-                return ChooseKnowledgeProduct(products.productChoices, products.productChoiceTypes);
-            return ChooseKnowledgeProduct(media, types);
+            const GoodType good = media.empty() ?
+                                    ChooseKnowledgeProduct(products.productChoices, products.productChoiceTypes) :
+                                    ChooseKnowledgeProduct(media, types);
+            civ::processOrders(*world, player, good, workplace->GetNumMadeInStep(good));
+            return good;
         }
         case civ::ProductChoice::None: break;
     }

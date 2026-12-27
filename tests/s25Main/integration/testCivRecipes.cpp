@@ -513,25 +513,77 @@ BOOST_FIXTURE_TEST_CASE(ScarcityOfKnowledgePoints, RecipeFixture)
     BOOST_TEST(worths.GetScarcity(SCROLL_I) == 3000u);
 }
 
-BOOST_FIXTURE_TEST_CASE(WorthOfAMediumFollowsTheRegulator, RecipeFixture)
+BOOST_FIXTURE_TEST_CASE(MediaFollowTheMissingPoints, RecipeFixture)
 {
-    // Nur IWP fehlen. Steht der Regler „Wissen“ auf LWP, macht der Schritt LWP-Medien: Er ist wenig wert
+    // T90 „Wissensmedien nach Bedarf“ (Nutzer 2026-12-26): Der laufenden Forschung fehlen nur IWP
     init(R"(outputChoice = "knowledge",
     recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } }, { inputs = { "Feed" }, outputs = { "Hide" } } })",
          "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
-         "rttr:AddTechnology{ name = \"farming\", title = \"Farming\", knowledge = { LWP = 12 } }\n");
-    world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
+         "rttr:AddTechnology{ name = \"farming\", title = \"Farming\", knowledge = { LWP = 36 } }\n");
     nobUsual& shop = placeShop();
-    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
-        civ::updateDistribution(world, 0);
-    this->SetKnowledgeDistribution({10, 0, 0});
-    const civ::Worth onlyL = civ::calcRecipeWorth(world, shop, 0);
-    this->SetKnowledgeDistribution({0, 10, 0});
-    const civ::Worth onlyI = civ::calcRecipeWorth(world, shop, 0);
-    this->SetKnowledgeDistribution({5, 5, 0});
-    const civ::Worth both = civ::calcRecipeWorth(world, shop, 0);
-    BOOST_TEST(onlyI > onlyL);
-    BOOST_TEST(std::abs(both - (onlyL + onlyI) / 2) <= 1);
+    const auto updateAll = [this]() {
+        for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+            civ::updateDistribution(world, 0);
+    };
+    using Type = civ::KnowledgeType;
+    const auto getWeights = [this]() {
+        const std::vector<unsigned> weights = civ::getMediaWeights(
+          world, 0, {SCROLL_L, SCROLL_I}, {Type::Agriculture, Type::Industry}, [](GoodType) { return true; });
+        BOOST_TEST_REQUIRE(weights.size() == 2u);
+        return std::make_pair(weights[0], weights[1]);
+    };
+    // Ohne Forschung fehlt nichts: beide, nach den Punkten für alle offenen Technologien (36 LWP und 12 IWP)
+    updateAll();
+    BOOST_TEST(distribution().GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
+    BOOST_TEST(getWeights().first == 3u * getWeights().second);
+    BOOST_TEST(getWeights().second > 0u);
+    const civ::Worth withoutResearch = civ::calcRecipeWorth(world, shop, 0);
+
+    world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
+    updateAll();
+    // Die Werkstatt könnte in 10 Minuten mehr als 12 Schriftrollen machen: „Needed“ liegt unter x1, aber über dem der
+    // anderen Schriftrolle, die niemand braucht
+    BOOST_TEST(distribution().GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
+    BOOST_TEST(distribution().GetScarcity(SCROLL_I) > 2u * civ::MIN_SCARCITY);
+    BOOST_TEST((distribution().GetState(SCROLL_I) == civ::WareDistState::Valued));
+    BOOST_TEST(getWeights().first == 0u);
+    BOOST_TEST(getWeights().second > 0u);
+    // Die Gruppe mit der Schriftrolle ist jetzt mehr wert
+    BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > withoutResearch);
+
+    // Der Spieler kann ein Medium bestellen oder anhalten wie jede Ware
+    BOOST_TEST_REQUIRE(this->ChangeWareOrders(SCROLL_L, 1));
+    BOOST_TEST(getWeights().first > 0u);
+    BOOST_TEST(getWeights().second == 0u);
+    BOOST_TEST_REQUIRE(this->ChangeWareOrders(SCROLL_L, -1));
+    setPaused(SCROLL_I, true);
+    updateAll();
+    BOOST_TEST(getWeights().first > 0u);
+    BOOST_TEST(getWeights().second == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(MediaOnlyFromSpareInputs, RecipeFixture)
+{
+    // T90: Fehlen der Forschung keine Punkte, entsteht ein Medium nur aus Eingängen, die niemand anderem fehlen, wie
+    // der Werkzeugvorrat (F-210). Hier fehlt dem Eater Feed
+    init(R"(outputChoice = "knowledge", outputs = { "Scroll" }, inputs = { "Feed" })",
+         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12, LWP = 12 } }\n"
+           + shopLua("Eater", "inputs = { \"Feed\" }, outputs = { \"Goat\" }"));
+    placeShop();
+    BuildingFactory::CreateBuilding(world, getCustomBuilding(3), world.MakeMapPoint(hqPos + Position(-4, 2)), 0,
+                                    Nation::Romans);
+    const auto updateAll = [this]() {
+        for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+            civ::updateDistribution(world, 0);
+    };
+    updateAll();
+    BOOST_TEST_REQUIRE(distribution().GetScarcity(FEED) > civ::SCARCITY_UNIT);
+    BOOST_TEST((distribution().GetState(SCROLL_I) == civ::WareDistState::SavesInputs));
+    // Die Forschung braucht IWP und LWP: Beide werden gemacht
+    world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
+    updateAll();
+    BOOST_TEST((distribution().GetState(SCROLL_I) == civ::WareDistState::Valued));
+    BOOST_TEST((distribution().GetState(SCROLL_L) == civ::WareDistState::Valued));
 }
 
 BOOST_FIXTURE_TEST_CASE(OutputsAfterATechnology, RecipeFixture)

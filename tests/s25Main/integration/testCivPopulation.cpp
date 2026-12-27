@@ -42,6 +42,7 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "nodeObjs/noFlag.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/ShieldConsts.h"
 #include "gameData/WorldDescription.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
@@ -135,7 +136,11 @@ struct PopulationFixture : public WorldWithGCExecution<1, 64, 40>
         world.InitAfterLoad();
         // Keine Waren und Leute außer denen des Tests
         for(const auto good : helpers::enumRange<GoodType>())
-            hq().TakeWares(good, hq().GetNumRealWares(good), WareUse::Lost);
+        {
+            // Die Schilde anderer Völker zählt ein Lager als römische
+            if(ConvertShields(good) == good)
+                hq().TakeWares(good, hq().GetNumRealWares(good), WareUse::Lost);
+        }
         for(const auto job : helpers::enumRange<Job>())
         {
             if(isSoldier(job))

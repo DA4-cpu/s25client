@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "iwWorkplace.h"
+#include "EventManager.h"
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "Ware.h"
@@ -13,6 +14,7 @@
 #include "civ/Haulage.h"
 #include "civ/Population.h"
 #include "civ/Recipes.h"
+#include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/flatStyle.h"
@@ -73,6 +75,20 @@ std::vector<const civ::RecipeProduct*> getProducts(const nobUsual& building, con
         result.push_back(&product);
     }
     return result;
+}
+
+/// Die Ware des Produkts. Bei Wissensmedien das, das der laufende Schritt macht, sonst das, das am meisten fehlt
+GoodType getProductNow(const GameWorldBase& world, const nobUsual& building, const civ::RecipeProduct& product)
+{
+    if(product.media.empty())
+        return product.ware;
+    const auto chosen = building.GetChosenProduct();
+    if(chosen && helpers::contains(product.media, *chosen))
+        return *chosen;
+    const std::vector<unsigned> weights =
+      civ::getMediaWeights(world, building.GetPlayer(), product.media, product.mediaTypes,
+                           [&building](const GoodType good) { return building.GetOutputRatio(good) > 0; });
+    return product.media[std::max_element(weights.begin(), weights.end()) - weights.begin()];
 }
 
 /// Eingänge, die das Fenster zeigt: alle, außer denen von Pflanzen, die es hier nicht gibt (F-203 „Eingänge
@@ -297,8 +313,9 @@ void iwWorkplace::AddProducts()
         for(const civ::RecipeProduct* product : products)
         {
             const bool isUnlocked = civ::isProductUnlocked(owner, product->technology);
-            AddRow(RowType::Product, civ::getWareTitle(product->ware), isUnlocked ? flat::TEXT : flat::TEXT_DIM);
-            rows_.back().good = product->ware;
+            const GoodType good = getProductNow(gwv_.GetWorld(), *building_, *product);
+            AddRow(RowType::Product, civ::getWareTitle(good), isUnlocked ? flat::TEXT : flat::TEXT_DIM);
+            rows_.back().good = good;
             rows_.back().isDim = !isUnlocked;
             if(!isUnlocked)
                 rows_.back().note = _("needs research");
@@ -335,6 +352,51 @@ void iwWorkplace::AddProducts()
         names += (names.empty() ? "" : ", ") + output.title;
     AddRow(RowType::Text, names, flat::TEXT);
     rows_.back().tooltip = names;
+}
+
+void iwWorkplace::AddRecentWares()
+{
+    using WareFlow = WorkTimeMeasure::WareFlow;
+    const unsigned age = gwv_.GetWorld().GetEvMgr().GetCurrentGF() - building_->GetFinishedGF();
+    const unsigned minutes = std::clamp(age / EconomyStatistics::GetGFsPerMinute(), 1u, WorkTimeMeasure::NUM_MINUTES);
+    // Unten rechts kann eine Bildlaufleiste stehen
+    const unsigned textWidth = GetIwSize().x - 2u * MARGIN - 28u;
+    std::vector<Row> rows;
+    const auto add = [&](const WareFlow flow, const std::string& title, const bool showNothing,
+                         const std::string& tooltip) {
+        const auto wares = building_->GetRecentWares(flow);
+        if(wares.empty() && !showNothing)
+            return;
+        std::string text = title;
+        Row row{};
+        row.type = RowType::Text;
+        row.color = wares.empty() ? flat::TEXT_DIM : flat::TEXT;
+        row.tooltip = tooltip;
+        for(const auto& [good, count] : wares)
+        {
+            const std::string ware = civ::getWareTitle(good) + " " + helpers::toString(count);
+            text += (&good == &wares.front().first ? " " : ", ") + ware;
+            row.tooltip += "\n" + ware;
+        }
+        if(wares.empty())
+            text += std::string(" ") + _("nothing");
+        for(const std::string& line : flat::wrapText(text, textWidth))
+        {
+            row.text = line;
+            rows.push_back(row);
+        }
+    };
+    const bool usesWares = !BLD_WORK_DESC[type_].inputs.empty() || !building_->GetToolSlots().empty();
+    const bool makesWares = !civ::getBuildingProducts(gwv_.GetWorld(), type_).products.empty();
+    add(WareFlow::Used, _("Used:"), usesWares,
+        _("Inputs, fertilizer, feed and fuel. Tools and transport gear count when they are worn out"));
+    add(WareFlow::Made, _("Made:"), makesWares, _("Wares carried out of the building"));
+    add(WareFlow::Residents, _("Residents used:"), false, _("What the people living here fetched for their needs"));
+    if(rows.empty())
+        return;
+    AddRow(RowType::Heading, std::string(_("Last")) + " " + helpers::toString(minutes) + " " + _("min"),
+           flat::TEXT_HEAD);
+    rows_.insert(rows_.end(), rows.begin(), rows.end());
 }
 
 void iwWorkplace::AddTools()
@@ -555,6 +617,7 @@ void iwWorkplace::UpdateRows()
     {
         AddInputs();
         AddProducts();
+        AddRecentWares();
         AddTools();
     }
     AddPorters();

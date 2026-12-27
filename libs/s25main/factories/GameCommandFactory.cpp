@@ -159,16 +159,6 @@ bool GameCommandFactory::SetShipYardMode(const MapPoint pt, bool buildShips)
     return AddGC(new gc::SetShipYardMode(pt, buildShips));
 }
 
-bool GameCommandFactory::SetKnowledgeDistribution(const std::array<uint8_t, 3>& values)
-{
-    return AddGC(new gc::SetKnowledgeDistribution(values));
-}
-
-bool GameCommandFactory::SetToolMaterialPriorities(const std::vector<uint8_t>& values)
-{
-    return AddGC(new gc::SetToolMaterialPriorities(values));
-}
-
 bool GameCommandFactory::SetClearingWoodcutter(const MapPoint pt, const bool clearing)
 {
     return AddGC(new gc::SetClearingWoodcutter(pt, clearing));

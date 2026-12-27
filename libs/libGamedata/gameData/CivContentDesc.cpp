@@ -320,11 +320,6 @@ ToolMaterialDesc::ToolMaterialDesc(const kaguya::LuaTable& luaTable)
     CheckedLuaTable luaData(luaTable);
     name = readIdentifier(luaData, "Tool material");
     title = luaData.getOrDefault("title", name);
-    if(luaData.getOptional<kaguya::LuaRef>("priority"))
-    {
-        throw GameDataError("Tool material '" + name
-                            + "': the priority is set in distribution.lua with rttr:SetToolMaterialPriorities");
-    }
     luaData.checkUnused();
 }
 

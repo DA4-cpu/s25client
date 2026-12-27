@@ -234,8 +234,9 @@ bool Replay::LoadHeader(const boost::filesystem::path& filepath)
             return false;
         }
         // Wares were saved with 1 byte before GC version 4 (civilization mode: 512 ware slots), before version 5 the
-        // settings of the distribution of all wares were other values
-        if(gcVersion_ < 5)
+        // settings of the distribution of all wares were other values, before version 6 the numbers of the commands
+        // were different (regulators "Wissen" and "Werkzeuge" removed)
+        if(gcVersion_ < 6)
         {
             lastErrorMsg =
               helpers::format(_("Cannot play replay created with an older GC version (Current: %1%, Replay: %2%)"),

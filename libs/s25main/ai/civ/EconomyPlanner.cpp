@@ -26,6 +26,7 @@
 #include "civ/Guests.h"
 #include "civ/Haulage.h"
 #include "civ/InputDistribution.h"
+#include "civ/PlaceSurvey.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Population.h"
 #include "civ/Recipes.h"
@@ -492,7 +493,6 @@ void EconomyPlanner::Step()
     RecomputeForecast();
     SendPlannedDemand();
     UpdateRation();
-    UpdateToolMaterials();
     // Material needed orders wait for: no other building takes it (also not the military buildings of the old AI)
     aijh_.GetConstruction().SetPlannerReservation(reservedMaterial_);
     ++numSteps_;
@@ -1079,10 +1079,10 @@ bool EconomyPlanner::IsToolMaker(const Recipe& recipe)
 
 bool EconomyPlanner::IsMultiProduct(const Recipe& recipe)
 {
-    // Several products chosen by the distribution of all wares (not knowledge media: regulator "Wissen"). Der
+    // Several products chosen by the distribution of all wares (not knowledge media: they follow the research). Der
     // Holzfäller hat seit den Baumarten ein Produkt je Holzart, wählt es aber nicht: Er bringt das Holz des Baums, den
     // er fällt. Ihn begrenzen die Bäume, nicht die Wahl der Gesamtverteilung, also gilt Regel A für ihn nicht (L1)
-    return recipe.outputs.size() > 1u && civ::isInDistribution(recipe.outputs.front())
+    return recipe.outputs.size() > 1u && !civ::getActiveContent().IsKnowledgeMedium(recipe.outputs.front())
            && recipe.source.kind != SourceKind::Trees;
 }
 
@@ -2194,8 +2194,6 @@ namespace {
     constexpr unsigned MIN_PORTERS_FOR_GEAR = 45;
     /// Leere Werkzeugplätze: in so vielen Minuten gefüllt
     constexpr double TOOL_FILL_MINUTES = 30.;
-    /// Materialvorrang der Werkzeuge: alle so viele GF geprüft (1 Spielminute)
-    constexpr unsigned TOOL_MATERIAL_GFS = 1200;
     /// Forschung nach Wert: Ein gesperrter Erzeuger muss sich mit den Kosten seiner Forschung in weniger als diesem
     /// Anteil der Zeit des besten baubaren bezahlt machen
     constexpr double RESEARCH_ADVANTAGE = 0.8;
@@ -3101,8 +3099,8 @@ int EconomyPlanner::GetComingMedia(const civ::KnowledgeType type)
     const civ::Content& content = civ::getActiveContent();
     if(content.GetKnowledgeMedia().empty())
         return 0;
-    // Gemessen: alle Medien der Bilanzlänge, gleich welcher Art. Welche Art sie in Zukunft haben, bestimmt der Regler
-    // „Wissen“, und den stellt die KI nach den fehlenden Punkten
+    // Gemessen: alle Medien der Bilanzlänge, gleich welcher Art. In Zukunft machen die Werkstätten die Art, von der der
+    // Forschung am meisten fehlt (civ::getMediaWeights)
     const EconomyStatistics& statistics = player_.GetEconomyStatistics();
     std::vector<civ::KnowledgeType> types;
     double points = 0;
@@ -4002,88 +4000,6 @@ void EconomyPlanner::UpdateToolOptions()
           && player_.GetEconomyStatistics().GetProducedBy(maker.building, place.tool, BALANCE_MINUTES, currentGF_) == 0;
         toolOptions_[place.building] = option;
     }
-}
-
-void EconomyPlanner::UpdateToolMaterials()
-{
-    // Der Regler „Werkzeuge“ sagt, welches Material ein Gebäude zuerst nimmt, wenn mehrere im Lager liegen. Je
-    // Material: Wert des Werkzeugs ÷ zusätzliche Waren über seine Haltbarkeit (Kupferaxt 100 × 0,44, Bronzeaxt 150 ×
-    // 0,56). Das kleinste zuerst. Ohne Eisenkette ist die Eisenaxt sehr viel wert, dann kommen Kupfer oder Bronze
-    // zuerst; liegen viele Eisenäxte im Lager, sinkt ihr Wert, und sie kommen zuerst
-    const civ::Content& content = civ::getActiveContent();
-    if(!content.HasToolReform())
-        return;
-    if(lastToolMaterialGF_ != 0 && currentGF_ < lastToolMaterialGF_ + TOOL_MATERIAL_GFS)
-        return;
-    lastToolMaterialGF_ = std::max(1u, currentGF_);
-    const civ::WareValues& worths = GetWorths();
-    const auto numMaterials = static_cast<unsigned>(content.GetToolMaterials().size());
-    std::vector<double> sum(numMaterials, 0.), weight(numMaterials, 0.);
-    for(const Recipe& recipe : civAI_.GetGraph().GetBuildingRecipes())
-    {
-        if(!managed_[recipe.building] || !BuildingProperties::IsUsual(recipe.building) || recipe.outputs.empty())
-            continue;
-        const auto num = static_cast<double>(player_.GetBuildingRegister().GetBuildings(recipe.building).size());
-        if(num == 0)
-            continue;
-        for(const civ::BuildingTools::Slot& slot : content.GetBuildingTools(recipe.building).slots)
-        {
-            for(const GoodType tool : slot.wares)
-            {
-                const civ::ToolInfo* info = content.GetTool(tool);
-                if(!info || info->material >= numMaterials || !worths.IsObtainable(tool))
-                    continue;
-                const double gain = GetToolGain(recipe, tool);
-                if(gain <= 0 || info->durability == 0)
-                    continue;
-                sum[info->material] += num * toMinutes(worths.GetWorth(tool)) / (info->durability * gain);
-                weight[info->material] += num;
-            }
-        }
-    }
-    // Die heutige Reihenfolge, das beste zuerst. Ein Material steigt erst auf, wenn es deutlich besser ist
-    std::vector<uint8_t> current = player_.GetResearch().GetToolMaterialPriorities(content);
-    if(current.size() != numMaterials)
-        return;
-    std::vector<unsigned> order;
-    for(unsigned i = 0; i < numMaterials; ++i)
-        order.push_back(i);
-    std::stable_sort(order.begin(), order.end(),
-                     [&](const unsigned lhs, const unsigned rhs) { return current[lhs] > current[rhs]; });
-    const auto ratio = [&](const unsigned material) {
-        return weight[material] > 0 ? sum[material] / weight[material] : std::numeric_limits<double>::max();
-    };
-    bool changed = false;
-    for(unsigned round = 0; round < numMaterials; ++round)
-    {
-        for(unsigned i = 1; i < numMaterials; ++i)
-        {
-            if(weight[order[i]] > 0 && ratio(order[i]) < ORDERED_PREFERENCE * ratio(order[i - 1u]))
-            {
-                std::swap(order[i - 1u], order[i]);
-                changed = true;
-            }
-        }
-    }
-    if(!changed)
-        return;
-    // Vorrang 0 hieße „nie“: Jedes Material behält mindestens 1
-    std::vector<uint8_t> priorities(numMaterials, 1u);
-    for(unsigned i = 0; i < numMaterials; ++i)
-        priorities[order[i]] = static_cast<uint8_t>(i < 9u ? 10u - i : 1u);
-    if(priorities == toolMaterialPriorities_)
-        return;
-    toolMaterialPriorities_ = priorities;
-    aijh_.GetInterface().SetToolMaterialPriorities(priorities);
-    std::string text = "WERKZEUGE Vorrang der Materialien nach Wert je zusätzlicher Ware:";
-    for(const unsigned material : order)
-    {
-        text += " " + content.GetToolMaterials()[material].name;
-        if(weight[material] > 0)
-            text += " (" + num(ratio(material)) + ")";
-    }
-    LogDecision(text);
-    decisions_.push_back(text);
 }
 
 void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const double demanded, const PlanGoal goal,
@@ -7151,61 +7067,9 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
 unsigned EconomyPlanner::CountPilePlaces(const MapPoint pt) const
 {
     const GameWorldBase& world = player_.GetGameWorld();
-    const unsigned radius = AIInterface::GetCharburnerRadius();
-    const MapPoint flagPt = world.GetNeighbour(pt, Direction::SouthEast);
-    // Was das Haus belegt
-    std::vector<MapPoint> house{pt, flagPt};
-    if(BUILDING_SIZE[BuildingType::Charburner] == BuildingQuality::Castle)
-    {
-        for(const Direction dir : {Direction::West, Direction::NorthWest, Direction::NorthEast})
-            house.push_back(world.GetNeighbour(pt, dir));
-    }
-    // Knoten im Umkreis, auf denen jetzt ein Meiler stehen könnte: im eigenen Land, kein Feld einer Plantage, zu Fuß
-    // erreichbar
-    std::vector<MapPoint> nodes;
-    for(const MapPoint node : world.GetPointsInRadius(pt, radius))
-    {
-        const bool nextToHouse =
-          helpers::contains_if(house, [&](const MapPoint other) { return world.CalcDistance(node, other) <= 1u; });
-        if(!nextToHouse && world.GetNode(node).owner == player_.GetPlayerId() + 1u
-           && nofCharburner::CanPlacePileAt(world, node) && !IsFieldNode(node) && world.FindHumanPath(flagPt, node, 20))
-            nodes.push_back(node);
-    }
-    // Zwischen zwei Meilern und neben der Straße bleibt je ein Knoten frei
-    const auto countPiles = [&](const std::vector<MapPoint>& road) {
-        std::vector<MapPoint> piles;
-        for(const MapPoint node : nodes)
-        {
-            const auto isNextTo = [&](const MapPoint other) { return world.CalcDistance(node, other) <= 1u; };
-            if(!helpers::contains_if(road, isNextTo) && !helpers::contains_if(piles, isNextTo))
-                piles.push_back(node);
-        }
-        return static_cast<unsigned>(piles.size());
-    };
-    if(world.GetSpecObj<noFlag>(flagPt) || world.IsOnRoad(flagPt))
-        return countPiles({});
-    // Die Straße, die ihn anschließt, führt durch seinen Umkreis hinaus. Wohin, steht erst mit ihr fest: die Richtung,
-    // die am meisten Platz kostet
-    std::optional<unsigned> result;
-    for(const auto dir : helpers::EnumRange<Direction>{})
-    {
-        if(dir == Direction::NorthWest)
-            continue;
-        std::vector<MapPoint> road;
-        MapPoint cur = flagPt;
-        while(road.size() < radius && !(!road.empty() && world.GetSpecObj<noFlag>(cur)))
-        {
-            cur = world.GetNeighbour(cur, dir);
-            if(!world.GetSpecObj<noFlag>(cur) && !AIInterface::IsRoadNodeOk(world, cur))
-                break;
-            road.push_back(cur);
-        }
-        if(road.empty() || (road.size() < radius && !world.GetSpecObj<noFlag>(road.back())))
-            continue;
-        const unsigned piles = countPiles(road);
-        result = result ? std::min(*result, piles) : piles;
-    }
-    return result.value_or(0u);
+    return civ::countPilePlaces(
+      world, player_.GetPlayerId(), pt, [this](const MapPoint node) { return IsFieldNode(node); },
+      [&world](const MapPoint node) { return AIInterface::IsRoadNodeOk(world, node); });
 }
 
 double EconomyPlanner::GetAnimalsForHunter(const MapPoint pt) const
@@ -8607,7 +8471,7 @@ MapPoint EconomyPlanner::SearchClearingPlace(bool& searchedAll)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tools: only orders, at least TOOLS_IN_STOCK of each kind beyond what is asked for. The regulator stays at 0
+// Tools: only orders, at least TOOLS_IN_STOCK of each kind beyond what is asked for
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -8773,7 +8637,7 @@ std::string EconomyPlanner::GetReport() const
         out << "\n  Gesamtverteilung (Bedarf ÷ Angebot, Warenzahl):";
         for(const auto good : helpers::enumRange<GoodType>())
         {
-            if(!civ::isInDistribution(good))
+            if(good == GoodType::Nothing)
                 continue;
             const char* state = "";
             switch(distribution.GetState(good))

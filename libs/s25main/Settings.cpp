@@ -165,6 +165,7 @@ void Settings::LoadDefaults()
     interface.enableWindowPinning = false;
     interface.windowSnapDistance = 8;
     wareBar = {};
+    groupWares = {};
     // }
 
     // addons
@@ -359,6 +360,10 @@ void Settings::Load()
         wareBar.pinned = iniInterface->getValue("ware_bar_pinned", std::string());
         wareBar.sort = iniInterface->getValue("ware_bar_sort", std::string("auto"));
         wareBar.sortDescending = iniInterface->getValue("ware_bar_sort_descending", false);
+        groupWares.wareBar = iniInterface->getValue("group_wares_bar", false);
+        groupWares.wareDistribution = iniInterface->getValue("group_wares_distribution", false);
+        groupWares.inputDistribution = iniInterface->getValue("group_wares_input_distribution", false);
+        groupWares.inventory = iniInterface->getValue("group_wares_inventory", false);
         // }
 
         // addons
@@ -538,6 +543,10 @@ void Settings::Save()
     iniInterface->setValue("ware_bar_pinned", wareBar.pinned);
     iniInterface->setValue("ware_bar_sort", wareBar.sort);
     iniInterface->setValue("ware_bar_sort_descending", wareBar.sortDescending);
+    iniInterface->setValue("group_wares_bar", groupWares.wareBar);
+    iniInterface->setValue("group_wares_distribution", groupWares.wareDistribution);
+    iniInterface->setValue("group_wares_input_distribution", groupWares.inputDistribution);
+    iniInterface->setValue("group_wares_inventory", groupWares.inventory);
     // }
 
     // addons

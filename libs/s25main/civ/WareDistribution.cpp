@@ -34,6 +34,7 @@
 #include "gameData/JobConsts.h"
 #include <algorithm>
 #include <memory>
+#include <numeric>
 
 namespace civ {
 
@@ -61,7 +62,17 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         entry.returned[recipe.group] = recipe.returned;
     }
     for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
+    {
         products[recipe.building].onlyReturned = recipe.returned;
+        switch(recipe.source.kind)
+        {
+            case civai::SourceKind::None:
+            case civai::SourceKind::Ore:
+            case civai::SourceKind::Water:
+            case civai::SourceKind::Breeders: break;
+            default: worksOutside[recipe.building] = true; break;
+        }
+    }
     FindOwnSeeds();
 
     // Die Abnehmer: Wer nimmt welche Waren gleich gern?
@@ -108,6 +119,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         for(const GoodType good : consumers[i])
             consumersOf[good].push_back(i);
     }
+    FindOtherUses(world);
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(isUnused(bld))
@@ -133,6 +145,38 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         if(!isUnused(bld))
             usefulGear[bld] = calcUsefulGear(techTree.GetContent(), bld, products[bld]);
     }
+}
+
+void DistributionData::FindOtherUses(const GameWorldBase& world)
+{
+    const auto addUse = [this](const auto& wares) {
+        for(const GoodType good : wares)
+            isUsedOutsideInputs[good] = true;
+    };
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld))
+            continue;
+        for(const CostEntry& entry : BUILDING_COSTS[bld])
+            addUse(entry.wares);
+    }
+    const TechTree& techTree = world.GetTechTree();
+    for(const std::vector<GoodType>& wares : techTree.GetContent().GetRecruitmentWares())
+        addUse(wares);
+    for(const std::vector<GoodType>& wares : techTree.GetContent().GetFuelKinds())
+        addUse(wares);
+    if(usesPopulation(world))
+    {
+        for(const Need& need : techTree.GetContent().GetNeeds())
+            addUse(need.wares);
+    }
+    for(TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        for(const TechCost& cost : techTree.get(tech).cost)
+            addUse(cost.wares);
+    }
+    isUsedOutsideInputs[GoodType::Nothing] = false;
 }
 
 void DistributionData::FindOwnSeeds()
@@ -353,8 +397,8 @@ WareDistribution::WareDistribution() : inputs_(std::make_unique<InputDistributio
 WareDistribution::~WareDistribution() = default;
 WareDistribution::WareDistribution(const WareDistribution& other)
     : settings_(other.settings_), orders_(other.orders_), numbers_(other.numbers_), states_(other.states_),
-      unwanted_(other.unwanted_), planned_(other.planned_), worths_(other.worths_),
-      inputs_(std::make_unique<InputDistribution>(*other.inputs_))
+      unwanted_(other.unwanted_), planned_(other.planned_), openKnowledge_(other.openKnowledge_),
+      worths_(other.worths_), inputs_(std::make_unique<InputDistribution>(*other.inputs_))
 {}
 WareDistribution& WareDistribution::operator=(const WareDistribution& other)
 {
@@ -477,29 +521,26 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         const std::vector<unsigned>& consumers = data.consumersOf[good];
         surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; });
     }
-    // Werkzeugvorrat nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
-    const helpers::EnumArray<bool, GoodType> waiting = GetToolsWaitingForInputs(world, playerId, forecast);
-    // Reichen die freien Wissenspunkte einer Art für alle Technologien, die der Spieler noch erforschen kann?
+    // Wissensmedien (F-152, Nutzer 2026-12-23): Überschuss, wenn ihre Punkte für keine Technologie mehr fehlen, die der
+    // Spieler noch erforschen kann
     const KnowledgePoints openKnowledge = getOpenKnowledge(world, playerId);
     const KnowledgePoints availableKnowledge = calcAvailableKnowledge(player);
-    const auto isKnowledgeCovered = [&](const KnowledgePoints& points) {
-        for(const auto type : helpers::enumRange<KnowledgeType>())
-        {
-            if(points[type] > 0 && availableKnowledge[type] < openKnowledge[type])
-                return false;
-        }
-        return true;
-    };
+    for(const auto type : helpers::enumRange<KnowledgeType>())
+        openKnowledge_[type] = openKnowledge[type] - availableKnowledge[type];
+    for(const GoodType medium : getActiveContent().GetKnowledgeMedia())
+    {
+        const KnowledgePoints points = getActiveContent().GetKnowledgeOf(medium);
+        surplus[medium] = !helpers::contains_if(helpers::enumRange<KnowledgeType>(), [&](const KnowledgeType type) {
+            return points[type] > 0 && openKnowledge_[type] > 0;
+        });
+    }
+    // Vorrat an Werkzeugen und Wissensmedien nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
+    const helpers::EnumArray<bool, GoodType> waiting = GetWaresWaitingForInputs(world, playerId, forecast);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         numbers_[good] = numbers[good];
-        if(good == GoodType::Nothing || !isInDistribution(good))
-        {
-            states_[good] = WareDistState::NoBuilding;
-            // Wissensmedien (F-152, Nutzer 2026-12-23): Überschuss, wenn ihre Punkte für keine Technologie mehr fehlen
-            unwanted_[good] = good != GoodType::Nothing && isKnowledgeCovered(getActiveContent().GetKnowledgeOf(good));
+        if(good == GoodType::Nothing)
             continue;
-        }
         const WareSetting& setting = settings_[good];
         unwanted_[good] = setting.autoPause ? surplus[good] || waiting[good] : setting.paused;
         if(!hasBuilding[good])
@@ -516,41 +557,76 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     }
 }
 
-helpers::EnumArray<bool, GoodType> WareDistribution::GetToolsWaitingForInputs(const GameWorldBase& world,
+helpers::EnumArray<bool, GoodType> WareDistribution::GetWaresWaitingForInputs(const GameWorldBase& world,
                                                                               const unsigned playerId,
                                                                               const EconomyForecast& forecast) const
 {
     // Regel des Nutzers vom 12.12. (F-96): „Der Vorrat ist kein Bedarf, sondern Überschuss!“ Ein Werkzeug, das kein
-    // Gebäude braucht, entsteht nur aus Eingängen, die niemandem fehlen. Beispiel: 3 CopperSaw liegen im Lager, kein
-    // Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die Copperworks macht keine weitere CopperSaw
+    // Gebäude braucht, entsteht nur aus Eingängen, die niemand anderem fehlen. Beispiel: 3 CopperSaw liegen im Lager,
+    // kein Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die Copperworks macht keine weitere CopperSaw.
+    // Ebenso ein Wissensmedium, dessen Punkte der laufenden Forschung nicht fehlen (T90)
     const GamePlayer& player = world.GetPlayer(playerId);
+    const BuildingRegister& buildings = player.GetBuildingRegister();
     const DistributionData& data = world.GetDistributionData();
     const Content& content = getActiveContent();
     // Gebraucht: Wer sie (allein oder als eine von mehreren) anfragt, plant oder in den nächsten 10 Minuten verbraucht
     // (so viel wie in den letzten 10), findet dafür nicht genug im Lager und auf dem Weg dorthin
+    const auto isNeeded = [](const ForecastStatus& status) {
+        const Amount consumption =
+          std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
+        return status.openDemand + status.planned - status.reserve + consumption
+               > static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay;
+    };
     helpers::EnumArray<bool, GoodType> needed{};
     for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
     {
-        const ForecastStatus status = forecast.GetGroup(wares);
-        const Amount consumption =
-          std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-        if(status.openDemand + status.planned - status.reserve + consumption
-           <= static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay)
+        if(!isNeeded(forecast.GetGroup(wares)))
             continue;
         for(const GoodType good : wares)
             needed[good] = true;
     }
-    helpers::EnumArray<bool, GoodType> result{};
-    // Ein Eingang fehlt, wenn von keiner seiner Waren so viel da ist und kommt, wie alle zusammen brauchen
-    const auto isLacking = [&](const civai::RecipeInput& input) {
+    // Werkzeuge (T88 „ClayMold wird nicht gemacht“, Nutzer 2026-12-26): Auch ohne Anfrage in diesem Augenblick zählt,
+    // was die Gebäude in den letzten 10 Minuten abgenutzt haben. Alle Werkzeuge, die es ersetzen, zählen mit.
+    // Beispiel: 5 ClayMold wurden verbraucht, 1 liegt im Lager: Es fehlen 4
+    for(const GoodType good : content.GetGoods())
+    {
+        if(good != GoodType::Nothing && content.IsEquipment(good) && !needed[good])
+        {
+            const std::vector<GoodType>& tools = data.replacingTools[good];
+            needed[good] = isNeeded(tools.size() > 1u ? forecast.GetGroup(tools) : forecast.GetWare(good));
+        }
+    }
+    // Wissensmedien: Der laufenden Forschung fehlen Punkte ihrer Art
+    if(const std::optional<TechIdx> current = player.GetResearch().GetCurrent())
+    {
+        const KnowledgePoints missing = getMissingKnowledge(world, playerId, *current);
+        for(const GoodType medium : content.GetKnowledgeMedia())
+        {
+            const KnowledgePoints points = content.GetKnowledgeOf(medium);
+            for(const auto type : helpers::enumRange<KnowledgeType>())
+                needed[medium] = needed[medium] || (points[type] > 0 && missing[type] > 0);
+        }
+    }
+    // Eine Ware fehlt anderen, wenn sie knapp ist und außer den Gebäuden der Art bld noch jemand sie nimmt. Beispiel:
+    // Clay nimmt nur die Pottery: Dass er knapp ist, hält die Pottery nicht von der ClayMold ab
+    const auto isUsedByOthers = [&](const GoodType good, const BuildingType bld) {
+        const auto isOther = [&](const std::pair<BuildingType, unsigned>& taker) {
+            return taker.first != bld && !buildings.GetBuildings(taker.first).empty();
+        };
+        return data.isUsedOutsideInputs[good] || helpers::contains_if(data.managedTakers[good], isOther)
+               || helpers::contains_if(data.unmanagedTakers[good], isOther);
+    };
+    // Ein Eingang fehlt anderen, wenn das für jede seiner Waren gilt
+    const auto isLacking = [&](const civai::RecipeInput& input, const BuildingType bld) {
         return !input.wares.empty() && std::all_of(input.wares.begin(), input.wares.end(), [&](const GoodType good) {
-            return worths_.GetScarcity(good) > SCARCITY_UNIT;
+            return worths_.GetScarcity(good) > SCARCITY_UNIT && isUsedByOthers(good, bld);
         });
     };
+    helpers::EnumArray<bool, GoodType> result{};
     for(const GoodType good : content.GetGoods())
     {
         // Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug
-        if(good == GoodType::Nothing || needed[good] || !content.IsEquipment(good)
+        if(good == GoodType::Nothing || needed[good] || (!content.IsEquipment(good) && !content.IsKnowledgeMedium(good))
            || helpers::contains_if(content.GetRecruitmentWares(), [good](const std::vector<GoodType>& wares) {
                   return helpers::contains(wares, good);
               }))
@@ -560,10 +636,11 @@ helpers::EnumArray<bool, GoodType> WareDistribution::GetToolsWaitingForInputs(co
         for(const civai::Recipe& recipe : data.graph.GetRecipes())
         {
             if(!BuildingProperties::IsUsual(recipe.building) || !helpers::contains(recipe.outputs, good)
-               || player.GetBuildingRegister().GetBuildings(recipe.building).empty())
+               || buildings.GetBuildings(recipe.building).empty())
                 continue;
             isMade = true;
-            canMake |= std::none_of(recipe.inputs.begin(), recipe.inputs.end(), isLacking);
+            canMake |= std::none_of(recipe.inputs.begin(), recipe.inputs.end(),
+                                    [&](const civai::RecipeInput& input) { return isLacking(input, recipe.building); });
         }
         result[good] = isMade && !canMake;
     }
@@ -592,6 +669,8 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
             helpers::pushEnum<uint16_t>(sgd, good);
         sgd.PushUnsignedShort(demand.amount);
     }
+    for(const int points : openKnowledge_)
+        sgd.PushSignedInt(points);
     worths_.Serialize(sgd);
     inputs_->Serialize(sgd);
 }
@@ -618,6 +697,8 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
             good = helpers::popEnum<GoodType>(sgd);
         demand.amount = sgd.PopUnsignedShort();
     }
+    for(int& points : openKnowledge_)
+        points = sgd.PopSignedInt();
     worths_.Deserialize(sgd);
     inputs_->Deserialize(sgd);
 }
@@ -631,11 +712,6 @@ EconomyForecast::Extra getForecastExtra(const GamePlayer& player)
     extra.countStopped = countsStoppedBuildings(player);
     extra.countSitesFully = countsSitesFully(player);
     return extra;
-}
-
-bool isInDistribution(const GoodType good)
-{
-    return good != GoodType::Nothing && !helpers::contains(getActiveContent().GetKnowledgeMedia(), good);
 }
 
 bool isDistributionActive(const GameWorldBase& world)
@@ -902,6 +978,25 @@ void startedWorkStep(GameWorld& world, const nobUsual& building)
     processOrders(world, building.GetPlayer(), good, building.GetNumMadeInStep(good));
 }
 
+std::vector<unsigned> getScarcityWeights(const WareDistribution& distribution, const std::vector<GoodType>& wares,
+                                         const unsigned minWeight)
+{
+    unsigned lowest = MAX_SCARCITY, highest = 0;
+    for(const GoodType good : wares)
+    {
+        lowest = std::min(lowest, distribution.GetScarcity(good));
+        highest = std::max(highest, distribution.GetScarcity(good));
+    }
+    std::vector<unsigned> weights;
+    for(const GoodType good : wares)
+    {
+        weights.push_back(highest > lowest ? std::max(minWeight, (distribution.GetScarcity(good) - lowest) * 1000u
+                                                                   / (highest - lowest)) :
+                                             1u);
+    }
+    return weights;
+}
+
 GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vector<GoodType>& products,
                        const unsigned objId, const std::function<unsigned(GoodType)>& numMadeOf)
 {
@@ -909,28 +1004,10 @@ GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vec
     WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
     // Weights for the building: its highest value 1000 (100 %), its lowest 0 (0 %). All equal: equal weights.
     // `minWeight` 1: ordered products, each one possible
-    const auto pick = [&](const std::vector<GoodType>& candidates, const uint32_t minWeight) {
-        uint32_t lowest = MAX_SCARCITY, highest = 0;
-        for(const GoodType good : candidates)
-        {
-            lowest = std::min(lowest, distribution.GetScarcity(good));
-            highest = std::max(highest, distribution.GetScarcity(good));
-        }
-        std::vector<uint32_t> weights;
-        uint32_t total = 0;
-        for(const GoodType good : candidates)
-        {
-            uint32_t weight = 1;
-            if(highest > lowest)
-            {
-                weight = std::max(minWeight, (distribution.GetScarcity(good) - lowest) * 1000u / (highest - lowest));
-            }
-            weights.push_back(weight);
-            total += weight;
-        }
-        if(total == 0)
-            return candidates.front();
-        uint32_t value = static_cast<uint32_t>(RANDOM.Rand(RANDOM_CONTEXT2(objId), static_cast<int>(total)));
+    const auto pick = [&](const std::vector<GoodType>& candidates, const unsigned minWeight) {
+        const std::vector<unsigned> weights = getScarcityWeights(distribution, candidates, minWeight);
+        const unsigned total = std::accumulate(weights.begin(), weights.end(), 0u);
+        unsigned value = static_cast<unsigned>(RANDOM.Rand(RANDOM_CONTEXT2(objId), static_cast<int>(total)));
         for(unsigned i = 0; i < candidates.size(); ++i)
         {
             if(value < weights[i])

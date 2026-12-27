@@ -204,6 +204,9 @@ private:
     EventManager* em;
     /// EventManager, used during serialization to add events, nullptr otherwise
     const EventManager* writeEm;
+    /// Beim Schreiben: alle Ereignisse, die das Spiel noch hat, und das Objekt, das gerade geschrieben wird
+    std::set<const GameEvent*> activeEvents_;
+    const GameObject* writtenObject_ = nullptr;
     /// Is set to true when currently in read mode
     bool isReading;
 

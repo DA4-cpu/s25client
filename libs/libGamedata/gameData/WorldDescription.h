@@ -122,10 +122,6 @@ struct WorldDescription
     std::map<std::string, unsigned> buildingOutputRatios;
     /// A replacement is ordered when a tool has at most this many percent of its durability left
     unsigned toolReorderPercent = 10;
-    /// Default setting of the regulator "Wissen" (weights 0..10 for LWP, IWP, MWP). Not set: all equal
-    std::optional<KnowledgeValues> knowledgeDistribution;
-    /// Default setting of the regulator "Werkzeuge": Tool material identifier -> priority 0..10. Not set: 5
-    std::map<std::string, unsigned> toolMaterialPriorities;
     /// Random map generator: climate, zones and resource rules (gamedata/world/mapgen.lua)
     MapGenDesc mapGen;
     // Convenience accessors

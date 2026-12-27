@@ -17,8 +17,9 @@ class GamePlayer;
 
 /// Inventur des Zivilisationsmodus (Nutzer 2026-12-25): alle Waren mit Symbol, Name und Zahl unter Überschriften, dazu
 /// die Kategorien, Suche und Filter. Der Strich neben der Ware zeigt, wie sehr sie fehlt. Ein Klick auf eine Ware
-/// öffnet ihre Seite im Nachschlagefenster.
-/// Breit: drei Waren nebeneinander, links die Kategorien. Schmal: eine Spalte, die Kategorien als Bilder darüber
+/// öffnet ihre Seite im Nachschlagefenster. „Group by tag“ (T92): Waren, die jemand gleich gern nimmt, sind ein
+/// Eintrag, ein Klick darauf zeigt sie einzeln. Breit: drei Waren nebeneinander, links die Kategorien. Schmal: eine
+/// Spalte, die Kategorien als Bilder darüber
 class iwStock final : public iwFlat
 {
 public:
@@ -27,9 +28,16 @@ public:
     /// Waren und Berufe, die gerade in der Liste stehen
     std::vector<GoodType> GetShownWares() const;
     std::vector<Job> GetShownJobs() const;
+    /// Namen der Warengruppen, die gerade in der Liste stehen
+    std::vector<std::string> GetShownGroups() const;
 
 private:
-    using Item = std::variant<GoodType, Job>;
+    /// Nummer in civ::WareGuide::GetGroups
+    struct Group
+    {
+        unsigned idx;
+    };
+    using Item = std::variant<GoodType, Job, Group>;
     struct Row
     {
         /// Nicht leer: Überschrift
@@ -62,6 +70,8 @@ private:
     unsigned category_ = 0;
     bool hideEmpty_ = true;
     bool sortByNumber_ = false;
+    /// Warengruppen, deren Waren einzeln darunter stehen
+    std::vector<unsigned> expandedGroups_;
     std::vector<Row> rows_;
     unsigned lastUpdate_ = 0;
 };

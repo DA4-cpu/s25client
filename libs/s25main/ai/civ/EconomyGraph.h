@@ -118,8 +118,8 @@ struct Recipe
     /// „Überschuss verwerten“)
     std::vector<GoodType> surplusInputs;
     /// Products. Several: the building chooses one per product (e.g. the metalworks). Bei einer Gruppe das
-    /// Hauptprodukt (ihr erstes Produkt); mehrere nur, wenn der Regler "Wissen" eins davon wählt oder der Holzfäller
-    /// das Holz der gefällten Art bringt
+    /// Hauptprodukt (ihr erstes Produkt); mehrere nur bei Wissensmedien, von denen es eins wählt, oder wenn der
+    /// Holzfäller das Holz der gefällten Art bringt
     std::vector<GoodType> outputs;
     /// Work steps each product costs in hundredths (same order as outputs, 100 = 1 step)
     std::vector<unsigned> outputSteps;

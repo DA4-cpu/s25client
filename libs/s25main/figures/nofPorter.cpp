@@ -247,7 +247,12 @@ void nofPorter::ChangeGear(const unsigned minCapacity)
     if(!crew)
         return;
     if(gear_.ware != GoodType::Nothing)
+    {
         crew->PutGear(gear_);
+        // Auf dem Weg kaputtgegangen
+        if(auto* building = dynamic_cast<nobUsual*>(workplace_); building && gear_.nodesLeft == 0)
+            building->CountWare(WorkTimeMeasure::WareFlow::Used, gear_.ware);
+    }
     gear_ = minCapacity > 0 ? crew->TakeGear(minCapacity) : GearItem();
 }
 

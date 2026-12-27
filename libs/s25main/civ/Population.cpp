@@ -1378,6 +1378,12 @@ void Population::FetcherBack(nofVillager& villager)
     if(!dwelling)
         return;
     helpers::erase(dwelling->fetchers, &villager);
+    // Für das Gebäudefenster: was die Bewohner in den letzten 10 Minuten verbraucht haben (T75)
+    if(auto* building = dynamic_cast<nobUsual*>(dwelling->building); building && !villager.IsDrinking())
+    {
+        for(const GoodType ware : villager.GetWares())
+            building->CountWare(WorkTimeMeasure::WareFlow::Residents, ware);
+    }
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
     const auto arrive = [](NeedState& state, const uint32_t amount) {

@@ -48,20 +48,29 @@ Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 /// Wert zu vernichten
 Worth getInputPrice(const WareDistribution& distribution, GoodType good);
 
-/// Wissensmedien, von denen ein Arbeitsschritt eins macht (outputChoice = "knowledge"): Gewicht je Medium nach dem
-/// Regler „Wissen“ des Spielers. Medien, deren Punkte für keine Technologie mehr fehlen (F-152) oder die er nicht
-/// machen kann (canMake), haben 0. Sind alle Gewichte 0, zählen die möglichen gleich
+/// Wissensmedien, von denen ein Arbeitsschritt eins macht (outputChoice = "knowledge", T90 „Wissensmedien nach Bedarf“,
+/// Nutzer 2026-12-26): Gewicht je Medium. Es gilt dieselbe Regel wie bei jeder Werkstatt mit mehreren Produkten
+/// (chooseProduct): bestellte zuerst, dann gebrauchte (nicht IsUnwanted), gewichtet nach dem Bedarf (GetScarcity).
+/// Beispiel: Der Forschung fehlen 12 IWP und 0 LWP: nur IWP-Medien. Haben alle denselben Bedarf, zählen die Punkte, die
+/// für alle noch offenen Technologien fehlen. canMake: Das Gebäude kann das Medium mit seinen Werkzeugen machen. types:
+/// die Wissensarten in derselben Reihenfolge
 std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playerId, const std::vector<GoodType>& media,
                                       const std::vector<KnowledgeType>& types,
                                       const std::function<bool(GoodType)>& canMake);
 
 /// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht
 /// (getInputPrice).
-/// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: das Mittel nach ihren
-/// Gewichten (getMediaWeights). Beispiel: Der Regler steht auf 5 LWP, 5 IWP, 0 MWP: die Hälfte des Werts der
-/// LWP-Tafel und die Hälfte des Werts der IWP-Tafel
-/// Plantage: Die Produkte (nicht ihr Saatgut) zählen mit der Ernte, die das Klima hier zulässt (T9)
+/// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: der Wert dessen, das der
+/// Schritt machen würde (getMediaWeights) Plantage: Die Produkte (nicht ihr Saatgut) zählen mit der Ernte, die das
+/// Klima hier zulässt (T9)
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
+/// Dasselbe, wenn das Gebäude diese Werkzeuge in Gebrauch hätte
+Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe,
+                      const std::vector<GoodType>& tools);
+/// Davon nur die Eingänge: je Eingang die billigste Ware, die der Spieler bekommen kann. In Hundertsteln wie
+/// calcRecipeWorth
+Worth calcInputsWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe,
+                      const std::vector<GoodType>& tools);
 /// Plantage: So viel Prozent der üblichen Ernte bringt die Pflanze der Gruppe hier im Mittel (Wachstum hier, ohne
 /// Dünger). Andere Gebäude: 100
 unsigned getHarvestAt(const nobUsual& building, unsigned recipe);

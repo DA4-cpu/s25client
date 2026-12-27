@@ -5,8 +5,11 @@
 #include "WorkTimeMeasure.h"
 #include "EconomyStatistics.h"
 #include "SerializedGameData.h"
+#include "helpers/containerUtils.h"
+#include "helpers/serializeEnums.h"
 #include <algorithm>
 #include <limits>
+#include <map>
 
 namespace {
 /// Erste Minute der Messung, wenn `minute` die laufende ist
@@ -101,10 +104,35 @@ void WorkTimeMeasure::SetMode(const Mode mode, const unsigned gf)
     }
 }
 
-void WorkTimeMeasure::AddProduced(const unsigned count, const unsigned gf)
+void WorkTimeMeasure::AddWare(const WareFlow flow, const GoodType good, const unsigned gf)
 {
-    Minute& entry = At(gf / EconomyStatistics::GetGFsPerMinute());
-    entry.produced = addCapped(entry.produced, count);
+    std::vector<WareCount>& wares = At(gf / EconomyStatistics::GetGFsPerMinute()).wares;
+    const auto it =
+      helpers::find_if(wares, [&](const WareCount& entry) { return entry.flow == flow && entry.good == good; });
+    if(it == wares.end())
+        wares.push_back({flow, good, 1});
+    else
+        it->count = addCapped(it->count, 1);
+}
+
+std::vector<std::pair<GoodType, unsigned>> WorkTimeMeasure::GetWares(const WareFlow flow, const unsigned gf) const
+{
+    const unsigned current = gf / EconomyStatistics::GetGFsPerMinute();
+    std::map<GoodType, unsigned> sums;
+    for(const Minute& entry : minutes_)
+    {
+        if(entry.minute == NO_MINUTE || entry.minute < firstMinuteOf(current) || entry.minute > current)
+            continue;
+        for(const WareCount& ware : entry.wares)
+        {
+            if(ware.flow == flow)
+                sums[ware.good] += ware.count;
+        }
+    }
+    std::vector<std::pair<GoodType, unsigned>> result(sums.begin(), sums.end());
+    std::stable_sort(result.begin(), result.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.second > rhs.second; });
+    return result;
 }
 
 WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
@@ -121,7 +149,11 @@ WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
         result.inputWaitGFs += entry.inputWaitGFs;
         result.fetchGFs += entry.fetchGFs;
         result.inputMissingCount += entry.inputMissingCount;
-        result.produced += entry.produced;
+        for(const WareCount& ware : entry.wares)
+        {
+            if(ware.flow == WareFlow::Made)
+                result.produced += ware.count;
+        }
     }
     // Die laufende Zeit des aktuellen Zustands
     if(mode_ != Mode::Off)
@@ -151,7 +183,13 @@ void WorkTimeMeasure::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(entry.inputWaitGFs);
         sgd.PushUnsignedInt(entry.fetchGFs);
         sgd.PushUnsignedShort(entry.inputMissingCount);
-        sgd.PushUnsignedShort(entry.produced);
+        sgd.PushVarSize(static_cast<unsigned>(entry.wares.size()));
+        for(const WareCount& ware : entry.wares)
+        {
+            sgd.PushUnsignedChar(static_cast<uint8_t>(ware.flow));
+            helpers::pushEnum<uint16_t>(sgd, ware.good);
+            sgd.PushUnsignedShort(ware.count);
+        }
     }
 }
 
@@ -170,6 +208,15 @@ void WorkTimeMeasure::Deserialize(SerializedGameData& sgd)
         entry.inputWaitGFs = sgd.PopUnsignedInt();
         entry.fetchGFs = sgd.PopUnsignedInt();
         entry.inputMissingCount = sgd.PopUnsignedShort();
-        entry.produced = sgd.PopUnsignedShort();
+        entry.wares.resize(sgd.PopVarSize());
+        for(WareCount& ware : entry.wares)
+        {
+            const uint8_t flow = sgd.PopUnsignedChar();
+            if(flow > static_cast<uint8_t>(WareFlow::Residents))
+                throw SerializedGameData::Error("Invalid ware count of a building");
+            ware.flow = static_cast<WareFlow>(flow);
+            ware.good = helpers::popEnum<GoodType>(sgd);
+            ware.count = sgd.PopUnsignedShort();
+        }
     }
 }

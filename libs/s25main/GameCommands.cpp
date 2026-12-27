@@ -274,26 +274,6 @@ void SetResearch::Execute(GameWorld& world, uint8_t playerId)
     civ::setResearch(world, playerId, tech);
 }
 
-void SetKnowledgeDistribution::Execute(GameWorld& world, uint8_t playerId)
-{
-    if(!civ::isEnabled(world))
-        return;
-    civ::PlayerResearch::KnowledgeDistribution distribution;
-    for(const auto type : helpers::enumRange<civ::KnowledgeType>())
-        distribution[type] = values[static_cast<unsigned>(type)];
-    world.GetPlayer(playerId).GetResearch().SetKnowledgeDistribution(distribution);
-}
-
-void SetToolMaterialPriorities::Execute(GameWorld& world, uint8_t playerId)
-{
-    if(!civ::isEnabled(world))
-        return;
-    const auto numMaterials = world.GetTechTree().GetContent().GetToolMaterials().size();
-    if(values.size() != numMaterials)
-        return;
-    world.GetPlayer(playerId).GetResearch().SetToolMaterialPriorities(values);
-}
-
 void SetWareDistribution::Execute(GameWorld& world, uint8_t playerId)
 {
     if(!civ::isDistributionActive(world))
@@ -301,7 +281,7 @@ void SetWareDistribution::Execute(GameWorld& world, uint8_t playerId)
     civ::WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
     for(const auto& [good, setting] : settings)
     {
-        if(civ::isInDistribution(good))
+        if(good != GoodType::Nothing)
             distribution.SetSetting(good, setting);
     }
     // Takes effect now (and the buildings are woken or stopped)
@@ -310,7 +290,7 @@ void SetWareDistribution::Execute(GameWorld& world, uint8_t playerId)
 
 void ChangeWareOrders::Execute(GameWorld& world, uint8_t playerId)
 {
-    if(!civ::isDistributionActive(world) || !civ::isInDistribution(good))
+    if(!civ::isDistributionActive(world) || good == GoodType::Nothing)
         return;
     world.GetPlayer(playerId).GetWareDistribution().ChangeOrders(good, change);
     if(change > 0)

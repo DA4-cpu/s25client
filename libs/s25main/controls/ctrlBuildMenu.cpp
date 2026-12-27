@@ -24,10 +24,14 @@
 
 namespace {
 constexpr unsigned ROW_HEIGHT = 22;
-constexpr unsigned COLUMN_WIDTH = (ctrlBuildMenu::WIDTH - ctrlRowList::SCROLL_WIDTH - 2) / ctrlBuildMenu::NUM_COLUMNS;
+/// Passt neben "Vegetable Farm", "136 fields" und eine zweistellige Anzahl
+constexpr unsigned MAX_WIDTH = 960;
+/// Rahmen des Fensters links und rechts und etwas Abstand zum Rand des Bildschirms
+constexpr unsigned BORDER_WIDTH = 24;
+/// Platz für die Zahl der eigenen Gebäude (zweistellig)
+constexpr unsigned NUMBER_WIDTH = 18;
 constexpr unsigned FILTER_WIDTH = 74;
 constexpr unsigned FILTER_GAP = 4;
-constexpr unsigned SEARCH_WIDTH = ctrlBuildMenu::WIDTH - ctrlBuildMenu::NUM_FILTERS * (FILTER_WIDTH + FILTER_GAP);
 constexpr unsigned HEADER_HEIGHT = 26;
 /// Platz des Bildschirms für das übrige Fenster: Titelleiste, Reiter und Rand, dazu die Warenleiste
 constexpr unsigned OTHER_HEIGHT = 150;
@@ -39,16 +43,24 @@ enum
 };
 } // namespace
 
+unsigned ctrlBuildMenu::GetWidth()
+{
+    const unsigned screenWidth = VIDEODRIVER.GetRenderSize().x;
+    return std::min(MAX_WIDTH, screenWidth - std::min(screenWidth, BORDER_WIDTH));
+}
+
 ctrlBuildMenu::ctrlBuildMenu(Window* parent, const unsigned id, const DrawPoint& pos, const GameWorldViewer& gwv,
-                             std::vector<BuildingType> buildings, std::function<void(BuildingType)> onBuild)
-    : ctrlGroup(parent, id), gwv_(gwv), guide_(getWareGuide(gwv.GetWorld())), buildings_(std::move(buildings)),
-      onBuild_(std::move(onBuild))
+                             std::vector<BuildingType> buildings, const std::optional<MapPoint> site,
+                             std::function<void(BuildingType)> onBuild)
+    : ctrlGroup(parent, id), width_(GetWidth()), gwv_(gwv), guide_(getWareGuide(gwv.GetWorld())),
+      buildings_(std::move(buildings)), onBuild_(std::move(onBuild))
 {
     SetPos(pos);
     std::sort(buildings_.begin(), buildings_.end(), [](const BuildingType lhs, const BuildingType rhs) {
         return civ::getBuildingTitle(lhs) < civ::getBuildingTitle(rhs);
     });
-    AddCtrl(std::make_unique<ctrlSearch>(this, ID_Search, DrawPoint(0, 0), Extent(SEARCH_WIDTH, 22)));
+    const unsigned searchWidth = width_ - NUM_FILTERS * (FILTER_WIDTH + FILTER_GAP);
+    AddCtrl(std::make_unique<ctrlSearch>(this, ID_Search, DrawPoint(0, 0), Extent(searchWidth, 22)));
     const std::array<std::pair<const char*, const char*>, NUM_FILTERS> filters = {
       {{gettext_noop("All"), gettext_noop("Everything that fits here")},
        {gettext_noop("Needed"), gettext_noop("Buildings that make something you have too little of")},
@@ -58,17 +70,24 @@ ctrlBuildMenu::ctrlBuildMenu(Window* parent, const unsigned id, const DrawPoint&
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
     {
         AddCtrl(std::make_unique<ctrlFlatButton>(
-          this, ID_Filter + i, DrawPoint(SEARCH_WIDTH + FILTER_GAP + i * (FILTER_WIDTH + FILTER_GAP), 0),
+          this, ID_Filter + i, DrawPoint(searchWidth + FILTER_GAP + i * (FILTER_WIDTH + FILTER_GAP), 0),
           Extent(FILTER_WIDTH, 22), _(filters[i].first), _(filters[i].second), NormalFont));
     }
     for(const BuildingType bld : buildings_)
         scarcities_.push_back(CalcScarcity(bld));
+    placeReports_.resize(buildings_.size());
+    if(site)
+    {
+        const civ::PlaceSurvey survey(gwv.GetWorld(), gwv.GetPlayerId(), *site);
+        std::transform(buildings_.begin(), buildings_.end(), placeReports_.begin(),
+                       [&survey](const BuildingType bld) { return survey.Describe(bld); });
+    }
     numRows_ = std::max(1u, (static_cast<unsigned>(buildings_.size()) + NUM_COLUMNS - 1u) / NUM_COLUMNS);
     const unsigned screenHeight = VIDEODRIVER.GetRenderSize().y;
     const unsigned maxHeight = screenHeight - std::min(screenHeight, OTHER_HEIGHT + HEADER_HEIGHT);
     const unsigned listHeight = std::min(numRows_, std::max(1u, maxHeight / ROW_HEIGHT)) * ROW_HEIGHT;
     height_ = HEADER_HEIGHT + listHeight;
-    AddCtrl(std::make_unique<ctrlRowList>(this, ID_List, DrawPoint(0, HEADER_HEIGHT), Extent(WIDTH, listHeight),
+    AddCtrl(std::make_unique<ctrlRowList>(this, ID_List, DrawPoint(0, HEADER_HEIGHT), Extent(width_, listHeight),
                                           ROW_HEIGHT, *this))
       ->SetNumRows(numRows_);
     UpdateMatches();
@@ -93,11 +112,23 @@ std::optional<BuildingType> ctrlBuildMenu::GetBuildingAt(const unsigned row, con
     return buildings_[idx];
 }
 
+const std::optional<civ::PlaceReport>& ctrlBuildMenu::GetPlaceReport(const BuildingType bld) const
+{
+    static const std::optional<civ::PlaceReport> none;
+    const auto it = std::find(buildings_.begin(), buildings_.end(), bld);
+    return it == buildings_.end() ? none : placeReports_[static_cast<unsigned>(it - buildings_.begin())];
+}
+
+unsigned ctrlBuildMenu::GetColumnWidth() const
+{
+    return (width_ - ctrlRowList::SCROLL_WIDTH - 2u) / NUM_COLUMNS;
+}
+
 std::optional<unsigned> ctrlBuildMenu::GetIndexAt(const unsigned row, const DrawPoint& pos) const
 {
     if(pos.x < 0)
         return std::nullopt;
-    const unsigned column = static_cast<unsigned>(pos.x) / COLUMN_WIDTH;
+    const unsigned column = static_cast<unsigned>(pos.x) / GetColumnWidth();
     if(!GetBuildingAt(row, column))
         return std::nullopt;
     return column * numRows_ + row;
@@ -121,7 +152,7 @@ std::optional<unsigned> ctrlBuildMenu::CalcScarcity(const BuildingType bld) cons
     std::optional<unsigned> result;
     for(const GoodType good : civ::getBuildingProducts(gwv_.GetWorld(), bld).products)
     {
-        if(civ::isInDistribution(good))
+        if(good != GoodType::Nothing)
             result = std::max(result.value_or(0u), distribution.GetScarcity(good));
     }
     return result;
@@ -171,6 +202,7 @@ void ctrlBuildMenu::DrawRow(const unsigned /*listId*/, const unsigned row, const
     const std::optional<unsigned> hovered = mousePos ? GetIndexAt(row, *mousePos) : std::nullopt;
     const bool isFiltered = filter_ != Filter::All || !GetCtrl<ctrlSearch>(ID_Search)->GetText().empty();
     const unsigned height = area.getSize().y;
+    const unsigned columnWidth = GetColumnWidth();
     DrawRectangle(area, row % 2 ? flat::ROW_ALT : flat::ROW);
     for(unsigned column = 0; column < NUM_COLUMNS; ++column)
     {
@@ -180,8 +212,8 @@ void ctrlBuildMenu::DrawRow(const unsigned /*listId*/, const unsigned row, const
         const BuildingType bld = *building;
         const unsigned idx = column * numRows_ + row;
         const bool matches = matches_[idx];
-        const DrawPoint pos = area.getOrigin() + DrawPoint(static_cast<int>(column * COLUMN_WIDTH), 0);
-        const Rect cell(pos, Extent(COLUMN_WIDTH - 2u, height));
+        const DrawPoint pos = area.getOrigin() + DrawPoint(static_cast<int>(column * columnWidth), 0);
+        const Rect cell(pos, Extent(columnWidth - 2u, height));
         if(hovered == idx)
             DrawRectangle(cell, flat::SELECTED);
         else if(isFiltered && matches)
@@ -193,11 +225,21 @@ void ctrlBuildMenu::DrawRow(const unsigned /*listId*/, const unsigned row, const
         // Rechts, wie viele der Spieler hat. Ohne Zahl bekommt der Name den Platz
         const unsigned num = count.buildings[bld] + count.buildingSites[bld];
         const std::string number = num > 0 ? helpers::toString(num) : "";
-        const Rect text(pos + DrawPoint(36, 0), Extent(COLUMN_WIDTH - 41u, height));
+        const Rect text(pos + DrawPoint(36, 0), Extent(columnWidth - 41u, height));
         const unsigned numberWidth = num > 0 ? NormalFont->getWidth(number) + 4u : 0u;
         flat::drawText(text, number, flat::TEXT_DIM, NormalFont, FontStyle::AlignH::RIGHT);
-        flat::drawText(Rect(text.getOrigin(), Extent(text.getSize().x - numberWidth, height)),
-                       civ::getBuildingTitle(bld), matches ? flat::TEXT : flat::TEXT_DIM);
+        // Davor, was es hier vorfände
+        const auto& report = placeReports_[idx];
+        const unsigned reportWidth = report ? SmallFont->getWidth(report->text) + 6u : 0u;
+        const unsigned reportRight = text.getSize().x - (num > 0 ? std::max(numberWidth, NUMBER_WIDTH) : 0u);
+        if(report)
+        {
+            const unsigned color = !report->canWork ? flat::BAD : report->needsSeeds ? flat::WARN : flat::TEXT_DIM;
+            flat::drawText(Rect(text.getOrigin(), Extent(reportRight, height)), report->text, color, SmallFont,
+                           FontStyle::AlignH::RIGHT);
+        }
+        flat::drawText(Rect(text.getOrigin(), Extent(reportRight - reportWidth, height)), civ::getBuildingTitle(bld),
+                       matches ? flat::TEXT : flat::TEXT_DIM);
     }
 }
 
@@ -211,5 +253,14 @@ void ctrlBuildMenu::ClickRow(const unsigned /*listId*/, const unsigned row, cons
 std::string ctrlBuildMenu::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
 {
     const auto idx = GetIndexAt(row, pos);
-    return idx ? guide_->DescribeBuilding(buildings_[*idx]) : "";
+    if(!idx)
+        return "";
+    std::string text = guide_->DescribeBuilding(buildings_[*idx]);
+    if(const auto& report = placeReports_[*idx])
+    {
+        text += std::string("\n\n") + (report->canWork ? _("Here:") : _("Cannot work here:")) + " " + report->text;
+        for(const std::string& line : report->details)
+            text += "\n" + line;
+    }
+    return text;
 }

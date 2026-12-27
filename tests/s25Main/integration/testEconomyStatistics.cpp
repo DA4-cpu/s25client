@@ -332,7 +332,19 @@ BOOST_AUTO_TEST_CASE(WorkTimeMeasureComparesTargetAndWorkedTime)
     measure.SetMode(Mode::WaitingOther, 2 * gfsPerMinute); // Minute 2: Fahne voll
     measure.SetMode(Mode::Off, 3 * gfsPerMinute);          // Minuten 3 und 4: angehalten
     measure.SetMode(Mode::Working, 5 * gfsPerMinute);      // ab Minute 5: gearbeitet
-    measure.AddProduced(2, 5 * gfsPerMinute + 10);
+    using WareFlow = WorkTimeMeasure::WareFlow;
+    for(unsigned i = 0; i < 2; ++i)
+        measure.AddWare(WareFlow::Made, GoodType::Boards, 5 * gfsPerMinute + 10);
+    measure.AddWare(WareFlow::Used, GoodType::Wood, 4 * gfsPerMinute);
+    measure.AddWare(WareFlow::Used, GoodType::Saw, 5 * gfsPerMinute);
+    measure.AddWare(WareFlow::Used, GoodType::Wood, 5 * gfsPerMinute);
+    // Je Ware, die meisten zuerst (T75 „Verbrauch und Herstellung je Gebäude“)
+    using Wares = std::vector<std::pair<GoodType, unsigned>>;
+    BOOST_TEST((measure.GetWares(WareFlow::Used, 6 * gfsPerMinute) == Wares{{GoodType::Wood, 2}, {GoodType::Saw, 1}}));
+    BOOST_TEST((measure.GetWares(WareFlow::Made, 6 * gfsPerMinute) == Wares{{GoodType::Boards, 2}}));
+    BOOST_TEST(measure.GetWares(WareFlow::Residents, 6 * gfsPerMinute).empty());
+    // Nach 10 Minuten zählt die älteste Minute nicht mehr. Bei gleicher Anzahl gilt die Reihenfolge der Waren
+    BOOST_TEST((measure.GetWares(WareFlow::Used, 14 * gfsPerMinute) == Wares{{GoodType::Saw, 1}, {GoodType::Wood, 1}}));
     // Bei Minute 6: Soll 4 Minuten (ohne die angehaltenen), Ist 2 (die laufende Minute 5 zählt mit)
     WorkTimeMeasure::Totals totals = measure.Get(6 * gfsPerMinute);
     BOOST_TEST(totals.targetGFs == 4 * gfsPerMinute);

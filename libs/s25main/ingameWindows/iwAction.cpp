@@ -117,7 +117,7 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
     const bool isCivMode = civ::isEnabled(gwv.GetWorld());
     // Die Liste der Gebäude im Zivilisationsmodus braucht mehr Platz
     if(isCivMode && tabs.build)
-        SetWidth(ctrlBuildMenu::WIDTH + 20u);
+        SetWidth(ctrlBuildMenu::GetWidth() + 20u);
     if(isCivMode && tabs.flag)
     {
         if(const auto* flag = gwv.GetWorld().GetSpecObj<noFlag>(selectedPt))
@@ -257,7 +257,7 @@ iwAction::iwAction(GameInterface& gi, GameWorldView& gwv, const Tabs& tabs, MapP
             }
             const auto* menu = group->AddCtrl(
               std::make_unique<ctrlBuildMenu>(group, 1, DrawPoint(0, 52), gwv.GetViewer(), std::move(buildings),
-                                              [this](const BuildingType bld) { Build(bld); }));
+                                              selectedPt, [this](const BuildingType bld) { Build(bld); }));
             std::fill(building_tab_heights.begin(), building_tab_heights.end(),
                       static_cast<unsigned short>(menu->GetHeight() + CIV_BUILD_FRAME_HEIGHT));
         } else

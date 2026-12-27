@@ -53,6 +53,8 @@ public:
 
     unsigned GetCurrentGF() const { return currentGF; }
 
+    /// Get all events in the order they will be processed
+    std::vector<const GameEvent*> GetEvents() const;
     /// Return true if the object has any active events. SLOW!
     bool ObjectHasEvents(const GameObject& obj);
     /// Return true if the object will be destroyed after the current GF
@@ -78,6 +80,4 @@ protected:
     void ExecuteCurrentEvents();
     /// Execute the events from the given iterator
     void ExecuteEvents(const EventMap::iterator& itEvents);
-    /// Get all events in the order they will be processed
-    std::vector<const GameEvent*> GetEvents() const;
 };

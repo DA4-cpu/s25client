@@ -23,6 +23,7 @@
 #include "gameData/TerrainDesc.h"
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 noFlag::noFlag(const MapPoint pos, const unsigned char player)
     : noRoadNode(NodalObjectType::Flag, pos, player), ani_offset(rand() % 20000)
@@ -77,19 +78,27 @@ void noFlag::Destroy()
     /// Da ist dann nichts
     world->SetNO(pos, nullptr);
 
-    // Waren vernichten
-    for(auto& ware : wares)
-    {
-        // Inventur entsprechend verringern
-        ware->WareLost(player);
-        ware->Destroy();
-    }
-    wares.clear();
+    DestroyWares();
 
     // Den Flag-Workern Bescheid sagen, die hier ggf. arbeiten
     world->GetPlayer(player).FlagDestroyed(this);
 
     noRoadNode::Destroy();
+}
+
+void noFlag::DestroyWares()
+{
+    // Zuerst alle von der Fahne nehmen: Ein Ziel, das von seiner verlorenen Ware hört, bestellt sofort Ersatz und
+    // bekäme sonst eine Ware, die schon vernichtet ist. Beispiel: 2 Boards für dieselbe Baustelle liegen hier. Sie
+    // merkte sich beim Verlust des zweiten das erste, das es nicht mehr gab: Absturz beim nächsten Speichern (T87)
+    auto lostWares = std::move(wares);
+    wares.clear();
+    for(auto& ware : lostWares)
+    {
+        // Verringert auch die Inventur
+        ware->WareLost(player);
+        ware->Destroy();
+    }
 }
 
 void noFlag::Serialize(SerializedGameData& sgd) const
@@ -326,13 +335,7 @@ void noFlag::Capture(const unsigned char new_owner)
             DestroyRoad(dir);
     }
 
-    // Waren vernichten
-    for(auto& ware : wares)
-    {
-        ware->WareLost(player);
-        ware->Destroy();
-    }
-    wares.clear();
+    DestroyWares();
 
     // Unregister this flag in the players flags
     world->GetPlayer(player).FlagDestroyed(this);

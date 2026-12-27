@@ -151,20 +151,12 @@ protected:
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
     void SetSaving(unsigned recipe, GoodType good, unsigned saved);
     unsigned GetSaving(unsigned recipe, GoodType good) const;
-    /// Tools in use (the tools of the tool slots which have their fuel)
-    std::vector<GoodType> GetToolsInUse() const;
-    /// Output ratio with these tools in use (GetOutputRatio)
-    unsigned CalcOutputRatio(const std::vector<GoodType>& tools, helpers::OptionalEnum<GoodType> product) const;
     /// So viele Hundertstel bringt der laufende Schritt dieser Ware (ohne feste Menge): outputRatio und Werkzeuge mal
     /// Ertrag des Tiers mal Ernte des Felds (nicht beim eigenen Saatgut)
     unsigned GetStepRatioOf(unsigned recipe, GoodType ware, std::optional<unsigned> huntedAnimal,
                             unsigned harvestPercent) const;
     /// Änderung der Menge je Schritt durch diese Werkzeuge (inputRatio) für den Eingang, in Hundertsteln
     int CalcInputBonus(unsigned input, const std::vector<GoodType>& tools) const;
-    /// Waren je Schritt in Hundertsteln einer Ware des Eingangs (Index in InputSlot::wares) mit diesen Werkzeugen:
-    /// ihre Menge (amount bzw. amounts) plus inputRatio der Werkzeuge, mindestens 0, höchstens was der Eingang hält
-    unsigned CalcWareAmount(unsigned input, unsigned wareIdx, const std::vector<GoodType>& tools,
-                            unsigned recipe) const;
     /// Die Ware des Eingangs, die ein Schritt als Nächstes nimmt (Index in InputSlot::wares): die, von der am meisten
     /// im Gebäude liegt, bei Gleichstand die zuerst definierte. Nur aufrufen, wenn der Eingang Waren hat
     unsigned GetNextWareOfInput(unsigned input) const;
@@ -317,6 +309,14 @@ public:
         unsigned places;
     };
     std::vector<FuelNeed> GetFuelNeeds() const;
+    /// Tools in use (the tools of the tool slots which have their fuel)
+    std::vector<GoodType> GetToolsInUse() const;
+    /// Output ratio with these tools in use (GetOutputRatio)
+    unsigned CalcOutputRatio(const std::vector<GoodType>& tools, helpers::OptionalEnum<GoodType> product) const;
+    /// Waren je Schritt in Hundertsteln einer Ware des Eingangs (Index in InputSlot::wares) mit diesen Werkzeugen:
+    /// ihre Menge (amount bzw. amounts) plus inputRatio der Werkzeuge, mindestens 0, höchstens was der Eingang hält
+    unsigned CalcWareAmount(unsigned input, unsigned wareIdx, const std::vector<GoodType>& tools,
+                            unsigned recipe) const;
     /// Je Werkzeugplatz: Ist ein Werkzeug da, und reicht sein Treibstoff für einen Arbeitsschritt? Ohne wirkt es nicht
     std::vector<bool> GetReadyToolSlots() const;
     /// So viele Waren passen noch in den Vorrat dieser Art (mit denen unterwegs)
@@ -484,6 +484,8 @@ public:
     unsigned short GetProductivity() const { return productivity; }
     /// Die Messung der Arbeitszeit bis jetzt (Soll, Ist, Wartezeit auf Eingänge, hergestellte Waren)
     WorkTimeMeasure::Totals GetWorkTotals() const;
+    /// Was es in der letzten Bilanzlänge verbraucht oder hergestellt hat, je Ware, die meisten zuerst (T75)
+    std::vector<std::pair<GoodType, unsigned>> GetRecentWares(WorkTimeMeasure::WareFlow flow) const;
     /// Was das Gebäude laut Messung gerade tut
     WorkTimeMeasure::Mode GetWorkMode() const { return workMeasure_.GetMode(); }
     const nofBuildingWorker* GetWorker() const { return worker; }
@@ -517,8 +519,8 @@ public:
     /// Bestimmt den Grund, warum das Gebäude nicht arbeitet, neu (das Anhalten durch die Gesamtverteilung oder ein
     /// fehlender Eingang kann sich ändern, ohne dass der Arbeiter etwas tut). Ändert nichts, solange es arbeitet
     void RefreshWorkMode();
-    /// Der Arbeiter hat `count` Waren an die Fahne gelegt (für die Messung)
-    void CountProduced(unsigned count);
+    /// Das Gebäude oder seine Bewohner haben 1 Stück verbraucht oder hergestellt (für die Messung)
+    void CountWare(WorkTimeMeasure::WareFlow flow, GoodType good);
 
 private:
     /// Warum das Gebäude jetzt nicht arbeitet (Zustand der Messung): angehalten, Eingänge fehlen, oder ein anderer

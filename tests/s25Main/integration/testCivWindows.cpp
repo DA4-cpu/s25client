@@ -19,6 +19,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Identifiers.h"
+#include "civ/PlaceSurvey.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Population.h"
 #include "civ/Research.h"
@@ -56,6 +57,8 @@
 #include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noGranite.h"
+#include "nodeObjs/noTree.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
@@ -108,6 +111,7 @@ struct CivWindowFixture : public WorldWithGCExecution1P
         civ::updateDistribution(world, 0);
         guide = getWareGuide(world);
         SETTINGS.wareBar = {};
+        SETTINGS.groupWares = {};
     }
     ~CivWindowFixture()
     {
@@ -119,6 +123,7 @@ struct CivWindowFixture : public WorldWithGCExecution1P
             WINDOWMANAGER.Draw();
         }
         SETTINGS.wareBar = {};
+        SETTINGS.groupWares = {};
         for(auto& entry : SETTINGS.windows.persistentSettings)
             entry.second = PersistentWindowSettings();
     }
@@ -264,6 +269,16 @@ BOOST_FIXTURE_TEST_CASE(GuideWindowShowsAPageForEverything, CivWindowFixture)
             WINDOWMANAGER.Draw();
         }
     }
+    // Werte eines Werkzeugs und aller, die in denselben Platz passen (T93, Nutzer 2026-12-26), auch beim Gebäude
+    wnd.ShowEntry(good("IronSaw"));
+    BOOST_TEST(containsText(wnd.GetPageTexts(), "Tools of this kind"));
+    const std::vector<std::string> values{"Iron,", "+30% speed,", "+0.3 output,", "lasts 200 work steps"};
+    for(const std::string& value : values)
+        BOOST_TEST(containsText(wnd.GetPageTexts(), value), value << " fehlt");
+    BOOST_TEST(containsText(wnd.GetPageTexts(), "Bronze Saw"));
+    wnd.ShowEntry(building("Sawmill"));
+    for(const char* value : {"(+30% speed,", "+0.3 output,", "lasts 200 work steps)"})
+        BOOST_TEST(containsText(wnd.GetPageTexts(), value));
     // Das Fragezeichen eines Gebäudes öffnet kein zweites Fenster, sondern seine Seite
     showBuildingHelp(viewer, building("Brickworks"));
     BOOST_TEST((WINDOWMANAGER.GetTopMostWindow() == &wnd));
@@ -348,13 +363,6 @@ BOOST_FIXTURE_TEST_CASE(InputDistributionWindowFindsConsumers, CivWindowFixture)
     wnd.SelectWare(GoodType::Coal);
     BOOST_TEST(helpers::contains(wnd.GetConsumers(), building("Brickworks")));
     WINDOWMANAGER.Draw();
-    for(const auto tab : {iwInputDistribution::Tab::Knowledge, iwInputDistribution::Tab::ToolMaterials})
-    {
-        BOOST_TEST(wnd.HasTab(tab));
-        wnd.SetTab(tab);
-        BOOST_TEST(!wnd.GetRegulators().empty());
-        WINDOWMANAGER.Draw();
-    }
 }
 
 BOOST_FIXTURE_TEST_CASE(WareBarFollowsItsFilter, CivWindowFixture)
@@ -618,11 +626,165 @@ BOOST_FIXTURE_TEST_CASE(ResearchWindowShowsTheWholeTree, CivWindowFixture)
     WINDOWMANAGER.Draw();
 }
 
+BOOST_FIXTURE_TEST_CASE(PlaceSurveyCountsWhatIsInReach, CivWindowFixture)
+{
+    // T91 „Umkreis vor dem Bauen“ (Nutzer 2026-12-26)
+    const MapPoint pos = shopPos();
+    const auto describe = [&](const BuildingType bld) {
+        const auto report = civ::PlaceSurvey(world, 0, pos).Describe(bld);
+        BOOST_TEST_REQUIRE(report.has_value());
+        return *report;
+    };
+    // Eine Werkstatt braucht nichts aus dem Umkreis
+    BOOST_TEST(!civ::PlaceSurvey(world, 0, pos).Describe(building("Brickworks")).has_value());
+
+    // Leere Wiese: kein Baum, kein Stein, kein Tier, aber Platz für Meiler und Setzlinge
+    BOOST_TEST(describe(BuildingType::Woodcutter).text == "0 trees");
+    BOOST_TEST(!describe(BuildingType::Woodcutter).canWork);
+    BOOST_TEST(!describe(BuildingType::Quarry).canWork);
+    BOOST_TEST(!describe(BuildingType::Hunter).canWork);
+    BOOST_TEST(describe(BuildingType::Forester).canWork);
+    const civ::PlaceReport piles = describe(BuildingType::Charburner);
+    BOOST_TEST(piles.canWork);
+    BOOST_TEST(piles.text != "0 piles");
+    // Felder ja, aber noch kein Saatgut: Der Platz taugt (gelb, nicht rot). Mit Saatgut fehlt nichts mehr
+    const civ::PlaceReport fields = describe(building("GrainFarm"));
+    BOOST_TEST(fields.canWork);
+    BOOST_TEST(fields.needsSeeds);
+    BOOST_TEST(fields.text != "0 fields");
+    add(good("WheatSeed"), 1);
+    BOOST_TEST(!describe(building("GrainFarm")).needsSeeds);
+
+    const std::vector<MapPoint> around = world.GetPointsInRadius(pos, 3);
+    unsigned numTrees = 0;
+    for(const MapPoint pt : around)
+    {
+        // Nicht auf dem Haus, der Fahne und direkt daneben
+        if(world.CalcDistance(pt, pos) <= 1u
+           || world.CalcDistance(pt, world.GetNeighbour(pos, Direction::SouthEast)) <= 1u
+           || world.GetNO(pt)->GetType() != NodalObjectType::Nothing)
+            continue;
+        world.SetNO(pt, new noTree(pt, 0, 3));
+        ++numTrees;
+    }
+    BOOST_TEST_REQUIRE(numTrees > 10u);
+    const civ::PlaceReport trees = describe(BuildingType::Woodcutter);
+    BOOST_TEST(trees.canWork);
+    BOOST_TEST(std::stoul(trees.text) >= numTrees);
+    BOOST_TEST_REQUIRE(!trees.details.empty());
+    // Zwischen den Bäumen ist kein Platz mehr für einen Meiler: rot, bevor der Spieler dort baut
+    const civ::PlaceReport noPiles = describe(BuildingType::Charburner);
+    BOOST_TEST(noPiles.text == "0 piles");
+    BOOST_TEST(!noPiles.canWork);
+
+    // Erze unter der Erde, auch ohne Geologen
+    const BuildingType mine = building("Mine");
+    BOOST_TEST(describe(mine).text == "0 ore");
+    world.GetNodeWriteable(pos).resources = Resource(ResourceType::Coal, 7);
+    world.GetNodeWriteable(world.GetNeighbour(pos, Direction::West)).resources = Resource(ResourceType::Iron, 2);
+    const civ::PlaceReport ores = describe(mine);
+    BOOST_TEST(ores.text == "9 ore");
+    BOOST_TEST((ores.details == std::vector<std::string>{"Coal 7", "Iron ore 2"}));
+
+    // Dieselben Angaben stehen im Baumenü
+    const ctrlBuildMenu menu(nullptr, 0, DrawPoint(0, 0), viewer,
+                             {BuildingType::Charburner, mine, building("Brickworks")}, pos, [](BuildingType) {});
+    BOOST_TEST_REQUIRE(menu.GetPlaceReport(BuildingType::Charburner).has_value());
+    BOOST_TEST(menu.GetPlaceReport(BuildingType::Charburner)->text == "0 piles");
+    BOOST_TEST(menu.GetPlaceReport(mine)->text == "9 ore");
+    BOOST_TEST(!menu.GetPlaceReport(building("Brickworks")).has_value());
+}
+
+BOOST_FIXTURE_TEST_CASE(WaresGroupedByTag, CivWindowFixture)
+{
+    // T92 (Nutzer 2026-12-26): eine Zeile „Fibers“ statt Reed, Thatch, Hemp ...
+    const GoodType reed = good("Reed"), thatch = good("Thatch");
+    add(reed, 3);
+    add(thatch, 4);
+    const auto& groups = guide->GetGroups();
+    const auto itFibers = helpers::find_if(groups, [](const civ::WareGroup& group) { return group.title == "Fibers"; });
+    BOOST_TEST_REQUIRE((itFibers != groups.end()));
+    const auto fibers = static_cast<unsigned>(itFibers - groups.begin());
+    const civ::WareGroupValues values = guide->CalcGroupValues(world.GetPlayer(0), fibers);
+    BOOST_TEST(values.stock == 7u);
+    BOOST_TEST((values.mostStocked == thatch));
+    // Nur Gruppen, die jemand so verlangt, und jede mit mindestens zwei Waren
+    for(const civ::WareGroup& group : groups)
+        BOOST_TEST(group.wares.size() >= 2u, group.title);
+    BOOST_TEST(guide->IsInGroup(reed));
+
+    auto& wnd =
+      static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
+    wnd.SetFilter(iwWareDistribution::Filter::All);
+    BOOST_TEST(wnd.GetShownGroups().empty());
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), reed));
+    SETTINGS.groupWares.wareDistribution = true;
+    for(const auto column : {iwWareDistribution::Column::Stock, iwWareDistribution::Column::Name})
+    {
+        wnd.SortBy(column);
+        BOOST_TEST(helpers::contains(wnd.GetShownGroups(), "Fibers"));
+        BOOST_TEST(!helpers::contains(wnd.GetShownWares(), reed));
+        WINDOWMANAGER.Draw();
+        wnd.ToggleGroup("Fibers");
+        BOOST_TEST(helpers::contains(wnd.GetShownWares(), reed));
+        BOOST_TEST(helpers::contains(wnd.GetShownWares(), thatch));
+        WINDOWMANAGER.Draw();
+        wnd.ToggleGroup("Fibers");
+    }
+    // Waren ohne Gruppe bleiben einzeln
+    const auto itSingle = helpers::find_if(guide->GetWares(), [&](const GoodType ware) {
+        return !guide->IsInGroup(ware) && guide->GetProducers(ware).size() == 1u;
+    });
+    BOOST_TEST_REQUIRE((itSingle != guide->GetWares().end()));
+    BOOST_TEST(helpers::contains(wnd.GetShownWares(), *itSingle));
+    // Wissensmedien stehen wie jede Ware in der Liste (T90)
+    for(const GoodType medium : civ::getActiveContent().GetKnowledgeMedia())
+    {
+        if(!guide->GetProducers(medium).empty())
+            BOOST_TEST(helpers::contains(wnd.GetShownWares(), medium), civ::getWareTitle(medium));
+    }
+
+    auto& stock = static_cast<iwStock&>(WINDOWMANAGER.Show(std::make_unique<iwStock>(viewer)));
+    BOOST_TEST(helpers::contains(stock.GetShownWares(), reed));
+    SETTINGS.groupWares.inventory = true;
+    search(stock, "");
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(helpers::contains(stock.GetShownGroups(), "Fibers"));
+    BOOST_TEST(!helpers::contains(stock.GetShownWares(), reed));
+
+    auto& inputs =
+      static_cast<iwInputDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwInputDistribution>(viewer, *this)));
+    SETTINGS.groupWares.inputDistribution = true;
+    inputs.SetFilter(iwInputDistribution::Filter::All);
+    BOOST_TEST(helpers::contains(inputs.GetShownGroups(), "Fibers"));
+    BOOST_TEST(!helpers::contains(inputs.GetShownWares(), reed));
+    WINDOWMANAGER.Draw();
+
+    ctrlWareBar bar(nullptr, 0, DrawPoint(0, 0), 1024, viewer);
+    for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
+    {
+        if(ctrlWareBar::GetFilters()[i].key == "stock")
+            ctrlWareBar::SetFilter(i);
+    }
+    const auto hasCell = [&](const std::string& title, const unsigned stockOfCell) {
+        bar.Update();
+        return helpers::contains_if(bar.GetCells(), [&](const ctrlWareBar::Cell& cell) {
+            return cell.title == title && cell.stock == stockOfCell;
+        });
+    };
+    BOOST_TEST(hasCell("Reed", 3));
+    BOOST_TEST(!hasCell("Fibers", 7));
+    SETTINGS.groupWares.wareBar = true;
+    BOOST_TEST(!hasCell("Reed", 3));
+    BOOST_TEST(hasCell("Fibers", 7));
+    bar.Draw();
+}
+
 BOOST_FIXTURE_TEST_CASE(BuildMenuFindsBuildingsByTheirWares, CivWindowFixture)
 {
     using Filter = ctrlBuildMenu::Filter;
     std::vector<BuildingType> built;
-    ctrlBuildMenu menu(nullptr, 0, DrawPoint(0, 0), viewer, guide->GetBuildings(),
+    ctrlBuildMenu menu(nullptr, 0, DrawPoint(0, 0), viewer, guide->GetBuildings(), std::nullopt,
                        [&](const BuildingType bld) { built.push_back(bld); });
     BOOST_TEST(menu.GetShown().size() == guide->GetBuildings().size());
     // Alle auf einen Blick, von oben nach unten nach dem Alphabet
@@ -649,7 +811,7 @@ BOOST_FIXTURE_TEST_CASE(BuildMenuFindsBuildingsByTheirWares, CivWindowFixture)
     BOOST_TEST_REQUIRE(built.size() == 1u);
     BOOST_TEST((built.front() == first));
     // Neben den Gebäuden passiert nichts
-    menu.ClickRow(0, 0, DrawPoint(static_cast<int>(ctrlBuildMenu::WIDTH) + 50, 5), false);
+    menu.ClickRow(0, 0, DrawPoint(static_cast<int>(ctrlBuildMenu::GetWidth()) + 50, 5), false);
     BOOST_TEST(built.size() == 1u);
 }
 
@@ -688,6 +850,18 @@ BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)
                 BOOST_TEST(containsText(wnd.GetTexts(), "Loam Brick"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Porters 0/"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Fetching took 0% of the working time"));
+                // Verbrauch und Herstellung der letzten 10 Minuten (T75, Nutzer 2026-12-26)
+                BOOST_TEST(containsText(wnd.GetTexts(), "Last 1 min"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Used: nothing"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Made: nothing"));
+                using WareFlow = WorkTimeMeasure::WareFlow;
+                usual->CountWare(WareFlow::Used, GoodType::Coal);
+                for(unsigned i = 0; i < 3; ++i)
+                    usual->CountWare(WareFlow::Used, good("Loam"));
+                usual->CountWare(WareFlow::Made, good("LoamBrick"));
+                WINDOWMANAGER.Draw();
+                BOOST_TEST(containsText(wnd.GetTexts(), "Used: " + civ::getWareTitle(good("Loam")) + " 3, Coal 1"));
+                BOOST_TEST(containsText(wnd.GetTexts(), "Made: Loam Brick 1"));
             }
             // Karte ohne Klima: Jede Pflanze wächst mit 100 %
             if(bld == building("GrainFarm"))

@@ -56,6 +56,10 @@ public:
 
     /// Waren in der Reihenfolge der Liste
     std::vector<GoodType> GetShownWares() const;
+    /// Mit „Group by tag“ (T92, Nutzer 2026-12-26): Namen der Warengruppen in der Liste
+    std::vector<std::string> GetShownGroups() const;
+    /// Wie ein Klick auf die Zeile der Gruppe: zeigt ihre Waren einzeln darunter oder blendet sie wieder aus
+    void ToggleGroup(const std::string& title);
     void SetFilter(Filter filter);
     void SortBy(Column column);
     /// Für Tests: wie ein Klick des Spielers in die Zeile der Ware
@@ -95,6 +99,10 @@ private:
         std::string heading;
         GoodType good = GoodType::Nothing;
         std::optional<Special> special = std::nullopt;
+        /// Warengruppe (Nummer in civ::WareGuide::GetGroups)
+        std::optional<unsigned> group = std::nullopt;
+        /// Ware einer aufgeklappten Gruppe: eingerückt
+        bool isInGroup = false;
     };
 
     /// Spalten einer Zeile. Breite 0: In dieser Fassung gibt es sie nicht
@@ -121,6 +129,8 @@ private:
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
     void DrawSpecialRow(const Row& row, const Rect& area) const;
+    void DrawGroupRow(unsigned group, const Rect& area, bool isHovered) const;
+    void ToggleGroup(unsigned group);
     bool IsShown(GoodType good) const;
     void UpdateRows();
     /// Send the setting of the ware
@@ -137,6 +147,7 @@ private:
     Column sortColumn_ = Column::Name;
     bool sortDescending_ = false;
     std::vector<Row> rows_;
+    std::vector<unsigned> expandedGroups_;
     Columns columns_;
     GoodType selected_ = GoodType::Nothing;
     /// Fläche der Einzelheiten im Inhalt des Fensters

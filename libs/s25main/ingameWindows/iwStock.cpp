@@ -6,6 +6,7 @@
 #include "AddonHelperFunctions.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "Settings.h"
 #include "civ/Content.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
@@ -24,6 +25,8 @@
 #include "gameData/const_gui_ids.h"
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -50,6 +53,7 @@ enum
     ID_Search = 1,
     ID_HideEmpty,
     ID_SortByNumber,
+    ID_Group,
     ID_List,
     ID_Player,
     ID_Category
@@ -65,6 +69,8 @@ iwStock::iwStock(const GameWorldViewer& gwv)
                   _("Hide wares you have none of. A search always shows them"));
     AddFlatButton(ID_SortByNumber, DrawPoint(0, 0), Extent(150, 22), _("Most first"),
                   _("Sort by number instead of name"));
+    AddFlatButton(ID_Group, DrawPoint(0, 0), Extent(110, 22), _("Group by tag"),
+                  _("Wares that replace each other are shown as one, for example Fibers. Click it to see its wares"));
 
     std::vector<std::string> categories{_("All wares")};
     for(const auto category : helpers::enumRange<civ::WareCategory>())
@@ -109,6 +115,7 @@ void iwStock::Layout(const Extent& size)
         tooltips.push_back(_(civ::getCategoryTitle(category)));
     tooltips.push_back(_("People"));
     auto* list = GetCtrl<ctrlRowList>(ID_List);
+    GetCtrl<ctrlFlatButton>(ID_Group)->SetText(IsNarrow() ? _("Tags") : _("Group by tag"));
     if(IsNarrow())
     {
         constexpr int x = NARROW_MARGIN;
@@ -119,7 +126,8 @@ void iwStock::Layout(const Extent& size)
             PlacePlayerSelector(DrawPoint(x, y), width);
             y += 23;
         }
-        Place(ID_Search, DrawPoint(x, y), Extent(width, 20));
+        Place(ID_Search, DrawPoint(x, y), Extent(width - 46u, 20));
+        Place(ID_Group, DrawPoint(x + static_cast<int>(width) - 42, y), Extent(42, 20));
         y += 22;
         PlaceRow(ID_HideEmpty, 2, DrawPoint(x, y), width, 18);
         y += 20;
@@ -147,8 +155,9 @@ void iwStock::Layout(const Extent& size)
     {
         constexpr int listX = SIDE_WIDTH + 2 * MARGIN;
         Place(ID_Search, DrawPoint(listX, MARGIN), Extent(230, 22));
-        Place(ID_HideEmpty, DrawPoint(listX + 240, MARGIN), Extent(150, 22));
-        Place(ID_SortByNumber, DrawPoint(listX + 396, MARGIN), Extent(150, 22));
+        Place(ID_HideEmpty, DrawPoint(listX + 240, MARGIN), Extent(100, 22));
+        Place(ID_SortByNumber, DrawPoint(listX + 344, MARGIN), Extent(100, 22));
+        Place(ID_Group, DrawPoint(listX + 448, MARGIN), Extent(110, 22));
         PlaceCategories(ID_Category, NUM_CATEGORIES, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, tooltips);
         list->SetRowHeight(WIDE_ROW_HEIGHT);
         Place(ID_List, DrawPoint(listX, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
@@ -162,6 +171,12 @@ unsigned iwStock::GetNumber(const Item& item) const
     const Inventory& inventory = GetSelectedPlayer(gwv_).GetInventory();
     if(const GoodType* good = std::get_if<GoodType>(&item))
         return inventory[*good];
+    if(const Group* group = std::get_if<Group>(&item))
+    {
+        const std::vector<GoodType>& wares = guide_->GetGroups()[group->idx].wares;
+        return std::accumulate(wares.begin(), wares.end(), 0u,
+                               [&](const unsigned sum, const GoodType good) { return sum + inventory[good]; });
+    }
     return inventory[std::get<Job>(item)];
 }
 
@@ -170,6 +185,8 @@ void iwStock::UpdateRows()
     CheckButton(ID_Category, NUM_CATEGORIES, category_);
     GetCtrl<ctrlFlatButton>(ID_HideEmpty)->SetChecked(hideEmpty_);
     GetCtrl<ctrlFlatButton>(ID_SortByNumber)->SetChecked(sortByNumber_);
+    const bool isGrouped = SETTINGS.groupWares.inventory;
+    GetCtrl<ctrlFlatButton>(ID_Group)->SetChecked(isGrouped);
 
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     const bool hideEmpty = hideEmpty_ && search.empty();
@@ -194,6 +211,35 @@ void iwStock::UpdateRows()
         }
         groups.emplace_back(title, std::move(items));
     };
+    const auto isShown = [&](const GoodType good) {
+        return guide_->Matches(good, search) && (!hideEmpty || GetNumber(good) > 0);
+    };
+    if(isGrouped && category_ != PEOPLE)
+    {
+        // Zuerst die Warengruppen, darunter die aufgeklappten einzeln. Die Kategorien zeigen danach nur den Rest
+        std::vector<GoodType> shown;
+        std::copy_if(wares.begin(), wares.end(), std::back_inserter(shown), [&](const GoodType good) {
+            return isShown(good)
+                   && (category_ == 0 || guide_->IsIn(good, static_cast<civ::WareCategory>(category_ - 1u)));
+        });
+        const std::vector<unsigned> shownGroups = guide_->FindGroupsOf(shown);
+        std::vector<Item> items;
+        for(const unsigned group : shownGroups)
+            items.emplace_back(Group{group});
+        addGroup(_("Groups"), std::move(items));
+        for(const unsigned group : shownGroups)
+        {
+            if(!helpers::contains(expandedGroups_, group))
+                continue;
+            std::vector<Item> groupWares;
+            for(const GoodType good : guide_->GetGroups()[group].wares)
+            {
+                if(helpers::contains(shown, good))
+                    groupWares.emplace_back(good);
+            }
+            addGroup(guide_->GetGroups()[group].title, std::move(groupWares));
+        }
+    }
     for(const auto category : helpers::enumRange<civ::WareCategory>())
     {
         const unsigned idx = static_cast<unsigned>(category) + 1u;
@@ -205,7 +251,7 @@ void iwStock::UpdateRows()
             // Unter „All wares“ steht jede Ware einmal, unter ihrer Hauptkategorie
             const bool belongsHere =
               category_ == 0 ? guide_->GetCategory(good) == category : guide_->IsIn(good, category);
-            if(belongsHere && guide_->Matches(good, search) && (!hideEmpty || GetNumber(good) > 0))
+            if(belongsHere && isShown(good) && (!isGrouped || !guide_->IsInGroup(good)))
                 items.emplace_back(good);
         }
         if(category_ == 0 || category_ == idx)
@@ -221,8 +267,8 @@ void iwStock::UpdateRows()
         if(!content.IsUsed(job) || isUnusedJob(job) || job == Job::BoatCarrier || JOB_NAMES[job].empty())
             continue;
         sums[PEOPLE] += GetNumber(job);
-        const bool isShown = category_ == PEOPLE || (category_ == 0 && !search.empty());
-        if(isShown && civ::matchesSearch(civ::splitName(_(JOB_NAMES[job])), search)
+        const bool showsJobs = category_ == PEOPLE || (category_ == 0 && !search.empty());
+        if(showsJobs && civ::matchesSearch(civ::splitName(_(JOB_NAMES[job])), search)
            && (!hideEmpty || GetNumber(job) > 0))
             jobs.emplace_back(job);
     }
@@ -262,6 +308,20 @@ std::vector<GoodType> iwStock::GetShownWares() const
         {
             if(std::holds_alternative<GoodType>(item))
                 result.push_back(std::get<GoodType>(item));
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> iwStock::GetShownGroups() const
+{
+    std::vector<std::string> result;
+    for(const Row& row : rows_)
+    {
+        for(const Item& item : row.items)
+        {
+            if(const Group* group = std::get_if<Group>(&item))
+                result.push_back(guide_->GetGroups()[group->idx].title);
         }
     }
     return result;
@@ -320,6 +380,15 @@ void iwStock::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect&
                           flat::getNeedColor(player.GetWareDistribution().GetScarcity(*good)));
             flat::drawWare(convertShieldToNation(*good, player.nation), iconArea, number == 0);
             title = civ::getWareTitle(*good);
+        } else if(const Group* group = std::get_if<Group>(&item))
+        {
+            const civ::WareGroupValues values = guide_->CalcGroupValues(player, group->idx);
+            DrawRectangle(Rect(pos + DrawPoint(1, 2), Extent(3, rowHeight - 4u)), flat::getNeedColor(values.scarcity));
+            flat::drawWare(convertShieldToNation(values.mostStocked, player.nation), iconArea, number == 0);
+            title = guide_->GetGroups()[group->idx].title;
+            if(helpers::contains(expandedGroups_, group->idx))
+                DrawRectangle(Rect(pos + DrawPoint(30, static_cast<int>(rowHeight) - 2), Extent(columnWidth - 40u, 1)),
+                              flat::TEXT_HEAD);
         } else
         {
             const Job job = std::get<Job>(item);
@@ -337,13 +406,32 @@ void iwStock::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect&
 void iwStock::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos, const bool isDrag)
 {
     const Item* item = isDrag ? nullptr : GetItemAt(row, pos);
-    if(item && std::holds_alternative<GoodType>(*item))
-        iwGuide::Open(gwv_, std::get<GoodType>(*item));
+    if(!item)
+        return;
+    if(const GoodType* good = std::get_if<GoodType>(item))
+        iwGuide::Open(gwv_, *good);
+    else if(const Group* group = std::get_if<Group>(item))
+    {
+        const unsigned idx = group->idx;
+        if(helpers::contains(expandedGroups_, idx))
+            helpers::erase(expandedGroups_, idx);
+        else
+            expandedGroups_.push_back(idx);
+        UpdateRows();
+    }
 }
 
 std::string iwStock::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
 {
     const Item* item = GetItemAt(row, pos);
+    if(item && std::holds_alternative<Group>(*item))
+    {
+        const unsigned idx = std::get<Group>(*item).idx;
+        const GamePlayer& player = GetSelectedPlayer(gwv_);
+        return guide_->GetGroups()[idx].title + "\n" + _("In stock:") + " " + helpers::toString(GetNumber(*item)) + "\n"
+               + _("Needed:") + " " + civ::formatScarcity(guide_->CalcGroupValues(player, idx).scarcity) + "\n\n"
+               + guide_->DescribeGroup(player, idx) + "\n\n" + _("Click: show or hide its wares");
+    }
     if(!item || !std::holds_alternative<GoodType>(*item))
         return "";
     const GoodType good = std::get<GoodType>(*item);
@@ -370,6 +458,8 @@ void iwStock::Msg_ButtonClick(const unsigned ctrl_id)
         hideEmpty_ = !hideEmpty_;
     else if(ctrl_id == ID_SortByNumber)
         sortByNumber_ = !sortByNumber_;
+    else if(ctrl_id == ID_Group)
+        SETTINGS.groupWares.inventory = !SETTINGS.groupWares.inventory;
     else if(ctrl_id >= ID_Category && ctrl_id < ID_Category + NUM_CATEGORIES)
     {
         category_ = ctrl_id - ID_Category;

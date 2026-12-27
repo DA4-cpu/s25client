@@ -521,7 +521,7 @@ struct WorkshopDesc
     std::vector<RecipeDesc> recipes;
     /// True: the product gets the properties of the consumed input ware
     bool inheritProperties = false;
-    /// "knowledge": the products (several) are chosen by their knowledge type (regulator "Wissen"). Empty: one product,
+    /// "knowledge": the products (several) are knowledge media, chosen by what the research needs. Empty: one product,
     /// or several chosen by the distribution of all wares (Gesamtverteilung)
     std::string outputChoice;
     /// Library: Orders and stores up to this many knowledge media (all wares with knowledge points) and produces
