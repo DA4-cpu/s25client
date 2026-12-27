@@ -105,6 +105,8 @@ public:
     void LostWork();
     /// Er wird entlassen (nur ein Träger ohne Auftrag im Gebäude)
     void Dismiss();
+    /// Bevölkerung: Er stirbt an seinem Arbeitsplatz. False: Das geht gerade nicht (er ist unterwegs)
+    bool DieAtWork();
     /// Werkzeuge des zerstörten Gebäudes, die der Facharbeiter mitnimmt
     void TakeTools(std::vector<GoodType> tools) { carriedTools_ = std::move(tools); }
     /// Er kommt in ein Lager und bleibt dort: seine Werkzeuge und sein Transportmittel, wenn es noch mindestens die

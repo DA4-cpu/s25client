@@ -6,6 +6,7 @@
 
 #include "CostDesc.h"
 #include "TechnologyDesc.h"
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -405,6 +406,94 @@ constexpr unsigned MAX_WORK_FRAMES = 65535;
 /// Highest radius of a collector or a plantation in nodes
 constexpr unsigned MAX_WORK_RADIUS = 20;
 
+/// Behausung (T18 „Wohnhäuser“, dwelling = { beds = 8, estate = "Tribesfolk" }): In diesem Gebäude wohnen Siedler
+struct DwellingDesc
+{
+    /// Betten. Nicht gesetzt: so viele, wie der Spieler zu Beginn Siedler hat (nur beim Hauptquartier)
+    std::optional<unsigned> beds;
+    /// Stand (rttr:AddEstate) aller, die hier wohnen
+    std::string estate;
+};
+
+/// Waren, die ein Bedürfnis erfüllen, und wie viel ein Stück davon bringt
+struct NeedWaresDesc
+{
+    TagQuery tags;
+    /// Einheiten je Stück in Hundertsteln (gives = 0.5: 50). Dieselbe Ware darf bei mehreren Bedürfnissen stehen und
+    /// zählt dann für alle zugleich (Nutzer 2026-12-26). Beispiel: Firewood bringt 1 Wärme und 0,5 Licht
+    unsigned gives = 100;
+};
+
+/// Bedürfnis der Siedler (rttr:AddNeed)
+struct NeedDesc
+{
+    std::string name, title;
+    std::vector<NeedWaresDesc> wares;
+    /// Einheiten, die ein Siedler in 10 Minuten braucht, in Hundertsteln
+    unsigned amount = 0;
+    /// So viel zählt es in der Zufriedenheit (Hundertstel)
+    unsigned weight = 100;
+    /// Neue Siedler kommen nur, wenn es zu mindestens so viel Prozent erfüllt ist. Nicht gesetzt: Es zählt dafür nicht
+    std::optional<unsigned> growthFrom;
+    /// Trinken am Ufer von Flüssen und Seen bringt so viele Einheiten je Gang (Hundertstel). 0: geht nicht
+    unsigned drink = 0;
+    /// Diese Ware kommt je verbrauchtem Stück so oft zurück (Hundertstel), z. B. der leere Eimer. Leer: keine
+    std::string returns;
+    unsigned returnAmount = 0;
+    /// Kälte: Unter dieser Temperatur (0 bis 100) steigt der Bedarf, bei 0 auf das coldFactor-Fache (Hundertstel)
+    unsigned coldBelow = 0, coldFactor = 100;
+    /// Nach so vielen Minuten ganz ohne sterben Siedler. 0: niemand
+    unsigned deadlyMinutes = 0;
+    /// Nur unter dieser Temperatur tödlich. Nicht gesetzt: überall
+    std::optional<unsigned> deadlyBelow;
+    /// Satz für die Meldung, z. B. "died of hunger"
+    std::string deadlyText;
+
+    NeedDesc() = default;
+    explicit NeedDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Stand (rttr:AddEstate): bestimmt für alle Bewohner eines Hauses Bedürfnisse, Berufe und Anteil bei der Verteilung
+struct EstateDesc
+{
+    std::string name, title;
+    /// "lower", "middle" oder "upper"
+    std::string rank;
+    /// Faktor bei der Verteilung in Hundertsteln (share = 1.2: 120)
+    unsigned share = 100;
+    /// Namen der Bedürfnisse
+    std::vector<std::string> needs;
+    /// Berufsgruppen, die er ausüben darf. Leer: alle (jobs = "all")
+    std::vector<std::string> jobs;
+
+    EstateDesc() = default;
+    explicit EstateDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Regeln der Bevölkerung (rttr:SetPopulation)
+struct PopulationDesc
+{
+    /// Neue Siedler je Bewohner in 10 Minuten (Hundertstel)
+    unsigned growth = 25;
+    /// Herrscht so lange Mangel, dass Siedler sterben: so viele je Bewohner in 10 Minuten (Hundertstel)
+    unsigned dying = 25;
+    /// Arbeitstempo in Prozent bei 0 % und bei 100 % Zufriedenheit
+    unsigned minSpeed = 75, maxSpeed = 125;
+    /// So viele Mal so viel wie der Grundwert ist auch das letzte fehlende Stück noch wert (Inputverteilung)
+    unsigned urgency = 3;
+    /// Ein Abholer je so viele Bewohner
+    unsigned residentsPerFetcher = 4;
+    /// Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht
+    unsigned homeMinutes = 5;
+    /// So viele Sekunden trinkt jemand am Ufer
+    unsigned drinkTime = 5;
+    /// Siedler zu Beginn bei den Startwaren „sehr wenig“, „wenig“, „normal“ und „viel“
+    std::array<unsigned, 4> start = {{30, 40, 50, 70}};
+
+    PopulationDesc() = default;
+    explicit PopulationDesc(const kaguya::LuaTable& luaData);
+};
+
 /// Simple production building of the civilization mode as read from lua (rttr:AddWorkshop):
 /// Takes input wares and produces an output ware or collects map objects (like the quarry)
 struct WorkshopDesc
@@ -484,6 +573,12 @@ struct WorkshopDesc
     std::optional<BuildingToolsDesc> tools;
     /// Wares per work step in hundredths (100 = 1 ware, 50 = 1 ware every 2nd step). Tools can add to it
     unsigned outputRatio = 100;
+    /// Hier wohnen Siedler
+    std::optional<DwellingDesc> dwelling;
+    /// Reines Wohnhaus: dwelling ohne worker. Es hat keinen Arbeiter und stellt nichts her
+    bool isHouse = false;
+    /// Berufsgruppe (jobGroup = "Craft"), nach der sich richtet, welcher Stand hier arbeiten darf. Leer: jeder
+    std::string jobGroup;
 
     WorkshopDesc() = default;
     explicit WorkshopDesc(const kaguya::LuaTable& luaData);
@@ -541,6 +636,9 @@ struct BuiltinBuildingDesc
     std::optional<unsigned> mediaFactor;
     /// Stellen für Träger wie bei rttr:AddWorkshop
     std::optional<unsigned> porters;
+    /// Behausung und Berufsgruppe wie bei rttr:AddWorkshop
+    std::optional<DwellingDesc> dwelling;
+    std::string jobGroup;
     /// Eingänge wie bei rttr:AddWorkshop. Nicht gesetzt: die Eingänge des Originalspiels
     std::optional<std::vector<InputDesc>> inputs;
     /// Produkte wie bei rttr:AddWorkshop (je Eintrag eine Tag-Abfrage). Nicht gesetzt: die des Originalspiels
@@ -574,6 +672,10 @@ TagQuery parseTagQuery(const kaguya::LuaRef& value, const std::string& context);
 unsigned parseHundredths(double value, double min, double max, const std::string& context);
 /// Parse { baseSpeed = 0, tools = { "Axe", ... } } (both optional)
 BuildingToolsDesc parseBuildingTools(const kaguya::LuaTable& luaData, const std::string& context);
+/// Höchste Zahl der Betten einer Behausung
+constexpr unsigned MAX_BEDS = 1000;
+/// Höchste Zahl der Bedürfnisse und der Stände
+constexpr unsigned MAX_NEEDS = 32, MAX_ESTATES = 32;
 /// Maximum number of tool slots of a building
 constexpr unsigned MAX_BUILDING_TOOLS = 4;
 /// Maximum number of tool materials

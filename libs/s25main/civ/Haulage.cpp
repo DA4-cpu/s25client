@@ -14,6 +14,7 @@
 #include "buildings/nobHarborBuilding.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofPorter.h"
@@ -901,6 +902,17 @@ Haulage::WaitingJobs Haulage::GetWaitingJobs(const nobBaseWarehouse& warehouse) 
 
 bool Haulage::Hire(GamePlayer& player, noBaseBuilding& employer)
 {
+    // Bevölkerung: Der Träger kommt aus seiner Behausung. Wer im Hauptquartier wohnt, ist dort sofort da
+    if(usesPopulation(player.GetGameWorld()))
+    {
+        auto* store = dynamic_cast<nobBaseWarehouse*>(&employer);
+        if(store && player.GetPopulation().GetDwelling(employer) && store->GetNumRealFigures(::Job::Helper) > 0)
+        {
+            store->HireOwnPorter();
+            return true;
+        }
+        return player.GetPopulation().SendWorker(::Job::Porter, employer);
+    }
     nobBaseWarehouse* wh = player.FindWarehouse(employer, FW::HasFigure(::Job::Helper, false), false, false);
     if(!wh)
         return false;
@@ -946,7 +958,8 @@ void Haulage::DismissIfNeeded(GamePlayer& player)
         return;
     const auto& warehouses = player.GetBuildingRegister().GetStorehouses();
     if(helpers::contains_if(warehouses,
-                            [](const nobBaseWarehouse* wh) { return wh->GetNumRealFigures(::Job::Helper) > 0; }))
+                            [](const nobBaseWarehouse* wh) { return wh->GetNumRealFigures(::Job::Helper) > 0; })
+       || player.GetPopulation().GetNumIdle(::Job::Helper) > 0)
         return;
     nofPorter* laziest = nullptr;
     unsigned lowest = DISMISS_BUSY_PERCENT;

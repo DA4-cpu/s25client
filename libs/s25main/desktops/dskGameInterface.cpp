@@ -16,6 +16,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobStorehouse.h"
 #include "buildings/nobTemple.h"
@@ -48,6 +49,7 @@
 #include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwHQ.h"
 #include "ingameWindows/iwHarborBuilding.h"
+#include "ingameWindows/iwHouse.h"
 #include "ingameWindows/iwInputDistribution.h"
 #include "ingameWindows/iwInventory.h"
 #include "ingameWindows/iwMainMenu.h"
@@ -731,6 +733,9 @@ bool dskGameInterface::ContextClick(const MouseCoords& mc)
             else if(bt == BuildingType::Temple)
                 WINDOWMANAGER.Show(std::make_unique<iwTempleBuilding>(
                   gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobTemple>(cSel)));
+            else if(BuildingProperties::IsHouse(bt))
+                WINDOWMANAGER.Show(std::make_unique<iwHouse>(
+                  gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobHouse>(cSel)));
             else if(civ::isEnabled(worldViewer.GetWorld()))
                 WINDOWMANAGER.Show(std::make_unique<iwWorkplace>(
                   gwv, GAMECLIENT, worldViewer.GetWorldNonConst().GetSpecObj<nobUsual>(cSel)));

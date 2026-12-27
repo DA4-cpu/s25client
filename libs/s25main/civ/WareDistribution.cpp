@@ -16,6 +16,7 @@
 #include "civ/InputDistribution.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/SourcesAtPlace.h"
@@ -91,6 +92,12 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         addConsumer(wares);
     for(const std::vector<GoodType>& wares : techTree.GetContent().GetFuelKinds())
         addConsumer(wares);
+    // Haushalte (T18 „Wohnhäuser“)
+    if(usesPopulation(world))
+    {
+        for(const Need& need : techTree.GetContent().GetNeeds())
+            addConsumer(need.wares);
+    }
     for(TechIdx tech = 0; tech < techTree.size(); ++tech)
     {
         for(const TechCost& cost : techTree.get(tech).cost)

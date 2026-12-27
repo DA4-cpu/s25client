@@ -60,7 +60,7 @@
 
 GamePlayer::GamePlayer(unsigned playerId, const PlayerInfo& playerInfo, GameWorld& world)
     : GamePlayerInfo(playerId, playerInfo), world(world), hqPos(MapPoint::Invalid()), emergency(false),
-      startedAsHuman_(playerInfo.isHuman())
+      population_(world, playerId), startedAsHuman_(playerInfo.isHuman())
 {
     std::fill(building_enabled.begin(), building_enabled.end(), true);
 
@@ -261,6 +261,7 @@ void GamePlayer::Serialize(SerializedGameData& sgd) const
         research_.Serialize(sgd, world.GetTechTree());
         wareDistribution_.Serialize(sgd);
         haulage_.Serialize(sgd);
+        population_.Serialize(sgd);
         // Wares and buildings defined in lua use slots in order of definition -> remember them to detect changes
         const std::vector<std::string> signature = world.GetTechTree().GetContent().GetSignature();
         sgd.PushVarSize(signature.size());
@@ -496,6 +497,7 @@ void GamePlayer::Deserialize(SerializedGameData& sgd)
         if(sgd.GetGameDataVersion() >= 30)
             wareDistribution_.Deserialize(sgd);
         haulage_.Deserialize(sgd);
+        population_.Deserialize(sgd);
         if(sgd.GetGameDataVersion() >= 18)
         {
             std::vector<std::string> savedSignature(sgd.PopVarSize());
@@ -589,6 +591,7 @@ void GamePlayer::AddBuilding(noBuilding* bld, BuildingType bldType)
 {
     RTTR_Assert(bld->GetPlayer() == GetPlayerId());
     buildings.Add(bld, bldType);
+    population_.AddBuilding(*bld);
     haulage_.NetworkChanged();
     ChangeStatisticValue(StatisticType::Buildings, 1);
 
@@ -622,6 +625,7 @@ void GamePlayer::RemoveBuilding(noBuilding* bld, BuildingType bldType)
 {
     RTTR_Assert(bld->GetPlayer() == GetPlayerId());
     buildings.Remove(bld, bldType);
+    population_.RemoveBuilding(*bld);
     haulage_.NetworkChanged();
     ChangeStatisticValue(StatisticType::Buildings, -1);
     if(BuildingProperties::IsUsual(bldType))
@@ -996,7 +1000,14 @@ void GamePlayer::ToolOrderProcessed(Tool tool)
     }
 }
 
-bool GamePlayer::FindWarehouseForJob(const Job job, noRoadNode& goal) const
+noBaseBuilding* GamePlayer::FindHomeFor(const noFigure& figure, const noRoadNode& start) const
+{
+    if(!figure.IsSoldier() && civ::usesPopulation(world))
+        return population_.FindHomeFor(figure, start);
+    return FindWarehouse(start, FW::AcceptsFigure(figure.GetJobType()), true, false);
+}
+
+bool GamePlayer::FindWarehouseForJob(const Job job, noRoadNode& goal)
 {
     // Optimization: return early if building is isolated
     if(goal.GetType() == NodalObjectType::Building || goal.GetType() == NodalObjectType::Buildingsite)
@@ -1004,6 +1015,10 @@ bool GamePlayer::FindWarehouseForJob(const Job job, noRoadNode& goal) const
         if(!static_cast<noBaseBuilding&>(goal).IsConnected())
             return false;
     }
+
+    // Bevölkerung: Die Siedler warten in ihren Behausungen
+    if(civ::usesPopulation(world))
+        return population_.SendWorker(job, goal);
 
     nobBaseWarehouse* wh = FindWarehouse(goal, FW::HasFigure(job, true), false, false);
 
@@ -1019,28 +1034,27 @@ bool GamePlayer::FindWarehouseForJob(const Job job, noRoadNode& goal) const
 
 void GamePlayer::FindWarehouseForAllJobs()
 {
-    for(auto it = jobs_wanted.begin(); it != jobs_wanted.end();)
-    {
-        if(FindWarehouseForJob(it->job, *it->workplace))
-            it = jobs_wanted.erase(it);
-        else
-            ++it;
-    }
+    FindWorkers(std::nullopt);
 }
 
 void GamePlayer::FindWarehouseForAllJobs(const Job job)
 {
+    FindWorkers(job);
+}
+
+void GamePlayer::FindWorkers(const helpers::OptionalEnum<Job> job)
+{
+    if(isFindingWorkers_)
+        return;
+    isFindingWorkers_ = true;
     for(auto it = jobs_wanted.begin(); it != jobs_wanted.end();)
     {
-        if(it->job == job)
-        {
-            if(FindWarehouseForJob(it->job, *it->workplace))
-                it = jobs_wanted.erase(it);
-            else
-                ++it;
-        } else
+        if((!job || it->job == *job) && FindWarehouseForJob(it->job, *it->workplace))
+            it = jobs_wanted.erase(it);
+        else
             ++it;
     }
+    isFindingWorkers_ = false;
 }
 
 bool GamePlayer::MayTakeFromWarehouses(const GoodType ware, const noBaseBuilding& goal) const
@@ -1735,6 +1749,11 @@ void GamePlayer::CallFlagWorker(const MapPoint pt, const Job job)
     auto* flag = world.GetSpecObj<noFlag>(pt);
     if(!flag)
         return;
+    if(civ::usesPopulation(world))
+    {
+        population_.SendWorker(job, *flag);
+        return;
+    }
     /// Find wh with given job type (e.g. geologist, scout, ...)
     nobBaseWarehouse* wh = FindWarehouse(*flag, FW::HasFigure(job, true), false, false);
 

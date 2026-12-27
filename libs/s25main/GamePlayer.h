@@ -9,6 +9,7 @@
 #include "GamePlayerInfo.h"
 #include "civ/Haulage.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumArray.h"
 #include "helpers/MultiArray.h"
@@ -350,6 +351,12 @@ public:
     /// Zivilisationsmodus: wer welche Ware trägt (Träger in Lagern und Arbeitsgebäuden)
     civ::Haulage& GetHaulage() { return haulage_; }
     const civ::Haulage& GetHaulage() const { return haulage_; }
+    /// Zivilisationsmodus: wer wo wohnt und was die Bewohner brauchen (T18 „Wohnhäuser“)
+    civ::Population& GetPopulation() { return population_; }
+    const civ::Population& GetPopulation() const { return population_; }
+    /// Wohin geht diese Figur von diesem Knoten aus, wenn sie keine Arbeit mehr hat? In das nächste Lager, das sie
+    /// aufnimmt, Siedler mit Behausungen (civ::Population) nach Hause. nullptr: Es führt kein Weg hin
+    noBaseBuilding* FindHomeFor(const noFigure& figure, const noRoadNode& start) const;
     /// Irgendwo fehlt ein Arbeiter, Planierer oder Bauarbeiter
     bool IsAnyJobWanted() const { return !jobs_wanted.empty(); }
     civ::WareDistribution& GetWareDistribution() { return wareDistribution_; }
@@ -520,7 +527,11 @@ private:
     /// Called after a pact was changed(added/removed) in both players
     void PactChanged(PactType pt);
     // Sucht Weg für Job zu entsprechenden noRoadNode
-    bool FindWarehouseForJob(Job job, noRoadNode& goal) const;
+    bool FindWarehouseForJob(Job job, noRoadNode& goal);
+    /// Schickt Arbeiter an alle wartenden Plätze (nichts: jeden Beruf). Legt dabei ein Siedler sein Werkzeug ins Lager
+    /// (civ::Population), ruft das Lager diese Funktion wieder auf: Der innere Aufruf tut nichts
+    void FindWorkers(helpers::OptionalEnum<Job> job);
+    bool isFindingWorkers_ = false;
 
     /// Find best building for the ware according to the priority reduced by the distance.
     /// T_GetPriority must be a functor taking a "const noBaseBuilding&" and returning an unsigned priority.
@@ -547,6 +558,7 @@ private:
     civ::PlayerResearch research_;
     civ::WareDistribution wareDistribution_;
     civ::Haulage haulage_;
+    civ::Population population_;
     std::vector<GoneBuilding> goneBuildings_;
     /// Bauzeiten der letzten NUM_BUILD_TIMES Gebäude, die älteste zuerst
     std::vector<unsigned> buildTimes_;

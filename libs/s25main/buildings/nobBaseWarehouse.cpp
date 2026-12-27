@@ -14,6 +14,7 @@
 #include "WineLoader.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "commonDefines.h"
 #include "factories/JobFactory.h"
@@ -309,6 +310,8 @@ bool nobBaseWarehouse::OrderJob(const Job job, noRoadNode& goal, const bool allo
     }
 
     std::unique_ptr<noFigure> fig = JobFactory::CreateJob(job, pos, player, goal);
+    if(!fig->IsSoldier() && civ::usesPopulation(*world))
+        world->GetPlayer(player).GetPopulation().SetHome(*fig, *this);
     if(isSoldier(fig->GetJobType()))
     {
         if(inventory.real[jobEnumToAmoredSoldierEnum(job)] > 0)
@@ -378,9 +381,15 @@ void nobBaseWarehouse::HandleBaseEvent(const unsigned id)
             StartPorterEvent();
             GamePlayer& owner = world->GetPlayer(player);
             owner.GetHaulage().Run(owner, GetEvMgr().GetCurrentGF());
+            owner.GetPopulation().Run(GetEvMgr().GetCurrentGF());
             break;
         }
     }
+}
+
+bool nobBaseWarehouse::LivesInDwelling(const Job job) const
+{
+    return !isSoldier(job) && job != Job::PackDonkey && civ::usesPopulation(*world);
 }
 
 void nobBaseWarehouse::HandleCollectEvent()
@@ -421,7 +430,7 @@ void nobBaseWarehouse::HandleCollectEvent()
         for(const auto i : helpers::enumRange<Job>())
         {
             // Soll dieser Typ von Mensch bestellt werden?
-            if(!GetInventorySetting(i).IsSet(EInventorySetting::Collect))
+            if(!GetInventorySetting(i).IsSet(EInventorySetting::Collect) || LivesInDwelling(i))
                 continue;
 
             storing_wanted = true;
@@ -469,7 +478,7 @@ void nobBaseWarehouse::HandleSendoutEvent()
     for(const auto i : helpers::enumRange<Job>())
     {
         // Figuren, die noch nicht implementiert sind, nicht nehmen!
-        if(GetInventorySetting(i).IsSet(EInventorySetting::Send) && inventory[i])
+        if(GetInventorySetting(i).IsSet(EInventorySetting::Send) && inventory[i] && !LivesInDwelling(i))
             possibleTypes.push_back(i);
     }
 
@@ -555,7 +564,8 @@ void nobBaseWarehouse::HandleRecrutingEvent()
     // wie in den military_settings angegeben.
     // Wird evtl gerundet, dann fair nach Zufall ;) ).
 
-    unsigned max_recruits = inventory[Job::Helper];
+    const bool usesPopulation = civ::usesPopulation(*world);
+    unsigned max_recruits = usesPopulation ? GetMaxRecruits() : inventory[Job::Helper];
     // Je Eintrag der Rekrutierung zählen alle seine Waren zusammen (Bronze- und Eisenschwerter)
     const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
     for(const std::vector<GoodType>& wares : recruitWares)
@@ -570,6 +580,25 @@ void nobBaseWarehouse::HandleRecrutingEvent()
         ++real_recruits;
     else if(real_recruits == 0)
         return; // Nothing to do
+
+    if(usesPopulation)
+    {
+        // Die Rekruten wohnen in ihren Behausungen. Wer hier im Hauptquartier wohnt, wird sofort Soldat, die anderen,
+        // wenn sie ankommen (AddFigure)
+        civ::Population& population = owner.GetPopulation();
+        const unsigned comingBefore = population.CountRecruitsComing(*this);
+        const unsigned sent = population.SendRecruits(*this, real_recruits);
+        real_recruits = sent - (population.CountRecruitsComing(*this) - comingBefore);
+        if(real_recruits == 0)
+            return;
+    }
+    RecruitSoldiers(real_recruits);
+}
+
+void nobBaseWarehouse::RecruitSoldiers(const unsigned real_recruits)
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
 
     inventory.Add(Job::Private, real_recruits);
     owner.IncreaseInventoryJob(Job::Private, real_recruits);
@@ -607,8 +636,39 @@ void nobBaseWarehouse::HandleRecrutingEvent()
     }
 }
 
+unsigned nobBaseWarehouse::GetMaxRecruits() const
+{
+    const civ::Population& population = world->GetPlayer(player).GetPopulation();
+    const unsigned places = population.GetNumSoldierPlaces();
+    unsigned soldiers = population.GetNumSoldiers();
+    for(const nobBaseWarehouse* wh : world->GetPlayer(player).GetBuildingRegister().GetStorehouses())
+        soldiers += population.CountRecruitsComing(*wh);
+    return places <= soldiers ? 0u : std::min(places - soldiers, population.GetNumIdle(Job::Helper));
+}
+
+void nobBaseWarehouse::AddSettlers(const Job job, const unsigned count)
+{
+    inventory.Add(job, count);
+}
+
+void nobBaseWarehouse::RemoveSettlers(const Job job, const unsigned count)
+{
+    inventory.Remove(job, count);
+}
+
+void nobBaseWarehouse::CheckRecruiting()
+{
+    if(recruiting_event)
+        TryStopRecruiting();
+    else
+        TryRecruiting();
+}
+
 void nobBaseWarehouse::HandleProduceHelperEvent()
 {
+    // Bevölkerung: Neue Siedler kommen in den Behausungen dazu (civ::Population)
+    if(civ::usesPopulation(*world))
+        return;
     // Nur bei unter 100 Trägern, weitere "produzieren" (not in warehouses defined in lua: they store only wares)
     if(StoresPeople() && inventory[Job::Helper] < 100)
     {
@@ -830,6 +890,8 @@ void nobBaseWarehouse::HireOwnPorter()
     owner.CountHelperRecruited();
     owner.IncreaseInventoryJob(Job::Porter, 1);
     auto& porter = world->AddFigure(pos, std::make_unique<nofPorter>(pos, player, *this));
+    if(civ::usesPopulation(*world))
+        owner.GetPopulation().SetHome(porter, *this);
     porter.StartInside();
     porters_.Add(porter);
     // Vielleicht ist jetzt kein Gehilfe mehr da, um Soldaten zu rekrutieren
@@ -992,6 +1054,14 @@ void nobBaseWarehouse::AddFigure(std::unique_ptr<noFigure> figure, const bool in
             AddToVisualInventory(*figure);
     }
 
+    // Bevölkerung: Er steht jetzt im Inventar. Kommt er aus einer anderen Behausung, wird er Soldat
+    bool isRecruit = false;
+    if(!figure->MemberOfWarehouse() && !figure->IsSoldier() && civ::usesPopulation(*world))
+    {
+        isRecruit = figure->GetJobType() == Job::Helper && figure->GetHome() && figure->GetHome() != this;
+        world->GetPlayer(player).GetPopulation().SettlerGone(*figure);
+    }
+
     // Check if we were actually waiting for this figure or if it was just added (e.g. builder that constructed it) to
     // not confuse implementations of Remove...
     if(IsDependentFigure(*figure))
@@ -1017,6 +1087,8 @@ void nobBaseWarehouse::AddFigure(std::unique_ptr<noFigure> figure, const bool in
         CheckUsesForNewWare(tool);
     }
 
+    if(isRecruit && GetMaxRecruits() > 0 && CanRecruitSoldiers())
+        RecruitSoldiers(1);
     CheckJobsForNewFigure(job);
     GetEvMgr().AddToKillList(std::move(figure));
 }
@@ -1288,7 +1360,14 @@ bool nobBaseWarehouse::CanRecruitSoldiers()
 {
     // Minimal number of helpers required according to current setting, at least 1
     const unsigned needed_helpers = std::max(1, 100 - 10 * world->GetPlayer(player).GetMilitarySetting(0));
-    if(inventory[Job::Helper] < needed_helpers)
+    if(civ::usesPopulation(*world))
+    {
+        // Bevölkerung: Siedler ohne Arbeit in allen Behausungen, höchstens so viele Soldaten wie Plätze. Hier wartet
+        // niemand auf Vorrat, deshalb reicht ein Zehntel der Reserve des Originals
+        if(GetMaxRecruits() == 0
+           || world->GetPlayer(player).GetPopulation().GetNumIdle(Job::Helper) < std::max(1u, needed_helpers / 10u))
+            return false;
+    } else if(inventory[Job::Helper] < needed_helpers)
         return false;
     const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
     return std::all_of(recruitWares.begin(), recruitWares.end(),

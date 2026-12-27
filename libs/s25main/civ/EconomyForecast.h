@@ -258,6 +258,8 @@ private:
     /// Verbrauch der letzten Bilanzlänge, aufgeteilt: Abnehmer, die nur die eine Ware nehmen (consumptionAlone_), und
     /// Eingänge, die mehrere nehmen (usedGroups_)
     void ComputeUsedAlone(const GamePlayer& player);
+    /// Was die Haushalte in der Bilanzlänge brauchen (T18 „Wohnhäuser“)
+    void AddHouseholds(const GamePlayer& player);
     /// Verbrauch eines Eingangs kommender und stehender Gebäude
     void AddConsumption(const std::vector<GoodType>& wares, Amount amount);
     /// ComputeFlows für einen Gebäudetyp, dessen Gruppen Verschiedenes von der Karte nehmen (Index seines Rezepts in

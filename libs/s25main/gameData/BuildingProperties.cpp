@@ -46,7 +46,12 @@ bool BuildingProperties::IsWareHouse(BuildingType bld)
 
 bool BuildingProperties::IsUsual(BuildingType bld)
 {
-    return IsValid(bld) && !IsMilitary(bld) && !IsWareHouse(bld);
+    return IsValid(bld) && !IsMilitary(bld) && !IsWareHouse(bld) && !IsHouse(bld);
+}
+
+bool BuildingProperties::IsHouse(BuildingType bld)
+{
+    return isCustomBuilding(bld) && civ::getActiveContent().IsHouse(bld);
 }
 
 bool BuildingProperties::IsValid(BuildingType bld)

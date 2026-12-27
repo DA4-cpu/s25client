@@ -89,8 +89,10 @@ enum class GO_Type : uint16_t
     NofCustomPlanter,
     NofBreeder,
     NofPorter,
+    NobHouse,
+    NofVillager,
 };
 constexpr auto maxEnumValue(GO_Type)
 {
-    return GO_Type::NofPorter;
+    return GO_Type::NofVillager;
 }

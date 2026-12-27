@@ -31,6 +31,8 @@ enum class WareUse : uint8_t
     Military,
     /// Paid for research
     Research,
+    /// Vom Haushalt einer Behausung geholt (T18 „Wohnhäuser“)
+    Household,
     /// Sent to another player with a trade caravan
     Trade,
     /// Destroyed: lost on the way, burned with a building, captured by an enemy

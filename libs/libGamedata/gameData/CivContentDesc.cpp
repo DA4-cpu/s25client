@@ -883,6 +883,153 @@ static std::optional<unsigned> readPorters(CheckedLuaTable& luaData, const std::
     return static_cast<unsigned>(*value);
 }
 
+/// Ganze Zahl aus Lua, höchstens max. Nichts: nicht angegeben
+static std::optional<unsigned> readWholeNumber(CheckedLuaTable& luaData, const char* key, const unsigned min,
+                                               const unsigned max, const std::string& context)
+{
+    const auto value = luaData.getOptional<double>(key);
+    if(!value)
+        return std::nullopt;
+    if(*value != std::floor(*value) || *value < min || *value > max)
+    {
+        throw GameDataError(context + ": " + key + " must be a whole number in [" + std::to_string(min) + ", "
+                            + std::to_string(max) + "]");
+    }
+    return static_cast<unsigned>(*value);
+}
+
+/// Behausung: dwelling = { beds = 8, estate = "Tribesfolk" }. bedsOptional: Ohne beds so viele wie Siedler zu Beginn
+static std::optional<DwellingDesc> readDwelling(CheckedLuaTable& luaData, const std::string& context,
+                                                const bool bedsOptional)
+{
+    const auto table = luaData.getOptional<kaguya::LuaTable>("dwelling");
+    if(!table)
+        return std::nullopt;
+    CheckedLuaTable dwellingData(*table);
+    DwellingDesc desc;
+    desc.beds = readWholeNumber(dwellingData, "beds", 1, MAX_BEDS, context + ", dwelling");
+    if(!desc.beds && !bedsOptional)
+        throw GameDataError(context + ": dwelling needs beds (dwelling = { beds = 8, estate = \"Tribesfolk\" })");
+    dwellingData.getOrThrow(desc.estate, "estate");
+    dwellingData.checkUnused();
+    return desc;
+}
+
+NeedDesc::NeedDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    name = readIdentifier(luaData, "Need");
+    const std::string context = "Need '" + name + "'";
+    title = luaData.getOrDefault("title", name);
+    // wares = { "Food" } oder { { tags = "Firewood", gives = 0.5 } }
+    const auto waresTable = luaData.getOrThrow<kaguya::LuaTable>("wares");
+    for(const kaguya::LuaRef& entry : waresTable.values())
+    {
+        NeedWaresDesc desc;
+        if(entry.type() == LUA_TTABLE)
+        {
+            CheckedLuaTable entryData(entry.get<kaguya::LuaTable>());
+            desc.tags = parseTagQuery(entryData.getOrThrow<kaguya::LuaRef>("tags"), context + ", wares");
+            if(const auto gives = entryData.getOptional<double>("gives"))
+                desc.gives = parseHundredths(*gives, 0.01, 100, context + ", wares: gives");
+            entryData.checkUnused();
+        } else
+            desc.tags = parseTagQuery(entry, context + ", wares");
+        wares.push_back(std::move(desc));
+    }
+    if(wares.empty())
+        throw GameDataError(context + ": wares is empty (the wares which satisfy it, e.g. { \"Food\" })");
+    amount = parseHundredths(luaData.getOrThrow<double>("amount"), 0.01, 10, context + ": amount");
+    if(const auto value = luaData.getOptional<double>("weight"))
+        weight = parseHundredths(*value, 0, 100, context + ": weight");
+    growthFrom = readWholeNumber(luaData, "growthFrom", 1, 100, context);
+    if(const auto value = luaData.getOptional<double>("drink"))
+        drink = parseHundredths(*value, 0.01, 10, context + ": drink");
+    if(const auto returnsTable = luaData.getOptional<kaguya::LuaTable>("returns"))
+    {
+        CheckedLuaTable returnsData(*returnsTable);
+        returnsData.getOrThrow(returns, "ware");
+        returnAmount =
+          parseHundredths(returnsData.getOrThrow<double>("amount"), 0.01, 1, context + ", returns: amount");
+        returnsData.checkUnused();
+    }
+    if(const auto coldTable = luaData.getOptional<kaguya::LuaTable>("cold"))
+    {
+        CheckedLuaTable coldData(*coldTable);
+        coldBelow = readWholeNumber(coldData, "below", 1, 100, context + ", cold").value_or(0u);
+        if(coldBelow == 0)
+            throw GameDataError(context + ", cold: below is missing (temperature from 0 to 100)");
+        coldFactor = parseHundredths(coldData.getOrThrow<double>("factor"), 1, 10, context + ", cold: factor");
+        coldData.checkUnused();
+    }
+    if(const auto deadlyTable = luaData.getOptional<kaguya::LuaTable>("deadly"))
+    {
+        CheckedLuaTable deadlyData(*deadlyTable);
+        deadlyMinutes = readWholeNumber(deadlyData, "minutes", 1, 600, context + ", deadly").value_or(0u);
+        if(deadlyMinutes == 0)
+            throw GameDataError(context + ", deadly: minutes is missing (settlers die after so many without any)");
+        deadlyBelow = readWholeNumber(deadlyData, "below", 1, 100, context + ", deadly");
+        deadlyText = deadlyData.getOrDefault("text", "died without " + title);
+        deadlyData.checkUnused();
+    }
+    luaData.checkUnused();
+}
+
+EstateDesc::EstateDesc(const kaguya::LuaTable& luaTable)
+{
+    CheckedLuaTable luaData(luaTable);
+    name = readIdentifier(luaData, "Estate");
+    const std::string context = "Estate '" + name + "'";
+    title = luaData.getOrDefault("title", name);
+    rank = luaData.getOrDefault("rank", std::string("lower"));
+    if(rank != "lower" && rank != "middle" && rank != "upper")
+        throw GameDataError(context + ": rank must be \"lower\", \"middle\" or \"upper\"");
+    if(const auto value = luaData.getOptional<double>("share"))
+        share = parseHundredths(*value, 0.1, 10, context + ": share");
+    for(const kaguya::LuaRef& entry : luaData.getOrThrow<kaguya::LuaTable>("needs").values())
+        needs.push_back(entry.get<std::string>());
+    if(needs.empty())
+        throw GameDataError(context + ": needs is empty");
+    const auto jobsValue = luaData.getOrThrow<kaguya::LuaRef>("jobs");
+    if(jobsValue.type() == LUA_TTABLE)
+    {
+        for(const kaguya::LuaRef& entry : jobsValue.get<kaguya::LuaTable>().values())
+            jobs.push_back(entry.get<std::string>());
+        if(jobs.empty())
+            throw GameDataError(context + ": jobs is empty (\"all\" or a list like { \"Land\", \"Labour\" })");
+    } else if(jobsValue.type() != LUA_TSTRING || jobsValue.get<std::string>() != "all")
+        throw GameDataError(context + ": jobs must be \"all\" or a list like { \"Land\", \"Labour\" }");
+    luaData.checkUnused();
+}
+
+PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
+{
+    const std::string context = "Population (rttr:SetPopulation)";
+    CheckedLuaTable luaData(luaTable);
+    if(const auto value = luaData.getOptional<double>("growth"))
+        growth = parseHundredths(*value, 0, 10, context + ": growth");
+    if(const auto value = luaData.getOptional<double>("dying"))
+        dying = parseHundredths(*value, 0, 10, context + ": dying");
+    minSpeed = readWholeNumber(luaData, "minSpeed", 1, 1000, context).value_or(minSpeed);
+    maxSpeed = readWholeNumber(luaData, "maxSpeed", 1, 1000, context).value_or(maxSpeed);
+    if(minSpeed > maxSpeed)
+        throw GameDataError(context + ": minSpeed is higher than maxSpeed");
+    urgency = readWholeNumber(luaData, "urgency", 1, 10, context).value_or(urgency);
+    residentsPerFetcher =
+      readWholeNumber(luaData, "residentsPerFetcher", 1, 100, context).value_or(residentsPerFetcher);
+    homeMinutes = readWholeNumber(luaData, "homeMinutes", 1, 10, context).value_or(homeMinutes);
+    drinkTime = readWholeNumber(luaData, "drinkTime", 0, 600, context).value_or(drinkTime);
+    if(const auto startTable = luaData.getOptional<kaguya::LuaTable>("start"))
+    {
+        CheckedLuaTable startData(*startTable);
+        constexpr std::array<const char*, 4> KEYS = {"verylow", "low", "normal", "alot"};
+        for(unsigned i = 0; i < KEYS.size(); ++i)
+            start[i] = readWholeNumber(startData, KEYS[i], 10, MAX_BEDS, context + ", start").value_or(start[i]);
+        startData.checkUnused();
+    }
+    luaData.checkUnused();
+}
+
 WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
 {
     CheckedLuaTable luaData(luaTable);
@@ -907,7 +1054,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
             {"worker",       "inputs",       "consume",  "library",  "collect",       "plant",
              "mine",         "warehouse",    "output",   "outputs",  "recipes",       "inheritProperties",
              "outputChoice", "storage",      "workTime", "waitTime", "waitAfterTime", "tools",
-             "outputRatio",  "aiNearBorder", "capture",  "porters"})
+             "outputRatio",  "aiNearBorder", "capture",  "porters",  "dwelling",      "jobGroup"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
             {
@@ -939,9 +1086,10 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         porters = readPorters(luaData, context);
         if(size == "mine")
             throw GameDataError(context + ": a warehouse is no mine");
-        for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs",
-                               "recipes", "inheritProperties", "outputChoice", "storage", "workTime", "waitTime",
-                               "waitAfterTime", "tools", "outputRatio", "capture"})
+        for(const char* key :
+            {"worker",        "inputs",  "consume",           "library",      "collect",  "plant",    "mine",
+             "outputs",       "recipes", "inheritProperties", "outputChoice", "storage",  "workTime", "waitTime",
+             "waitAfterTime", "tools",   "outputRatio",       "capture",      "dwelling", "jobGroup"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
                 throw GameDataError(context + ": a warehouse has no '" + key + "' (it only stores wares)");
@@ -952,6 +1100,28 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         luaData.checkUnused();
         return;
     }
+
+    dwelling = readDwelling(luaData, context, false);
+    if(dwelling && !luaData.getOptional<kaguya::LuaRef>("worker"))
+    {
+        // Wohnhaus: Es wohnen nur Siedler darin
+        isHouse = true;
+        if(size == "mine")
+            throw GameDataError(context + ": a house can not stand on a mine place (size = \"mine\")");
+        for(const char* key : {"inputs", "consume", "library", "collect", "plant", "mine", "outputs", "recipes",
+                               "inheritProperties", "outputChoice", "storage", "workTime", "waitTime", "waitAfterTime",
+                               "tools", "outputRatio", "capture", "porters", "jobGroup"})
+        {
+            if(luaData.getOptional<kaguya::LuaRef>(key))
+                throw GameDataError(context + ": a house has no '" + key + "' (settlers only live there)");
+        }
+        if(const auto knowledgeTable = luaData.getOptional<kaguya::LuaTable>("knowledge"))
+            knowledge = parseKnowledge(*knowledgeTable, true, context + ", knowledge");
+        aiNearBorder = luaData.getOrDefault("aiNearBorder", false);
+        luaData.checkUnused();
+        return;
+    }
+    jobGroup = luaData.getOrDefault("jobGroup", std::string());
 
     {
         auto workerTable = luaData.getOrThrow<kaguya::LuaTable>("worker");
@@ -1143,6 +1313,8 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
         storage = static_cast<unsigned>(*storageValue);
     }
     porters = readPorters(luaData, context);
+    dwelling = readDwelling(luaData, context, name == "Headquarters");
+    jobGroup = luaData.getOrDefault("jobGroup", std::string());
     workTime = readFrames(luaData, "workTime", 1, context);
     waitTime = readFrames(luaData, "waitTime", 1, context);
     waitAfterTime = readFrames(luaData, "waitAfterTime", 0, context);

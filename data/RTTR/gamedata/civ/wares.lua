@@ -71,7 +71,7 @@ rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuil
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Fish = { kind = { "Ingredient", "Food" } } }
-rttr:SetWare{ Meat = { kind = { "Ingredient" } } }
+rttr:SetWare{ Meat = { kind = { "Ingredient", "Food" } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 
 -- Fodder: Futter der Tierzuchten (workshops.lua, z.B. PigFarm). Alle Getreide tragen den Tag, dazu die Eicheln (Acorn)

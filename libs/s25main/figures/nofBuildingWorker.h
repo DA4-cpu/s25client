@@ -181,6 +181,10 @@ public:
     /// Tool reform: Hand over the tools taken along (called by the warehouse he arrives at)
     std::vector<GoodType> ReleaseTools();
     State GetState() const { return state; }
+    const nobUsual* GetWorkplace() const { return workplace; }
+    /// Bevölkerung: Er stirbt an seinem Arbeitsplatz, das Gebäude ruft einen neuen Arbeiter. False: Das geht gerade
+    /// nicht (er arbeitet oder ist unterwegs)
+    bool DieAtWork();
     /// Das Tier, das er jagt oder fangen will, ist weg (von noAnimal aufgerufen)
     virtual void AnimalLost() {}
 

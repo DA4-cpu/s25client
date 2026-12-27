@@ -141,6 +141,8 @@ public:
     unsigned GetExpeditionStonesMissing() const;
     /// Hat eine aktive Expedition bereits ihren Bauarbeiter (für die Kolonie-Gründung) bekommen?
     bool HasExpeditionBuilder() const { return expedition.builder; }
+    /// Späher, die für eine Erkundungs-Expedition bereitstehen
+    unsigned GetNumExplorationScouts() const { return exploration_expedition.scouts; }
     /// Ist Erkundungs-Expedition in Vorbereitung?
     bool IsExplorationExpeditionActive() const { return exploration_expedition.active; }
     /// Schiff ist angekommen

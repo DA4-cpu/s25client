@@ -40,6 +40,7 @@
 #include "notifications/ResourceNote.h"
 #include "notifications/RoadNote.h"
 #include "notifications/ShipNote.h"
+#include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
@@ -3223,7 +3224,11 @@ void AIPlayerJH::AdjustSettings()
         constexpr unsigned RECRUIT_HELPER_RESERVE = 30;
         const civai::WareStatus& soldiers = economyPlanner_->GetSoldierStatus();
         const bool soldiersMissing = soldiers.free < 5;
-        const bool helpersLeft = inventory.people[Job::Helper] > RECRUIT_HELPER_RESERVE;
+        // Bevölkerung: Niemand wartet auf Vorrat im Lager, eine kleinere Reserve reicht
+        constexpr unsigned RECRUIT_SETTLER_RESERVE = 15;
+        const bool helpersLeft = civ::usesPopulation(player.GetGameWorld()) ?
+                                   player.GetPopulation().GetNumFree() > RECRUIT_SETTLER_RESERVE :
+                                   inventory.people[Job::Helper] > RECRUIT_HELPER_RESERVE;
         milSettings[0] = (soldiersMissing || helpersLeft) ? 10 : 0;
     }
     milSettings[1] = HasFrontierBuildings() ?

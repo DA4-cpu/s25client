@@ -9,6 +9,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHarborBuilding.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "enum_cast.hpp"
@@ -28,6 +29,7 @@ void BuildingRegister::Serialize(SerializedGameData& sgd) const
     }
     sgd.PushObjectContainer(building_sites, true);
     sgd.PushObjectContainer(military_buildings, true);
+    sgd.PushObjectContainer(houses, true);
 }
 
 void BuildingRegister::Deserialize(SerializedGameData& sgd)
@@ -54,6 +56,7 @@ void BuildingRegister::Deserialize(SerializedGameData& sgd)
         }
         sgd.PopObjectContainer(building_sites, GO_Type::Buildingsite);
         sgd.PopObjectContainer(military_buildings, GO_Type::NobMilitary);
+        sgd.PopObjectContainer(houses, GO_Type::NobHouse);
     } else if(sgd.GetGameDataVersion() >= 2)
         Deserialize2(sgd);
 }
@@ -89,6 +92,10 @@ void BuildingRegister::Add(noBuilding* bld, BuildingType bldType)
     {
         RTTR_Assert(!helpers::contains(warehouses, bld));
         warehouses.push_back(static_cast<nobBaseWarehouse*>(bld));
+    } else if(BuildingProperties::IsHouse(bldType))
+    {
+        RTTR_Assert(!helpers::contains(houses, bld));
+        houses.push_back(static_cast<nobHouse*>(bld));
     } else
     {
         RTTR_Assert(!helpers::contains(buildings[bldType], bld));
@@ -111,6 +118,10 @@ void BuildingRegister::Remove(noBuilding* bld, BuildingType bldType)
     {
         RTTR_Assert(helpers::contains(warehouses, bld));
         warehouses.remove(static_cast<nobBaseWarehouse*>(bld));
+    } else if(BuildingProperties::IsHouse(bldType))
+    {
+        RTTR_Assert(helpers::contains(houses, bld));
+        houses.remove(static_cast<nobHouse*>(bld));
     } else
     {
         RTTR_Assert(helpers::contains(buildings[bldType], bld));
@@ -143,6 +154,9 @@ BuildingCount BuildingRegister::GetBuildingNums() const
         ++bc.buildings[bld->GetBuildingType()];
     // Militärgebäude zählen
     for(const nobMilitary* bld : military_buildings)
+        ++bc.buildings[bld->GetBuildingType()];
+    // Wohnhäuser zählen
+    for(const nobHouse* bld : houses)
         ++bc.buildings[bld->GetBuildingType()];
     // Baustellen zählen
     for(const noBuildingSite* bld : building_sites)

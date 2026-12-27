@@ -13,6 +13,7 @@ class noBuildingSite;
 class nobUsual;
 class nobMilitary;
 class nobHarborBuilding;
+class nobHouse;
 class nobBaseWarehouse;
 class SerializedGameData;
 
@@ -36,6 +37,8 @@ public:
     const std::list<nobMilitary*>& GetMilitaryBuildings() const { return military_buildings; }
     const std::list<nobHarborBuilding*>& GetHarbors() const { return harbors; }
     const std::list<nobBaseWarehouse*>& GetStorehouses() const { return warehouses; }
+    /// Reine Wohnhäuser (Zivilisationsmodus, T18 „Wohnhäuser“)
+    const std::list<nobHouse*>& GetHouses() const { return houses; }
 
     /// Liefert die Anzahl aller Gebäude einzeln
     BuildingCount GetBuildingNums() const;
@@ -53,4 +56,5 @@ private:
     std::list<nobMilitary*> military_buildings;
     std::list<nobHarborBuilding*> harbors;
     std::list<nobBaseWarehouse*> warehouses;
+    std::list<nobHouse*> houses;
 };

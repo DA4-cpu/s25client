@@ -11,6 +11,7 @@
 #include "SoundManager.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
+#include "civ/Population.h"
 #include "factories/BuildingFactory.h"
 #include "network/GameClient.h"
 #include "notifications/BuildingNote.h"
@@ -157,9 +158,10 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
                 // Special handling for warehouses
                 if(BuildingProperties::IsWareHouse(building_type))
                 {
-                    auto* wh = static_cast<nobBaseWarehouse*>(bld);
-                    // Mich dort gleich einquartieren und nicht erst zurücklaufen
-                    wh->AddFigure(world->RemoveFigure(pos, *this));
+                    // Mich dort gleich einquartieren und nicht erst zurücklaufen. Mit Behausungen wohnt dort niemand
+                    const bool staysHere = !civ::usesPopulation(*world);
+                    if(staysHere)
+                        static_cast<nobBaseWarehouse*>(bld)->AddFigure(world->RemoveFigure(pos, *this));
 
                     // Evtl Träger aus dem HQ wieder verwenden
                     owner.FindCarrierForAllRoads();
@@ -167,7 +169,8 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
 
                     // Evtl gabs verlorene Waren, die jetzt in das WH wieder reinkönnen
                     owner.FindClientForLostWares();
-                    return;
+                    if(staysHere)
+                        return;
                 }
 
                 // Nach Hause laufen bzw. auch rumirren

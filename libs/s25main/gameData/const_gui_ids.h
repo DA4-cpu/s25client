@@ -59,6 +59,7 @@ enum GUI_ID : unsigned
     CGI_GUIDE,          /// Nachschlagewerk „Wares and buildings“
     CGI_WAREBAR_FILTER, /// Filter der Warenleiste am oberen Rand
     CGI_WAREHOUSE,      /// Einstellungen aller Fenster von Lagerhäusern (breite oder schmale Fassung)
+    CGI_POPULATION,     /// Übersicht der Bevölkerung
     CGI_BUILDING,       /// Building windows use this as the base ID and add a unique number for each building
     CGI_NEXT = CGI_BUILDING + MAX_MAP_SIZE * MAX_MAP_SIZE
 };

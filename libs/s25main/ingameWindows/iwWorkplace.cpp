@@ -11,11 +11,13 @@
 #include "buildings/nobShipYard.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/flatStyle.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "dwellingRows.h"
 #include "factories/GameCommandFactory.h"
 #include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
@@ -523,6 +525,25 @@ void iwWorkplace::AddFuel()
     }
 }
 
+void iwWorkplace::AddResidents()
+{
+    for(DwellingRow& entry : getDwellingRows(gwv_.GetWorld(), *building_))
+    {
+        AddRow(entry.isHeading     ? RowType::Heading :
+               entry.barWhole == 0 ? RowType::Text :
+                                     RowType::Resident,
+               entry.text, entry.color);
+        Row& row = rows_.back();
+        row.good = entry.good;
+        row.barPart = entry.barPart;
+        row.barWhole = entry.barWhole;
+        row.barColor = entry.barColor;
+        row.barText = std::move(entry.barText);
+        row.note = std::move(entry.note);
+        row.tooltip = std::move(entry.tooltip);
+    }
+}
+
 void iwWorkplace::UpdateRows()
 {
     rows_.clear();
@@ -537,6 +558,7 @@ void iwWorkplace::UpdateRows()
         AddTools();
     }
     AddPorters();
+    AddResidents();
     if(auto* list = GetCtrl<ctrlRowList>(ID_List))
         list->SetNumRows(static_cast<unsigned>(rows_.size()));
 }
@@ -597,8 +619,11 @@ void iwWorkplace::DrawContent()
     // Während eines Arbeitsschritts der Ertrag für sein Produkt, sonst für alle
     const unsigned speed = building_->GetWorkSpeed();
     const unsigned output = building_->GetOutputRatio(building_->GetChosenProduct());
-    const std::string text = std::string(_("Speed")) + " " + helpers::toString(speed) + "%, " + _("output") + " x"
-                             + civ::formatHundredths(output);
+    std::string text = std::string(_("Speed")) + " " + helpers::toString(speed) + "%, " + _("output") + " x"
+                       + civ::formatHundredths(output);
+    // Wie zufrieden der Arbeiter in seinem Zuhause ist, macht ihn schneller oder langsamer
+    if(hasWorker && civ::usesPopulation(gwv_.GetWorld()))
+        text += std::string(", ") + _("satisfaction") + " x" + civ::formatHundredths(building_->GetSatisfactionSpeed());
     flat::drawText(Rect(textPos + DrawPoint(0, 38), Extent(textWidth, 17)), text,
                    speed == 0 || output == 0 ? flat::BAD : flat::TEXT_DIM);
 }

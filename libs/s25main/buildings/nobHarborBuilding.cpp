@@ -13,6 +13,7 @@
 #include "figures/noFigure.h"
 #include "figures/nofAttacker.h"
 #include "figures/nofDefender.h"
+#include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
 #include "network/GameClient.h"
@@ -1075,6 +1076,14 @@ void nobHarborBuilding::ReceiveGoodsFromShip(std::list<std::unique_ptr<noFigure>
     for(auto& figure : figures)
     {
         figure->ArrivedByShip(pos);
+
+        // Ein Träger, den dieser Hafen eingestellt hat: Er bleibt nicht als Gehilfe hier, er fängt gleich an
+        if(auto* porter = dynamic_cast<nofPorter*>(figure.get()); porter && porter->GetWorkplace() == this)
+        {
+            world->AddFigure(pos, std::move(figure));
+            porter->StartInside();
+            continue;
+        }
 
         // Wenn es kein Ziel mehr hat, sprich keinen weiteren Weg, kann es direkt hier gelagert werden
         if(figure->GetGoal() == this)

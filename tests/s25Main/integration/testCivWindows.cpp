@@ -15,10 +15,12 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Identifiers.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -30,6 +32,7 @@
 #include "desktops/Desktop.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "factories/BuildingFactory.h"
+#include "figures/nofPassiveWorker.h"
 #include "files.h"
 #include "helpers/containerUtils.h"
 #include "ingameWindows/iwAction.h"
@@ -37,8 +40,10 @@
 #include "ingameWindows/iwConstruction.h"
 #include "ingameWindows/iwGuide.h"
 #include "ingameWindows/iwHelp.h"
+#include "ingameWindows/iwHouse.h"
 #include "ingameWindows/iwInputDistribution.h"
 #include "ingameWindows/iwMainMenu.h"
+#include "ingameWindows/iwPopulation.h"
 #include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwStock.h"
 #include "ingameWindows/iwWareBarFilter.h"
@@ -737,6 +742,70 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowWhoCarriesTheWares, CivWindowFixture)
     RTTR_EXEC_TILL(1000, flag->GetWares().front()->GetHauler());
     BOOST_TEST(iwAction::GetFlagWareText(world.GetPlayer(0), *flag->GetWares().front())
                == "Gold: fetched by Headquarters");
+}
+
+BOOST_FIXTURE_TEST_CASE(WindowsShowThePopulation, CivWindowFixture)
+{
+    GamePlayer& player = world.GetPlayer(0);
+    const BuildingType hut = building("Hut");
+    BuildingFactory::CreateBuilding(world, hut, shopPos(), 0, Nation::Romans);
+    auto* house = world.GetSpecObj<nobHouse>(shopPos());
+    BOOST_TEST_REQUIRE(house);
+    for(unsigned i = 0; i < 6; ++i)
+    {
+        player.IncreaseInventoryJob(Job::Helper, 1);
+        player.GetPopulation().ComesHome(*house,
+                                         std::make_unique<nofPassiveWorker>(Job::Helper, house->GetPos(), 0, nullptr));
+    }
+    // Das Wohnhaus: Bewohner und jedes Bedürfnis
+    {
+        auto& wnd = static_cast<iwHouse&>(WINDOWMANAGER.Show(std::make_unique<iwHouse>(view, *this, house)));
+        WINDOWMANAGER.Draw();
+        const std::vector<std::string> texts = wnd.GetTexts();
+        BOOST_TEST(containsText(texts, "Residents (Tribesfolk)"));
+        BOOST_TEST(containsText(texts, "Settlers / beds 6/8 6 without work"));
+        BOOST_TEST(containsText(texts, "Food 100% 1 at home"));
+        BOOST_TEST(containsText(texts, "Water 100% 1 at home"));
+        BOOST_TEST(containsText(texts, "Warmth 100% 1 at home"));
+        BOOST_TEST(containsText(texts, "Satisfaction 100%"));
+        BOOST_TEST(containsText(texts, "Next new settler in 6:40"));
+        wnd.Close();
+        WINDOWMANAGER.Draw();
+    }
+    // Die Übersicht: ein Stand, eine Spalte
+    {
+        auto& wnd = static_cast<iwPopulation&>(WINDOWMANAGER.Show(std::make_unique<iwPopulation>(view)));
+        WINDOWMANAGER.Draw();
+        const std::vector<std::string> texts = wnd.GetTexts();
+        BOOST_TEST(containsText(texts, "Needs, last 10 minutes Tribesfolk"));
+        BOOST_TEST(containsText(texts, "Without work"));
+        BOOST_TEST(containsText(texts, "Soldiers / places"));
+        BOOST_TEST(containsText(texts, "All homes are well supplied"));
+        wnd.Close();
+        WINDOWMANAGER.Draw();
+    }
+    // Hauptmenü, Hauptquartier, Gebäudeliste und Nachschlagewerk kennen sie auch
+    {
+        auto& menu = WINDOWMANAGER.Show(std::make_unique<iwMainMenu>(view, *this));
+        WINDOWMANAGER.Draw();
+        const auto buttons = menu.GetCtrls<ctrlFlatButton>();
+        BOOST_TEST(helpers::contains_if(buttons, [](const auto* button) { return button->GetText() == "Population"; }));
+        menu.Close();
+        WINDOWMANAGER.Draw();
+    }
+    {
+        WINDOWMANAGER.Show(std::make_unique<iwWarehouse>(view, *this, player.GetHQ()));
+        WINDOWMANAGER.Draw();
+    }
+    auto& list = static_cast<iwBuildingList&>(WINDOWMANAGER.Show(std::make_unique<iwBuildingList>(view)));
+    list.SetFilter(iwBuildingList::Filter::Built);
+    BOOST_TEST((list.GetShown() == std::vector<BuildingType>{hut}));
+    auto& guideWnd = static_cast<iwGuide&>(WINDOWMANAGER.Show(std::make_unique<iwGuide>(viewer, hut)));
+    BOOST_TEST(containsText(guideWnd.GetPageTexts(), "8 beds for Tribesfolk"));
+    guideWnd.ShowEntry(good("Firewood"));
+    BOOST_TEST(containsText(guideWnd.GetPageTexts(), "Settlers at home:"));
+    BOOST_TEST(containsText(guideWnd.GetPageTexts(), "1 Warmth"));
+    WINDOWMANAGER.Draw();
 }
 
 BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)

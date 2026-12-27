@@ -13,6 +13,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/SourcesAtPlace.h"
 #include "civ/TechTree.h"
@@ -536,6 +537,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     groupConsumption_.clear();
     stoppedProduction_ = {};
     ComputeUsedAlone(player);
+    AddHouseholds(player);
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
     // work not in the statistic yet), by the measured value per building of their type. Standing: buildings with a
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
@@ -633,6 +635,22 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
                                                                           input.AverageAmount()));
             }
         }
+    }
+}
+
+void EconomyForecast::AddHouseholds(const GamePlayer& player)
+{
+    if(!usesPopulation(player.GetGameWorld()))
+        return;
+    const std::vector<Need>& needs = getActiveContent().GetNeeds();
+    for(const Population::Demand& demand : player.GetPopulation().GetDemand())
+    {
+        // In Stück der Ware, die am meisten bringt
+        const Need& need = needs[demand.need];
+        unsigned gives = 0;
+        for(const Need::Satisfier& entry : need.satisfiers)
+            gives = std::max(gives, entry.gives);
+        AddConsumption(need.wares, static_cast<Amount>(demand.amount) * 100 / static_cast<Amount>(std::max(1u, gives)));
     }
 }
 

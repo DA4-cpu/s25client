@@ -11,11 +11,13 @@
 #include "buildings/nobHarborBuilding.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
 #include "controls/ctrlSearch.h"
 #include "controls/flatStyle.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "dwellingRows.h"
 #include "factories/GameCommandFactory.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -324,6 +326,34 @@ std::string iwWarehouse::GetGearText() const
     return text;
 }
 
+bool iwWarehouse::HasSettings(const Row& row) const
+{
+    return row.type == RowType::Ware
+           || (row.type == RowType::Person
+               && (isSoldier(row.job) || row.job == Job::PackDonkey || !civ::usesPopulation(gwv_.GetWorld())));
+}
+
+void iwWarehouse::AddResidents()
+{
+    const std::vector<DwellingRow> residents = getDwellingRows(gwv_.GetWorld(), *warehouse_);
+    if(residents.empty())
+        return;
+    // Erst Bewohner und Zufriedenheit, dann die Bedürfnisse
+    std::string people, needs, tooltip;
+    for(const DwellingRow& row : residents)
+    {
+        if(row.isHeading)
+            continue;
+        const std::string text = row.text + (row.barText.empty() ? "" : " " + row.barText);
+        std::string& line = row.good != GoodType::Nothing ? needs : people;
+        if(row.barWhole > 0)
+            line += (line.empty() ? "" : ", ") + text;
+        tooltip += (tooltip.empty() ? "" : "\n") + text + (row.note.empty() ? "" : " (" + row.note + ")");
+    }
+    rows_.push_back({RowType::Heading, people, GoodType::Nothing, Job::Helper, 0u, tooltip});
+    rows_.push_back({RowType::Heading, needs, GoodType::Nothing, Job::Helper, 0u, tooltip});
+}
+
 void iwWarehouse::UpdateRows()
 {
     CheckButton(ID_Category, NUM_CATEGORIES, category_);
@@ -336,10 +366,12 @@ void iwWarehouse::UpdateRows()
     rows_.clear();
     if(category_ == 0 || category_ == PEOPLE)
     {
+        AddResidents();
         rows_.push_back({RowType::Heading, GetPorterText()});
         if(!civ::getActiveContent().GetTransportGear().empty())
             rows_.push_back({RowType::Heading, GetGearText()});
     }
+    const auto numHeadings = static_cast<int>(rows_.size());
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     const Inventory& inventory = warehouse_->GetInventory();
     const auto isShown = [&](const Row& row, const unsigned number) {
@@ -386,8 +418,7 @@ void iwWarehouse::UpdateRows()
                 continue;
             rows_.push_back(std::move(row));
         }
-        // Die erste Zeile nennt die Träger
-        std::sort(rows_.begin() + 1, rows_.end(), [](const Row& lhs, const Row& rhs) {
+        std::sort(rows_.begin() + numHeadings, rows_.end(), [](const Row& lhs, const Row& rhs) {
             return std::string(_(JOB_NAMES[lhs.job])) < std::string(_(JOB_NAMES[rhs.job]));
         });
     } else if(category_ == RESERVE)
@@ -431,7 +462,7 @@ void iwWarehouse::ToggleAll(const EInventorySetting setting)
 {
     if(GAMECLIENT.IsReplayModeOn())
         return;
-    const auto isItem = [](const Row& row) { return row.type == RowType::Ware || row.type == RowType::Person; };
+    const auto isItem = [this](const Row& row) { return HasSettings(row); };
     // Fehlt sie irgendwo, bekommen alle die Einstellung, sonst verlieren alle sie
     const bool enable =
       helpers::contains_if(rows_, [&](const Row& row) { return isItem(row) && !GetSetting(row).IsSet(setting); });
@@ -457,8 +488,7 @@ void iwWarehouse::ToggleAll(const EInventorySetting setting)
     if(category_ == PEOPLE)
     {
         send(helpers::enumRange<Job>(), true, [&](const Job job) {
-            return helpers::contains_if(rows_,
-                                        [&](const Row& row) { return row.type == RowType::Person && row.job == job; });
+            return helpers::contains_if(rows_, [&](const Row& row) { return HasSettings(row) && row.job == job; });
         });
     } else if(category_ < PEOPLE)
     {
@@ -556,6 +586,8 @@ void iwWarehouse::DrawRow(const unsigned /*listId*/, const unsigned row, const R
                    number == 0 ? flat::TEXT_DIM : flat::TEXT);
     flat::drawText(flat::getColumn(area, columns_.number), helpers::toString(number),
                    number == 0 ? flat::TEXT_DIM : flat::TEXT_HEAD, NormalFont, FontStyle::AlignH::RIGHT);
+    if(!HasSettings(entry))
+        return;
     const InventorySetting state = GetSetting(entry);
     for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
     {
@@ -606,7 +638,7 @@ void iwWarehouse::ClickRow(const unsigned /*listId*/, const unsigned row, const 
         case RowType::Person:
             for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
             {
-                if(!flat::isInColumn(pos, columns_.settings[i]))
+                if(!flat::isInColumn(pos, columns_.settings[i]) || !HasSettings(entry))
                     continue;
                 if(entry.type == RowType::Ware)
                     ToggleSetting(entry.good, SETTINGS_ORDER[i]);
@@ -627,7 +659,9 @@ std::string iwWarehouse::GetRowTooltip(const unsigned /*listId*/, const unsigned
     const Row& entry = rows_[row];
     if(entry.type == RowType::Reserve)
         return flat::isInColumn(pos, columns_.reserve) ? _("Here now / shall stay here") : "";
-    if(entry.type != RowType::Ware && entry.type != RowType::Person)
+    if(entry.type == RowType::Heading)
+        return entry.tooltip;
+    if(!HasSettings(entry))
         return "";
     for(unsigned i = 0; i < SETTINGS_ORDER.size(); ++i)
     {

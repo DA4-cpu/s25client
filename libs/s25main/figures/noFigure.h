@@ -10,6 +10,7 @@
 #include "gameTypes/RoadPathDirection.h"
 #include <cstdint>
 
+class noBaseBuilding;
 class ResourceId;
 class RoadSegment;
 class noRoadNode;
@@ -99,8 +100,14 @@ protected:
        soldier depends on the job id, which is deserialized in noFigure before the goal is deserialized.
     */
     bool hasArmor_;
+    /// Zivilisationsmodus: Behausung, in der dieser Siedler wohnt (civ::Population). nullptr: Soldat, kein Zuhause oder
+    /// Spiel ohne Behausungen
+    noBaseBuilding* home_ = nullptr;
 
     explicit noFigure(const noFigure&) = default;
+
+    /// Er geht ab jetzt über die Straßen nach Hause: in ein Lager oder eine Behausung (GamePlayer::FindHomeFor)
+    void SetGoalHome(noBaseBuilding& home);
 
 private:
     /// abgeleitete Klassen informieren, wenn ...
@@ -192,6 +199,13 @@ public:
     bool WalkInRandomDir();
     /// Umherirren starten (frei rumlaufen)
     void StartWandering(unsigned burned_wh_id = 0xFFFFFFFF);
+    /// Zuhause des Siedlers. Nur civ::Population ändert es
+    noBaseBuilding* GetHome() const { return home_; }
+    void SetHome(noBaseBuilding* home) { home_ = home; }
+    /// Er ist auf dem Weg in ein Lager oder nach Hause, um dort zu bleiben
+    bool IsGoingHome() const { return fs == FigureState::GoHome; }
+    /// Die Behausung an diesem Punkt, zu der er unterwegs war, gibt es nicht mehr
+    void HomeDestroyed(MapPoint homePos);
     /// Auf Straßen(!) nach Hause laufen
     void GoHome(noRoadNode* goal = nullptr);
     /// Aktuellen Weg, auf dem er läuft, fr ungültig erklären

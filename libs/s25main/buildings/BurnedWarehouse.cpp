@@ -7,6 +7,7 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "SerializedGameData.h"
+#include "civ/Population.h"
 #include "figures/nofPassiveWorker.h"
 #include "helpers/Range.h"
 #include "pathfinding/PathConditionHuman.h"
@@ -128,6 +129,8 @@ void BurnedWarehouse::HandleEvent(const unsigned /*id*/)
                         people[armoredSoldier]--;
                     }
                 }
+                if(!figure.IsSoldier() && civ::usesPopulation(*world))
+                    world->GetPlayer(player).GetPopulation().AddHomeless(figure);
                 figure.StartWandering(GetObjId());
                 figure.StartWalking(curDir);
             }

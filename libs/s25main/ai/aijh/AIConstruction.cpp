@@ -20,6 +20,7 @@
 #include "civ/Content.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
 #include "nodeObjs/noRoadNode.h"
 #include "gameTypes/BuildingQuality.h"
@@ -932,6 +933,15 @@ bool AIConstruction::HasEnoughBuildersAvailable() const
             availableHammers += wh->GetNumRealFigures(Job::Helper);
         // Dafür wird zusätzlich ein freier Träger benötigt - ohne den nützt der Hammer nichts
         availableHelpers += wh->GetNumRealFigures(Job::Helper);
+    }
+    // Bevölkerung: Die Siedler warten in ihren Behausungen, nicht im Lager
+    const GamePlayer& player = aijh.player;
+    if(civ::usesPopulation(player.GetGameWorld()))
+    {
+        availableBuilders = player.GetPopulation().GetNumIdle(Job::Builder);
+        availableHelpers = player.GetPopulation().GetNumFree();
+        if(!builderTool)
+            availableHammers = availableHelpers;
     }
     const unsigned potentialBuilders = availableBuilders + std::min(availableHammers, availableHelpers);
 

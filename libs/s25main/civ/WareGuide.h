@@ -125,6 +125,9 @@ struct GuideBuilding
     unsigned stepGFs = 0;
     /// Dazu kommt der Weg des Arbeiters
     bool walks = false;
+    /// Betten und der Stand derer, die hier wohnen (T18 „Wohnhäuser“). 0: Hier wohnt niemand
+    unsigned beds = 0;
+    std::string estate;
 };
 
 /// Wer eine Ware braucht oder macht

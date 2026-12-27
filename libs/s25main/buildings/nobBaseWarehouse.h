@@ -115,6 +115,13 @@ private:
     void HandleCollectEvent();
     void HandleSendoutEvent();
     void HandleRecrutingEvent();
+    /// Bevölkerung: Leute mit diesem Beruf wohnen in Behausungen. Einlagern und Auslagern gilt für sie nicht
+    bool LivesInDwelling(Job job) const;
+    /// So viele Siedler im Lager werden Soldaten. Jeder verbraucht von jedem Eintrag der Rekrutierung 1 Ware
+    void RecruitSoldiers(unsigned count);
+    /// Bevölkerung: So viele Soldaten können hier höchstens dazukommen: freie Soldatenplätze, Waren und Siedler, ohne
+    /// die Rekruten, die schon unterwegs sind
+    unsigned GetMaxRecruits() const;
     void HandleProduceHelperEvent();
     void HandleLeaveEvent();
 
@@ -216,6 +223,12 @@ public:
     nofCarrier* OrderDonkey(RoadSegment& road, noRoadNode& goal_flag);
     /// "Bestellt" eine Ware --> gibt den Pointer auf die Ware zurück
     Ware* OrderWare(GoodType good, noBaseBuilding& goal);
+    /// Bevölkerung (civ::Population): Siedler ohne Arbeit, die hier wohnen, kommen dazu oder gehen weg. Die Inventur
+    /// des Spielers ändert sich nicht
+    void AddSettlers(Job job, unsigned count);
+    void RemoveSettlers(Job job, unsigned count);
+    /// Bevölkerung: Könnten jetzt Soldaten rekrutiert werden? Die Siedler dafür wohnen in Behausungen
+    void CheckRecruiting();
     /// Returns true, if the given job can be recruited. Excludes soldiers and carriers!
     bool CanRecruit(Job job) const;
     /// Tool reform (civilization mode): True if a helper can take the job without a tool
@@ -260,7 +273,7 @@ public:
     /// Legt eine Ware im Lagerhaus ab
     void AddWare(std::unique_ptr<Ware> ware) override;
     /// Eine Figur geht ins Lagerhaus
-    virtual void AddFigure(std::unique_ptr<noFigure> figure, bool increase_visual_counts = true);
+    void AddFigure(std::unique_ptr<noFigure> figure, bool increase_visual_counts = true) override;
 
     /// Eine bestellte Ware konnte doch nicht kommen
     void WareLost(Ware& ware) override;
@@ -273,13 +286,13 @@ public:
     void TakeWare(Ware* ware) override;
 
     /// Fügt eine Figur hinzu, die auf dem Weg zum Lagerhaus ist
-    void AddDependentFigure(noFigure& figure)
+    void AddDependentFigure(noFigure& figure) override
     {
         RTTR_Assert(!IsDependentFigure(figure));
         dependent_figures.push_back(&figure);
     }
     //// Entfernt eine abhängige Figur wieder aus der Liste
-    virtual void RemoveDependentFigure(noFigure& figure)
+    void RemoveDependentFigure(noFigure& figure) override
     {
         RTTR_Assert(IsDependentFigure(figure));
         dependent_figures.remove(&figure);

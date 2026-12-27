@@ -665,6 +665,18 @@ void nofPorter::Dismiss()
     LeaveForWarehouse();
 }
 
+bool nofPorter::DieAtWork()
+{
+    if(!IsFree() || !workplace_ || isCraftsman_)
+        return false;
+    noBaseBuilding* workplace = workplace_;
+    workplace_ = nullptr;
+    if(PorterCrew* crew = workplace->GetPorterCrew())
+        crew->Remove(*this);
+    Die();
+    return true;
+}
+
 void nofPorter::LeaveForWarehouse()
 {
     state_ = State::FigureWork;
@@ -673,11 +685,9 @@ void nofPorter::LeaveForWarehouse()
     goal_ = nullptr;
     GamePlayer& owner = world->GetPlayer(player);
     noRoadNode& here = GetCurrentNode();
-    if(nobBaseWarehouse* wh = owner.FindWarehouse(here, FW::AcceptsFigure(job_), true, false))
+    if(noBaseBuilding* home = owner.FindHomeFor(*this, here))
     {
-        goal_ = wh;
-        fs = FigureState::GoHome;
-        wh->AddDependentFigure(*this);
+        SetGoalHome(*home);
         WalkToGoal();
     } else
     {

@@ -9,6 +9,7 @@
 #include "Settings.h"
 #include "WindowManager.h"
 #include "addons/const_addons.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "controls/ctrlFlatButton.h"
@@ -28,6 +29,7 @@
 #include "iwMerchandiseStatistics.h"
 #include "iwMilitary.h"
 #include "iwOptionsWindow.h"
+#include "iwPopulation.h"
 #include "iwResearch.h"
 #include "iwShip.h"
 #include "iwStatistics.h"
@@ -152,6 +154,11 @@ void iwMainMenu::MakeCivMenu()
                                  {9, 175, _("Ship register"), ""},
                                  {3, 166, _("General statistics"), ""},
                                  {4, 135, _("Merchandise statistics"), ""}};
+    if(civ::usesPopulation(gwv.GetWorld()))
+    {
+        others.insert(others.begin(),
+                      {17, 231, _("Population"), _("Settlers, their homes and needs, satisfaction and soldiers")});
+    }
     if(gwv.GetWorld().GetGGS().isEnabled(AddonId::CUSTOM_BUILD_SEQUENCE))
         others.push_back({10, 24, _("Building sequence"), _("Which building sites get their wares first")});
     if(gwv.GetWorld().getEconHandler())
@@ -303,6 +310,9 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
             SETTINGS.wareBar.show = !SETTINGS.wareBar.show;
             GetCtrl<ctrlFlatButton>(16)->SetText(SETTINGS.wareBar.show ? _("Hide ware bar (W)") :
                                                                          _("Show ware bar (W)"));
+            break;
+        case 17: // Bevölkerung
+            WINDOWMANAGER.ToggleWindow(std::make_unique<iwPopulation>(gwv));
             break;
         case 30: // Optionen
         {

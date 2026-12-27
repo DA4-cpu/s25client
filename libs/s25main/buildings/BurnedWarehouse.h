@@ -27,6 +27,10 @@ public:
 
     void Draw(DrawPoint /*drawPt*/) override {}
 
+    unsigned char GetPlayer() const { return player; }
+    /// Leute, die noch rauskommen müssen
+    const PeopleCounts& GetPeople() const { return people; }
+
 private:
     /// Spieler des ehemaligen Lagerhauses
     const unsigned char player;

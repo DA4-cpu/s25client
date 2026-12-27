@@ -230,6 +230,7 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
 | Regler „Wissen“ | `PlayerResearch::Get/SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`, `iwInputDistribution` (Reiter „Knowledge“), `nofCustomWorker::ProduceWare` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
+| Bevölkerung: Behausungen, Bedürfnisse, neue Siedler | `libs/s25main/civ/Population.*`, Abschnitt „Bevölkerung: Wohnhäuser und Bedürfnisse“ |
 | Medien-WP, Bibliothek | `civ::calcTotalKnowledge` (`Knowledge.cpp`), `nobUsual` (Bibliotheks-Modus), `iwWorkplace`, KI: `BuildingPlanner::UpdateCustomBuildingsWanted` |
 | Inhalte | `data/RTTR/gamedata/civ/` (`wares.lua`, `workshops.lua` mit den Wissenspunkten aller Gebäude, `distribution.lua`, `tools.lua`, `techtree.lua`) |
 
@@ -1678,6 +1679,193 @@ nützlichen Transportmittel, beim Donkey „Uses 1 Grain per 600 nodes“, bei j
 - **Zu früh lohnt es sich nicht:** Plante die KI Transportmittel, sobald die Hälfte der Stellen besetzt war (Minute 7), hatte
   sie nach 1 Stunde 13 % weniger Land. Deshalb die Grenze von 45 Lagerträgern.
 
+## Bevölkerung: Wohnhäuser und Bedürfnisse (T18, Schritt 1 „Ära 0“ umgesetzt, Stand 2026-12-26)
+
+Jeder Siedler wohnt in einem Gebäude mit Betten, isst, trinkt und heizt. Wie gut das klappt, bestimmt, wie schnell er
+arbeitet, ob neue Siedler kommen und ob jemand stirbt. Das vollständige Konzept mit den späteren Schritten (weitere
+Bedürfnisse, Stände der Kulturen, Staats- und Wirtschaftsformen, Märkte) steht im Projekt unter
+`claude/konzept-2026-12-24-wohnhaeuser-maerkte-beduerfnisse.md`. Die Regeln gelten nur im Zivilisationsmodus mit
+`rttr:SetPopulation` (`civ::usesPopulation`), sonst leben Siedler wie im Original in den Lagern. Werte:
+`data/RTTR/gamedata/civ/population.lua`. Tests: `CivPopulationSuite` (`testCivPopulation.cpp`).
+
+Begriffe: *Siedler* = jede Person außer Soldaten. *Behausung* = Gebäude mit Betten: Hauptquartier, Wohnhaus (Hut),
+Arbeitsgebäude mit Betten. *Haushalt* = alle Bewohner einer Behausung. *Stand* = gesellschaftliche Gruppe, im Spiel
+„Estate“. *Bedürfnis* = etwas, das ein Haushalt regelmäßig braucht. *Erfüllung* = verbraucht ÷ gebraucht in den letzten
+10 Minuten. *Abholer* = Figur, die für ihren Haushalt Waren oder Wasser holt.
+
+### Entscheidungen
+
+| Datum      | Entscheidung |
+|------------|--------------|
+| 2026-12-24 | **Freie Siedler warten nicht mehr im Lager,** Lager stellen keine Gehilfen mehr her. **Soldaten gibt es nur so viele wie Soldatenplätze.** Ist ein Haus überbelegt, sinkt die Zufriedenheit. |
+| 2026-12-25 | **Das Haus bestimmt den Stand, der Stand Bedürfnisse, erlaubte Berufe und Anteil bei der Verteilung.** Bedürfnisse haben Gewichte. Neue Siedler kommen ab 90 % Nahrung. Das erste Haus braucht Nahrung, Wasser und Feuer, Flüsse und Seen zählen als Wasser. |
+| 2026-12-25 | **In Ära 0 sind alle gleich** und dürfen jeden Beruf ausüben (F-228 „Berufe in Ära 0“). |
+| 2026-12-26 | **Jedes Bedürfnis wirkt anders:** Nahrung lässt die Bevölkerung wachsen. Wer zu lange nichts isst oder trinkt oder in der Kälte keine Wärme hat, stirbt. Hygiene mit Krankheiten kommt später, Luxus bringt später extra viel Zufriedenheit. Die ältere Regel „Hunger tötet nicht“ entfällt. |
+| 2026-12-26 | **Waren für mehrere Bedürfnisse** (Frage des Nutzers zu Feuerholz und Wintermantel, Lösung von Claude): 1 Stück zählt für alle seine Bedürfnisse zugleich, je Bedürfnis mit einer eigenen Menge (`gives`). |
+
+### Regeln
+
+Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
+
+1. **Betten:** Hauptquartier so viele wie Siedler zu Beginn (30, 40, 50 oder 70 nach den Startwaren), Hut 8,
+   Arbeitsgebäude klein 2, mittel 4, groß 6. Ohne Betten: Copperworks, PitchBoiler, BitumenProducer, AsphaltDrawer,
+   Composter (Hitze, Rauch, Gestank), Quarry, OreCollector, DiggingPit (verschwinden mit ihrem Vorkommen) und die Gebäude
+   späterer Zeitalter. Wer in einem Gebäude mit Betten arbeitet, zieht dort ein, solange eins frei ist.
+2. **Arbeit:** Ein Gebäude ruft den nächsten freien Siedler, der den Beruf schon hat, sonst den nächsten ohne Beruf. Ein
+   nötiges Werkzeug kommt aus einem Lager. Gibt es keinen von beiden, legt jemand mit einem anderen Beruf, der gerade
+   nichts zu tun hat, sein Werkzeug weg (3 Bauarbeiter und 1 Planierer bleiben, was sie sind). Wer seine Arbeit verliert,
+   geht nach Hause.
+3. **Bedürfnisse** (je Siedler in 10 Minuten):
+
+   | Bedürfnis | Womit | Menge | Gewicht | Besonderheit |
+   |---|---|---|---|---|
+   | Food | jede Ware mit dem Tag `Food`, seit T18 auch Meat | 0,2 | 3 | ab 90 % kommen neue Siedler |
+   | Water | Water oder Trinken am Ufer | 0,25 | 2 | von 10 Eimern kommen 9 leer zurück |
+   | Warmth | Firewood | 0,1 | 1 | unter Temperatur 30 mehr, bei 0 dreimal so viel |
+
+4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner.
+   *Beispiel:* Nahrung 100 %, Wasser 50 %, Wärme 100 %: (3 × 100 + 2 × 50 + 1 × 100) ÷ 6 = 83 %.
+5. **Arbeitstempo** = 75 % + Zufriedenheit × 50, im Beispiel 117 %. Es wird mit dem Tempo der Werkzeuge malgenommen.
+   Träger tragen immer gleich schnell.
+6. **Neue Siedler:** 1 je 4 Bewohner in 10 Minuten, nur wo die Nahrung zu mindestens 90 % erfüllt ist. Ist das Haus voll,
+   zieht der neue Siedler in das nächste freie Bett. Ist nirgends eins frei, bleibt er, und das Haus ist überbelegt: Zu
+   wenige Betten halten das Wachstum nicht auf, sie machen die Bewohner langsamer.
+7. **Sterben:**
+
+   | Mangel | Zeit, wenn es gar nichts gibt | Bedingung |
+   |---|---|---|
+   | Nahrung | 20 Minuten | überall |
+   | Wasser | 10 Minuten | überall |
+   | Wärme | 10 Minuten | nur unter Temperatur 20 (von 100) |
+
+   Bekommt der Haushalt einen Teil, dauert es länger: mit einem Viertel des Bedarfs doppelt so lange (Nahrung 40 Minuten),
+   ab der Hälfte stirbt niemand. Ist wieder mehr als die Hälfte da, läuft die Zeit im selben Maß zurück. Ist sie
+   abgelaufen, stirbt sofort 1 Bewohner, danach 1 je 4 Bewohner in 10 Minuten: zuerst Siedler ohne Arbeit, dann Träger,
+   zuletzt Facharbeiter. Der Spieler bekommt höchstens alle 5 Minuten eine Meldung, z. B. „3 settlers died of hunger.“
+8. **Holen:** 1 Abholer je angefangene 4 Bewohner. Er gehört zur Familie, zählt nicht als eigener Siedler und fehlt nicht
+   bei der Arbeit. Er läuft quer übers Land zum nächsten Lager, das etwas Passendes hat (höchstens 100 Knoten), und trägt
+   so viel wie jeder andere (2 Volumen). Ein Haushalt holt nach, sobald sein Vorrat nur noch 5 Minuten reicht
+   (`homeMinutes`). *Beispiel:* 8 Bewohner brauchen 0,8 Nahrung in 5 Minuten, bei 0,8 oder weniger holt er das nächste
+   Stück. Bewohner des Hauptquartiers nehmen ihre Waren direkt aus dem Lager. Ein neues Haus beginnt mit 1 Einheit je
+   Bedürfnis.
+   **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
+   schlechtesten Erfüllung. Bei Mangel bekommen so alle etwa gleich viel.
+9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft der Abholer zum nächsten Fluss oder
+   See, trinkt 5 Sekunden und bringt 1 Portion (0,25). Ein Eimer Water sind 4 Portionen. Meerwasser zählt nicht.
+10. **Eigene Ware zuerst:** Wohnt jemand in dem Gebäude, das eine passende Ware herstellt, behält er sie, sobald er sonst
+    nachholen müsste. *Beispiel:* Reicht der Vorrat der Fishery nur noch 5 Minuten, kommt ihr nächster Fisch nicht an die
+    Fahne.
+11. **Haus zerstört:** Wer zu Hause war, flieht. Alle anderen bekommen sofort ein neues Zuhause.
+12. **Soldatenplätze** = Soldaten im Hauptquartier zu Beginn + Höchstzahl jedes besetzten Militärgebäudes. Ein Rekrut ist
+    ein freier Siedler, der in das Lager mit den Waffen läuft.
+    *Beispiel:* 46 Soldaten im Hauptquartier, 2 ziehen in eine neue Barracks: 48 Plätze, 46 Soldaten, 2 neue sind möglich.
+
+### Eine Ware für mehrere Bedürfnisse
+
+Dieselbe Ware darf bei mehreren Bedürfnissen stehen, jedes Mal mit einer eigenen Menge. 1 Stück füllt dann alle diese
+Vorräte zugleich. *Beispiel für später:*
+
+```lua
+rttr:AddNeed{ name = "Light",    wares = { "Torch", { tags = "Firewood", gives = 0.5 } }, ... }
+rttr:AddNeed{ name = "Clothing", wares = { "Skins", "WinterCoat" }, ... }
+rttr:AddNeed{ name = "Warmth",   wares = { "Firewood", { tags = "WinterCoat", gives = 3 } }, ... }
+```
+
+Ein Haushalt holt 1 Firewood für seine Wärme und hat damit auch 0,5 Licht. Ein Wintermantel bringt 1 Kleidung und 3 Wärme.
+In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert als jede andere Kleidung.
+
+### Verteilung
+
+- **Inputverteilung:** Alle Haushalte eines Standes sind je Bedürfnis ein Abnehmer, im Fenster „Input distribution“ heißen
+  sie „Settlers at home“. Der Wert eines Stücks ist die Arbeitszeit, die es einbringt: Volle Zufriedenheit bringt 50
+  Prozentpunkte Arbeitstempo, also 5 Minuten in 10 Minuten. Nahrung mit Gewicht 3 von 6 und 0,2 Stück je Siedler ist
+  damit 5 × 3 ÷ 6 ÷ 0,2 = 12,5 Minuten je Stück wert, Wasser 6,7 und Wärme 8,3. Das gilt mal `share` des Standes, und
+  mal `urgency` = 3 wie bei Baustellen: Bei Mangel kommen Haushalte vor den Werkstätten.
+- **Gesamtverteilung und Prognose:** Der Bedarf der Haushalte zählt mit, sonst gälte Nahrung als Überschuss und Höfe
+  hielten an, während Siedler hungern. Was am Ufer getrunken wird, zählt nicht als Bedarf an Water.
+- **Warenwerte:** Ein Arbeiter ist die Nahrung wert, die ein neuer Siedler kostet (0,2 ÷ 0,25 = 0,8 Stück), statt eines
+  Teils des Lagerhauses.
+
+### KI
+
+- **Ziel „Versorgung“** steht vor allen anderen Zielen. Die KI plant Nahrung, Wasser und Wärme für alle, die arbeiten oder
+  gebraucht werden, × 1,2 + 12, höchstens für das 1,5-Fache und mindestens für 80 % der heutigen Siedler. Der Vorrat im
+  Lager zählt für 20 Minuten.
+- **Mehr Siedler, als gebraucht werden:** Die KI legt in der Inputverteilung fest, dass die Haushalte zusammen nur 60 %
+  ihrer Nahrung bekommen, solange noch neue Siedler kommen (Nahrung ab 90 % erfüllt), sonst 80 %. Ein Mensch kann das im
+  Fenster „Input distribution“ auch. Dann kommen kaum neue Siedler dazu, und niemand hungert. Der Rest der Nahrung bleibt
+  für Minen und andere Werkstätten. *Beispiel:* 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: Die Haushalte
+  bekommen 0,8 × 80 ÷ 160 = 40 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon
+  1582 ohne Arbeit, die ihr Nahrung, Brennholz und Baumaterial nahmen.
+- **Betten:** für das 1,1-Fache der heutigen Siedler, höchstens 2 Aufträge für Wohnhäuser gleichzeitig, das Haus mit den
+  kleinsten Baukosten je Bett.
+- 3 freie Siedler bleiben für Gebäude der Versorgung übrig. Der alte Teil der KI baut keine Wohnhäuser.
+- Berichtszeile je Planung im Log: „BEVÖLKERUNG: Siedler …, Betten …, ohne Arbeit …, Zufriedenheit …“. Steht dort
+  „ABWEICHUNG“, passen Bewohner und Inventur nicht zusammen (Fehler im Programm).
+
+### Fenster
+
+- **Wohnhaus** (Klick auf eine Hut): Bewohner und Betten, je Bedürfnis Erfüllung und Vorrat, Zufriedenheit, Arbeitstempo,
+  Zeit bis zum nächsten Siedler. Mit eingeschalteter Produktivitätsanzeige steht über dem Haus z. B. „6/8, 92 %“.
+- **Population** (Hauptmenü): je Bedürfnis eine Zeile, je Stand eine Spalte, dazu Siedler ohne Arbeit, Betten, Soldaten und
+  Soldatenplätze, neue und gestorbene Siedler, schlecht versorgte Häuser.
+- Gebäudefenster, Hauptquartier, Baumenü, Inputverteilung und Nachschlagefenster (Taste G) zeigen Betten, Bewohner und
+  Bedürfnisse mit.
+
+### In Lua
+
+`rttr:AddNeed`, `rttr:AddEstate` und `rttr:SetPopulation` (alle Felder erklärt in `population.lua`), dazu in
+`workshops.lua` je Gebäude `dwelling = { beds = 2, estate = "Tribesfolk" }` und `jobGroup` (`Land`, `Labour`, `Craft`,
+`Metal`, `Learning`, `Arms`). Ein `rttr:AddWorkshop` ohne `worker`, aber mit `dwelling`, ist ein Wohnhaus. Weitere Stände und
+Häuser sind nur noch Lua-Daten.
+
+### Im Code
+
+| Teil | Ort |
+|---|---|
+| Lua-Daten | `NeedDesc`, `EstateDesc`, `PopulationDesc` (`CivContentDesc.*`), `civ::Need`, `Estate`, `PopulationRules` (`civ/Content.*`) |
+| Bevölkerung eines Spielers: Behausungen, Verbrauch, Zufriedenheit, Wachstum, Sterben, Versorgung, Arbeitssuche | `civ/Population.*` (`GamePlayer::GetPopulation`) |
+| Zuhause einer Figur | `noFigure::GetHome`, `SetGoalHome`, `HomeDestroyed` |
+| Wohnhaus, Abholer | `buildings/nobHouse.*`, `figures/nofVillager.*` |
+| Haushalte als Abnehmer | `InputTarget::HOUSEHOLDS` (`civ/InputDistribution.*`), `EconomyForecast::AddHouseholds`, `WareUse::Household` |
+| Arbeitstempo, eigene Ware zuerst | `nobUsual::GetSatisfactionSpeed`, `nofBuildingWorker::PutWareAtFlag` |
+| Rekrutierung | `nobBaseWarehouse::GetMaxRecruits`, `Population::SendRecruits` |
+| KI | `PlanGoal::Supply`, `OrderCause::Housing` (`ai/civ/EconomyPlanner.*`) |
+| Fenster | `iwHouse.*`, `iwPopulation.*`, `dwellingRows.*` |
+
+Spielstand-Version 56, ältere Spielstände laden nicht.
+
+Zwei ältere Fehler, die mit der Bevölkerung zum Absturz führten und deshalb hier behoben sind:
+
+- **Gelöschtes Ereignis (T87 „Absturz beim Speichern“):** Findet ein Arbeiter draußen nichts zu tun und holt Waren, merkte
+  er sich weiter das abgelaufene Ereignis. Speichern und Sterben lasen es noch einmal. Jetzt vergisst er es
+  (`nofBuildingWorker::StartFetching`).
+- **Träger mit dem Schiff:** Ein Träger, den ein Hafen auf einer anderen Insel eingestellt hat, wurde bei der Ankunft als
+  Gehilfe eingelagert und gelöscht, stand aber weiter in der Liste der Träger. Jetzt fängt er dort an zu arbeiten
+  (`nobHarborBuilding::ReceiveGoodsFromShip`).
+
+### Gemessen
+
+Testpartien 512 × 512 mit 4 KI und viel Startwaren über 3 Stunden, Karten 3, 5, 9 und 21 (16 KI), Mittel je KI, alter Stand
+`f5aab5e` gegen diesen:
+
+| | alt | neu |
+|---|---|---|
+| Land nach 1 / 2 / 3 Stunden | 4 367 / 10 130 / 18 825 | 4 237 / 9 149 / 16 250 |
+| Gebäude nach 1 / 2 / 3 Stunden | 54 / 135 / 227 | 53 / 130 / 192 |
+| Militärstärke nach 3 Stunden | 229 | 199 |
+| Technologien nach 1 / 2 / 3 Stunden | 19 / 32 / 36 | 19 / 32 / 36 |
+| Siedler nach 3 Stunden | nicht gezählt | 980, davon 281 ohne Arbeit |
+| Zufriedenheit nach 3 Stunden | – | 88 % (schlechteste KI 63 %) |
+| Gestorben in 3 Stunden | – | 56 insgesamt, alle bei einer KI (52 Hunger, 4 Durst) |
+
+Die KI wächst ab Stunde 2 langsamer. Wahrscheinlicher Grund (nicht einzeln gemessen): Wohnhäuser kosten Baumaterial und
+Bauplätze, und Holzfäller, Jäger und Fischer arbeiten jetzt auch für die Haushalte. Mit wenig Startwaren (Karte 9, 2 Stunden) ist das Land gleich (5 050 → 5 084), mit
+sehr wenig (Karte 5, 2 Stunden) 2 374 → 2 206. Dort bleibt eine KI ganz stehen, vorher wie nachher.
+
+Bekannte Schwächen der KI: Nach 3 Stunden sind 29 % ihrer Siedler ohne Arbeit. Eine von 16 KI baute am Ende zu
+langsam Wohnhäuser (1316 Siedler, 948 Betten).
+
 ## Gebiet und Klima im Spiel (Notizen des Nutzers, 2026-11-09)
 
 - **Gebietsabhängige Bedürfnisse:** In kalten Gebieten hat jedes Haus das Bedürfnis nach Wärme, und Verbände brauchen
@@ -1713,7 +1901,8 @@ nützlichen Transportmittel, beim Donkey „Uses 1 Grain per 600 nodes“, bei j
    WP-Werte …), Kulturen als exklusive Technologien mit stapelnden Traits. Ideen für Traits sammelt u. a. der Abschnitt
    „Militär“ („Notizen für Kulturtraits“).
 6. **Emblematische Inhalte** – Kulturgebäude und -soldaten (Grafik der RttR-Völker wiederverwenden).
-7. **Gesellschaft** – Civics, Stabilität, Einfluss; Wunder.
+7. **Gesellschaft** – Wohnhäuser, Stände und Bedürfnisse *(Schritt 1 „Ära 0“ fertig 2026-12-26, siehe „Bevölkerung“)*;
+   Civics, Stabilität, Einfluss; Wunder.
 8. **Militär** (siehe Abschnitt „Militär“, Reihenfolge M1–M6), **Religion, Diplomatie, Ereignisse**; die KI wird in
    jeder Phase mitgezogen.
 
@@ -1730,7 +1919,6 @@ nützlichen Transportmittel, beim Donkey „Uses 1 Grain per 600 nodes“, bei j
   generierte Karten)
 - Militär: Bleibt die Beförderung mit Goldmünzen aus S2 für die Garnisonen, oder steigen Soldaten nur noch durch
   Erfahrung (Training, Kämpfe) im Rang auf?
-- Geld: Welche Folgen hat Überbelegung eines Hauses (Arbeiter ohne freies Bett)?
 - Geld: Was passiert, wenn es für eine Berufsgruppe gar kein passendes Haus gibt?
 - Geld: Wofür gilt der Steuersatz (pro Bewohner, Anteil am Lohn, auf Marktkäufe)?
 
@@ -3063,6 +3251,7 @@ Gebäude in keiner Kette zu einem Ziel, wird es nicht gebaut.
 
 | Ziel | Menge je Minute | Beispiel |
 |---|---|---|
+| Versorgung (seit T18, 2026-12-26, vor allen anderen Zielen) | Nahrung, Wasser und Wärme der Siedler, die arbeiten oder gebraucht werden (Abschnitt „Bevölkerung“) | 281 Siedler mit Arbeit: Nahrung für 349, also 7 je Minute |
 | Baumaterial (Menge ersetzt 2026-12-22) | je Kostengruppe (Waren eines Eintrags der Baukosten): (Baustellen brauchen noch + Aufträge der Liste kosten − ½ × Lager) ÷ 10 Minuten, mindestens 0, dazu die Ausdehnung: die Kosten des billigsten Militärgebäudes ÷ 3 Minuten | Lager 28 Holz, Baustellen und Aufträge brauchen 87: (87 − 14) ÷ 10 = 7,3 je Minute, Ausdehnung 1,3 je Minute, zusammen 8,6 je Minute |
 | Werkzeuge (langsamere Arbeit kein Ziel mehr, 2026-12-22) | je fehlendem Werkzeug 1 in 5 Minuten: Aufträge, die auf ein Werkzeug warten, Gebäude, die ohne Werkzeug nicht arbeiten, Gebäude der Soldatenkette, die mit leerem Werkzeugplatz langsamer arbeiten (Zielwirtschaft des letzten Schritts), fehlende Bauarbeiter (ihr Hammer) | 2 Holzfäller ohne Axt: 0,4 Äxte je Minute; 2 KangarooGrassFarms der Brauerei ohne Sense: 0,4 Sensen je Minute |
 | Soldaten (erst wenn der Vorrat knapp wird, 2026-12-22) | je Ware der Rekrutierung (IronSword, IronShield, Beer): 0,5 je Minute, mit dem Land mehr (1 je 6000 Landknoten) | Land 3000: 0,5 je Minute; Land 9000: 1,5 je Minute |

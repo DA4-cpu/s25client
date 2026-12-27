@@ -15,6 +15,7 @@
 #include "civ/Haulage.h"
 #include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/SourcesAtPlace.h"
@@ -315,6 +316,9 @@ void nobUsual::DestroyBuilding()
             // Er ist unterwegs, um etwas zu holen: Die Figur auf der Straße ist er
             porters_.SetCraftsman(nullptr);
             craftsman->TakeTools(std::move(tools));
+            // Ab jetzt ist die Figur auf der Straße der Bewohner seines Zuhauses
+            if(civ::usesPopulation(*world))
+                world->GetPlayer(player).GetPopulation().ReplaceFigure(*worker, *craftsman);
             craftsman->LostWork();
             worker->VanishWhileFetching();
         } else
@@ -1413,10 +1417,17 @@ const civ::BuildingTools& nobUsual::GetToolsDesc() const
     return civ::isEnabled(*world) ? civ::getActiveContent().GetBuildingTools(bldType_) : noTools;
 }
 
+unsigned nobUsual::GetSatisfactionSpeed() const
+{
+    if(!worker || !civ::usesPopulation(*world))
+        return 100;
+    return world->GetPlayer(player).GetPopulation().GetWorkSpeed(*worker);
+}
+
 unsigned nobUsual::GetWorkSpeed() const
 {
     if(toolSlots_.empty())
-        return civ::isEnabled(*world) ? GetToolsDesc().baseSpeed : 100u;
+        return civ::isEnabled(*world) ? GetToolsDesc().baseSpeed * GetSatisfactionSpeed() / 100u : 100u;
     const civ::Content& content = civ::getActiveContent();
     unsigned speed = GetToolsDesc().baseSpeed;
     for(const GoodType tool : GetToolsInUse())
@@ -1424,7 +1435,7 @@ unsigned nobUsual::GetWorkSpeed() const
         if(const civ::ToolInfo* info = content.GetTool(tool))
             speed += info->speed;
     }
-    return speed;
+    return speed * GetSatisfactionSpeed() / 100u;
 }
 
 std::vector<bool> nobUsual::GetReadyToolSlots() const

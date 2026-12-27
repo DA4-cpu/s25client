@@ -510,6 +510,22 @@ Content::Content(const WorldDescription& desc) : Content()
             continue;
         }
 
+        if(wsDesc.isHouse)
+        {
+            // Wohnhaus: kein Arbeiter (sein Platz bleibt leer), keine Produktion
+            bld.isHouse = true;
+            bld.workDesc.job = std::nullopt;
+            bld.workDesc.producedWare = std::nullopt;
+            bld.workDesc.numSpacesPerWare = 0;
+            buildings_.push_back(std::move(bld));
+            CustomWorker noWorker;
+            noWorker.name = wsDesc.name;
+            noWorker.title = wsDesc.title;
+            noWorker.look = Job::Helper;
+            workers_.push_back(std::move(noWorker));
+            continue;
+        }
+
         if(wsDesc.warehouseCapacity > 0)
         {
             // Warehouse: stores the wares matching the queries, no worker (the slot of the worker stays empty)
@@ -727,6 +743,7 @@ Content::Content(const WorldDescription& desc) : Content()
     transport_.lossLimit = toGFs(desc.transport.lossLimit);
     transport_.assistDelay = toGFs(desc.transport.assistDelay);
     applyTransport(desc);
+    applyPopulation(desc);
     for(unsigned i = 0; i < desc.workshops.size(); ++i)
         numPorters_[getCustomBuilding(i)] = desc.workshops[i].porters;
     for(const BuiltinBuildingDesc& bldDesc : desc.builtinBuildings)
@@ -889,6 +906,165 @@ Content::Content(const WorldDescription& desc) : Content()
         buildingTools_[getCustomBuilding(i)] = resolveTools(
           wsDesc.tools ? *wsDesc.tools : makeDefaultTools(GoodType::Nothing), "Workshop '" + wsDesc.name + "'");
     }
+}
+
+unsigned Need::GetGives(const GoodType ware) const
+{
+    const auto it = helpers::find_if(satisfiers, [ware](const Satisfier& entry) { return entry.ware == ware; });
+    return it == satisfiers.end() ? 0u : it->gives;
+}
+
+unsigned Need::GetAmountAt(const unsigned temperature) const
+{
+    if(temperature >= coldBelow)
+        return amount;
+    return amount * (100u * temperature + coldFactor * (coldBelow - temperature)) / (100u * coldBelow);
+}
+
+bool Estate::Allows(const std::string& jobGroup) const
+{
+    return !jobs || jobGroup.empty() || helpers::contains(*jobs, jobGroup);
+}
+
+bool Content::IsHouse(const BuildingType bld) const
+{
+    const CustomBuilding* building = GetBuilding(bld);
+    return building && building->isHouse;
+}
+
+void Content::applyPopulation(const WorldDescription& desc)
+{
+    const auto findIndex = [](const auto& list, const std::string& name) -> std::optional<unsigned> {
+        for(unsigned i = 0; i < list.size(); ++i)
+        {
+            if(list[i].name == name)
+                return i;
+        }
+        return std::nullopt;
+    };
+    for(const NeedDesc& needDesc : desc.needs)
+    {
+        const std::string context = "Need '" + needDesc.name + "'";
+        Need need;
+        need.name = needDesc.name;
+        need.title = needDesc.title;
+        for(const NeedWaresDesc& entry : needDesc.wares)
+        {
+            const std::vector<GoodType> wares = FindWares(entry.tags);
+            if(wares.empty())
+                throw GameDataError(context + ": wares " + joinTags(entry.tags) + " matches no ware");
+            for(const GoodType ware : wares)
+            {
+                // Der erste Eintrag, der zu ihr passt, gilt
+                if(need.GetGives(ware) == 0)
+                {
+                    need.satisfiers.push_back({ware, entry.gives});
+                    need.wares.push_back(ware);
+                }
+            }
+        }
+        std::sort(need.wares.begin(), need.wares.end());
+        need.amount = needDesc.amount;
+        need.weight = needDesc.weight;
+        need.growthFrom = needDesc.growthFrom.value_or(0u);
+        need.drink = needDesc.drink;
+        if(!needDesc.returns.empty())
+        {
+            const auto good = FindGood(needDesc.returns);
+            if(!good)
+                throw GameDataError(context + ": unknown ware '" + needDesc.returns + "' in returns");
+            need.returns = *good;
+            need.returnAmount = needDesc.returnAmount;
+        }
+        need.coldBelow = needDesc.coldBelow;
+        need.coldFactor = needDesc.coldFactor;
+        need.deadlyGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::minutes(needDesc.deadlyMinutes)));
+        need.deadlyBelow = needDesc.deadlyBelow.value_or(101u);
+        need.deadlyText = needDesc.deadlyText;
+        needs_.push_back(std::move(need));
+    }
+    for(const EstateDesc& estateDesc : desc.estates)
+    {
+        Estate estate;
+        estate.name = estateDesc.name;
+        estate.title = estateDesc.title;
+        estate.rank = estateDesc.rank == "upper"  ? Rank::Upper :
+                      estateDesc.rank == "middle" ? Rank::Middle :
+                                                    Rank::Lower;
+        estate.share = estateDesc.share;
+        for(const std::string& name : estateDesc.needs)
+        {
+            const auto need = findIndex(needs_, name);
+            if(!need)
+                throw GameDataError("Estate '" + estate.name + "': unknown need '" + name + "' (rttr:AddNeed)");
+            estate.needs.push_back(*need);
+        }
+        if(!estateDesc.jobs.empty())
+            estate.jobs = estateDesc.jobs;
+        estates_.push_back(std::move(estate));
+    }
+
+    // Behausungen und Berufsgruppen der Gebäude
+    const auto apply = [&](const BuildingType bld, const std::string& context,
+                           const std::optional<DwellingDesc>& dwelling, const std::string& jobGroup) {
+        jobGroups_[bld] = jobGroup;
+        if(!dwelling)
+            return;
+        const auto estate = findIndex(estates_, dwelling->estate);
+        if(!estate)
+            throw GameDataError(context + ": unknown estate '" + dwelling->estate + "' in dwelling (rttr:AddEstate)");
+        // Sonst könnte dort niemand arbeiten, der dort wohnt
+        if(!estates_[*estate].Allows(jobGroup))
+        {
+            throw GameDataError(context + ": the estate '" + dwelling->estate + "' living here may not do the jobs '"
+                                + jobGroup + "'");
+        }
+        dwellings_[bld] = DwellingInfo{dwelling->beds.value_or(0u), *estate};
+    };
+    for(unsigned i = 0; i < desc.workshops.size(); ++i)
+    {
+        const WorkshopDesc& workshop = desc.workshops[i];
+        apply(getCustomBuilding(i), "Workshop '" + workshop.name + "'", workshop.dwelling, workshop.jobGroup);
+    }
+    for(const BuiltinBuildingDesc& bldDesc : desc.builtinBuildings)
+    {
+        if(const auto bld = FindBuilding(bldDesc.name, true))
+            apply(*bld, "Building '" + bldDesc.name + "' (rttr:SetBuilding)", bldDesc.dwelling, bldDesc.jobGroup);
+    }
+
+    if(!desc.population)
+    {
+        if(!needs_.empty() || !estates_.empty())
+            throw GameDataError("Needs and estates have no effect without rttr:SetPopulation");
+        return;
+    }
+    if(estates_.empty())
+        throw GameDataError("rttr:SetPopulation needs at least one estate (rttr:AddEstate)");
+    if(!dwellings_[BuildingType::Headquarters])
+    {
+        throw GameDataError("rttr:SetPopulation: the first settlers live in the headquarters, it needs dwelling "
+                            "(rttr:SetBuilding{ name = \"Headquarters\", dwelling = { estate = ... } })");
+    }
+    // Jede Berufsgruppe braucht jemanden, der sie ausüben darf
+    std::vector<std::string> groups = {JOB_GROUP_LABOUR, JOB_GROUP_LEARNING, JOB_GROUP_ARMS};
+    for(const auto bld : helpers::enumRange<BuildingType>())
+        groups.push_back(jobGroups_[bld]);
+    for(const std::string& group : groups)
+    {
+        if(!helpers::contains_if(estates_, [&group](const Estate& estate) { return estate.Allows(group); }))
+            throw GameDataError("Job group '" + group + "': no estate may do these jobs (jobs in rttr:AddEstate)");
+    }
+    PopulationRules rules;
+    rules.growth = desc.population->growth;
+    rules.dying = desc.population->dying;
+    rules.minSpeed = desc.population->minSpeed;
+    rules.maxSpeed = desc.population->maxSpeed;
+    rules.urgency = desc.population->urgency;
+    rules.residentsPerFetcher = desc.population->residentsPerFetcher;
+    rules.homeMinutes = desc.population->homeMinutes;
+    rules.drinkGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->drinkTime)));
+    rules.start = desc.population->start;
+    population_ = rules;
 }
 
 void Content::applyTransport(const WorldDescription& desc)
@@ -1628,7 +1804,7 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
         const bool origPlantation = helpers::contains(BUILTIN_PLANTATIONS, *bld);
         if(*bld == BuildingType::Headquarters)
         {
-            allowed = {"knowledge", "warehouse", "porters"};
+            allowed = {"knowledge", "warehouse", "porters", "dwelling"};
             kind = "the headquarters";
         } else if(*bld == BuildingType::HarborBuilding)
         {
@@ -1645,7 +1821,8 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             kind = "a military building";
         } else if(helpers::contains(KEPT_BUILDINGS, *bld))
         {
-            allowed = {"cost", "knowledge", "tools", "outputRatio", "aiNearBorder", "enabled", "porters"};
+            allowed = {"cost",    "knowledge", "tools",    "outputRatio", "aiNearBorder",
+                       "enabled", "porters",   "dwelling", "jobGroup"};
             kind = "a building whose way of working stays as it is for now";
         } else
         {
@@ -1667,8 +1844,9 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
             // Der Arbeiter geht hinaus (Sammler, Plantage) oder arbeitet im Gebäude
             const bool collects = work == BuiltinWork::Collector || (work == BuiltinWork::Original && origCollector);
             const bool plants = work == BuiltinWork::Plantation || (work == BuiltinWork::Original && origPlantation);
-            allowed = {"title",    "description",  "size",    "cost",  "look", "knowledge", "tools",   "outputRatio",
-                       "waitTime", "aiNearBorder", "collect", "plant", "mine", "enabled",   "capture", "porters"};
+            allowed = {"title", "description", "size",     "cost",         "look",     "knowledge",
+                       "tools", "outputRatio", "waitTime", "aiNearBorder", "collect",  "plant",
+                       "mine",  "enabled",     "capture",  "porters",      "dwelling", "jobGroup"};
             if(*bld != BuildingType::Well) // its worker is the helper
                 allowed.push_back("worker");
             // The hunter has no work time of his own in the original way of working (his work is the hunt: walking,

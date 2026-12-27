@@ -41,7 +41,9 @@ private:
         /// Werkzeugplatz (idx: Nummer des Platzes)
         Tool,
         /// Wissensmedium einer Bibliothek
-        Medium
+        Medium,
+        /// Bewohner und ihre Bedürfnisse (getDwellingRows)
+        Resident
     };
     struct Row
     {
@@ -80,6 +82,8 @@ private:
     void AddGear();
     /// Vorrat an Futter und Treibstoff für Transportmittel und Werkzeuge
     void AddFuel();
+    /// Wer hier wohnt (T18 „Wohnhäuser“)
+    void AddResidents();
     void UpdateButtons();
 
     GameWorldView& gwv_;

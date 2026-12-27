@@ -15,6 +15,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumRange.h"
@@ -56,6 +57,9 @@ namespace {
     int64_t getLoad(const GameWorldBase& world, const InputShare& share)
     {
         const Content& content = getActiveContent();
+        // Ein Abholer trägt so viel wie jeder andere
+        if(share.target.IsHousehold())
+            return std::max<int64_t>(1, content.GetTransport().capacity / content.GetVolume(share.good));
         const std::vector<InputSlot>& slots = BLD_WORK_DESC[share.target.building].inputs;
         if(share.target.IsConstruction() || !usesPorters(world) || share.target.slot >= slots.size()
            || content.IsWalking(share.good))
@@ -138,6 +142,7 @@ public:
     {
         FindGroups();
         AddBuildings();
+        AddHouseholds();
         AddConstructionAndOtherDemand();
         AddProducts();
     }
@@ -149,6 +154,7 @@ public:
         std::vector<Group> result;
         for(const GroupInfo& group : groups_)
             result.push_back(group.desc);
+        result.insert(result.end(), households_.begin(), households_.end());
         return result;
     }
     /// Die Anteile aus dem fertigen Plan
@@ -437,6 +443,65 @@ private:
         }
     }
 
+    /// Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer (T18 „Wohnhäuser“). Ein Schritt ist 1 Einheit des
+    /// Bedürfnisses. Sie bringt Arbeitszeit: Volle Zufriedenheit macht um maxSpeed - minSpeed Prozent schneller, in 10
+    /// Minuten bei 50 Prozentpunkten 5 Minuten. Davon bringt das Bedürfnis so viel, wie sein Gewicht ausmacht.
+    /// Beispiel: Nahrung mit Gewicht 3 von 6 und 0,2 Stück je Siedler: 5 × 3 ÷ 6 ÷ 0,2 = 12,5 Minuten je Stück
+    void AddHouseholds()
+    {
+        if(!usesPopulation(world_))
+            return;
+        const PopulationRules& rules = *content_.GetPopulation();
+        for(const Population::Demand& demand : player_.GetPopulation().GetDemand())
+        {
+            const Estate& estate = content_.GetEstates()[demand.estate];
+            const Need& need = content_.GetNeeds()[demand.need];
+            if(!helpers::contains_if(households_, [&](const Group& group) { return group.sources == demand.estate; }))
+            {
+                households_.push_back(
+                  {InputTarget::HOUSEHOLDS, demand.estate, static_cast<Amount>(demand.residents) * AMOUNT_UNIT});
+            }
+            ConsumerInfo info;
+            SlotInfo slotInfo;
+            slotInfo.target = {InputTarget::HOUSEHOLDS, demand.estate, static_cast<uint16_t>(demand.need)};
+            InputPlan::Slot slot;
+            for(const Need::Satisfier& entry : need.satisfiers)
+            {
+                // Bringt 1 Stück nur eine halbe Einheit, braucht ein Schritt 2 Stück
+                const Amount amount = AMOUNT_UNIT * 100 / static_cast<Amount>(entry.gives);
+                const auto resource = GetResourceFor(entry.ware, InputTarget::HOUSEHOLDS,
+                                                     static_cast<Amount>(demand.amount) * amount / AMOUNT_UNIT);
+                if(!resource)
+                    continue;
+                slot.push_back({*resource, amount});
+                slotInfo.wares.push_back(entry.ware);
+                isInput_[entry.ware] = true;
+            }
+            if(slot.empty())
+                continue;
+            Worth weights = 0;
+            for(const unsigned other : estate.needs)
+                weights += content_.GetNeeds()[other].weight;
+            const Worth workTime = static_cast<Worth>(BALANCE_MINUTES) * WORTH_UNIT
+                                   * static_cast<Worth>(rules.maxSpeed - std::min(rules.minSpeed, rules.maxSpeed))
+                                   / 100;
+            InputPlan::Product product;
+            product.base =
+              std::max<Worth>(1, workTime * static_cast<Worth>(need.weight) * AMOUNT_UNIT / std::max<Worth>(1, weights)
+                                   / static_cast<Worth>(need.amount) * static_cast<Worth>(estate.share) / 100);
+            product.demands.push_back(static_cast<unsigned>(plan.demands.size()));
+            plan.demands.push_back({static_cast<Amount>(rules.urgency) * static_cast<Amount>(demand.amount), 0});
+            InputPlan::Consumer consumer;
+            consumer.workTime = AddResource(demand.amount, 0);
+            consumer.slots.push_back(std::move(slot));
+            consumer.outputs.push_back({static_cast<unsigned>(plan.products.size()), 100});
+            plan.products.push_back(std::move(product));
+            plan.consumers.push_back(std::move(consumer));
+            info.slots.push_back(std::move(slotInfo));
+            consumers_.push_back(std::move(info));
+        }
+    }
+
     /// Produkte nur einzelner Baum- oder Tierarten: der Anteil dieser Arten in Prozent, sonst 100
     Amount GetShareOfKinds(const BuildingType bld, const unsigned recipe, const GoodType good) const
     {
@@ -646,6 +711,8 @@ private:
     const Content& content_;
 
     std::vector<GroupInfo> groups_;
+    /// Je Stand mit Bedarf: seine Bewohner als Größe der Gruppe
+    std::vector<Group> households_;
     std::vector<ConsumerInfo> consumers_;
     std::vector<unsigned> noWareConsumers_;
     helpers::EnumArray<bool, GoodType> isInput_{};
@@ -1029,7 +1096,8 @@ private:
         {
             const InputShare& share = distribution_.shares_[i];
             // Im Voraus nur, wer mindestens 1 Stück in 10 Minuten bekommen soll
-            if(!share.target.IsConstruction() && share.amount >= (inAdvance ? AMOUNT_UNIT : 1))
+            if(!share.target.IsConstruction() && !share.target.IsHousehold()
+               && share.amount >= (inAdvance ? AMOUNT_UNIT : 1))
                 add(i);
         }
         while(!queue.empty())
@@ -1058,6 +1126,13 @@ private:
             {
                 if(share.amount == 0)
                     continue;
+                if(share.target.IsHousehold())
+                {
+                    // Abholer laufen quer übers Land zu jedem Lager
+                    for(auto& entry : hasClient)
+                        entry[share.good] = true;
+                    continue;
+                }
                 if(share.target.IsConstruction())
                 {
                     for(const noBuildingSite* site : player_.GetBuildingRegister().GetBuildingSites())
@@ -1244,6 +1319,25 @@ unsigned InputDistribution::CountAvailable(const GameWorldBase& world, const nob
     return static_cast<unsigned>(std::min<int64_t>(result, std::numeric_limits<uint16_t>::max()));
 }
 
+bool InputDistribution::TakeForHousehold(const unsigned estate, const unsigned need, const GoodType good,
+                                         const bool take)
+{
+    if(!active_)
+        return true;
+    InputShare* share = FindShare({InputTarget::HOUSEHOLDS, estate, static_cast<uint16_t>(need)}, good);
+    if(share && share->credit > 0)
+    {
+        if(take)
+            share->credit -= CREDIT_UNIT;
+        return true;
+    }
+    if(left_[good] < AMOUNT_UNIT || GetManualPercent(good, InputTarget::HOUSEHOLDS))
+        return false;
+    if(take)
+        left_[good] -= AMOUNT_UNIT;
+    return true;
+}
+
 std::vector<GoodType> InputDistribution::GetWaresForSite(const GamePlayer& player,
                                                          const std::vector<GoodType>& wares) const
 {
@@ -1382,6 +1476,16 @@ noBaseBuilding* InputDistribution::FindClient(GameWorld& world, const GamePlayer
                 continue;
             if(share.credit <= (inAdvance ? -getCreditLimit(world, share) : 0))
                 continue;
+            if(share.target.IsHousehold())
+            {
+                // Haushalte holen ihre Waren aus den Lagern: dorthin, solange dort weniger liegt, als sie holen dürfen
+                int64_t inWarehouses = 0;
+                for(const nobBaseWarehouse* wh : buildings.GetStorehouses())
+                    inWarehouses += wh->GetNumRealWares(good);
+                if(!inAdvance && inWarehouses * CREDIT_UNIT < share.credit)
+                    return nullptr;
+                continue;
+            }
             noBaseBuilding* client = share.target.IsConstruction() ?
                                        findSite(share) :
                                        static_cast<noBaseBuilding*>(findBuilding(

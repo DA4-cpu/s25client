@@ -38,15 +38,22 @@ constexpr unsigned INPUT_PLAN_INTERVAL = 600;
 /// Wer einen Anteil einer Ware bekommt
 struct InputTarget
 {
-    /// Gebäudetyp. Headquarters: Baustellen (wie in der alten Warenverteilung; ein Hauptquartier verbraucht nichts)
+    /// Gebäudetyp. Headquarters: Baustellen (wie in der alten Warenverteilung; ein Hauptquartier verbraucht nichts).
+    /// HOUSEHOLDS: die Haushalte eines Standes (T18 „Wohnhäuser“)
     BuildingType building = BuildingType::Headquarters;
+    /// Haushalte: Nummer des Standes (Content::GetEstates).
     /// Gebäude, deren Gruppen Verschiedenes nehmen (Mine): die Gruppen, die an ihrem Platz möglich sind, je Gruppe ein
     /// Bit. So bekommt eine Goldmine einen anderen Anteil an der Nahrung als eine Kohlemine. Andere Gebäude: 0
     uint32_t sources = 0;
-    /// Eingang des Gebäudes. Baustellen: Nummer des Baukosten-Eintrags in DistributionData::consumers
+    /// Eingang des Gebäudes. Baustellen: Nummer des Baukosten-Eintrags in DistributionData::consumers. Haushalte:
+    /// Nummer des Bedürfnisses (Content::GetNeeds)
     uint16_t slot = 0;
 
+    /// Steht für die Haushalte: Ein Lagerhaus nimmt keine Eingänge
+    static constexpr BuildingType HOUSEHOLDS = BuildingType::Storehouse;
+
     bool IsConstruction() const { return building == BuildingType::Headquarters; }
+    bool IsHousehold() const { return building == HOUSEHOLDS; }
     bool operator==(const InputTarget& rhs) const
     {
         return building == rhs.building && sources == rhs.sources && slot == rhs.slot;
@@ -121,6 +128,9 @@ public:
     std::vector<GoodType> GetWaresForSite(const GamePlayer& player, const std::vector<GoodType>& wares) const;
     /// Eine Baustelle hat eine Ware für diesen Eintrag bekommen
     void CountSentToSite(const GamePlayer& player, const std::vector<GoodType>& wares, GoodType good);
+    /// Darf ein Haushalt dieses Standes jetzt 1 Stück der Ware für das Bedürfnis aus dem Lager holen? Guthaben der
+    /// Haushalte oder was der Plan übrig lässt. take: Er holt es, das Guthaben sinkt
+    bool TakeForHousehold(unsigned estate, unsigned need, GoodType good, bool take);
     /// Hat der Eingang des Gebäudes einen Anteil an der Ware?
     bool HasShare(const nobUsual& building, unsigned input, GoodType good) const;
 

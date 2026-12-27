@@ -26,6 +26,8 @@ public:
     static bool IsMine(BuildingType bld);
     /// True iff wares can be stored in this building
     static bool IsWareHouse(BuildingType bld);
+    /// Zivilisationsmodus: reines Wohnhaus aus Lua (nobHouse)
+    static bool IsHouse(BuildingType bld);
     /// True iff this is a "usual" building, i.e. production.
     static bool IsUsual(BuildingType bld);
 };

@@ -540,6 +540,9 @@ void BuildingPlanner::UpdateCustomBuildingsWanted(const AIPlayerJH& aijh)
         // Military buildings: WantMoreMilitaryBlds (like the built-in ones)
         if(building.IsMilitary())
             continue;
+        // Wohnhaeuser baut nur die Zielplanung (EconomyPlanner::AddHousingOrder)
+        if(building.isHouse)
+            continue;
         const unsigned numExisting = GetNumBuildings(bld);
         if(GetNumBuildingSites(bld) > 0)
             continue;

@@ -17,6 +17,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Population.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "helpers/EnumArray.h"
 #include "helpers/Range.h"
@@ -445,6 +446,22 @@ void GameWorldView::DrawProductivity(const noBaseBuilding& no, const DrawPoint& 
                 color = COLOR_20_PERCENT;
         }
         SmallFont->Draw(curPos, text, FontStyle::CENTER | FontStyle::VCENTER, color);
+    } else if(got == GO_Type::NobHouse)
+    {
+        // Wohnhaus: Bewohner und Betten, darunter die Zufriedenheit
+        const civ::Population& population = GetWorld().GetPlayer(no.GetPlayer()).GetPopulation();
+        const civ::Dwelling* dwelling = population.GetDwelling(no);
+        if(!dwelling)
+            return;
+        const unsigned p = dwelling->satisfaction;
+        SmallFont->Draw(
+          curPos,
+          (boost::format("%1%/%2%, %3% %%") % dwelling->GetNumResidents() % population.GetNumBeds(*dwelling) % p).str(),
+          FontStyle::CENTER | FontStyle::VCENTER,
+          p >= 60 ? COLOR_60_PERCENT :
+          p >= 30 ? COLOR_30_PERCENT :
+          p >= 20 ? COLOR_20_PERCENT :
+                    COLOR_0_PERCENT);
     } else if(got == GO_Type::NobMilitary)
     {
         // Display amount of soldiers

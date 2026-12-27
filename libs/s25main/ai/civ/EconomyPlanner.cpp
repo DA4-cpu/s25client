@@ -25,7 +25,9 @@
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/Haulage.h"
+#include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/SourcesAtPlace.h"
@@ -79,6 +81,8 @@ namespace {
     /// zwischen dem Baumaterial und den Werkzeugen
     constexpr double GOAL_URGENCY_BASE = -1e9;
     constexpr double GOAL_URGENCY_STEP = 1e6;
+    /// Dringlichkeit des Ziels Baumaterial: Vor ihm steht nur die Versorgung der Siedler
+    constexpr double MATERIAL_URGENCY = GOAL_URGENCY_BASE + static_cast<double>(PlanGoal::Material) * GOAL_URGENCY_STEP;
     /// So viele Waren, die zu lange an Fahnen warten, zeigen, dass die Träger der Lager nicht nachkommen (2 volle
     /// Fahnen)
     constexpr unsigned OVERLOADED_WAITING_WARES = 16;
@@ -313,6 +317,7 @@ namespace {
             case OrderCause::Renewal: return "erneuert";
             case OrderCause::Clearing: return "Roden";
             case OrderCause::Goal: return "Ziel";
+            case OrderCause::Housing: return "Betten für Siedler";
         }
         return "-";
     }
@@ -379,6 +384,14 @@ EconomyPlanner::EconomyPlanner(AIJH::AIPlayerJH& aijh, const CivAI& civAI)
     }
     for(const GoodType good : getMilitaryWares())
         hasUse_[good] = true;
+    if(civ::usesPopulation(player_.GetGameWorld()))
+    {
+        for(const civ::Need& need : content.GetNeeds())
+        {
+            for(const GoodType good : need.wares)
+                hasUse_[good] = true;
+        }
+    }
     for(unsigned i = 0; i < techTree.size(); ++i)
     {
         for(const civ::TechCost& cost : techTree.get(i).cost)
@@ -478,6 +491,7 @@ void EconomyPlanner::Step()
     UpdatePlanned();
     RecomputeForecast();
     SendPlannedDemand();
+    UpdateRation();
     UpdateToolMaterials();
     // Material needed orders wait for: no other building takes it (also not the military buildings of the old AI)
     aijh_.GetConstruction().SetPlannerReservation(reservedMaterial_);
@@ -583,6 +597,11 @@ void EconomyPlanner::RegisterGroups()
     }
     for(const std::vector<GoodType>& wares : content.GetFuelKinds())
         GetGroupIdx(wares, true);
+    if(civ::usesPopulation(player_.GetGameWorld()))
+    {
+        for(const civ::Need& need : content.GetNeeds())
+            GetGroupIdx(need.wares, true);
+    }
     for(const GoodType good : getMilitaryWares())
         GetGroupIdx({good}, true);
     const civ::TechTree& techTree = player_.GetGameWorld().GetTechTree();
@@ -910,7 +929,7 @@ void EconomyPlanner::UpdateHelperStatus()
     const EconomyStatistics& stats = player_.GetEconomyStatistics();
     const double coveredMinutes = GetMeasuredMinutes();
     WareStatus status;
-    status.stock = snapshot_.inWarehousesPeople[Job::Helper];
+    status.stock = snapshot_.freeSettlers;
     for(const auto job : helpers::enumRange<Job>())
         status.openDemand += snapshot_.jobsWanted[job];
     for(const unsigned orderId : plannedHelpers_)
@@ -1738,11 +1757,13 @@ double EconomyPlanner::GetUrgency(const Order& root) const
         case OrderCause::Helpers:
         case OrderCause::Storage: return -1e12;
         // Förster gehören zum Baumaterial: nach den Holzfällern des Ziels, vor der Ausdehnung
-        case OrderCause::Renewal: return GOAL_URGENCY_BASE + 0.2 * GOAL_URGENCY_STEP;
+        case OrderCause::Renewal: return MATERIAL_URGENCY + 0.2 * GOAL_URGENCY_STEP;
         // Roden bringt schnell Baumaterial und Bauplätze: vor der Ausdehnung
-        case OrderCause::Clearing: return GOAL_URGENCY_BASE + CLEARING_URGENCY * GOAL_URGENCY_STEP;
+        case OrderCause::Clearing: return MATERIAL_URGENCY + CLEARING_URGENCY * GOAL_URGENCY_STEP;
+        // Betten: Ohne sie arbeiten die Siedler nur langsamer. Nach dem Baumaterial, vor der Ausdehnung
+        case OrderCause::Housing: return MATERIAL_URGENCY + 0.4 * GOAL_URGENCY_STEP;
         // Ausdehnung und Vorkommen außerhalb: nach dem Baumaterial, vor den anderen Zielen
-        case OrderCause::Territory: return GOAL_URGENCY_BASE + 0.5 * GOAL_URGENCY_STEP;
+        case OrderCause::Territory: return MATERIAL_URGENCY + 0.5 * GOAL_URGENCY_STEP;
         // Zielplanung: das wichtigere Ziel zuerst, in einer Kette der Zulieferer vor dem Abnehmer
         case OrderCause::Goal:
             return GOAL_URGENCY_BASE + static_cast<double>(root.goal) * GOAL_URGENCY_STEP - root.goalDepth * 1000.;
@@ -2045,7 +2066,9 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
     {
         case OrderCause::Territory: return IsTerritoryNeeded(order);
         // The forecast of the helpers leaves none for one more building
-        case OrderCause::Helpers: return helpers_.forecast < 1;
+        // Mit Behausungen kommen neue Siedler nur durch Nahrung
+        case OrderCause::Helpers: return helpers_.forecast < 1 && !civ::usesPopulation(player_.GetGameWorld());
+        case OrderCause::Housing: return GetNumMissingBeds() > 0;
         case OrderCause::Storage: return IsStorageFull() || IsTransportOverloaded();
         // Bei vollem Lager nur, wenn der Wald die Grenze versperrt
         case OrderCause::Clearing: return !IsStorageFull() || noMilitaryPlace_;
@@ -2097,6 +2120,19 @@ namespace {
     /// (Wege, Träger, Gebäude mit mehreren Produkten teilen ihre Zeit), und was zu viel ist, hält die Gesamtverteilung
     /// an
     constexpr double PLAN_SAFETY = 1.0;
+    /// Versorgung (T18 „Wohnhäuser“): Nahrung für so viele Siedler, wie Arbeit haben oder gebraucht werden, mal
+    /// SUPPLY_RESERVE_FACTOR und SUPPLY_RESERVE mehr, höchstens das SUPPLY_GROWTH-Fache der heutigen, mindestens das
+    /// SUPPLY_AT_LEAST-Fache
+    constexpr double SUPPLY_RESERVE_FACTOR = 1.2, SUPPLY_RESERVE = 12, SUPPLY_GROWTH = 1.5, SUPPLY_AT_LEAST = 0.8;
+    /// Zu viele Siedler, und es kommen noch neue: So viel ihrer Nahrung bekommen sie dann
+    constexpr double RATION_GROWING = 0.6;
+    /// Der Vorrat im Lager zählt für den Bedarf so vieler Minuten: Bis dahin stehen neue Erzeuger
+    constexpr double SUPPLY_STOCK_MINUTES = 20.;
+    /// So viele freie Siedler bleiben den Gebäuden der Versorgung
+    constexpr double SUPPLY_WORKER_RESERVE = 3.;
+    /// Betten für so viel Mal die heutigen Siedler, höchstens so viele Aufträge für Wohnhäuser gleichzeitig
+    constexpr double HOUSING_RESERVE = 1.1;
+    constexpr unsigned MAX_HOUSING_ORDERS = 2;
     /// So viele Gebäude hat eine Kette für Baumaterial ohne Holz: Lehmgrube, Faserfarm, AdobeProducer. Ihr Baumaterial
     /// bekommen Gebäude nur für Wissen nicht, solange die eigene Herstellung die Ausdehnung nicht deckt
     constexpr unsigned MATERIAL_CHAIN_BUILDINGS = 3;
@@ -2183,6 +2219,7 @@ namespace {
     {
         switch(goal)
         {
+            case PlanGoal::Supply: return "Versorgung";
             case PlanGoal::Material: return "Baumaterial";
             case PlanGoal::Tools: return "Werkzeuge";
             case PlanGoal::Soldiers: return "Soldaten";
@@ -4576,6 +4613,10 @@ void EconomyPlanner::PlanGoals()
     UpdateToolOptions();
     const civ::Content& content = civ::getActiveContent();
 
+    // Versorgung der Siedler (T18 „Wohnhäuser“): vor allem anderen
+    PlanSupply();
+    supplyCache_.clear();
+
     // 1. Baumaterial
     {
         std::string note;
@@ -4740,7 +4781,8 @@ void EconomyPlanner::PlanGoals()
     }
 
     // Gehilfen fehlen und es gibt noch kein Lager, das man bauen darf: Forschung dahin (Lager erzeugen Gehilfen)
-    if(helpers_.forecast < 1 && ChooseWarehouse() == BuildingType::Headquarters)
+    if(helpers_.forecast < 1 && ChooseWarehouse() == BuildingType::Headquarters
+       && !civ::usesPopulation(player_.GetGameWorld()))
     {
         for(const auto bld : helpers::enumRange<BuildingType>())
         {
@@ -5181,11 +5223,182 @@ void EconomyPlanner::CreateOrders()
     AddRenewalOrders();
     AddClearingOrder();
     AddStorageOrder();
+    AddHousingOrder();
     AddExpandingTerritoryOrder();
+}
+
+double EconomyPlanner::GetNeededSettlers() const
+{
+    // Alle mit Arbeit, die, die gebraucht werden, und eine Reserve für neue Gebäude, Träger und Soldaten
+    const civ::Population& population = player_.GetPopulation();
+    double needed = population.GetNumSettlers() - population.GetNumIdle();
+    for(const auto job : helpers::enumRange<Job>())
+        needed += snapshot_.jobsWanted[job];
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(BuildingProperties::IsUsual(bld))
+            needed += snapshot_.buildings[bld].numSites;
+    }
+    return needed * SUPPLY_RESERVE_FACTOR + SUPPLY_RESERVE;
+}
+
+unsigned EconomyPlanner::GetPlannedSettlers() const
+{
+    // So viele Siedler sollen ernährt werden. Gibt es mehr, als gebraucht werden, mindestens SUPPLY_AT_LEAST davon:
+    // Das ist zu wenig für neue Siedler, aber genug, dass niemand hungert
+    const double settlers = player_.GetPopulation().GetNumSettlers();
+    return static_cast<unsigned>(
+      std::ceil(std::max(settlers * SUPPLY_AT_LEAST, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
+}
+
+void EconomyPlanner::PlanSupply()
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    if(!civ::usesPopulation(world))
+        return;
+    const civ::Population& population = player_.GetPopulation();
+    const unsigned settlers = population.GetNumSettlers();
+    if(settlers == 0)
+        return;
+    const unsigned planned = GetPlannedSettlers();
+    const std::vector<civ::Need>& needs = civ::getActiveContent().GetNeeds();
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(1);
+    out << "Versorgung: " << settlers << " Siedler, " << population.GetNumIdle() << " ohne Arbeit, Nahrung für "
+        << planned;
+    std::vector<double> units(needs.size(), 0.);
+    for(const civ::Population::Demand& demand : population.GetDemand())
+        units[demand.need] += demand.amount / 100.;
+    for(unsigned i = 0; i < needs.size(); ++i)
+    {
+        const civ::Need& need = needs[i];
+        if(units[i] <= 0)
+            continue;
+        // Was im Lager liegt, deckt den Bedarf der nächsten SUPPLY_STOCK_MINUTES zuerst
+        double stock = 0;
+        unsigned gives = 1;
+        for(const civ::Need::Satisfier& entry : need.satisfiers)
+        {
+            stock += snapshot_.inWarehouses[entry.ware] * entry.gives / 100.;
+            gives = std::max(gives, entry.gives);
+        }
+        const double perMinute = units[i] * planned / settlers / BALANCE_MINUTES;
+        const double lacking = perMinute - stock / SUPPLY_STOCK_MINUTES;
+        out << ", " << need.name << " " << perMinute << "/min (Vorrat " << stock << ")";
+        if(lacking > 0)
+            PlanDemand(need.wares, lacking * 100. / gives, PlanGoal::Supply, need.name + " für Siedler", 0);
+    }
+    const unsigned missingBeds = GetNumMissingBeds();
+    if(missingBeds > 0)
+        out << "; " << missingBeds << " Betten fehlen";
+    goalNotes_.push_back(out.str());
+}
+
+void EconomyPlanner::UpdateRation()
+{
+    // Gibt es mehr Siedler, als gebraucht werden, bekommen sie nur SUPPLY_AT_LEAST ihrer Nahrung: Dann kommen keine
+    // neuen dazu, und niemand hungert. Dafür legt die KI den Anteil der Haushalte in der Inputverteilung fest, wie ein
+    // Mensch im Fenster. Beispiel: 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: 0,8 * 80 / 160 = 40 %.
+    // Solange noch neue Siedler kommen, essen sie auch ihren Vorrat zu Hause auf: Dann bekommen sie RATION_GROWING
+    if(!civ::usesPopulation(player_.GetGameWorld()))
+        return;
+    const civ::Population& population = player_.GetPopulation();
+    const std::vector<civ::Need>& needs = civ::getActiveContent().GetNeeds();
+    const civ::InputDistribution& inputs = player_.GetWareDistribution().GetInputs();
+    const bool isTooMany = population.GetNumSettlers() > GetNeededSettlers();
+    const std::vector<civ::Population::Demand> demands = population.GetDemand();
+    for(unsigned i = 0; i < needs.size(); ++i)
+    {
+        const civ::Need& need = needs[i];
+        if(need.growthFrom == 0)
+            continue;
+        double wanted = 0, supply = 0;
+        for(const civ::Population::Demand& demand : demands)
+            wanted += demand.need == i ? demand.amount : 0u;
+        for(const civ::Need::Satisfier& entry : need.satisfiers)
+        {
+            const civ::ForecastStatus& status = forecast_->GetWare(entry.ware);
+            const civ::Amount amount = static_cast<civ::Amount>(status.stock) * civ::AMOUNT_UNIT + status.onTheWay
+                                       + forecast_->GetRunningProduction(entry.ware);
+            supply += static_cast<double>(amount) * entry.gives / 100.;
+        }
+        const bool isGrowing = population.GetFulfilment(i, std::nullopt).value_or(100u) >= need.growthFrom;
+        const double share = isGrowing ? RATION_GROWING : SUPPLY_AT_LEAST;
+        std::optional<uint8_t> percent;
+        if(isTooMany && supply > 0 && wanted * share < supply)
+            percent = static_cast<uint8_t>(std::max(1., wanted * share * 100. / supply));
+        ration_ = percent;
+        for(const civ::Need::Satisfier& entry : need.satisfiers)
+        {
+            const std::optional<uint8_t> old = inputs.GetManualPercent(entry.ware, civ::InputTarget::HOUSEHOLDS);
+            // Kleine Änderungen lohnen keinen Befehl
+            if(old == percent || (old && percent && std::abs(*old - *percent) * 10 <= *old))
+                continue;
+            aijh_.GetInterface().SetInputShare(entry.ware, civ::InputTarget::HOUSEHOLDS, percent);
+        }
+    }
+}
+
+unsigned EconomyPlanner::GetNumMissingBeds() const
+{
+    if(!civ::usesPopulation(player_.GetGameWorld()))
+        return 0;
+    const civ::Population& population = player_.GetPopulation();
+    const civ::Content& content = civ::getActiveContent();
+    unsigned beds = population.GetNumBeds();
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const auto& dwelling = content.GetDwelling(bld);
+        if(dwelling)
+        {
+            beds +=
+              dwelling->beds * (snapshot_.buildings[bld].numSites + aijh_.GetConstruction().GetNumPendingSites(bld));
+        }
+    }
+    // Auch für Siedler ohne Arbeit: Zu wenige Betten halten das Wachstum nicht auf, sie machen nur alle langsamer
+    const auto wanted = static_cast<unsigned>(population.GetNumSettlers() * HOUSING_RESERVE);
+    return wanted > beds ? wanted - beds : 0u;
+}
+
+void EconomyPlanner::AddHousingOrder()
+{
+    const unsigned missing = GetNumMissingBeds();
+    if(missing == 0)
+        return;
+    // Das Wohnhaus mit den kleinsten Kosten je Bett
+    const civ::Content& content = civ::getActiveContent();
+    BuildingType best = BuildingType::Headquarters;
+    double bestCost = 0;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsHouse(bld) || !player_.IsBuildingEnabled(bld))
+            continue;
+        const double cost = static_cast<double>(getTotalCost(bld)) / content.GetDwelling(bld)->beds;
+        if(best == BuildingType::Headquarters || cost < bestCost)
+        {
+            best = bld;
+            bestCost = cost;
+        }
+    }
+    if(best == BuildingType::Headquarters)
+        return;
+    const unsigned beds = content.GetDwelling(best)->beds;
+    const auto unplaced = static_cast<unsigned>(std::count_if(orders_.begin(), orders_.end(), [](const Order& order) {
+        return order.cause == OrderCause::Housing && order.state != OrderState::Placed;
+    }));
+    if(unplaced >= MAX_HOUSING_ORDERS || unplaced * beds >= missing)
+        return;
+    Order order;
+    order.building = best;
+    order.cause = OrderCause::Housing;
+    AddOrder(std::move(order));
 }
 
 void EconomyPlanner::AddHelpersOrder(const unsigned parent)
 {
+    if(civ::usesPopulation(player_.GetGameWorld()))
+        return;
     const BuildingType bld = ChooseWarehouse();
     if(bld == BuildingType::Headquarters || IsInChain(parent, GoodType::Nothing, bld)
        || helpers::contains_if(orders_, [](const Order& order) { return order.cause == OrderCause::Helpers; }))
@@ -6125,7 +6338,7 @@ int EconomyPlanner::GetFreeHelpers() const
         if(BuildingProperties::IsUsual(bld))
             promised += snapshot_.buildings[bld].numSites;
     }
-    return static_cast<int>(snapshot_.inWarehousesPeople[Job::Helper]) - promised;
+    return static_cast<int>(snapshot_.freeSettlers) - promised;
 }
 
 bool EconomyPlanner::NeedsHelper(const BuildingType bld) const
@@ -6233,6 +6446,10 @@ std::string EconomyPlanner::CheckHelpers(const Order* order, const BuildingType 
         double available = helpers_.forecast;
         if(withList)
             available += static_cast<double>(helpers_.plannedByOrders) - helpersClaimed_;
+        // Bevölkerung: Die letzten freien Siedler bleiben für Gebäude, die Nahrung, Wasser und Wärme liefern. Ohne
+        // Nahrung kommen keine neuen Siedler
+        if(order && order->goal != PlanGoal::Supply && civ::usesPopulation(player_.GetGameWorld()))
+            available -= SUPPLY_WORKER_RESERVE;
         const double own = (counted && !withList) ? 0. : 1.;
         if(available - own < 0)
         {
@@ -7444,14 +7661,14 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
     {
         for(const nobUsual* building : buildings.GetBuildings(bld))
             sameType.push_back(building->GetPos());
-    } else
+    } else if(!BuildingProperties::IsHouse(bld)) // Wohnhäuser gehören ans Lager, dort holen die Bewohner ihre Waren
     {
         for(const nobBaseWarehouse* building : buildings.GetStorehouses())
             sameType.push_back(building->GetPos());
     }
     for(const noBuildingSite* site : buildings.GetBuildingSites())
     {
-        if(site->GetBuildingType() == bld)
+        if(site->GetBuildingType() == bld && !BuildingProperties::IsHouse(bld))
             sameType.push_back(site->GetPos());
     }
     // The nearest place meeting all rules, and those up to PLACE_BAND further compete by the preferences of the user
@@ -8480,7 +8697,7 @@ std::string EconomyPlanner::GetReport() const
             << player_.GetStatisticCurrentValue(StatisticType::Military) << ", Soldaten im Lager " << soldiers_.stock
             << ", Soldaten erzeugt (10 min) "
             << player_.GetEconomyStatistics().GetSoldiersCreated(BALANCE_MINUTES, currentGF_) << ", Gehilfen im Lager "
-            << snapshot_.inWarehousesPeople[Job::Helper] << ", erforscht " << player_.GetResearch().GetNumResearched()
+            << snapshot_.freeSettlers << ", erforscht " << player_.GetResearch().GetNumResearched()
             << ", WP frei/gesamt";
         for(const auto type : helpers::enumRange<civ::KnowledgeType>())
         {
@@ -8489,6 +8706,31 @@ std::string EconomyPlanner::GetReport() const
         }
         for(const BuildingType bld : {BuildingType::Armory, BuildingType::Brewery, BuildingType::Ironsmelter})
             out << ", " << buildingName(bld) << " " << buildings.GetBuildings(bld).size();
+        out << "\n";
+    }
+    // Bevölkerung (T18 „Wohnhäuser“): eine Zeile, zum Vergleichen mehrerer Partien
+    if(civ::usesPopulation(player_.GetGameWorld()))
+    {
+        const civ::Population& population = player_.GetPopulation();
+        const auto percent = [](const std::optional<unsigned> value) {
+            return value ? std::to_string(*value) + "%" : std::string("-");
+        };
+        out << "  BEVÖLKERUNG: Siedler " << population.GetNumSettlers() << ", Betten " << population.GetNumBeds()
+            << ", ohne Arbeit " << population.GetNumIdle() << ", ohne Zuhause " << population.GetNumHomeless()
+            << ", Zufriedenheit " << percent(population.GetSatisfaction(std::nullopt));
+        const std::vector<civ::Need>& needs = civ::getActiveContent().GetNeeds();
+        for(unsigned i = 0; i < needs.size(); ++i)
+        {
+            out << ", " << needs[i].name << " " << percent(population.GetFulfilment(i, std::nullopt)) << " (tot "
+                << population.GetNumDead(i) << ")";
+        }
+        out << ", neu " << population.GetNumBorn() << ", Soldaten " << population.GetNumSoldiers() << "/"
+            << population.GetNumSoldierPlaces();
+        if(ration_)
+            out << ", mehr als nötig: Haushalte bekommen " << static_cast<unsigned>(*ration_) << "% der Nahrung";
+        const std::string mismatch = population.CheckConsistency();
+        if(!mismatch.empty())
+            out << ", ABWEICHUNG " << mismatch;
         out << "\n";
     }
     // Zielplanung: die Ziele, die Zielwirtschaft (Soll: so viele Gebäude braucht der Plan; Ist: vorhanden, also fertig

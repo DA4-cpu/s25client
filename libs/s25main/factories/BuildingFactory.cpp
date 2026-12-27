@@ -6,6 +6,7 @@
 #include "GamePlayer.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobStorehouse.h"
@@ -35,6 +36,8 @@ noBuilding* BuildingFactory::CreateBuilding(GameWorldBase& world, const Building
                 bld = new nobStorehouse(type, pt, player, nation);
             else if(BuildingProperties::IsMilitary(type))
                 bld = new nobMilitary(type, pt, player, nation);
+            else if(BuildingProperties::IsHouse(type))
+                bld = new nobHouse(type, pt, player, nation);
             else
                 bld = new nobUsual(type, pt, player, nation);
             break;

@@ -38,7 +38,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
   Die Einträge unten enthalten alle Werte, die zurzeit gelten (die Originalwerte, wo nichts geändert wurde).
 
   Felder je Gebäude:
-    Hauptquartier (Headquarters): nur knowledge, warehouse und porters.
+    Hauptquartier (Headquarters): nur knowledge, warehouse, porters und dwelling.
     Hafen (HarborBuilding): nur knowledge, warehouse, aiNearBorder und porters. Der Hafen kostet immer 4 Bretter und 6 Steine
       (Expeditionen bringen genau diese Waren mit), seine Baukosten sind deshalb nicht einstellbar.
     Lagerhaus (Storehouse): title, description, size, cost, look, knowledge, aiNearBorder, warehouse,
@@ -46,7 +46,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     Militärgebäude (Barracks, Guardhouse, Watchtower, Fortress): title, description, size, cost, look, knowledge,
       military. look muss eines dieser vier sein.
     Eselzucht (DonkeyBreeder), Werft (Shipyard), Katapult (Catapult), Spähturm (LookoutTower), Tempel (Temple):
-      nur cost, knowledge, tools, outputRatio, aiNearBorder, enabled, porters. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
+      nur cost, knowledge, tools, outputRatio, aiNearBorder, enabled, porters, dwelling, jobGroup. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
       recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
@@ -169,6 +169,16 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     porters    Lager und Arbeitsgebäude: So viele Träger stellt das Gebäude höchstens ein (0 bis 50), auch bei
                rttr:AddWorkshop. Ohne Angabe: Hauptquartier 12, andere Lager 6, Arbeitsgebäude nach der Rechnung in
                transport.lua (0 bis 3).
+    dwelling   Hauptquartier und Arbeitsgebäude: Hier wohnen Siedler (population.lua), auch bei rttr:AddWorkshop:
+                 dwelling = { beds = 2, estate = "Tribesfolk" }
+               beds: Betten (1 bis 1000), beim Hauptquartier optional (ohne Angabe so viele wie Siedler zu Beginn).
+               estate: Stand aller Bewohner (rttr:AddEstate). Das erste Bett eines Arbeitsgebäudes ist für seinen
+               eigenen Arbeiter. Startwerte in Ära 0: klein 2, mittel 4, groß 6 Betten. Ohne Betten sind Gebäude mit
+               Hitze, Rauch oder Gestank (Copperworks, PitchBoiler, Composter ...), solche, die mit ihrem Vorkommen
+               verschwinden (Quarry, OreCollector, DiggingPit), und die späterer Zeitalter.
+    jobGroup   Arbeitsgebäude: Berufsgruppe seiner Arbeiter, auch bei rttr:AddWorkshop: "Land", "Labour", "Craft",
+               "Metal", "Learning" oder "Arms". Ein Stand (rttr:AddEstate, jobs) darf nur bestimmte Gruppen ausüben.
+               Ohne Angabe darf hier jeder arbeiten. Träger gehören immer zu Labour, egal wo sie angestellt sind.
   Im Zivilisationsmodus wirkungslos: die Addons für die Reichweite von Holzfäller, Förster und Steinmetz (dafür gibt es
   collect und plant).
 
@@ -207,6 +217,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               Beim Abriss mit Rückerstattung (Addon) gibt es von jedem Eintrag die erste passende Ware zurück.
   look        Platzhaltergrafik: Das Gebäude sieht aus wie dieses eingebaute Gebäude (z.B. "Sawmill")
   worker      Arbeiter: { title = "...", look = "Carpenter" }
+              Ohne worker, aber mit dwelling ist es ein reines Wohnhaus: Es hat nur title, description, size, cost, look,
+              knowledge, aiNearBorder und dwelling (Beispiel: Hut am Ende der Datei).
               look: Platzhaltergrafik (eingebauter Beruf). Jeder Helfer kann ohne Werkzeug Arbeiter einer Werkstatt
               werden. Welche Werkzeuge in der Werkstatt liegen, steht unter tools.
               Eigene Bilder für Gebäude und Arbeiter: Ordner data/RTTR/assets/civ/<name>/,
@@ -528,6 +540,7 @@ rttr:AddWorkshop{
 
 rttr:SetBuilding{
     name = "Headquarters", -- Hauptquartier
+    dwelling = { estate = "Tribesfolk" }, -- so viele Betten wie Siedler zu Beginn (population.lua)
     knowledge = { LWP = 7, IWP = 7, MWP = 7 },
     warehouse = { capacity = 700, mediaFactor = 0.5 }, -- mediaFactor: Wissensmedien zählen hier halb
     porters = 30,
@@ -599,6 +612,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "LookoutTower", -- Spähturm
+    jobGroup = "Learning",
     cost = { BasicBuildingMaterial = 5 },
     aiNearBorder = false,
     knowledge = { MWP = 1 },
@@ -606,6 +620,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Catapult", -- Katapult
+    jobGroup = "Arms",
     cost = { BasicBuildingMaterial = 5 },
     aiNearBorder = true,
     knowledge = { MWP = -5 },
@@ -617,6 +632,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Woodcutter", -- Holzfäller
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Woodcutter",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -664,6 +680,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Forester", -- Förster
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Forester",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -681,6 +698,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Sawmill", -- Sägewerk
+    jobGroup = "Craft",
     title = "Sawmill",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
@@ -700,6 +718,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Quarry", -- Steinbruch
+    jobGroup = "Labour",
     title = "Quarry",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -725,6 +744,7 @@ rttr:SetBuilding{ name = "GoldMine", enabled = false } -- Goldmine: ersetzt durc
 
 rttr:SetBuilding{
     name = "Charburner", -- Köhler (Köhlerei-Addon)
+    jobGroup = "Land",
     title = "Charburner",
     size = "large",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
@@ -748,6 +768,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Fishery", -- Fischer
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Fishery",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -765,6 +786,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Hunter", -- Jäger
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Hunter",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -802,6 +824,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Well", -- Brunnen
+    jobGroup = "Labour",
     title = "Well",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Rope = 1 },
@@ -820,6 +843,7 @@ rttr:SetBuilding{ name = "Farm", enabled = false } -- Bauernhof: ersetzt durch G
 
 rttr:SetBuilding{
     name = "Mill", -- Mühle
+    jobGroup = "Craft",
     title = "Mill",
     size = "medium",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 2 },
@@ -838,6 +862,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Bakery", -- Bäcker
+    jobGroup = "Craft",
     title = "Bakery",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2, Stones = 3 },
@@ -859,6 +884,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "PigFarm", -- Der PigBreeder fängt erst 2 Wildschweine, dann züchtet er sie (capture)
+    jobGroup = "Land",
     title = "Pig farm",
     size = "large",
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
@@ -877,6 +903,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Slaughterhouse", -- Fleischerei
+    jobGroup = "Craft",
     title = "Slaughterhouse",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
@@ -902,6 +929,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Brewery", -- Brauerei
+    jobGroup = "Craft",
     title = "Brewery",
     size = "medium",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 5 },
@@ -927,6 +955,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Vineyard", -- Weinberg (Wein-Addon)
+    jobGroup = "Land",
     title = "Vineyard",
     size = "large",
     cost = { BasicBuildingMaterial = 3, BasicRoofMaterial = 2 },
@@ -945,6 +974,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Winery", -- Winzerei (Wein-Addon)
+    jobGroup = "Craft",
     title = "Winery",
     size = "medium",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -967,6 +997,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Ironsmelter", -- Eisenschmelze
+    jobGroup = "Metal",
     title = "Iron smelter",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4, Stones = 4 },
@@ -986,6 +1017,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Metalworks", -- Schlosserei
+    jobGroup = "Metal",
     title = "Metalworks",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4, Stones = 2 },
@@ -1007,6 +1039,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Armory", -- Waffenschmiede
+    jobGroup = "Metal",
     title = "Armory",
     size = "medium",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 5, Stones = 5 },
@@ -1026,6 +1059,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Mint", -- Münzprägerei
+    jobGroup = "Metal",
     title = "Mint",
     size = "medium",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 5, Stones = 5 },
@@ -1045,6 +1079,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Shipyard", -- Werft
+    jobGroup = "Metal",
     cost = { BasicBuildingMaterial = 7, BasicRoofMaterial = 6, Rope = 2 },
     tools = { baseSpeed = 100, tools = { "Hammer" } },
     aiNearBorder = false,
@@ -1053,6 +1088,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Temple", -- Tempel (Wein-Addon)
+    jobGroup = "Learning",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 6, Stones = 8, Rope = 2 },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Crucible" } },
@@ -1062,6 +1098,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Skinner",
+    jobGroup = "Craft",
     title = "Skinner",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 1 },
@@ -1083,6 +1120,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Tannery",
+    jobGroup = "Craft",
     title = "Tannery",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
@@ -1105,6 +1143,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "LeatherWorks", -- Lederei (Leder-Addon)
+    jobGroup = "Craft",
     title = "Leatherworks",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
@@ -1128,6 +1167,7 @@ rttr:SetBuilding{
 
 rttr:AddWorkshop{
     name = "LoamProcessor",
+    jobGroup = "Labour", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Lehmverarbeiter",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },
@@ -1141,6 +1181,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Pottery",
+    jobGroup = "Craft", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "Pottery",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2  },
@@ -1163,6 +1204,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "BoneCarver",
+    jobGroup = "Craft",
     title = "Knochenschnitzer",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 }, 
@@ -1179,6 +1221,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "PapyrusPress",
+    jobGroup = "Craft", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "PapyrusPress",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2 },
@@ -1203,6 +1246,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Library",
+    jobGroup = "Learning",
     title = "Bibliothek",
     size = "large",
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 6, Stones = 6  }, 
@@ -1218,6 +1262,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "DiggingPit", -- Grube für alles, was man mit der Schaufel sticht
+    jobGroup = "Labour",
     title = "Digging Pit",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1239,6 +1284,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "OreCollector", -- Abbauer für alle Vorkommen, die man mit der Spitzhacke über Tage abbaut
+    jobGroup = "Labour",
     title = "Ore Collector",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1267,6 +1313,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Mine", -- eine Mine für alle Erze
+    jobGroup = "Labour",
     title = "Mine",
     size = "mine",
     cost = { BasicBuildingMaterial = 4, Rope = 1 },
@@ -1295,6 +1342,7 @@ rttr:AddWorkshop{
 -- Foodfarmen
 rttr:AddWorkshop{
     name = "VegetableFarm", -- Gemüsefelder: ersetzt CabbageFarm, WarrigalGreensFarm, TomatoFarm und PotatoFarm
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Vegetable Farm", -- dazu Tee und Koka, die auch auf dem Feld wachsen
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
@@ -1328,6 +1376,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "GrainFarm", -- Getreidefelder: ersetzt Farm, CornFarm und KangarooGrassFarm
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Grain Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
@@ -1358,6 +1407,7 @@ rttr:AddWorkshop{
 -- Zuchten
 rttr:AddWorkshop{
     name = "SheepFarm",
+    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Sheep Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1374,6 +1424,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "CowFarm",
+    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Cow Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1395,6 +1446,7 @@ rttr:AddWorkshop{
 -- Jäger
 rttr:AddWorkshop{
     name = "SealHunter",
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "SealHunter",
     size = "small",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1415,6 +1467,7 @@ rttr:AddWorkshop{
 -- Food
 rttr:AddWorkshop{
     name = "Kitchen",
+    jobGroup = "Craft", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "Kitchen",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
@@ -1440,6 +1493,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "FiberFarm", -- Faserpflanzen: ersetzt PapyrusFarm, LinFarm, HempFarm, ReedFarm und die zwei CottonFarm
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Fiber Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
@@ -1467,6 +1521,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "SpinningMill",
+    jobGroup = "Craft", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "SpinningMill",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1483,6 +1538,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "CordageShop",
+    jobGroup = "Craft", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "CordageShop",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1505,6 +1561,7 @@ rttr:AddWorkshop{
 -- Korbflechter. Körbe sind Transportmittel (transport.lua): Mit einem Korb trägt eine Person mehr
 rttr:AddWorkshop{
     name = "BasketWeaver",
+    jobGroup = "Craft", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Basket Weaver",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1524,6 +1581,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "WoodWorkshop",
+    jobGroup = "Craft", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "WoodWorkshop",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
@@ -1555,6 +1613,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "ObsidianWorkshop",
+    jobGroup = "Craft", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "ObsidianWorkshop",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
@@ -1569,6 +1628,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Copperworks",
+    jobGroup = "Craft",
     title = "Copperworks",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4, Stones = 4 },
@@ -1585,6 +1645,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "AdobeProducer",
+    jobGroup = "Craft", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "AdobeProducer",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 2  },
@@ -1598,6 +1659,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Brickworks",
+    jobGroup = "Craft",
     title = "Brickworks",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
@@ -1611,6 +1673,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "AsphaltDrawer",
+    jobGroup = "Labour",
     title = "AsphaltDrawer",
     size = "small",
     cost = { BasicBuildingMaterial = 4 },
@@ -1626,6 +1689,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "BitumenProducer",
+    jobGroup = "Craft",
     title = "BitumenProducer",
     size = "medium",
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },
@@ -1642,6 +1706,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "FirewoodSplitter",
+    jobGroup = "Labour", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "FirewoodSplitter",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
@@ -1657,6 +1722,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "ResinTapper",
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "ResinTapper",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1679,6 +1745,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "HoneyCollector",
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "HoneyCollector",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1694,6 +1761,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "PitchBoiler",
+    jobGroup = "Craft",
     title = "PitchBoiler",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
@@ -1712,6 +1780,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "BronzeSmelter",
+    jobGroup = "Metal",
     title = "Bronze Smelter",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 6, Stones = 4 },
@@ -1727,6 +1796,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "BronzeArmory",
+    jobGroup = "Metal",
     title = "Bronze Armory",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 6, Stones = 5 },
@@ -1742,6 +1812,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Bronzeworks",
+    jobGroup = "Metal",
     title = "Bronzeworks",
     size = "medium",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 6, Stones = 5 },
@@ -1758,6 +1829,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "Composter",
+    jobGroup = "Land",
     title = "Composter",
     size = "small",
     cost = { BasicBuildingMaterial = 2, BasicRoofMaterial = 4 },
@@ -1806,6 +1878,7 @@ rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }
 
 rttr:AddWorkshop{
     name = "LimeKiln", -- Kalkofen: brennt Kalkstein zu Quicklime für Pergament (Tannery)
+    jobGroup = "Craft",
     title = "Lime Kiln",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, Stones = 4 },
@@ -1820,6 +1893,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "FruitPicker", -- ein Sammler für alle Bäume mit Frucht. Die Bäume bleiben stehen, die Früchte wachsen nach
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Fruit Picker",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1856,6 +1930,7 @@ rttr:AddWorkshop{
 -- Weitere Zuchten. Jede fängt ihre ersten 2 Tiere selbst oder bekommt 2 aus dem Lager (capture)
 rttr:AddWorkshop{
     name = "GoatFarm",
+    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Goat Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1874,6 +1949,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "PoultryFarm", -- Geflügel: Perlhuhn (Africa), Huhn (Asia), Truthahn (Northamerica)
+    jobGroup = "Land", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "Poultry Farm",
     size = "medium",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
@@ -1889,6 +1965,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "LlamaFarm", -- aus dem Guanako (Southamerica)
+    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Llama Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
@@ -1905,6 +1982,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "DonkeyFarm", -- Packesel aus dem Wildesel (Africa): Transportmittel (transport.lua)
+    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Donkey Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 8, BasicRoofMaterial = 5 },
@@ -1920,6 +1998,7 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "GuineaPigFarm", -- Meerschweinchen (Southamerica): braucht wenig Platz
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "Guinea Pig Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
@@ -1931,4 +2010,18 @@ rttr:AddWorkshop{
     workTime = 120,
     waitTime = 1020,
     knowledge = { LWP = 2 },
+}
+
+-------------------------------------------------------------------------------------------------------------------
+-- Wohnhäuser (population.lua)
+-------------------------------------------------------------------------------------------------------------------
+
+rttr:AddWorkshop{
+    name = "Hut", -- Hütte: das einfachste Haus, ohne Forschung
+    title = "Hut",
+    description = "Settlers live here. They need food, water and warmth. Well-fed huts bring new settlers.",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Woodcutter",
+    dwelling = { beds = 8, estate = "Tribesfolk" },
 }

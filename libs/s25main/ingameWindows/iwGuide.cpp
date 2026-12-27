@@ -8,6 +8,7 @@
 #include "WindowManager.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -477,6 +478,22 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
     for(const civ::GuideAmount& cost : building.costs)
         AddAmount(cost, INDENT);
 
+    // Wer hier wohnt und was er braucht (T18 „Wohnhäuser“)
+    if(building.beds > 0)
+    {
+        AddHeading(_("Residents"));
+        NewLine(INDENT);
+        AddText(helpers::toString(building.beds) + " " + _("beds for") + " " + building.estate + ",", flat::TEXT,
+                INDENT);
+        AddText(_("each needs in 10 minutes:"), flat::TEXT_DIM, INDENT);
+        const civ::Content& content = civ::getActiveContent();
+        for(const unsigned idx : content.GetEstates()[content.GetDwelling(bld)->estate].needs)
+        {
+            const civ::Need& need = content.GetNeeds()[idx];
+            AddText(civ::formatHundredths(need.amount) + " " + _(need.title), flat::TEXT, 2u * INDENT);
+        }
+    }
+
     if(building.recipes.size() == 1u)
     {
         const civ::GuideRecipe& recipe = building.recipes.front();
@@ -684,7 +701,25 @@ void iwGuide::MakeWarePage(const GoodType good)
         for(const GoodType user : fuelUsers)
             AddWare(user, 2u * INDENT);
     }
-    if(consumers.empty() && !gear && fuelUsers.empty())
+    // Bedürfnisse der Siedler
+    bool isNeed = false;
+    if(civ::usesPopulation(gwv_.GetWorld()))
+    {
+        for(const civ::Need& need : content.GetNeeds())
+        {
+            const unsigned gives = need.GetGives(good);
+            if(gives == 0)
+                continue;
+            NewLine(INDENT);
+            AddText(isNeed ? _("and at the same time:") : _("Settlers at home:"), flat::TEXT_HEAD, INDENT);
+            isNeed = true;
+            AddText(civ::formatHundredths(gives) + " " + _(need.title), flat::TEXT, 2u * INDENT);
+            AddText("(" + std::string(_("one settler needs")) + " " + civ::formatHundredths(need.amount) + " "
+                      + _("in 10 minutes") + ")",
+                    flat::TEXT_DIM, 2u * INDENT);
+        }
+    }
+    if(consumers.empty() && !gear && fuelUsers.empty() && !isNeed)
     {
         NewLine(INDENT);
         AddText(_("Nobody needs it"), flat::TEXT_DIM, INDENT);

@@ -73,6 +73,11 @@ public:
     virtual void TakeWare(Ware* ware) = 0;
     /// Zivilisationsmodus: die hier angestellten Träger (Lager und Arbeitsgebäude, sonst nullptr)
     virtual PorterCrew* GetPorterCrew() { return nullptr; }
+    /// Eine Figur ist hierher unterwegs, um hier zu bleiben, oder doch nicht mehr. Lager merken sie sich
+    virtual void AddDependentFigure(noFigure& /*figure*/) {}
+    virtual void RemoveDependentFigure(noFigure& /*figure*/) {}
+    /// Eine Figur kommt herein und bleibt: in ein Lager oder, Zivilisationsmodus, in ihre Behausung
+    virtual void AddFigure(std::unique_ptr<noFigure> figure, bool increase_visual_counts = true);
     /// Wird aufgerufen, wenn ein bestimmter Arbeiter für das hier gerufen wurde
     virtual void GotWorker(Job /*job*/, noFigure& /*worker*/){};
 

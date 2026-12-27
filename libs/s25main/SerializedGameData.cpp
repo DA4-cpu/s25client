@@ -17,6 +17,7 @@
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobStorehouse.h"
@@ -65,6 +66,7 @@
 #include "figures/nofTempleServant.h"
 #include "figures/nofTradeDonkey.h"
 #include "figures/nofTradeLeader.h"
+#include "figures/nofVillager.h"
 #include "figures/nofVintner.h"
 #include "figures/nofWarehouseWorker.h"
 #include "figures/nofWellguy.h"
@@ -167,9 +169,11 @@
 ///     seiner Hand
 /// 54: Vorrat an Futter und Treibstoff je Gebäude, das Futter bei den Transportmitteln unterwegs, WareUse::Fuel
 /// 55: Wachstum nach Klima (T9): je Plantage, wie gut jede Pflanze hier wächst; je Feld, ob es gedüngt ist
-static const unsigned currentGameDataVersion = 55;
-/// Oldest game data that can still be loaded (ab 55 steht in jedem Kartenobjekt, ob es gedüngt ist)
-static const unsigned minGameDataVersion = 55;
+/// 56: Bevölkerung (T18 „Wohnhäuser“): Behausungen mit Bewohnern und Bedürfnissen, Abholer, das Zuhause jeder Figur,
+///     WareUse::Household
+static const unsigned currentGameDataVersion = 56;
+/// Oldest game data that can still be loaded (ab 56 steht in jeder Figur ihr Zuhause)
+static const unsigned minGameDataVersion = 56;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)
@@ -253,6 +257,8 @@ std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type 
         RTTR_CREATE_GO(GO_Type::NofCustomWorker, nofCustomWorker);
         RTTR_CREATE_GO(GO_Type::NofBreeder, nofBreeder);
         RTTR_CREATE_GO(GO_Type::NofPorter, nofPorter);
+        RTTR_CREATE_GO(GO_Type::NobHouse, nobHouse);
+        RTTR_CREATE_GO(GO_Type::NofVillager, nofVillager);
         RTTR_CREATE_GO(GO_Type::Deposit, noDeposit);
         RTTR_CREATE_GO(GO_Type::NofCustomCollector, nofCustomCollector);
         RTTR_CREATE_GO(GO_Type::NofCustomPlanter, nofCustomPlanter);

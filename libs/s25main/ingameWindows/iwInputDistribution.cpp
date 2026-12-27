@@ -9,6 +9,7 @@
 #include "civ/Content.h"
 #include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
@@ -276,6 +277,11 @@ void iwInputDistribution::FindWares()
         std::sort(ware.consumers.begin(), ware.consumers.end(), [](const BuildingType lhs, const BuildingType rhs) {
             return civ::getBuildingTitle(lhs) < civ::getBuildingTitle(rhs);
         });
+        // Haushalte der Siedler (T18 „Wohnhäuser“)
+        if(civ::usesPopulation(gwv_.GetWorld())
+           && helpers::contains_if(civ::getActiveContent().GetNeeds(),
+                                   [&](const civ::Need& need) { return helpers::contains(need.wares, good); }))
+            ware.consumers.insert(ware.consumers.begin(), civ::InputTarget::HOUSEHOLDS);
         // Baustellen (Headquarters) zuerst
         if(helpers::contains_if(data.costEntries,
                                 [&](const unsigned entry) { return helpers::contains(data.consumers[entry], good); }))
@@ -353,6 +359,8 @@ const std::vector<BuildingType>& iwInputDistribution::GetConsumers() const
 
 std::string iwInputDistribution::GetConsumerTitle(const BuildingType consumer) const
 {
+    if(consumer == civ::InputTarget::HOUSEHOLDS)
+        return _("Settlers at home");
     return consumer == BuildingType::Headquarters ? _("Construction sites") : civ::getBuildingTitle(consumer);
 }
 
@@ -595,6 +603,8 @@ void iwInputDistribution::DrawConsumer(const GoodType good, const BuildingType c
     const unsigned percent = manual ? *manual : distribution.GetPercent(good, consumer);
     if(consumer == BuildingType::Headquarters)
         flat::drawTexture(LOADER.GetImageN("io", 83), flat::getColumn(area, columns_.icon, 1));
+    else if(consumer == civ::InputTarget::HOUSEHOLDS)
+        flat::drawJob(Job::Helper, flat::getColumn(area, columns_.icon, 1));
     else
         flat::drawBuilding(gwv_.GetPlayer().nation, consumer, flat::getColumn(area, columns_.icon, 1));
     flat::drawText(flat::getColumn(area, columns_.name), GetConsumerTitle(consumer), flat::TEXT);
@@ -655,7 +665,7 @@ void iwInputDistribution::ClickRow(const unsigned listId, const unsigned row, co
     else if(flat::isInColumn(pos, columns_.mode))
         ToggleShareMode(consumer);
     else if((flat::isInColumn(pos, columns_.name) || flat::isInColumn(pos, columns_.icon))
-            && consumer != BuildingType::Headquarters)
+            && consumer != BuildingType::Headquarters && consumer != civ::InputTarget::HOUSEHOLDS)
         iwGuide::Open(gwv_, consumer);
 }
 
@@ -704,7 +714,9 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
                      + "\n" :
                    "";
     return worth
-           + (consumer == BuildingType::Headquarters ? GetConsumerTitle(consumer) : guide_->DescribeBuilding(consumer));
+           + (consumer == BuildingType::Headquarters || consumer == civ::InputTarget::HOUSEHOLDS ?
+                GetConsumerTitle(consumer) :
+                guide_->DescribeBuilding(consumer));
 }
 
 void iwInputDistribution::Msg_EditChange(const unsigned /*ctrl_id*/)

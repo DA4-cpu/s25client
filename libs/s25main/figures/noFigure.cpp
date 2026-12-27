@@ -16,6 +16,7 @@
 #include "buildings/nobHarborBuilding.h"
 #include "civ/Content.h"
 #include "civ/CustomGraphics.h"
+#include "civ/Population.h"
 #include "helpers/containerUtils.h"
 #include "network/GameClient.h"
 #include "nofCarrier.h"
@@ -71,6 +72,9 @@ void noFigure::Destroy()
 {
     RTTR_Assert(!goal_);
     RTTR_Assert(!cur_rs);
+    // Siedler, die nicht mehr da sind (auch Obdachlose ohne Zuhause)
+    if(!IsSoldier() && civ::usesPopulation(*world))
+        world->GetPlayer(player).GetPopulation().SettlerGone(*this);
     noMovable::Destroy();
 
     RTTR_Assert(!world->GetPlayer(player).IsDependentFigure(*this));
@@ -102,6 +106,7 @@ void noFigure::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(flag_obj_id);
         sgd.PushUnsignedInt(burned_wh_id);
     }
+    sgd.PushObject(home_);
 }
 
 noFigure::noFigure(SerializedGameData& sgd, const unsigned obj_id)
@@ -124,6 +129,7 @@ noFigure::noFigure(SerializedGameData& sgd, const unsigned obj_id)
         flag_obj_id = sgd.PopUnsignedInt();
         burned_wh_id = sgd.PopUnsignedInt();
     }
+    home_ = sgd.PopObject<noBaseBuilding>();
 }
 
 bool noFigure::IsSoldier() const
@@ -148,10 +154,10 @@ void noFigure::ActAtFirst()
             if(goal_->GetPos() == pos)
             {
                 // Reset goal before re-adding to wh
-                auto* wh = checkedCast<nobBaseWarehouse*>(goal_);
+                auto* home = static_cast<noBaseBuilding*>(goal_);
                 goal_ = nullptr;
                 cur_rs = nullptr;
-                wh->AddFigure(world->RemoveFigure(pos, *this));
+                home->AddFigure(world->RemoveFigure(pos, *this));
             } else
                 // ansonsten ganz normal rausgehen
                 WalkToGoal();
@@ -297,8 +303,8 @@ void noFigure::WalkToGoal()
             rs_pos = 0;
             if(fs == FigureState::GoHome)
             {
-                // Mann im Lagerhaus angekommen
-                static_cast<nobBaseWarehouse*>(goal)->AddFigure(world->RemoveFigure(pos, *this));
+                // Mann im Lagerhaus oder in seiner Behausung angekommen
+                static_cast<noBaseBuilding*>(goal)->AddFigure(world->RemoveFigure(pos, *this));
             } else
             {
                 // abgeleiteter Klasse sagen, dass das Ziel erreicht wurde
@@ -420,24 +426,27 @@ void noFigure::GoHome(noRoadNode* goal)
     // Nächstes Lagerhaus suchen
     else if(!goal)
     {
+        const noRoadNode* start;
         // Wenn wir cur_rs == 0, dann hängen wir wahrscheinlich noch im Lagerhaus in der Warteschlange
-        if(cur_rs == nullptr)
+        if(cur_rs == nullptr && nobBaseWarehouse::isStorehouseGOT(world->GetNO(pos)->GetGOT())
+           && !world->HasFigureAt(pos, *this))
         {
             RTTR_Assert(nobBaseWarehouse::isStorehouseGOT(world->GetNO(pos)->GetGOT()));
             goal_ = nullptr;
             world->GetSpecObj<nobBaseWarehouse>(pos)->CancelFigure(this);
             return;
-        } else
-            this->goal_ = world->GetPlayer(player).FindWarehouse((rs_dir) ? *cur_rs->GetF1() : *cur_rs->GetF2(),
-                                                                 FW::AcceptsFigure(job_), true, false);
+        } else if(cur_rs == nullptr) // Er steht vor oder in einer Behausung
+            start = world->GetSpecObj<noRoadNode>(pos);
+        else
+            start = rs_dir ? cur_rs->GetF1() : cur_rs->GetF2();
+        this->goal_ = start ? world->GetPlayer(player).FindHomeFor(*this, *start) : nullptr;
     } else
         this->goal_ = goal;
 
     if(this->goal_)
     {
-        fs = FigureState::GoHome;
         // Lagerhaus Bescheid sagen
-        static_cast<nobBaseWarehouse*>(this->goal_)->AddDependentFigure(*this);
+        SetGoalHome(static_cast<noBaseBuilding&>(*this->goal_));
 
         // Wenn wir stehen, zusätzlich noch loslaufen!
         if(waiting_for_free_node)
@@ -453,6 +462,27 @@ void noFigure::GoHome(noRoadNode* goal)
         StartWandering();
         cur_rs = nullptr;
     }
+}
+
+void noFigure::SetGoalHome(noBaseBuilding& home)
+{
+    goal_ = &home;
+    fs = FigureState::GoHome;
+    home.AddDependentFigure(*this);
+    if(!IsSoldier() && civ::usesPopulation(*world))
+        world->GetPlayer(player).GetPopulation().SetHome(*this, home);
+}
+
+void noFigure::HomeDestroyed(const MapPoint homePos)
+{
+    goal_ = nullptr;
+    // Steht er an der Tür, kann er nur noch weglaufen
+    if(pos == homePos)
+    {
+        cur_rs = nullptr;
+        StartWandering();
+    } else
+        GoHome();
 }
 
 void noFigure::StartWandering(const unsigned burned_wh_id)
@@ -540,7 +570,7 @@ void noFigure::Wander()
                 if(way == 0 || world->FindHumanPath(pos, flag->GetPos(), wander_radius, false, &way))
                 {
                     // gucken, ob ein Weg zu einem Warenhaus führt
-                    if(world->GetPlayer(player).FindWarehouse(*flag, FW::AcceptsFigure(job_), true, false))
+                    if(world->GetPlayer(player).FindHomeFor(*this, *flag))
                     {
                         // dann nehmen wir die doch glatt
                         best_way = way;
@@ -635,15 +665,12 @@ void noFigure::WanderToFlag()
     {
         // Gibts noch nen Weg zu einem Lagerhaus?
         RTTR_Assert(world->GetSpecObj<noRoadNode>(pos));
-        if(nobBaseWarehouse* wh = world->GetPlayer(player).FindWarehouse(*world->GetSpecObj<noRoadNode>(pos),
-                                                                         FW::AcceptsFigure(job_), true, false))
+        if(noBaseBuilding* home = world->GetPlayer(player).FindHomeFor(*this, *world->GetSpecObj<noRoadNode>(pos)))
         {
             // ja, dann können wir ja hingehen
-            goal_ = wh;
             cur_rs = nullptr;
             rs_pos = 0;
-            fs = FigureState::GoHome;
-            wh->AddDependentFigure(*this);
+            SetGoalHome(*home);
             WalkToGoal();
             return;
         } else
@@ -912,7 +939,7 @@ void noFigure::Abrogate()
         // goal might by nullptr if goal was a harbor that got destroyed during sea travel
         if(goal_)
         {
-            checkedCast<nobBaseWarehouse*>(goal_)->RemoveDependentFigure(*this);
+            static_cast<noBaseBuilding*>(goal_)->RemoveDependentFigure(*this);
             goal_ = nullptr;
         } else
         {

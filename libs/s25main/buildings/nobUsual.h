@@ -378,6 +378,8 @@ public:
     const std::vector<ToolSlot>& GetToolSlots() const { return toolSlots_; }
     /// Work speed in percent of the normal speed with the tools in the building. Always 100 without the tool reform
     unsigned GetWorkSpeed() const;
+    /// Bevölkerung: Faktor in Prozent nach der Zufriedenheit im Zuhause des Arbeiters. Sonst 100
+    unsigned GetSatisfactionSpeed() const;
     /// Called by the worker when he wants to start a work step. Returns false if the building can not work with its
     /// tools (speed 0). Otherwise the tools wear out and the speed of this step is set
     bool BeginWorkStep();

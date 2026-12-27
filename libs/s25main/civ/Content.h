@@ -177,6 +177,91 @@ struct TransportRules
     unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
 };
 
+/// Bedürfnis der Siedler (rttr:AddNeed, siehe NeedDesc)
+struct Need
+{
+    std::string name, title;
+    /// Eine Ware und was ein Stück davon bringt (Hundertstel einer Einheit)
+    struct Satisfier
+    {
+        GoodType ware;
+        unsigned gives;
+    };
+    std::vector<Satisfier> satisfiers;
+    /// Dieselben Waren, sortiert
+    std::vector<GoodType> wares;
+    /// Einheiten je Siedler in 10 Minuten (Hundertstel), Gewicht in der Zufriedenheit (Hundertstel)
+    unsigned amount = 0, weight = 100;
+    /// Neue Siedler kommen nur, wenn es zu so viel Prozent erfüllt ist. 0: Es zählt dafür nicht
+    unsigned growthFrom = 0;
+    /// Einheiten je Gang ans Ufer (Hundertstel). 0: Trinken geht nicht
+    unsigned drink = 0;
+    /// Ware, die je verbrauchtem Stück so oft zurückkommt (Hundertstel)
+    GoodType returns = GoodType::Nothing;
+    unsigned returnAmount = 0;
+    unsigned coldBelow = 0, coldFactor = 100;
+    /// Nach so vielen GFs ganz ohne sterben Siedler (0: niemand), nur unter dieser Temperatur (101: überall)
+    unsigned deadlyGFs = 0, deadlyBelow = 101;
+    std::string deadlyText;
+
+    /// Was 1 Stück der Ware bringt (Hundertstel). 0: Sie erfüllt das Bedürfnis nicht
+    unsigned GetGives(GoodType ware) const;
+    /// Bedarf je Siedler in 10 Minuten bei dieser Temperatur (Hundertstel). Beispiel: 10 mit coldBelow = 30 und
+    /// coldFactor = 300 sind bei 15 Grad 20 und bei 0 Grad 30
+    unsigned GetAmountAt(unsigned temperature) const;
+};
+
+/// Rang eines Standes
+enum class Rank : uint8_t
+{
+    Lower,
+    Middle,
+    Upper
+};
+
+/// Stand (rttr:AddEstate, siehe EstateDesc)
+struct Estate
+{
+    std::string name, title;
+    Rank rank = Rank::Lower;
+    /// Faktor bei der Verteilung (Hundertstel)
+    unsigned share = 100;
+    /// Nummern der Bedürfnisse (Content::GetNeeds)
+    std::vector<unsigned> needs;
+    /// Berufsgruppen, die er ausüben darf (jobGroup). Nichts: alle
+    std::optional<std::vector<std::string>> jobs;
+
+    bool Allows(const std::string& jobGroup) const;
+};
+
+/// Behausung (dwelling in rttr:AddWorkshop und rttr:SetBuilding)
+struct DwellingInfo
+{
+    /// Betten. 0: so viele, wie der Spieler zu Beginn Siedler hat
+    unsigned beds = 0;
+    /// Nummer des Standes (Content::GetEstates)
+    unsigned estate = 0;
+};
+
+/// Regeln der Bevölkerung (rttr:SetPopulation, siehe PopulationDesc). Zeiten in GFs
+struct PopulationRules
+{
+    unsigned growth = 25, dying = 25, minSpeed = 75, maxSpeed = 125, urgency = 3, residentsPerFetcher = 4;
+    unsigned homeMinutes = 5, drinkGFs = 100;
+    std::array<unsigned, 4> start = {{30, 40, 50, 70}};
+
+    /// Arbeitstempo in Prozent bei dieser Zufriedenheit (0 bis 100)
+    unsigned GetWorkSpeed(unsigned satisfaction) const
+    {
+        return minSpeed + (satisfaction * (maxSpeed - minSpeed) + 50u) / 100u;
+    }
+};
+
+/// Berufsgruppen der Berufe, die zu keinem Gebäude gehören
+constexpr const char* JOB_GROUP_LABOUR = "Labour";
+constexpr const char* JOB_GROUP_LEARNING = "Learning";
+constexpr const char* JOB_GROUP_ARMS = "Arms";
+
 /// Futter oder Treibstoff, den ein Transportmittel oder Werkzeug verbraucht (fuel, T85 „Transportmittel“, Schritt B)
 struct Fuel
 {
@@ -384,6 +469,9 @@ struct CustomBuilding : Products, LuaWork
     /// The AI may build it near a land border (otherwise that space is kept free for military buildings)
     bool aiNearBorder = false;
 
+    /// Reines Wohnhaus (dwelling ohne worker): kein Arbeiter, keine Produktion
+    bool isHouse = false;
+
     bool IsLibrary() const { return libraryCapacity > 0; }
     /// Plantation which also harvests its objects (has a product)
     bool HarvestsPlants() const { return IsPlanter() && product != GoodType::Nothing; }
@@ -577,6 +665,18 @@ public:
     bool IsCustomWarehouse(BuildingType bld) const;
     /// The building is a military building defined in lua (workshop with military = { ... })
     bool IsCustomMilitary(BuildingType bld) const;
+    /// Das Gebäude ist ein reines Wohnhaus (rttr:AddWorkshop mit dwelling, ohne worker)
+    bool IsHouse(BuildingType bld) const;
+
+    /// Bevölkerung (T18 „Wohnhäuser“): Siedler wohnen in Behausungen und haben Bedürfnisse. Nichts: Sie leben wie im
+    /// Original in den Lagern
+    const std::optional<PopulationRules>& GetPopulation() const { return population_; }
+    const std::vector<Need>& GetNeeds() const { return needs_; }
+    const std::vector<Estate>& GetEstates() const { return estates_; }
+    /// Nichts: Hier wohnt niemand
+    const std::optional<DwellingInfo>& GetDwelling(BuildingType bld) const { return dwellings_[bld]; }
+    /// Berufsgruppe der Arbeiter des Gebäudes (jobGroup). Leer: Jeder Stand darf hier arbeiten
+    const std::string& GetJobGroup(BuildingType bld) const { return jobGroups_[bld]; }
 
     /// Built-in buildings: values set with rttr:SetBuilding, otherwise the ones of the original game
     /// Displayed name and help text. Empty: the original ones (translated)
@@ -723,6 +823,8 @@ private:
     void applyRecruitment(const WorldDescription& desc);
     /// Volumen der Waren und Transportmittel (volume, walks, rttr:SetVolumes, rttr:AddTransportGear)
     void applyTransport(const WorldDescription& desc);
+    /// Bedürfnisse, Stände, Behausungen, Berufsgruppen und Regeln der Bevölkerung
+    void applyPopulation(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
@@ -772,6 +874,11 @@ private:
     /// fuel aus Lua. longest: so viele Knoten oder Schritte braucht es höchstens auf einmal
     Fuel MakeFuel(const FuelDesc& desc, unsigned longest, const std::string& context);
     helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
+    std::optional<PopulationRules> population_;
+    std::vector<Need> needs_;
+    std::vector<Estate> estates_;
+    helpers::EnumArray<std::optional<DwellingInfo>, BuildingType> dwellings_;
+    helpers::EnumArray<std::string, BuildingType> jobGroups_;
     unsigned fertilizedGrowthSpeed_ = 100, fertilizedYield_ = 100;
     unsigned minPlantYield_ = 100, numBestFields_ = 8;
     unsigned fishRegrowGFs_ = 0;

@@ -61,7 +61,11 @@ struct EconomySnapshot
     /// Wares in the warehouses (the inventory of the player also counts wares on the roads and in buildings)
     helpers::EnumArray<unsigned, GoodType> inWarehouses{};
     /// Helpers and workers without work in the warehouses
+    /// Mit Behausungen (civ::Population) auch, wer zu Hause auf Arbeit wartet
     helpers::EnumArray<unsigned, Job> inWarehousesPeople{};
+    /// Personen, die jeden Beruf ergreifen können: die Gehilfen in den Lagern, mit Behausungen alle freien Siedler
+    /// (civ::Population::GetNumFree)
+    unsigned freeSettlers = 0;
     /// Building sites and buildings waiting for a worker of the job
     helpers::EnumArray<unsigned, Job> jobsWanted{};
     /// Civilization mode: wares all warehouses hold at most and what they hold now (with the wares on their way to

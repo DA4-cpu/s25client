@@ -66,10 +66,10 @@ void nofFlagWorker::GoToFlag()
     if(pos == flag->GetPos())
     {
         // nach Hause gehen
-        nobBaseWarehouse* wh = world->GetPlayer(player).FindWarehouse(*flag, FW::AcceptsFigure(job_), true, false);
-        if(wh)
+        noBaseBuilding* home = world->GetPlayer(player).FindHomeFor(*this, *flag);
+        if(home)
         {
-            GoHome(wh);
+            GoHome(home);
             // Vorgaukeln, dass wir ein Stück Straße bereits geschafft haben
             // damit wir mit WalkToGoal weiter bis zum Ziel laufen können
             cur_rs = &emulated_wanderroad;

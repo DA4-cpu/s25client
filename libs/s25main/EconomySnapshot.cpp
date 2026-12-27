@@ -347,6 +347,17 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         for(const auto job : helpers::enumRange<Job>())
             snapshot.inWarehousesPeople[job] += warehouse->GetNumRealFigures(job);
     }
+    // Bevölkerung: Wer keine Arbeit hat, wartet zu Hause (im Hauptquartier steht er schon im Inventar)
+    for(const auto& dwelling : player.GetPopulation().GetDwellings())
+    {
+        if(!dwelling->GetWarehouse())
+        {
+            for(const auto& entry : dwelling->idle)
+                snapshot.inWarehousesPeople[entry.first] += entry.second;
+        }
+    }
+    snapshot.freeSettlers =
+      civ::usesPopulation(world) ? player.GetPopulation().GetNumFree() : snapshot.inWarehousesPeople[Job::Helper];
     if(unlimited)
         snapshot.storageCapacity = 0;
     return snapshot;

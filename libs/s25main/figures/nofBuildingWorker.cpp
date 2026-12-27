@@ -295,6 +295,17 @@ void nofBuildingWorker::PutWareAtFlag(const GoodType good)
         owner.IncreaseMerchandiseStatistic(good);
         return;
     }
+    // Bevölkerung: Wer hier wohnt, nimmt seinen Anteil gleich vom eigenen Ertrag
+    if(civ::usesPopulation(*world) && world->GetPlayer(player).GetPopulation().KeepOwnProduct(*workplace, good))
+    {
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.IncreaseInventoryWare(good, 1, WareSource::Production);
+        owner.CountProducedBy(workplace->GetBuildingType(), good);
+        workplace->CountProduced(1);
+        owner.IncreaseMerchandiseStatistic(good);
+        owner.DecreaseInventoryWare(good, 1, WareUse::Household);
+        return;
+    }
     noFlag* flag = workplace->GetFlag();
     // Ware erzeugen
     auto real_ware = std::make_unique<Ware>(good, nullptr, flag);
@@ -332,6 +343,9 @@ void nofBuildingWorker::StartFetching()
 {
     RTTR_Assert(state == State::WaitingForWaresOrProductionStopped);
     state = State::Fetching;
+    // Solange er unterwegs ist, wartet er auf kein Ereignis. Wer draußen arbeitet (nofFarmhand), geht am Ende seiner
+    // Wartezeit los: Ihr Ereignis löscht das Spiel gleich danach. Speichern und Sterben lasen es sonst noch einmal
+    current_ev = nullptr;
     workplace->StartNotWorking();
 }
 
@@ -340,6 +354,20 @@ void nofBuildingWorker::BackFromFetching()
     RTTR_Assert(state == State::Fetching);
     state = State::WaitingForWaresOrProductionStopped;
     TryToWork();
+}
+
+bool nofBuildingWorker::DieAtWork()
+{
+    if(!workplace || IsGoingHome()
+       || (state != State::Waiting1 && state != State::Waiting2 && state != State::WaitingForWaresOrProductionStopped
+           && state != State::WaitForWareSpace))
+        return false;
+    GetEvMgr().RemoveEvent(current_ev);
+    WorkAborted();
+    AbrogateWorkplace();
+    state = State::FigureWork;
+    Die();
+    return true;
 }
 
 void nofBuildingWorker::VanishWhileFetching()

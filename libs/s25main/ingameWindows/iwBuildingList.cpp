@@ -7,6 +7,7 @@
 #include "Loader.h"
 #include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
+#include "buildings/nobHouse.h"
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/WareGuide.h"
@@ -231,6 +232,8 @@ void iwBuildingList::GoToNext(const BuildingType bld)
         addPlaces(reg.GetMilitaryBuildings());
     else if(BuildingProperties::IsWareHouse(bld))
         addPlaces(reg.GetStorehouses());
+    else if(BuildingProperties::IsHouse(bld))
+        addPlaces(reg.GetHouses());
     else
         addPlaces(reg.GetBuildings(bld));
     if(places.empty())

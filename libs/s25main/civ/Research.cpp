@@ -98,6 +98,12 @@ void startGame(GameWorld& world)
         // Träger in den Lagern statt auf den Straßen (T84)
         for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
             wh->StartPorterEvent();
+        // Ein Hauptquartier, das vor den Spieldaten auf der Karte stand (nur in Tests), ist noch keine Behausung
+        for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+        {
+            if(!player.GetPopulation().GetDwelling(*wh))
+                player.GetPopulation().AddBuilding(*wh);
+        }
         // Workshops defined in lua consume their input wares, libraries take all knowledge media
         for(unsigned bldIdx = 0; bldIdx < content.GetNumBuildings(); ++bldIdx)
         {
@@ -123,12 +129,17 @@ void startNewGame(GameWorld& world)
         return;
     // Gäste auf die Wirte der Karte (rttr:AddMapResource mit host)
     addGuestsOnMap(world);
-    if(!world.GetTechTree().GetContent().HasToolReform())
-        return;
+    const bool hasToolReform = world.GetTechTree().GetContent().HasToolReform();
     for(unsigned i = 0; i < world.GetNumPlayers(); ++i)
     {
-        for(nobBaseWarehouse* wh : world.GetPlayer(i).GetBuildingRegister().GetStorehouses())
-            wh->ConvertWorkersForToolReform();
+        GamePlayer& player = world.GetPlayer(i);
+        if(hasToolReform)
+        {
+            for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+                wh->ConvertWorkersForToolReform();
+        }
+        // Erst danach stehen Berufe und Siedler ohne Beruf fest, die zu Beginn da sind (T18 „Wohnhäuser“)
+        player.GetPopulation().StartGame(static_cast<unsigned>(world.GetGGS().startWares));
     }
 }
 

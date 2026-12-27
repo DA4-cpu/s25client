@@ -59,6 +59,8 @@ private:
         GoodType good = GoodType::Nothing;
         Job job = Job::Helper;
         unsigned rank = 0;
+        /// Überschriften mit Einzelheiten
+        std::string tooltip = "";
     };
 
     /// Spalten einer Zeile
@@ -86,6 +88,10 @@ private:
     void UpdateRows();
     void UpdateTitle();
     InventorySetting GetSetting(const Row& row) const;
+    /// Hauptquartier: Bewohner und ihre Bedürfnisse (T18 „Wohnhäuser“) in 2 Zeilen, die Einzelheiten im Tooltip
+    void AddResidents();
+    /// Hat die Zeile die drei Einstellungen? Siedler, die in Behausungen wohnen, lagert niemand ein oder aus
+    bool HasSettings(const Row& row) const;
     void ChangeReserve(unsigned rank, bool more);
     void ToggleExpedition(RowType type);
     bool IsExpeditionActive(RowType type) const;

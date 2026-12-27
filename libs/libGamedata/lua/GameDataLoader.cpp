@@ -61,6 +61,9 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("SetTransport", &GameDataLoader::SetTransport)
         .addFunction("SetVolumes", &GameDataLoader::SetVolumes)
         .addFunction("AddTransportGear", &GameDataLoader::AddTransportGear)
+        .addFunction("AddNeed", &GameDataLoader::AddNeed)
+        .addFunction("AddEstate", &GameDataLoader::AddEstate)
+        .addFunction("SetPopulation", &GameDataLoader::SetPopulation)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("SetPlantGrowth", &GameDataLoader::SetPlantGrowth)
         .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
@@ -499,6 +502,39 @@ void GameDataLoader::AddTransportGear(const kaguya::LuaTable& data)
             throw GameDataError("Transport gear '" + gear.ware + "' is defined twice");
     }
     worldDesc_.transportGear.push_back(std::move(gear));
+}
+
+void GameDataLoader::AddNeed(const kaguya::LuaTable& data)
+{
+    NeedDesc need(data);
+    for(const NeedDesc& other : worldDesc_.needs)
+    {
+        if(other.name == need.name)
+            throw GameDataError("Need '" + need.name + "' is defined twice");
+    }
+    if(worldDesc_.needs.size() >= MAX_NEEDS)
+        throw GameDataError("There can be at most " + std::to_string(MAX_NEEDS) + " needs (rttr:AddNeed)");
+    worldDesc_.needs.push_back(std::move(need));
+}
+
+void GameDataLoader::AddEstate(const kaguya::LuaTable& data)
+{
+    EstateDesc estate(data);
+    for(const EstateDesc& other : worldDesc_.estates)
+    {
+        if(other.name == estate.name)
+            throw GameDataError("Estate '" + estate.name + "' is defined twice");
+    }
+    if(worldDesc_.estates.size() >= MAX_ESTATES)
+        throw GameDataError("There can be at most " + std::to_string(MAX_ESTATES) + " estates (rttr:AddEstate)");
+    worldDesc_.estates.push_back(std::move(estate));
+}
+
+void GameDataLoader::SetPopulation(const kaguya::LuaTable& data)
+{
+    if(worldDesc_.population)
+        throw GameDataError("Population (rttr:SetPopulation) is defined twice");
+    worldDesc_.population = PopulationDesc(data);
 }
 
 void GameDataLoader::SetAIStartStockNoSurplus(const kaguya::LuaTable& data)

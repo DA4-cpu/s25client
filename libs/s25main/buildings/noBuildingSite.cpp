@@ -11,6 +11,7 @@
 #include "Ware.h"
 #include "civ/Content.h"
 #include "civ/InputDistribution.h"
+#include "civ/Population.h"
 #include "civ/WareDistribution.h"
 #include "figures/nofBuilder.h"
 #include "figures/nofPlaner.h"
@@ -73,6 +74,8 @@ noBuildingSite::noBuildingSite(const MapPoint pos, const unsigned char player)
     owner.AddBuildingSite(this);
     // Bauarbeiter auch auf der Karte auftragen
     builder = &world->AddFigure(pos, std::make_unique<nofBuilder>(pos, player, this));
+    if(civ::usesPopulation(*world))
+        owner.GetPopulation().AddHomeless(*builder);
 
     // The expedition brought all material (harbor costs: boards and stones)
     const BuildingCosts& costs = BUILDING_COSTS[BuildingType::HarborBuilding];

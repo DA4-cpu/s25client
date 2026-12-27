@@ -12,6 +12,8 @@
 #include "addons/const_addons.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Population.h"
+#include "figures/noFigure.h"
 #include "nobBaseWarehouse.h"
 #include "notifications/BuildingNote.h"
 #include "world/GameWorld.h"
@@ -199,6 +201,11 @@ int noBaseBuilding::GetDoorPointX()
     }
 
     return door_point_x;
+}
+
+void noBaseBuilding::AddFigure(std::unique_ptr<noFigure> figure, const bool /*increase_visual_counts*/)
+{
+    world->GetPlayer(player).GetPopulation().ComesHome(*this, std::move(figure));
 }
 
 noFlag* noBaseBuilding::GetFlag() const

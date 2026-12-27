@@ -702,12 +702,24 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     // ist)
     Worth warehouse = GetCostWorth(BuildingType::Storehouse);
     worker_.base = std::max<Worth>(1, warehouse / HELPERS_PER_WAREHOUSE);
+    // Bevölkerung: die Nahrung, die ein neuer Siedler kostet. Beispiel: 1 neuer Siedler je 4 Bewohner in 10 Minuten,
+    // die in dieser Zeit je 0,2 Nahrung essen: 0,8 Nahrung
+    if(const auto& population = content.GetPopulation(); population && population->growth > 0)
+    {
+        Worth food = 0;
+        for(const Need& need : content.GetNeeds())
+        {
+            if(need.growthFrom > 0)
+                food += GetGroupBase(need.wares) * static_cast<Worth>(need.amount);
+        }
+        worker_.base = std::max<Worth>(1, food / static_cast<Worth>(population->growth));
+    }
     int64_t workersNeeded = 0;
     for(const auto job : helpers::enumRange<Job>())
         workersNeeded += snapshot.jobsWanted[job];
     for(const noBuildingSite* site : buildings.GetBuildingSites())
         workersNeeded += BuildingProperties::IsUsual(site->GetBuildingType()) ? 1 : 0;
-    worker_.scarcity.Add(calcScarcity(workersNeeded, snapshot.inWarehousesPeople[Job::Helper]));
+    worker_.scarcity.Add(calcScarcity(workersNeeded, snapshot.freeSettlers));
 
     // Soldat: 1 Gehilfe und die Waren der Rekrutierung
     soldier_.base = worker_.base;

@@ -139,12 +139,16 @@ enum class OrderCause : uint8_t
     /// Zielwirtschaft dient einem Ziel (Baumaterial, Werkzeuge, Soldaten, Forschung, Wissen), direkt oder als
     /// Zulieferer eines anderen Gebäudes der Zielwirtschaft. Order::forWare: die Ware, für die es gebaut wird,
     /// Order::goalWhy: die Kette bis zum Ziel
-    Goal
+    Goal,
+    /// Ein Wohnhaus: Es gibt weniger Betten als Siedler (T18 „Wohnhäuser“)
+    Housing
 };
 
 /// Ziele der Zielplanung, das wichtigste zuerst (Reihenfolge in der Liste)
 enum class PlanGoal : uint8_t
 {
+    /// Nahrung, Wasser und Wärme für die Siedler (T18 „Wohnhäuser“)
+    Supply,
     /// Baumaterial für Baustellen, Aufträge und die Ausdehnung des Landes
     Material,
     /// Werkzeuge für Gebäude, die ohne sie nicht arbeiten, und für Bauarbeiter
@@ -1035,6 +1039,15 @@ private:
     void AddHelpersOrder(unsigned parent);
     /// Storage full: a needed warehouse (one at a time)
     void AddStorageOrder();
+    /// Bevölkerung: So viele Siedler braucht die KI, mit Reserve
+    double GetNeededSettlers() const;
+    /// So viele Siedler soll die Nahrung ernähren
+    unsigned GetPlannedSettlers() const;
+    /// Mehr Siedler, als gebraucht werden: Die Haushalte bekommen weniger Nahrung, damit keine neuen dazukommen
+    void UpdateRation();
+    /// Betten, die mit den Baustellen noch fehlen
+    unsigned GetNumMissingBeds() const;
+    void AddHousingOrder();
     /// Add the order. Not more than MAX_ORDERS_PER_TYPE of a building type
     Order* AddOrder(Order order);
     /// Orders of the building type in the list (any state)
@@ -1166,6 +1179,8 @@ private:
     void PlanDisposal();
     /// Forschung für mehr Waren je Gang, wenn viele Lagerträger arbeiten (PlanGoals)
     void PlanTransport();
+    /// Was die Siedler brauchen (T18 „Wohnhäuser“)
+    void PlanSupply();
     /// Kosten eines Transportmittels samt Futter je Knoten und 1 Volumen, das man damit mehr trägt (Arbeitsminuten)
     double GetGearCostPerNode(const civ::TransportGear& gear) const;
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
@@ -1343,6 +1358,8 @@ private:
 
     /// The calculation of the game (also for the distribution of all wares)
     std::unique_ptr<civ::EconomyForecast> forecast_;
+    /// Anteil der Haushalte an der Nahrung in Prozent, wenn es zu viele Siedler gibt (UpdateRation)
+    std::optional<uint8_t> ration_;
     mutable std::map<MapPoint, std::pair<Diagnosis, std::vector<GoodType>>, MapPointLess> diagnosisCache_;
     mutable std::map<std::tuple<MapCoord, MapCoord, BuildingType>, SourceInfo> sourceCache_;
     /// The ware is construction material of any building

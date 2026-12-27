@@ -337,6 +337,14 @@ void WareGuide::DescribeBuildings(const GameWorldBase& world)
         for(const CostEntry& entry : BUILDING_COSTS[bld])
             result.costs.push_back({sortedWares(entry.wares), GetGroupTitle(entry.wares), entry.amount * 100u, ""});
 
+        if(const auto& dwelling = content.GetDwelling(bld))
+        {
+            result.beds = dwelling->beds;
+            result.estate = _(content.GetEstates()[dwelling->estate].title);
+        }
+        if(BuildingProperties::IsHouse(bld))
+            continue;
+
         const BldWorkDescription& workDesc = BLD_WORK_DESC[bld];
         if(BuildingProperties::IsMilitary(bld))
         {
@@ -691,6 +699,8 @@ std::string WareGuide::DescribeBuilding(const BuildingType bld) const
         result += "\n" + DescribeRecipe(guide.recipes[r]);
     if(guide.recipes.size() > MAX_RECIPES)
         result += "\n...";
+    if(guide.beds > 0)
+        result += "\n" + std::string(_("Beds:")) + " " + std::to_string(guide.beds) + " (" + guide.estate + ")";
     std::string tools;
     for(const GuideTool& tool : guide.tools)
         tools += (tools.empty() ? "" : ", ") + tool.title;
