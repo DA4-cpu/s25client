@@ -778,7 +778,7 @@ rttr:SetBuilding{
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "RodAndLine", "Boat", "Net" } },
     workTime = 729,
-    waitTime = 625,
+    waitTime = 1025,
     aiNearBorder = true,
     knowledge = { LWP = 2 },
 }
@@ -814,9 +814,9 @@ rttr:SetBuilding{
             { "Ivory", amount = 2, animal = { "Elephant", "Mammoth", "Mastodon" } }, -- 2 Stoßzähne
         } },
     },
-    outputRatio = 1,
+    outputRatio = 0.8,
     tools = { baseSpeed = 100, tools = { "Bow", "Arrow" } },
-    waitTime = 900,
+    waitTime = 1400,
     aiNearBorder = false,
     knowledge = { LWP = 2 },
 }
@@ -1127,8 +1127,8 @@ rttr:SetBuilding{
     worker = { title = "Tanner", look = "Tanner" },
     storage = 6,
     recipes = {
-        { inputs = { "Skins", "Wood" }, outputs = { "Leather" } },
-        { inputs = { "Skins", { tags = "Quicklime", amount = 0.5 } }, outputs = { { "Parchment", technology = "parchment" } } },
+        { inputs = { "Skins", "Boards" }, outputs = { "Leather" } },
+        { inputs = { "Skins", "Boards", { tags = "Quicklime", amount = 0.5 } }, outputs = { { "Parchment", technology = "parchment" } } },
     },
     outputChoice = "knowledge",
     outputRatio = 1,
@@ -1329,7 +1329,7 @@ rttr:AddWorkshop{
         { resource = "Lime",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "Limestone", steps = 0.8 } } },
     },
     outputRatio = 1.2,
-    tools = { baseSpeed = 100, tools = { "PickAxe", "Light", "Stimulant" } }, -- Stimulant: Kolanuss, Kakao, Tee, Kokablätter (tools.lua)
+    tools = { baseSpeed = 100, tools = { "PickAxe", "Light"} }, -- Stimulant gestrichen: zu unsinnig
     workTime = 583,
     waitTime = 558,
     waitAfterTime = 5,
@@ -1384,7 +1384,7 @@ rttr:AddWorkshop{
     plant = { radius = 4 },
     recipes = { -- je Gruppe eine Pflanze. Er pflanzt nur, was am Platz wachsen kann und gebraucht wird
         { object = "WheatDeposit", inputs = { "WheatSeed" }, technology = "agriculture",
-          outputs = { { "Wheat", steps = 0.5 }, { "Thatch", steps = 0.5 }, { "WheatSeed", steps = 0.5 } } },
+          outputs = { { "Wheat", steps = 1 }, { "Thatch", steps = 1 }, { "WheatSeed", steps = 1 } } },
         { object = "CornDeposit", inputs = { "CornSeed" }, outputs = { "Corn", "CornSeed" } }, -- je Pflanze kommt ein Saatgut zurück
         { object = "KangarooGrassDeposit", inputs = { "KangarooGrassSeed" }, outputs = { "KangarooGrass", "KangarooGrassSeed" } },
         { object = "BarleyDeposit", inputs = { "BarleySeed" }, outputs = { "Barley", "BarleySeed" } },
@@ -1448,13 +1448,13 @@ rttr:AddWorkshop{
     jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
     title = "SealHunter",
     size = "small",
-    cost = { BasicBuildingMaterial = 6, BasicRoofMaterial = 3 },
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 3 },
     look = "Fishery",
     worker = { title = "Huntsman", look = "Hunter" },
-    collect = { radius = 5 },
+    collect = { radius = 6 },
     recipes = {
-        { object = "SealColony", outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 2 } } },
-        { object = "SeaTurtleColony", outputs = { { "Meat", steps = 2 }, { "Bones", steps = 2, technology = "bone_carving" } } }, -- Meeresschildkröten
+        { object = "SealColony", outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 1 }, { "Bones", steps = 2 } } },
+        { object = "SeaTurtleColony", outputs = { { "Meat", steps = 3 }, { "Bones", steps = 1, technology = "bone_carving" } } }, -- Meeresschildkröten
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Spear", "Boat" } },
@@ -1506,14 +1506,14 @@ rttr:AddWorkshop{
         { object = "ReedDeposit", inputs = { "ReedSeed" }, outputs = { "Reed", "ReedSeed" } },
         { object = "OldWorldCottonDeposit", inputs = { "OldWorldCottonSeed" }, outputs = { "Cotton", "OldWorldCottonSeed" } },
         { object = "NewWorldCottonDeposit", inputs = { "NewWorldCottonSeed" },
-          outputs = { { "Cotton", steps = 0.5 }, { "NewWorldCottonSeed", steps = 0.5 } } },
+          outputs = { { "Cotton", steps = 0.7 }, { "NewWorldCottonSeed", steps = 0.7 } } },
         { object = "AgaveDeposit", inputs = { "AgaveSeed" }, outputs = { "Agave", "AgaveSeed" } },
         { object = "BambooDeposit", inputs = { "BambooSeed" }, outputs = { "Bamboo", "BambooSeed" } }, -- Baumaterial
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
     workTime = 120,
-    waitTime = 1020,
+    waitTime = 720,
     knowledge = { LWP = 2 },
 }
 
