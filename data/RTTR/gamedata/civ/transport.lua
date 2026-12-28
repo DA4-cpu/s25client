@@ -35,7 +35,7 @@
 --   helpSpeed     So viel Prozent schneller ist ein Arbeitsschritt je Träger, der bei seinem Beginn im Haus ist
 rttr:SetTransport{
     capacity = 2,
-    maxDistance = 100,
+    maxDistance = 40,
     collectDelay = 30,
     fullFlag = 6,
     hireDelay = 30,
@@ -68,27 +68,27 @@ rttr:SetVolumes{
     { tags = "Feathers", volume = 0.2 },
     { tags = "Wax", volume = 0.2 },
     { tags = "Stimulant", volume = 0.2 },
-    { tags = "KnowledgeMedium", volume = 0.2 },
+    { tags = "KnowledgeMedium", volume = 0.4 },
     { tags = "GeritzterKnochen", volume = 0.2 },
     -- Nahrung, Fasern, Häute und Klebstoffe
     { tags = "Grain", volume = 0.6 },
     { tags = "Fodder", volume = 0.6 },
     { tags = "Food", volume = 0.6 },
     { tags = "Ingredient", volume = 0.6 },
-    { tags = "Flour", volume = 0.6 },
+    { tags = "Flour", volume = 2 },
     { tags = "Fibers", volume = 0.6 },
-    { tags = "Yarn", volume = 0.6 },
-    { tags = "Skins", volume = 0.6 },
-    { tags = "Leather", volume = 0.6 },
+    { tags = "Yarn", volume = 0.5 },
+    { tags = "Skins", volume = 1 },
+    { tags = "Leather", volume = 1 },
     { tags = "adhesive", volume = 0.6 },
     { tags = "fastener", volume = 0.6 },
     { tags = "Quicklime", volume = 0.6 },
-    { tags = "Poultry", volume = 0.6 },
-    { tags = "GuineaPig", volume = 0.6 },
+    { tags = "Poultry", volume = 1 },
+    { tags = "GuineaPig", volume = 0.7 },
     -- Ausrüstung der Soldaten
     { tags = "Weapon", volume = 0.6 },
-    { tags = "Shield", volume = 0.6 },
-    { tags = "Armor", volume = 0.6 },
+    { tags = "Shield", volume = 1.5 },
+    { tags = "Armor", volume = 2 },
 }
 
 -------------------------------------------------------------------------------

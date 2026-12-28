@@ -126,20 +126,36 @@ rttr:AddMapZone{
 	title = "Northamerica",
 	color = 0x4060E0,
 	packages = {
-		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		{ name = "heiss_feucht", temperature = {67, 100}, humidity = {67, 100},
 		  trees = { Palm1 = 2, Palm2 = 2 },
 		  animals = { Turkey = 2, Deer = 1, GroundSloth = 1, Mastodon = 1, Duck = 1 } },
-		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		{ name = "heiss_trocken", temperature = {67, 100}, humidity = {0, 33},
+		  trees = { Cypress = 2, Palm2 = 1 },
+		  animals = { Turkey = 2, Deer = 1, GroundSloth = 1, Mastodon = 1, Duck = 1 } },
+		{ name = "heiss_mittelfeucht", temperature = {67, 100}, humidity = {33, 67},
 		  trees = { Cypress = 2, Palm2 = 1 },
 		  animals = { WildHorse = 2, Camelops = 2, Bison = 1, Turkey = 1, Rabbit = 1, Duck = 1 } },
-		{ name = "kalt", temperature = {0, 34},
+		{ name = "kalt_feucht", temperature = {0, 33}, humidity = {67, 100},
 		  trees = { Fir = 18, Pine = 12, Birch = 6, SugarMaple = 1 },
 		  animals = { Mammoth = 1, Bison = 1, Bear = 1, Beaver = 1, Deer = 1, WildHorse = 1, Fox = 1, Duck = 1 } },
-		{ name = "gemaessigt",
+		{ name = "kalt_mittelfeucht", temperature = {0, 33}, humidity = {33, 67},
+		  trees = { Fir = 18, Pine = 12, Birch = 6, SugarMaple = 1 },
+		  animals = { Mammoth = 1, Bison = 1, Bear = 1, Beaver = 1, Deer = 1, WildHorse = 1, Fox = 1, Duck = 1 } },
+		{ name = "kalt_trocken", temperature = {0, 33}, humidity = {0, 33},
+		  trees = { Fir = 18, Pine = 12, Birch = 6, SugarMaple = 1 },
+		  animals = { Mammoth = 1, Bison = 1, Bear = 1, Beaver = 1, Deer = 1, WildHorse = 1, Fox = 1, Duck = 1 } },
+		{ name = "gemaessigt_feucht", temperature = {33, 67}, humidity = {67, 100},
 		  trees = { Oak = 18, Linden = 12, Cherry = 6, PecanTree = 1, SugarMaple = 1 },
-		  animals = { Bison = 2, Turkey = 2, Deer = 2, Bear = 1, Beaver = 1, Mastodon = 1, WildHorse = 1, Rabbit = 1, Duck = 1 } }
+		  animals = { Bison = 2, Turkey = 2, Deer = 2, Bear = 1, Beaver = 1, Mastodon = 1, WildHorse = 1, Rabbit = 1, Duck = 1 } },
+		{ name = "gemaessigt_mittelfeucht", temperature = {33, 67}, humidity = {33, 67},
+		  trees = { Oak = 18, Linden = 12, Cherry = 6, PecanTree = 1, SugarMaple = 1 },
+		  animals = { Bison = 2, Turkey = 2, Deer = 2, Bear = 1, Beaver = 1, Mastodon = 1, WildHorse = 1, Rabbit = 1, Duck = 1 } },
+		{ name = "gemaessigt_trocken", temperature = {33, 67}, humidity = {0, 33},
+		  trees = { Oak = 18, Linden = 12, Cherry = 6, PecanTree = 1, SugarMaple = 1 },
+		  animals = { Bison = 2, Turkey = 2, Deer = 2, Bear = 1, Beaver = 1, Mastodon = 1, WildHorse = 1, Rabbit = 1, Duck = 1 } },
 	}
-}
+} -- wieso muss ich für jede Zone extra "kalt_feucht", "heiß_trocken" etc. angeben. Das ändert sich doch nicht von Zone zu Zone. Was sich ändert sind die Pflanzen und Tiere. 
+
 
 -- Kartoffel, Tomate, Quinoa, Maniok, Ananas, Koka, Kakao, Kautschuk und das Guanako als Stammform des Lamas
 rttr:AddMapZone{
@@ -190,18 +206,18 @@ rttr:AddMapZone{
 	title = "Africa",
 	color = 0xE08030,
 	packages = {
-		{ name = "heiss_feucht", temperature = {65, 100}, humidity = {55, 100},
+		{ name = "heiss_feucht", temperature = {67, 100}, humidity = {67, 100},
 		  trees = { Palm1 = 18, Palm2 = 12, MahoganyTree = 12, RubberTree = 1, KolaTree = 1 },
 		  animals = { Elephant = 1, Leopard = 1, Chimpanzee = 1, Antelope = 1, GuineaFowl = 1, GiantLemur = 1, Duck = 1 } },
-		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
+		{ name = "heiss_trocken", temperature = {67, 100}, humidity = {0, 33},
 		  trees = { AcaciaTree = 24, Palm2 = 8, BaobabTree = 1 },
 		  animals = { Antelope = 2, GuineaFowl = 2, WildAss = 2, Elephant = 1, Rhino = 1, Ostrich = 1, GiantBuffalo = 1, ElephantBird = 1, Duck = 1 } },
-		{ name = "kalt", temperature = {0, 34},
+		{ name = "kalt", temperature = {0, 33},
 		  trees = { Cypress = 1 },
 		  animals = { Antelope = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
 		{ name = "gemaessigt",
 		  trees = { AcaciaTree = 2, Cypress = 1 },
-		  animals = { Antelope = 2, GuineaFowl = 1, GiantBuffalo = 1, Leopard = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
+		  animals = { Antelope = 2, GuineaFowl = 1, GiantBuffalo = 1, WildAss = 1, Leopard = 1, Rabbit = 1, Fox = 1, Duck = 1 } }
 	}
 }
 
@@ -237,7 +253,7 @@ rttr:AddMapZone{
 		  animals = { Gazelle = 2, WildGoat = 1, Lion = 1, Duck = 1 } },
 		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
 		  trees = { Cypress = 20, DatePalm = 1 },
-		  animals = { Gazelle = 2, WildGoat = 1, Lion = 1, Duck = 1 } },
+		  animals = { Gazelle = 2, WildGoat = 1, Lion = 1, WildAss = 1, Duck = 1 } },
 		{ name = "kalt", temperature = {0, 34},
 		  trees = { Fir = 1, Pine = 1 },
 		  animals = { WildGoat = 2, Sheep = 2, Rabbit = 1, Fox = 1, Duck = 1 } },
@@ -278,7 +294,7 @@ rttr:AddMapZone{
 		  trees = { EucalyptusTree = 24, Palm1 = 8, MacadamiaTree = 1 },
 		  animals = { Crocodile = 2, Possum = 2, Kangaroo = 1, Duck = 1 } },
 		{ name = "heiss_trocken", temperature = {65, 100}, humidity = {0, 54},
-		  trees = { EucalyptusTree = 32, WattleTree = 1, GrassTree = 1 },
+		  trees = { EucalyptusTree = 32, WattleTree = 1, GrassTree = 2 },
 		  animals = { Kangaroo = 3, Emu = 2, Duck = 1 } },
 		{ name = "kalt", temperature = {0, 34},
 		  trees = { CiderGum = 2, SouthernBeech = 1 },
@@ -404,7 +420,7 @@ rttr:AddMapResource{
 	object = "stones",
 	amount = "stonePiles",
 	terrain = { "land", "mountain" },
-	cluster = 3, 
+	cluster = 5, 
 	density = 90, 
 	-- Im feuchten Gebiet sind Steine selten, weil sie von der Vegetation verdeckt werden (Konzept).
 	weights = {
@@ -463,9 +479,41 @@ rttr:AddMapResource{
 }
 
 rttr:AddMapResource{
+	name = "FlintDeposit",
+	object = "FlintDeposit",
+	amount = 1.3,
+	terrain = { "land", "mountain", "shore_fresh" },
+	cluster = 9, 
+	density = 60, 
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, 
+		{ humidity = {60, 80}, factor = 0.75}, 
+		{ humidity = {40, 60}, factor = 0.5 },                           
+		{ humidity = {20, 40}, factor = 0.25 },                           
+		{ humidity = {0, 20}, factor = 0 }                            
+	}
+}
+
+rttr:AddMapResource{
+	name = "QuartziteDeposit",
+	object = "QuartziteDeposit",
+	amount = 1,
+	terrain = { "land", "mountain" },
+	cluster = 4, 
+	density = 90, 
+	weights = {
+		{ humidity = {80, 100}, factor = 1 }, 
+		{ humidity = {60, 80}, factor = 1}, 
+		{ humidity = {40, 60}, factor = 1 },                           
+		{ humidity = {20, 40}, factor = 1 },                           
+		{ humidity = {0, 20}, factor = 1 }                            
+	}
+}
+
+rttr:AddMapResource{
 	name = "ObsidianDeposit",
 	object = "ObsidianDeposit",
-	amount = 2,
+	amount = 1.3,
 	terrain = { "land", "mountain" },
 	cluster = 8, 
 	density = 90, 
@@ -1181,7 +1229,7 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "Fische",
 	object = "fish",
-	amount = 100,
+	amount = 80,
 	terrain = { "freshwater", "saltwater", "river" }
 }
 
@@ -1237,7 +1285,7 @@ rttr:AddMapResource{ name = "Harz", object = "ResinDeposit", host = { "Pine", "F
 rttr:AddMapResource{ name = "Wildbienen", object = "Beehive", host = { "Oak", "Linden", "Cherry" }, amount = 5,
 	zones = { "Europa", "Orient", "Asia", "Africa" },
 	temperature = {40, 100}, humidity = {30, 80} }
--- Früchte: Jeder Baum der Art trägt sie, der FruitPicker sammelt sie (workshops.lua)
+-- Früchte: Jeder Baum der Art trägt sie, der FruitPicker sammelt sie (workshops.lua) (bitte alles immer auf Englisch )
 rttr:AddMapResource{ name = "Haselnuesse", object = "HazelnutCrop", host = { "HazelTree" }, amount = 100 }
 rttr:AddMapResource{ name = "Holzaepfel", object = "CrabAppleCrop", host = { "CrabAppleTree" }, amount = 100 }
 rttr:AddMapResource{ name = "Datteln", object = "DateCrop", host = { "DatePalm" }, amount = 100 }

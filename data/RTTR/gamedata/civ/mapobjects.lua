@@ -70,7 +70,9 @@ rttr:AddMapObject{ name = "LimeDeposit", title = "LimeDeposit", sizes = 8, look 
 
 rttr:AddMapObject{ name = "PeatDeposit", title = "PeatDeposit", sizes = 8, look = "Granite1", tint = 0x000000 }
 
-rttr:AddMapObject{ name = "ObsidianDeposit", title = "ObsidianDeposit", sizes = 16, look = "Granite1", tint = 0x4433ff } -- bitt alles nur in eine Zeile schreiben
+rttr:AddMapObject{ name = "FlintDeposit", title = "Flint Deposit", sizes = 16, look = "Granite1", tint = 0x00708a } 
+rttr:AddMapObject{ name = "QuartziteDeposit", title = "Quartzite Deposit", sizes = 10, look = "Granite1", tint = 0x5f8285 } 
+rttr:AddMapObject{ name = "ObsidianDeposit", title = "ObsidianDeposit", sizes = 16, look = "Granite1", tint = 0x4433ff } -- bitte alles nur in eine Zeile schreiben
 rttr:AddMapObject{ name = "TinDeposit", title = "TinDeposit", sizes = 16, look = "Granite2", tint = 0x00a9cf }
 rttr:AddMapObject{ name = "CopperDeposit", title = "CopperDeposit", sizes = 16, look = "Granite2", tint = 0xffae00 }
 rttr:AddMapObject{ name = "IronDeposit", title = "IronDeposit", sizes = 6, look = "Granite2", tint = 0xfc0303 }
@@ -155,7 +157,7 @@ rttr:AddMapObject{ name = "GrassTreeResinDeposit", title = "Grass Tree Resin", s
 rttr:AddMapObject{ name = "SeaTurtleColony", title = "Sea Turtles", sizes = 8, look = "Granite1", tint = 0x308070, regrow = 120 }
 
 -- Fischgründe erholen sich: +1 Fisch je Knoten alle 25 Sekunden (500 GF), bis es wieder 4 sind
-rttr:SetFishGrounds{ regrow = 25 }
+rttr:SetFishGrounds{ regrow = 300 }
 
 --[[
 Bäume. Es gibt 9 eingebaute Baumarten mit den Grafiken des Originals: Pine (Kiefer), Birch (Birke), Oak (Eiche),
@@ -269,15 +271,48 @@ WICHTIG für Karten: Neue Tierarten immer hinten anfügen, bestehende nicht lös
 speichern die Nummer der Art). Es sind höchstens 200 neue Tierarten möglich.
 Ohne Zivilisationsmodus gibt es die neuen Tierarten im Spiel nicht: Beim Laden der Karte lebt an ihrer Stelle eine der
 eingebauten.
+
+Hier weitere wilde Vorfahren späterer Haus- und Nutztiere, die vor etwa 12.000 Jahren auf den Kontinenten lebten (in Klammern, was daraus wurde):
+
+Europa: Auerochse (Rind), Wildschwein (Schwein), Wildpferd (Pferd), Wolf (Hund), Europäisches Wildkaninchen (Hauskaninchen), Rentier, Graugans (Hausgans), Stockente (Hausente) und Felsentaube (Haustaube). wildlife
+Orient (Anatolien, Levante, Mesopotamien, Iran und Arabische Halbinsel):
+
+Asiatisches Mufflon (Schaf)
+Bezoarziege (Ziege)
+Auerochse (Rind)
+Wildschwein (Schwein)
+Falbkatze (Hauskatze)
+Wildes Dromedar (Dromedar)
+Felsentaube (Haustaube)
+Wolf (Hund)
+
+Übriges Asien:
+
+Indischer Auerochse (Zebu), Wildschwein (Schwein)
+Wildpferd (Pferd)
+Wildyak (Yak)
+Wilder Wasserbüffel (Hausbüffel)
+Banteng (Balirind)
+Gaur (Gayal)
+Wildes Trampeltier (Trampeltier)
+Rentier (Hausrentier)
+Bankivahuhn (Haushuhn)
+Schwanengans (Höckergans)
+Wolf (Hund)
+Afrika: Afrikanischer Wildesel (Esel), Helmperlhuhn (Perlhuhn), Falbkatze sowie im Norden Auerochse und Wildschwein. simple.wikipedia.com
+Nordamerika: Wildtruthahn (Pute). Karibus und Wölfe gab es auch, domestiziert wurden Rentier und Hund aber zuerst in Eurasien. Die dortigen Wildpferde starben um diese Zeit aus.
+Südamerika: Guanako (Lama), Vikunja (Alpaka), Wildmeerschweinchen (Hausmeerschweinchen) und Moschusente (Warzenente), die auch in Mittelamerika vorkam.
+Australien: Keines der klassischen Haustiere stammt von dort.
+Antarktis: Keine.
 ]]
 -- Europa
-rttr:AddAnimal{ name = "WildBoar", title = "Wild Boar", look = "Fox", tint = 0x605040 }
+rttr:AddAnimal{ name = "WildBoar", title = "Wild Boar", look = "Fox", tint = 0x605040, yield = 2 }
 rttr:AddAnimal{ name = "Aurochs", title = "Aurochs", look = "Stag", tint = 0x705030, yield = 3 }
 rttr:AddAnimal{ name = "Wolf", title = "Wolf", look = "Fox", tint = 0xA0A0A0 }
-rttr:AddAnimal{ name = "Bear", title = "Bear", look = "PolarBear", tint = 0x805030 }
+rttr:AddAnimal{ name = "Bear", title = "Bear", look = "PolarBear", tint = 0x805030, yield = 3 }
 rttr:AddAnimal{ name = "Beaver", title = "Beaver", look = "RabbitGrey", tint = 0xA07040 }
-rttr:AddAnimal{ name = "Reindeer", title = "Reindeer", look = "Deer", tint = 0xD0C8C0 }
-rttr:AddAnimal{ name = "GiantDeer", title = "Giant Deer", look = "Stag", tint = 0xC09060, yield = 2 } -- ausgestorben
+rttr:AddAnimal{ name = "Reindeer", title = "Reindeer", look = "Deer", tint = 0xD0C8C0, yield = 2 }
+rttr:AddAnimal{ name = "GiantDeer", title = "Giant Deer", look = "Stag", tint = 0xC09060, yield = 3 } -- ausgestorben
 -- Orient
 rttr:AddAnimal{ name = "Gazelle", title = "Gazelle", look = "Deer", tint = 0xF0C080 }
 rttr:AddAnimal{ name = "WildGoat", title = "Wild Goat", look = "Sheep", tint = 0xB09070 }
@@ -288,7 +323,7 @@ rttr:AddAnimal{ name = "Rhino", title = "Rhino", look = "PolarBear", tint = 0xB0
 rttr:AddAnimal{ name = "Leopard", title = "Leopard", look = "Fox", tint = 0xF0C050 }
 rttr:AddAnimal{ name = "Antelope", title = "Antelope", look = "Deer", tint = 0xD09060 }
 rttr:AddAnimal{ name = "Ostrich", title = "Ostrich", look = "Deer", tint = 0x606060 }
-rttr:AddAnimal{ name = "GuineaFowl", title = "Guinea Fowl", look = "RabbitGrey", tint = 0x8090A0 }
+rttr:AddAnimal{ name = "GuineaFowl", title = "Guinea Fowl", look = "RabbitGrey", tint = 0x8090A0, yield = 0.5 }
 rttr:AddAnimal{ name = "Chimpanzee", title = "Chimpanzee", look = "RabbitGrey", tint = 0x504040, huntable = false }
 rttr:AddAnimal{ name = "GiantBuffalo", title = "Giant Buffalo", look = "Stag", tint = 0x605050, yield = 3 } -- ausgestorben
 rttr:AddAnimal{ name = "ElephantBird", title = "Elephant Bird", look = "Deer", tint = 0xA09070, yield = 2 } -- ausgestorben, Madagaskar
@@ -296,33 +331,34 @@ rttr:AddAnimal{ name = "GiantLemur", title = "Giant Lemur", look = "RabbitGrey",
 -- Asia
 rttr:AddAnimal{ name = "Tiger", title = "Tiger", look = "Fox", tint = 0xFFA030 }
 rttr:AddAnimal{ name = "WaterBuffalo", title = "Water Buffalo", look = "Stag", tint = 0x708090, yield = 3 }
-rttr:AddAnimal{ name = "Junglefowl", title = "Junglefowl", look = "RabbitGrey", tint = 0xE06030 }
+rttr:AddAnimal{ name = "Junglefowl", title = "Junglefowl", look = "RabbitGrey", tint = 0xE06030, yield = 0.5 }
+rttr:AddAnimal{ name = "Chicken", title = "Chicken", look = "RabbitGrey", tint = 0x00eeff, yield = 0.5 }
 -- Northamerica
 rttr:AddAnimal{ name = "Bison", title = "Bison", look = "Stag", tint = 0x804020, yield = 3 }
 rttr:AddAnimal{ name = "Turkey", title = "Turkey", look = "RabbitGrey", tint = 0x806050 }
 rttr:AddAnimal{ name = "Mammoth", title = "Mammoth", look = "PolarBear", tint = 0x905030, yield = 4 } -- ausgestorben
 rttr:AddAnimal{ name = "Mastodon", title = "Mastodon", look = "PolarBear", tint = 0xA07050, yield = 4 } -- ausgestorben
 rttr:AddAnimal{ name = "GroundSloth", title = "Ground Sloth", look = "PolarBear", tint = 0xC0A070, yield = 2 } -- ausgestorben, kleine Art der Karibik
-rttr:AddAnimal{ name = "Camelops", title = "Camelops", look = "Stag", tint = 0xE0C090, yield = 3 } -- ausgestorben, amerikanisches Kamel
-rttr:AddAnimal{ name = "WildHorse", title = "Wild Horse", look = "Stag", tint = 0xD0A070 } -- in Amerika ausgestorben
+rttr:AddAnimal{ name = "Camelops", title = "Camelops", look = "Stag", tint = 0xE0C090, yield = 2 } -- ausgestorben, amerikanisches Kamel
+rttr:AddAnimal{ name = "WildHorse", title = "Wild Horse", look = "Stag", tint = 0xD0A070, yield = 2 } -- in Amerika ausgestorben
 -- Southamerica
 rttr:AddAnimal{ name = "Guanaco", title = "Guanaco", look = "Sheep", tint = 0xE0A060 }
 rttr:AddAnimal{ name = "Jaguar", title = "Jaguar", look = "Fox", tint = 0xE0B030 }
 rttr:AddAnimal{ name = "Capybara", title = "Capybara", look = "RabbitGrey", tint = 0xB08050 }
-rttr:AddAnimal{ name = "GuineaPig", title = "Guinea Pig", look = "RabbitGrey", tint = 0xE0B090 }
+rttr:AddAnimal{ name = "GuineaPig", title = "Guinea Pig", look = "RabbitGrey", tint = 0xE0B090, yield = 0.4 }
 rttr:AddAnimal{ name = "Megatherium", title = "Megatherium", look = "PolarBear", tint = 0xB09060, yield = 4 } -- ausgestorben, Riesenfaultier
-rttr:AddAnimal{ name = "Glyptodon", title = "Glyptodon", look = "Sheep", tint = 0xA0A080, yield = 3 } -- ausgestorben, Riesengürteltier
+rttr:AddAnimal{ name = "Glyptodon", title = "Glyptodon", look = "Sheep", tint = 0xA0A080, yield = 2 } -- ausgestorben, Riesengürteltier
 rttr:AddAnimal{ name = "Toxodon", title = "Toxodon", look = "PolarBear", tint = 0xA09080, yield = 3 } -- ausgestorben
 -- Ozeanien
-rttr:AddAnimal{ name = "Cassowary", title = "Cassowary", look = "Deer", tint = 0x4060A0 }
-rttr:AddAnimal{ name = "Cuscus", title = "Cuscus", look = "RabbitWhite", tint = 0xF0E0C0 }
+rttr:AddAnimal{ name = "Cassowary", title = "Cassowary", look = "Deer", tint = 0x4060A0, yield = 2 }
+rttr:AddAnimal{ name = "Cuscus", title = "Cuscus", look = "RabbitWhite", tint = 0xF0E0C0, yield = 0.5 }
 rttr:AddAnimal{ name = "TreeKangaroo", title = "Tree Kangaroo", look = "RabbitGrey", tint = 0xC06030 }
 rttr:AddAnimal{ name = "Moa", title = "Moa", look = "Deer", tint = 0x906040, yield = 2 } -- ausgestorben
 rttr:AddAnimal{ name = "HornedTurtle", title = "Horned Turtle", look = "Sheep", tint = 0x80A060, yield = 2 } -- ausgestorben, Landschildkröte
 -- Australia
 rttr:AddAnimal{ name = "Kangaroo", title = "Kangaroo", look = "Deer", tint = 0xE08050 }
 rttr:AddAnimal{ name = "Emu", title = "Emu", look = "Deer", tint = 0x807060 }
-rttr:AddAnimal{ name = "Possum", title = "Possum", look = "RabbitGrey", tint = 0xA09090 }
+rttr:AddAnimal{ name = "Possum", title = "Possum", look = "RabbitGrey", tint = 0xA09090, yield = 0.5 }
 rttr:AddAnimal{ name = "Crocodile", title = "Crocodile", look = "Fox", tint = 0x508040 }
 rttr:AddAnimal{ name = "Thylacine", title = "Thylacine", look = "Fox", tint = 0xD0B080 } -- ausgestorben, Beutelwolf
 -- Africa, hinten angefügt (Karten speichern die Nummer der Art): Stammform des Esels. Alle Hausesel gehen auf eine

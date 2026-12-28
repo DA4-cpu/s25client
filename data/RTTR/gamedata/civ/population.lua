@@ -46,7 +46,7 @@
 --   dying       Tote je Bewohner in 10 Minuten, sobald Siedler sterben (0.25: 1 je 4 Bewohner). Der erste stirbt sofort
 --   minSpeed, maxSpeed   Arbeitstempo in Prozent bei 0 % und bei 100 % Zufriedenheit
 --   urgency     So viele Mal so viel wie der Grundwert ist auch das letzte fehlende Stück noch wert: Haushalte kommen bei
---               Mangel vor den Werkstätten
+--               Mangel vor den Werkstätten. Sie sollen nicht zwingend vor den Werkstätten kommen. Werkstätte sind auch wichtig
 --   residentsPerFetcher  ein Abholer je angefangene so viele Bewohner
 --   homeMinutes Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht. Beispiel: 8 Bewohner
 --               brauchen 0.8 Nahrung in 5 Minuten. Bei 0.8 oder weniger holt der Abholer das nächste Stück
@@ -58,7 +58,7 @@ rttr:AddNeed{
     name = "Food",
     title = "Food",
     wares = { "Food" },
-    amount = 0.2,
+    amount = 0.3,
     weight = 3,
     growthFrom = 90,
     deadly = { minutes = 20, text = "died of hunger" },
@@ -82,7 +82,7 @@ rttr:AddNeed{
     amount = 0.1,
     weight = 1,
     cold = { below = 30, factor = 3 },
-    deadly = { minutes = 10, below = 20, text = "froze to death" },
+    deadly = { minutes = 10, below = 33, text = "froze to death" },
 }
 
 -- Ära 0: Alle sind gleich und dürfen jeden Beruf ausüben. Weitere Stände kommen mit den Häusern der Kulturen
@@ -100,7 +100,7 @@ rttr:SetPopulation{
     dying = 0.25,
     minSpeed = 75,
     maxSpeed = 125,
-    urgency = 3,
+    urgency = 1,
     residentsPerFetcher = 4,
     homeMinutes = 5,
     drinkTime = 5,

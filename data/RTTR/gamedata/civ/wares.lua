@@ -69,7 +69,7 @@ Baumaterial hat diese Eigenschaften bspw. hat Rope keine Eigenschaften. Dieses B
 -- Baukosten mit "Wood" nehmen jedes Holz.
 rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
-rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
+rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial", "Toolstone" } } }
 rttr:SetWare{ Fish = { kind = { "Ingredient", "Food" } } }
 rttr:SetWare{ Meat = { kind = { "Ingredient", "Food" } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
 rttr:SetWare{ Bread = { kind = { "Food" } } }
@@ -123,6 +123,35 @@ rttr:AddWare{ name = "PapyrusScrollMWP", title = "Papyrus Scroll MWP", kind = {"
 -- Werkstoffe 
 rttr:AddWare{ name = "TinOre", title = "Tin Ore", kind = "Ore", look = "Gold", transport = "Gold" }
 rttr:AddWare{ name = "Limestone", title = "Limestone", kind = "Stones", look = "Stones", transport = "Stones" }
+
+rttr:AddWare{ name = "BoneWedge", title = "Bone Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "BoneSpear", title = "Bone Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "BoneArrow", title = "Bone Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "BonePickAxe", title = "Bone PickAxe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
+rttr:AddWare{ name = "BoneLissoirs", title = "Bone Lissoirs", kind = "Axe", look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "BoneAwl", title = "Bone Awl", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "BoneHook", title = "Bone Hook", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
+
+rttr:AddWare{ name = "Flint", title = "Flint", kind = {"Toolstone"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "FlintWedge", title = "Flint Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "FlintSpear", title = "Flint Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "FlintArrow", title = "Flint Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "FlintScythe", title = "Flint Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
+rttr:AddWare{ name = "FlintAxe", title = "Flint Axe", kind = "Axe", look = "Axe", transport = "Axe" }
+
+rttr:AddWare{ name = "Quartzite", title = "Quartzite", kind = {"Toolstone"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "QuartziteWedge", title = "Quartzite Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "QuartziteSpear", title = "Quartzite Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "QuartziteArrow", title = "Quartzite Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "QuartziteScythe", title = "Quartzite Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
+rttr:AddWare{ name = "QuartziteAxe", title = "Quartzite Axe", kind = "Axe", look = "Axe", transport = "Axe" }
+
+rttr:AddWare{ name = "RockWedge", title = "Rock Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "RockSpear", title = "Rock Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "RockArrow", title = "Rock Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{ name = "RockScythe", title = "Rock Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
+rttr:AddWare{ name = "RockAxe", title = "Rock Axe", kind = "Axe", look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "Grindstone", title = "Grindstone", kind = "Grindstone", look = "Stones", transport = "Stones" }
 
 rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "IronOre", transport = "IronOre" } -- hier sollte man auch eine Farbe hinschreiben können, sodass die Waren und Icons eingefärbt werden. 
 
@@ -185,8 +214,9 @@ rttr:AddWare{ name = "WoodenBucket", title = "Wooden Bucket", kind = "Bucket", l
 rttr:AddWare{ name = "WoodenPress", title = "Wooden Press", kind = "Press", look = "Stones", transport = "Water", volume = 4 }
 rttr:AddWare{ name = "Handcart", title = "Handcart", kind = "Cart", look = "Boards", transport = "Water", volume = 2 } -- zweirädriger Handkarren: Transportmittel (transport.lua) und Werkzeug in DiggingPit und OreCollector (tools.lua)
 
-rttr:AddWare{ name = "Yarn", title = "Yarn", look = "Flour", transport = "Flour"}
-rttr:AddWare{ name = "Rope", title = "Rope", kind ={"fastener"}, look = "Wood", transport = "Wood" } 
+rttr:AddWare{ name = "Yarn", title = "Yarn", kind = {"fastener"}, look = "Flour", transport = "Flour"}
+rttr:AddWare{ name = "Rope", title = "Rope", kind = {"fastener", "tendon"}, look = "Wood", transport = "Wood" } 
+rttr:AddWare{ name = "AnimalTendon", title = "AnimalTendon", kind ={"tendon"}, look = "Wood", transport = "Wood" } 
 
 -- Seeds
 rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, properties = { "compostable"}, look = "Grapes", transport = "Grain"} 

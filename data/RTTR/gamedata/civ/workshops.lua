@@ -717,15 +717,25 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Quarry", -- Steinbruch
+    enabled = false,
+}
+
+rttr:AddWorkshop{
+    name = "Quarryy", -- Steinbruch
     jobGroup = "Labour",
     title = "Quarry",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
     look = "Quarry",
     worker = { title = "Stonemason", look = "Stonemason" },
-    collect = { radius = 8 },
-    outputs = { "Cobblestones" },
-    outputRatio = 1,
+    collect = { radius = 9 },
+    recipes = { 
+        --{ object = "stones", outputs = { "Cobblestones"} }, --funktoniert nicht
+        { object = "LimeDeposit", outputs = { "Limestone" } },
+        { object = "FlintDeposit",outputs = { {"Flint", steps = 1.2} } },
+        { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 1.5 } } },
+        { object = "QuartziteDeposit", outputs = { { "Quartzite", steps = 1 } } },
+    },
     tools = { baseSpeed = 100, tools = { "PickAxe" } },
     workTime = 129,
     waitTime = 925,
@@ -797,7 +807,8 @@ rttr:SetBuilding{
     recipes = {
         { outputs = {
             "Meat",
-            { "Bones", technology = "bone_carving" },
+            { "Bones", amount = 0.7 },
+            { "AnimalTendon", amount = 0.5 },
             { "WolfSkin", animal = "Wolf" },
             { "BearSkin", animal = "Bear" },
             { "BeaverSkin", animal = "Beaver" },
@@ -810,7 +821,7 @@ rttr:SetBuilding{
             { "CrocodileSkin", animal = "Crocodile" },
             { "KangarooSkin", animal = "Kangaroo" },
             { "ThylacineSkin", animal = "Thylacine" },
-            { "Feathers", animal = { "Turkey", "Ostrich", "Emu", "Cassowary", "Moa", "ElephantBird", "GuineaFowl", "Junglefowl" } },
+            { "Feathers", amount = 2, animal = { "Turkey", "Ostrich", "Emu", "Cassowary", "Moa", "ElephantBird", "GuineaFowl", "Junglefowl" } },
             { "Ivory", amount = 2, animal = { "Elephant", "Mammoth", "Mastodon" } }, -- 2 Stoßzähne
         } },
     },
@@ -912,10 +923,10 @@ rttr:SetBuilding{
     recipes = {
         -- Kuh: dazu 3 Häute je 10 Kühe
         { inputs = { "Cow" },
-          outputs = { "Meat", { "Bones", technology = "bone_carving" }, { "CowSkin", amount = 0.3 } } },
+          outputs = { "Meat", { "Bones" }, { "CowSkin", amount = 0.3 } } },
         -- Alle anderen Tiere. Schwein: 1 Stück je 2 Arbeitsschritte, Geflügel und Meerschweinchen: 2 je Arbeitsschritt
         { inputs = { { tags = "Animal", amounts = { Pig = 0.5, Poultry = 2, GuineaPig = 2 } } },
-          outputs = { "Meat", { "Bones", technology = "bone_carving" } } },
+          outputs = { "Meat", { "Bones" } } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
@@ -1294,8 +1305,6 @@ rttr:AddWorkshop{
         { object = "CopperDeposit",   outputs = { { "CopperOre", steps = 1.3 } } },
         { object = "TinDeposit",      outputs = { "TinOre" }, technology = "TinCollector" },
         { object = "IronDeposit",     outputs = { "IronOre" } },
-        { object = "LimeDeposit",     outputs = { "Limestone" } },
-        { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 2 } } },
     },
     outputRatio = 0.6,
     tools = { baseSpeed = 100, tools = { "PickAxe", "Cart" } },
@@ -1454,7 +1463,7 @@ rttr:AddWorkshop{
     collect = { radius = 6 },
     recipes = {
         { object = "SealColony", outputs = { { "SealSkins", steps = 2 }, { "Meat", steps = 1 }, { "Bones", steps = 2 } } },
-        { object = "SeaTurtleColony", outputs = { { "Meat", steps = 3 }, { "Bones", steps = 1, technology = "bone_carving" } } }, -- Meeresschildkröten
+        { object = "SeaTurtleColony", outputs = { { "Meat", steps = 3 }, { "Bones", steps = 1  } } }, -- Meeresschildkröten
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Spear", "Boat" } },
@@ -1591,13 +1600,13 @@ rttr:AddWorkshop{
         { inputs = { { tags = "Wood", amount = 0.3 } }, outputs = { "Rollingpin" } },
         -- Rope ist auch "fastener". Ohne separate nähme dieser Platz das Seil allen Gruppen darunter weg, sie bekämen dann nur
         -- noch Harz, Pech und andere Klebstoffe
-        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "Rope", amount = 0.5, separate = true } }, outputs = { "RodAndLine" } },
-        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "Rope", amount = 0.5, separate = true } }, outputs = { "Bow" } },
+        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "tendon", amount = 0.5, separate = true }, {tags = "Hook" }}, outputs = { "RodAndLine" } },
+        { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "tendon", amount = 0.5, separate = true } }, outputs = { "Bow" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenSpindle" } },
         { inputs = { { tags = "Boards", amount = 0.5 } }, outputs = { "WoodenBucket" } },
         { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { "WoodenHammer" } },
         { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
-        { inputs = { "Wood", { tags = "fastener", amount = 0.5 } }, outputs = { { "CarryingFrame", technology = "carrying_frames" } } }, -- Tragegestell
+        { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "CarryingFrame", technology = "carrying_frames" } } }, -- Tragegestell
         { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "Handcart", steps = 2, technology = "handcarts" } } },
         -- 2 Fackeln aus 0.3 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
         { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
@@ -1612,15 +1621,31 @@ rttr:AddWorkshop{
 
 rttr:AddWorkshop{
     name = "ObsidianWorkshop",
-    jobGroup = "Craft", dwelling = { beds = 2, estate = "Tribesfolk" },
+    jobGroup = "Craft", 
     title = "ObsidianWorkshop",
     size = "small",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 4 },
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
-    inputs = { "Obsidian", "Wood", "adhesive" },
-    outputs = { "ObsidianAxe", "ObsidianSaw", "ObsidianScythe", "ObsidianCleaver", "ObsidianSword", "ObsidianSpear", { "ObsidianArrow", steps = 0.25 }, "ObsidianKnife"},
-    outputRatio = 0.8,
+    recipes = {
+        { inputs = { { tags = "Cobblestones", amount = 0.8 } }, outputs = { "RockWedge" } },
+        { inputs = { { tags = "Cobblestones", amount = 0.5 }, {tags = "Wood", amount = 0.5} }, outputs = { "RockSpear" } },
+        { inputs = { { tags = "Cobblestones", amount = 1 }, {tags = "Wood", amount = 0.5}, {tags = "Feathers", amount = 1}}, outputs = { {"RockArrow", steps = 0.25} } },
+        { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2}}, outputs = { "RockScythe"} },
+        { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount=0.25 }, {tags="fastener", amount=0.4}}, outputs = { "RockAxe"} },
+        { inputs = { { tags = "Cobblestones", amount = 2 }}, outputs = { "Grindstone"} },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianAxe" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSaw" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianScythe" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianCleaver" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSword" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSpear" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSpear" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { {"ObsidianArrow", steps = 0.25} } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianKnife" } },
+    },
+
+    outputRatio = 1,
     workTime = 600,
     knowledge = { IWP = 2 },
 }

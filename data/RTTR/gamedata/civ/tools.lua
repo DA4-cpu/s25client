@@ -57,30 +57,66 @@ Werkzeuge der Gebäude und ihr Tempo ohne Werkzeug: tools in workshops.lua, z.B.
 rttr:SetToolReorder(n): Ein Ersatzwerkzeug wird bestellt, sobald das Werkzeug nur noch n Prozent seiner Haltbarkeit
   hat. Es wartet im Gebäude, bis das alte kaputt ist.
 ]]
+-- Steinzeit
 rttr:AddToolMaterial{ name = "Wood", title = "Wood" }
 
-rttr:AddTool{ ware = "Bow",      material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "Rollingpin",     material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "RodAndLine",        material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "WoodenHammer",        material = "Wood", durability = 50, speed = 5, outputRatio = 0.05 } 
-rttr:AddTool{ ware = "WoodenSpindle",        material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "Handcart",        material = "Wood", durability = 50, speed = 10 }
-rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 10 } 
-rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.4 } 
-rttr:AddTool{ ware = "WoodenArrow", material = "Wood", durability = 15, speed = 15 } -- Pfeil mit Federn
-rttr:AddTool{ ware = "Torch",       material = "Wood", durability = 10, speed = 10 } -- Licht der Minen
-rttr:AddTool{ ware = "Bellows",     material = "Wood", durability = 100, speed = 20 } -- Blasebalg
+rttr:AddTool{ ware = "Bow",      material = "Wood", durability = 50, speed = 20 } 
+rttr:AddTool{ ware = "Rollingpin",     material = "Wood", durability = 50, speed = 20 } 
+rttr:AddTool{ ware = "RodAndLine",        material = "Wood", durability = 50, speed = 20 } 
+rttr:AddTool{ ware = "WoodenHammer",        material = "Wood", durability = 50, speed = 9.5, outputRatio = 0.095 } 
+rttr:AddTool{ ware = "WoodenSpindle",        material = "Wood", durability = 50, speed = 20 } 
+rttr:AddTool{ ware = "WoodenBucket",        material = "Wood", durability = 50, speed = 20 } 
+rttr:AddTool{ ware = "Handcart",        material = "Wood", durability = 50, speed = 25 }
+rttr:AddTool{ ware = "WoodenPress",        material = "Wood", durability = 50, speed = 25 } -- kommt in der Antike
+rttr:AddTool{ ware = "Boat",        material = "Wood", durability = 50, speed = 0, outputRatio = 0.2 } 
+rttr:AddTool{ ware = "WoodenArrow", material = "Wood", durability = 25, speed = 10 } -- Pfeil mit Federn
+rttr:AddTool{ ware = "Torch",       material = "Wood", durability = 25, speed = 20 } -- Licht der Minen
+rttr:AddTool{ ware = "Bellows",     material = "Wood", durability = 100, speed = 0, outputRatio = 0.35 } -- kommt in die Antike
 
+--[[rttr:AddToolMaterial{ name = "Bone", title = "Bone" }
+
+rttr:AddTool{ ware = "BoneWedge",  material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 }  
+rttr:AddTool{ ware = "BoneSpear", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
+rttr:AddTool{ ware = "BoneArrow", material = "Bone", durability = 25, speed = 11, outputRatio = 0 } 
+rttr:AddTool{ ware = "BoneAwl", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
+rttr:AddTool{ ware = "BoneLissoirs", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
+rttr:AddTool{ ware = "BonePickAxe", material = "Bone PickAxe", durability = 50, speed = 11, outputRatio = 0.11 } 
+
+rttr:AddToolMaterial{ name = "Flint", title = "Flint" }
+
+rttr:AddTool{ ware = "FlintWedge",  material = "Flint", durability = 100, speed = 14, outputRatio = 0.14 }  
+rttr:AddTool{ ware = "FlintSpear", material = "Flint", durability = 100, speed = 14, outputRatio = 0.14 } 
+rttr:AddTool{ ware = "FlintArrow", material = "Flint", durability = 50, speed = 14, outputRatio = 0 } 
+rttr:AddTool{ ware = "FlintScythe", material = "Flint", durability = 100, speed = 14, outputRatio = 0.14 } 
+rttr:AddTool{ ware = "FlintAxe", material = "Flint", durability = 100, speed = 14, outputRatio = 0.14 } 
+
+rttr:AddToolMaterial{ name = "Quartzite", title = "Quartzite" }
+
+rttr:AddTool{ ware = "QuartziteWedge",  material = "Quartzite", durability = 100, speed = 12, outputRatio = 0.12 }  
+rttr:AddTool{ ware = "QuartziteSpear", material = "Quartzite", durability = 100, speed = 12, outputRatio = 0.12 } 
+rttr:AddTool{ ware = "QuartziteArrow", material = "Quartzite", durability = 50, speed = 12, outputRatio = 0 } 
+rttr:AddTool{ ware = "QuartziteScythe", material = "Quartzite", durability = 100, speed = 12, outputRatio = 0.12 } 
+rttr:AddTool{ ware = "QuartziteAxe", material = "Quartzite", durability = 100, speed = 12, outputRatio = 0.12 } 
+
+rttr:AddToolMaterial{ name = "Rock", title = "Rock" }
+
+rttr:AddTool{ ware = "RockWedge",  material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 }  
+rttr:AddTool{ ware = "RockSpear", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
+rttr:AddTool{ ware = "RockArrow", material = "Rock", durability = 50, speed = 12, outputRatio = 0 } 
+rttr:AddTool{ ware = "RockScythe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
+rttr:AddTool{ ware = "RockAxe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
+rttr:AddTool{ ware = "Grindstone", material = "Rock", durability = 100, speed = 25, outputRatio = 0 } 
+]]
+-- Kupferzeit
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
 
-rttr:AddTool{ ware = "ClayMold",  material = "Clay", durability = 50, speed = 0, outputRatio = 0.2 }  
-rttr:AddTool{ ware = "ClayCrucible", material = "Clay", durability = 30, speed = 10, outputRatio = 0.10 } -- Schmelztiegel
+rttr:AddTool{ ware = "ClayMold",  material = "Clay", durability = 50, speed = 0, outputRatio = 0.25 }  
+rttr:AddTool{ ware = "ClayCrucible", material = "Clay", durability = 30, speed = 12, outputRatio = 0.12 } -- Schmelztiegel
 
 rttr:AddToolMaterial{ name = "Plant", title = "Plant" }
 
 rttr:AddTool{ ware = "FishingNet", material = "Plant", durability = 60, speed = 0, outputRatio = 0.30 } -- Netz des Fischers
--- Genussmittel der Minen (Tag Stimulant): 10 Arbeitsschritte lang schneller, dann verbraucht. Ohne sie arbeitet die Mine wie sonst
+-- Genussmittel der Minen (Tag Stimulant): 10 Arbeitsschritte lang schneller, dann verbraucht. Ohne sie arbeitet die Mine wie sonst. 
 rttr:AddTool{ ware = "KolaNut", material = "Plant", durability = 10, speed = 20 }
 rttr:AddTool{ ware = "Cacao", material = "Plant", durability = 10, speed = 20 }
 rttr:AddTool{ ware = "TeaLeaves", material = "Plant", durability = 10, speed = 20 }
@@ -94,11 +130,11 @@ rttr:AddTool{ ware = "CopperAxe",        material = "Copper", durability = 100, 
 rttr:AddTool{ ware = "CopperSaw",        material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Säge
 rttr:AddTool{ ware = "CopperPickAxe",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Spitzhacke
 --rttr:AddTool{ ware = "CopperShovel",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } -- Schaufel
---rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
+rttr:AddTool{ ware = "CopperScythe",     material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperCleaver",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperKnife",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
 rttr:AddTool{ ware = "CopperSpear",    material = "Copper", durability = 100, speed = 20, outputRatio = 0.20 } 
-rttr:AddTool{ ware = "CopperArrow",    material = "Copper", durability = 20, speed = 20 } -- Pfeile des Jägers gehen schnell verloren
+rttr:AddTool{ ware = "CopperArrow",    material = "Copper", durability = 50, speed = 22 } -- Pfeile des Jägers gehen schnell verloren
 
 rttr:AddToolMaterial{ name = "Bronze", title = "Bronze" }
 
@@ -111,20 +147,20 @@ rttr:AddTool{ ware = "BronzeShovel",     material = "Bronze", durability = 150, 
 rttr:AddTool{ ware = "BronzeCrucible",   material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 } -- Schmelztiegel
 rttr:AddTool{ ware = "BronzeScythe",     material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 } -- Sense
 rttr:AddTool{ ware = "BronzeCleaver",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 } -- Beil
-rttr:AddTool{ ware = "BronzePlough",    material = "Bronze", durability = 150, speed = 50, outputRatio = 0 }
+rttr:AddTool{ ware = "BronzePlough",    material = "Bronze", durability = 150, speed = 56, outputRatio = 0 }
 rttr:AddTool{ ware = "BronzeKnife",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
 rttr:AddTool{ ware = "BronzeSpear",    material = "Bronze", durability = 150, speed = 25, outputRatio = 0.25 }
-rttr:AddTool{ ware = "BronzeArrow",    material = "Bronze", durability = 25, speed = 25 }
+rttr:AddTool{ ware = "BronzeArrow",    material = "Bronze", durability = 75, speed = 28 }
 
 rttr:AddToolMaterial{ name = "Obsidian", title = "Obsidian" }
 
-rttr:AddTool{ ware = "ObsidianAxe",        material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
-rttr:AddTool{ ware = "ObsidianSaw",        material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 }
-rttr:AddTool{ ware = "ObsidianScythe",     material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 }
-rttr:AddTool{ ware = "ObsidianCleaver",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
-rttr:AddTool{ ware = "ObsidianKnife",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
-rttr:AddTool{ ware = "ObsidianSpear",    material = "Obsidian", durability = 50, speed = 30, outputRatio = 0.30 } 
-rttr:AddTool{ ware = "ObsidianArrow",    material = "Obsidian", durability = 15, speed = 30 }
+rttr:AddTool{ ware = "ObsidianAxe",        material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 } 
+rttr:AddTool{ ware = "ObsidianSaw",        material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 }
+rttr:AddTool{ ware = "ObsidianScythe",     material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 }
+rttr:AddTool{ ware = "ObsidianCleaver",    material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 } 
+rttr:AddTool{ ware = "ObsidianKnife",    material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 } 
+rttr:AddTool{ ware = "ObsidianSpear",    material = "Obsidian", durability = 50, speed = 25, outputRatio = 0.25 } 
+rttr:AddTool{ ware = "ObsidianArrow",    material = "Obsidian", durability = 25, speed = 28 }
 
 
 rttr:AddToolMaterial{ name = "Iron", title = "Iron" }
@@ -138,9 +174,9 @@ rttr:AddTool{ ware = "IronShovel", material = "Iron", durability = 200, speed = 
 rttr:AddTool{ ware = "IronCrucible", material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }  
 rttr:AddTool{ ware = "IronScythe", material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }  
 rttr:AddTool{ ware = "IronCleaver", material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }  
-rttr:AddTool{ ware = "IronPlough",    material = "Iron", durability = 200, speed = 60, outputRatio = 0 }
+rttr:AddTool{ ware = "IronPlough",    material = "Iron", durability = 200, speed = 69, outputRatio = 0 }
 rttr:AddTool{ ware = "IronKnife",    material = "Iron", durability = 200, speed = 30, outputRatio = 0.30 }
-rttr:AddTool{ ware = "IronArrow",    material = "Iron", durability = 30, speed = 30 }
+rttr:AddTool{ ware = "IronArrow",    material = "Iron", durability = 30, speed = 35 }
 
 
 rttr:SetToolReorder(15)
