@@ -106,7 +106,7 @@ rttr:AddTool{ ware = "RockArrow", material = "Rock", durability = 50, speed = 12
 rttr:AddTool{ ware = "RockScythe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
 rttr:AddTool{ ware = "RockAxe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
 rttr:AddTool{ ware = "Grindstone", material = "Rock", durability = 100, speed = 25, outputRatio = 0 } 
-]]
+maximal 8 Werkzeugmaterialien erlaubt. Bitte anheben, sodass ich nie mehr Probleme damit haben werde]]
 -- Kupferzeit
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
 

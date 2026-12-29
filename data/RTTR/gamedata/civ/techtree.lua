@@ -200,19 +200,6 @@ rttr:AddTechnology{
 }
 
 rttr:AddTechnology{
-    name = "bone_carving",
-    title = "Bone Carving",
-    description = "Hunters and butchers keep the bones. Signs carved into bones preserve knowledge.",
-    era = 0,
-    knowledge = { LWP = 7, IWP = 7 }, 
-    requires = { "storage" },
-    -- cost = { ... },
-    time = 60,
-    unlocks = { buildings = { "BoneCarver" } },
-    aiPriority = 80,
-}
-
-rttr:AddTechnology{
     name = "PapyrusFarm",
     title = "Papyrus",
     description = "The Fiber Farm also grows papyrus.",
@@ -425,7 +412,6 @@ rttr:AddTechnology{
     description = "Knowledge media are collected and cared for in houses of their own. There they count fully instead "
         .. "of only half.",
     era = 1,
-    requires = { "bone_carving" },
     knowledge = { LWP = 10, IWP = 10, MWP = 10 },      
     -- cost = { ... },
     time = 120,
@@ -562,7 +548,6 @@ rttr:AddTechnology{
     title = "Wax Tablets",
     description = "The Bone Carver makes writing tablets of wood and beeswax.",
     era = 1,
-    requires = { "bone_carving" },
     knowledge = { LWP = 5, IWP = 5 },
     time = 60,
     aiPriority = 40,

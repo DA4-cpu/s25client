@@ -717,7 +717,7 @@ rttr:SetBuilding{
 
 rttr:SetBuilding{
     name = "Quarry", -- Steinbruch
-    enabled = false,
+    enabled = true,
 }
 
 rttr:AddWorkshop{
@@ -730,7 +730,7 @@ rttr:AddWorkshop{
     worker = { title = "Stonemason", look = "Stonemason" },
     collect = { radius = 9 },
     recipes = { 
-        --{ object = "stones", outputs = { "Cobblestones"} }, --funktoniert nicht
+        --{ object = "stones", outputs = { "Cobblestones"} }, --funktoniert nicht, bitte beheben. 
         { object = "LimeDeposit", outputs = { "Limestone" } },
         { object = "FlintDeposit",outputs = { {"Flint", steps = 1.2} } },
         { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 1.5 } } },
@@ -1223,8 +1223,15 @@ rttr:AddWorkshop{
     recipes = {
         { inputs = { { tags = "CarvingMaterial", amounts = { Ivory = 0.33 } } }, outputs = { "GeritzterKnochen" } }, -- Bones oder Ivory: 1 Ivory reicht für 3 Stück
         { inputs = { { tags = "Wood", amount = 0.5 }, "Beeswax" }, outputs = { { "WaxTablet", technology = "wax_tablets" } } },
+        { inputs = { { tags = "Bones", amount = 2, separate = true  } }, outputs = { { "BoneWedge", steps = 0.5 } } },
+        { inputs = { { tags = "Bones", amount = 1, separate = true  }, {tags="Wood", amount = 0.3} }, outputs = { { "BoneSpear" } } },
+        { inputs = { { tags = "Bones", amount = 1, separate = true  }, {tags="Wood", amount = 0.3}, {tags="Feathers"} }, outputs = { { "BoneArrow", steps = 0.25 } } },
+        { inputs = { { tags = "Bones", amount = 1.5, separate = true  }, {tags="Wood", amount = 0.3} }, outputs = { { "BonePickAxe" } } },
+        { inputs = { { tags = "Bones", amount = 1, separate = true  } }, outputs = { { "BoneLissoirs" } } },
+        { inputs = { { tags = "Bones", amount = 0.7, separate = true  } }, outputs = { { "BoneAwl" } } },
+        { inputs = { { tags = "Bones", amount = 0.5, separate = true  } }, outputs = { { "BoneHook", steps = 2 } } },
     },
-    outputChoice = "knowledge",
+    outputChoice = "knowledge", -- das ist doch längst veraltet oder nicht?
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
     workTime = 1000,         
 }
@@ -1629,22 +1636,32 @@ rttr:AddWorkshop{
     worker = { title = "Metalworker", look = "Metalworker" },
     recipes = {
         { inputs = { { tags = "Cobblestones", amount = 0.8 } }, outputs = { "RockWedge" } },
-        { inputs = { { tags = "Cobblestones", amount = 0.5 }, {tags = "Wood", amount = 0.5} }, outputs = { "RockSpear" } },
+        --{ inputs = { { tags = "Cobblestones", amount = 0.5 }, {tags = "Wood", amount = 0.5} }, outputs = { "RockSpear" } },
         { inputs = { { tags = "Cobblestones", amount = 1 }, {tags = "Wood", amount = 0.5}, {tags = "Feathers", amount = 1}}, outputs = { {"RockArrow", steps = 0.25} } },
         { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2}}, outputs = { "RockScythe"} },
         { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount=0.25 }, {tags="fastener", amount=0.4}}, outputs = { "RockAxe"} },
-        { inputs = { { tags = "Cobblestones", amount = 2 }}, outputs = { "Grindstone"} },
+        --{ inputs = { { tags = "Cobblestones", amount = 2 }}, outputs = { "Grindstone"} },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianAxe" } },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSaw" } },
-        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianScythe" } },
-        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianCleaver" } },
-        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSword" } },
+        { inputs = { { tags = "Obsidian", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "ObsidianScythe" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "ObsidianCleaver" } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "ObsidianSword" } },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSpear" } },
-        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSpear" } },
-        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { {"ObsidianArrow", steps = 0.25} } },
+        { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"ObsidianArrow", steps = 0.25} } },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianKnife" } },
-    },
 
+        { inputs = { { tags = "Flint", amount = 2 } }, outputs = { {"FlintWedge", steps = 0.5} } },
+        { inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "FlintAxe" } },
+        { inputs = { { tags = "Flint", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "FlintScythe" } },
+        --{ inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "FlintSpear" } },
+        { inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"FlintArrow", steps = 0.25} } },
+
+        { inputs = { { tags = "Quartzite", amount = 2 } }, outputs = { {"QuartziteWedge", steps = 0.5} } },
+        { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteAxe" } },
+        { inputs = { { tags = "Quartzite", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "QuartziteScythe" } },
+        --{ inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteSpear" } }, -- es sind nur maximal 20 Rezepte möglich, bitte Grenze erhöhen
+        { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"QuartziteArrow", steps = 0.25} } },
+    },
     outputRatio = 1,
     workTime = 600,
     knowledge = { IWP = 2 },
