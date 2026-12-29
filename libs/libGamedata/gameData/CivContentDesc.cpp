@@ -1002,7 +1002,8 @@ static constexpr std::array<const char*, 4> START_WARES_KEYS = {"verylow", "low"
 
 StartWaresDesc::StartWaresDesc(const kaguya::LuaTable& luaTable)
 {
-    constexpr unsigned MAX_AMOUNT = 10000;
+    // "static" ist nötig: Visual Studio meldet sonst C3493, weil die Lambda unten die Konstante nicht erfasst
+    static constexpr unsigned MAX_AMOUNT = 10000;
     CheckedLuaTable luaData(luaTable);
     const auto readAmounts = [](CheckedLuaTable& data, const char* key, const std::string& context) {
         std::map<std::string, unsigned> result;
