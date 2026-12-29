@@ -51,8 +51,13 @@
 --   homeMinutes Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht. Beispiel: 8 Bewohner
 --               brauchen 0.8 Nahrung in 5 Minuten. Bei 0.8 oder weniger holt der Abholer das nächste Stück
 --   drinkTime   Sekunden, die jemand am Ufer trinkt
+--   unemployment  { tolerance = 10, weight = 0.5 }: Arbeitslose machen alle unzufriedener. Es zählt der Anteil der
+--               Siedler ohne Arbeit im ganzen Land, Mittel der letzten 10 Minuten. Bis tolerance Prozent stört es
+--               niemanden, jedes Prozent darüber kostet jede Behausung weight Prozentpunkte Zufriedenheit. Beispiel: 40 %
+--               ohne Arbeit sind 30 zu viel, also 15 Punkte weniger: aus 90 % Zufriedenheit werden 75 %. weight = 0:
+--               Arbeitslose stören nicht
 --   start       Siedler zu Beginn nach den Startwaren (sehr wenig, wenig, normal, viel). So viele Betten hat auch das
---               Hauptquartier
+--               Hauptquartier. Welche Waren zu Beginn da sind, steht in startwares.lua
 
 rttr:AddNeed{
     name = "Food",
@@ -104,5 +109,6 @@ rttr:SetPopulation{
     residentsPerFetcher = 4,
     homeMinutes = 5,
     drinkTime = 5,
+    unemployment = { tolerance = 10, weight = 0.5 },
     start = { verylow = 30, low = 40, normal = 50, alot = 70 },
 }

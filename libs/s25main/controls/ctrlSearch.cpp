@@ -38,8 +38,9 @@ void ctrlSearch::Draw_()
     ctrlEdit::Draw_();
     if(!GetText().empty())
         flat::drawText(GetClearRect(), "x", flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
-    else if(!HasFocus())
+    else
     {
+        // Auch mit Fokus: Ein Fenster öffnet sich mit dem Fokus auf dem Suchfeld, und der Hinweis soll zu sehen sein
         flat::drawText(Rect(GetDrawPos() + DrawPoint(6, 0), Extent(GetSize().x - 12u, GetSize().y)), _("Search..."),
                        flat::TEXT_DIM);
     }

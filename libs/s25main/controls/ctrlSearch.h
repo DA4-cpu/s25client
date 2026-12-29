@@ -7,7 +7,7 @@
 #include "controls/ctrlEdit.h"
 
 /// Suchfeld im Aussehen von flatStyle.h. Meldet jede Änderung mit Msg_EditChange. Leer steht "Search..." darin, sonst
-/// rechts ein "x" zum Leeren
+/// rechts ein "x" zum Leeren. Öffnet der Spieler ein Fenster, hat es den Fokus (iwFlat::OnOpen)
 class ctrlSearch : public ctrlEdit
 {
 public:

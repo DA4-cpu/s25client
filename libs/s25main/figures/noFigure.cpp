@@ -752,8 +752,10 @@ void noFigure::CorrectSplitData_Derived() {}
 
 unsigned noFigure::CalcWalkAnimationFrame() const
 {
-    // If we are waiting for a free node use the 2nd frame, else interpolate
-    return waiting_for_free_node ? 2 : GAMECLIENT.Interpolate(ASCENT_ANIMATION_STEPS[GetAscent()], current_ev) % 8;
+    // If we are waiting for a free node or just stand there use the 2nd frame, else interpolate
+    return waiting_for_free_node || !IsMoving() ?
+             2 :
+             GAMECLIENT.Interpolate(ASCENT_ANIMATION_STEPS[GetAscent()], current_ev) % 8;
 }
 
 /// Calculate the index of the current frame for a figure walking in the given direction
@@ -768,8 +770,8 @@ unsigned noFigure::calcWalkFrameIndex(const unsigned imgSetIndex, const Directio
 DrawPoint noFigure::InterpolateWalkDrawPos(DrawPoint drawPt) const
 {
     // Add an offset relative to the starting point calculated by how far we already walked
-    // Don't if we are waiting on our starting node
-    if(!waiting_for_free_node || IsStoppedBetweenNodes())
+    // Don't if we are waiting on our starting node or just stand there, e.g. a settler drinking at the shore
+    if((!waiting_for_free_node && IsMoving()) || IsStoppedBetweenNodes())
         drawPt += CalcFigurRelative();
     return drawPt;
 }

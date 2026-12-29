@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/WareValues.h"
 #include "controls/flatStyle.h"
 #include "iwFlat.h"
 #include "gameTypes/GoodTypes.h"
@@ -20,7 +21,8 @@ class GameCommandFactory;
 /// Spaltenüberschrift sortiert.
 /// Spalten: Ware, Bestand, was frei ist oder fehlt, Bedarf ÷ Angebot der nächsten 10 Minuten als Faktor (F-204; Balken
 /// verschieben: von Hand), automatisch oder von Hand, Bestellungen, Zustand (anhalten automatisch oder vom Spieler).
-/// Eigene Kategorie „Land and people“ (Nutzer, F-120): Bauplatz je Größe, Arbeiter und Soldat mit ihrem Wert.
+/// Siedler, Wohnraum, Soldaten und Bauplätze stehen mit denselben Spalten unter den Waren (Nutzer 2026-12-27:
+/// „vergleichbar mit Waren und diese auch in allen Waren anzeigen“), dazu die eigene Kategorie „Land and people“.
 /// Schmale Fassung: Ware, Bestand, Bedarf und ein Zeichen für die Produktion. Ein Klick auf eine Ware zeigt unten alles
 /// Übrige mit den Knöpfen dazu, der Mauszeiger zeigt es als Tooltip
 class iwWareDistribution final : public iwFlat
@@ -60,6 +62,8 @@ public:
     std::vector<std::string> GetShownGroups() const;
     /// Wie ein Klick auf die Zeile der Gruppe: zeigt ihre Waren einzeln darunter oder blendet sie wieder aus
     void ToggleGroup(const std::string& title);
+    /// Texte der Zeilen von Siedlern, Betten, Soldaten und Bauplätzen in der Liste (für Tests)
+    std::vector<std::string> GetSpecialTexts() const;
     void SetFilter(Filter filter);
     void SortBy(Column column);
     /// Für Tests: wie ein Klick des Spielers in die Zeile der Ware
@@ -83,17 +87,31 @@ public:
     GoodType GetSelectedWare() const { return selected_; }
 
 private:
-    /// Zeile ohne Ware: Bauplatz, Arbeiter, Soldat
+    /// Zeile ohne Ware: Siedler, Bett, Soldat, Bauplatz
     enum class Special : uint8_t
     {
+        Settler,
+        Bed,
+        Soldier,
         PlaceSmall,
         PlaceMedium,
         PlaceLarge,
-        PlaceMine,
-        Worker,
-        Soldier
+        PlaceMine
     };
-    static constexpr unsigned NUM_SPECIALS = 6;
+    static constexpr unsigned NUM_SPECIALS = 7;
+    /// Dieselben Zahlen wie bei einer Ware
+    struct SpecialValues
+    {
+        std::string title;
+        /// Alle, die es gibt, und was davon übrig ist. Negativ: So viele fehlen jetzt
+        int64_t stock = 0, free = 0;
+        civ::Worth worth = 0;
+        unsigned scarcity = 0;
+        /// Was dazukommt, statt der Spalte „Production“. comes: Es kommt etwas dazu
+        std::string production;
+        bool comes = false;
+        std::string tooltip;
+    };
     struct Row
     {
         std::string heading;
@@ -115,6 +133,7 @@ private:
     unsigned GetWideHeight() const override;
     /// Hinter den Knöpfen: die Einzelheiten der gewählten Ware
     void DrawBackground() override;
+    void OnShownPlayerChanged() override;
     /// Alle Einzelheiten der Ware für den Tooltip der schmalen Fassung
     std::string GetWareTooltip(GoodType good) const;
     std::string GetStateTooltip(GoodType good) const;
@@ -128,7 +147,13 @@ private:
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
+    SpecialValues GetSpecialValues(Special special) const;
+    /// In dieser Partie gibt es sie, und Suche, Kategorie und Filter passen
+    bool IsShown(Special special) const;
     void DrawSpecialRow(const Row& row, const Rect& area) const;
+    void DrawNeedBar(const Rect& area, unsigned scarcity, const std::string& text) const;
+    /// Der Spieler kann nur seine eigenen Waren einstellen
+    bool IsEditable() const;
     void DrawGroupRow(unsigned group, const Rect& area, bool isHovered) const;
     void ToggleGroup(unsigned group);
     bool IsShown(GoodType good) const;

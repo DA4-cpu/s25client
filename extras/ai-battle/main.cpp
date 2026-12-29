@@ -97,6 +97,7 @@ int main(int argc, char** argv)
         ("from-replay", po::value(&from_replay),"Replay to take the map and the game settings (addons, objective, wares) from instead of --map")
         ("play-replay", po::value<std::string>(),"Play the recorded commands of a replay (no AI game, --ai not needed), e.g. to find a crash")
         ("replay-ais", "With --play-replay: the AI players of the replay run as in the game (their commands are not used)")
+        ("ignore-checksums", "With --play-replay: go on when the game differs from the recorded one (changed rules)")
         ("ai", po::value<std::vector<std::string>>()->required(),"AI player(s) to add (aijh | dummy)")
         ("objective", po::value<std::string>()->default_value("domination"),"domination(default) | conquer")
         ("wares", po::value<std::string>()->default_value("normal"),"Starting wares: vlow | low | normal (default) | alot")
@@ -145,8 +146,11 @@ int main(int argc, char** argv)
         if(options.count("play-replay"))
         {
             RTTRCONFIG.Init();
-            return playReplay(RTTRCONFIG.ExpandPath(options["play-replay"].as<std::string>()),
-                              options["maxGF"].as<unsigned>(), options.count("replay-ais") > 0);
+            return playReplay(
+              RTTRCONFIG.ExpandPath(options["play-replay"].as<std::string>()), options["maxGF"].as<unsigned>(),
+              options.count("replay-ais") > 0,
+              options.count("save") ? RTTRCONFIG.ExpandPath(*options["save"].as<optional<std::string>>()) : bfs::path(),
+              options.count("ignore-checksums") > 0);
         }
         po::notify(options);
     } catch(const std::exception& e)

@@ -42,16 +42,24 @@ iwConstruction::iwConstruction(GameWorldView& gwv, const noBuildingSite* const s
 {
     const auto numCosts = static_cast<unsigned>(BUILDING_COSTS[site->GetBuildingType()].size());
     const unsigned listHeight = std::clamp(numCosts, 1u, MAX_ROWS) * ROW_HEIGHT;
-    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)
-      ->SetNumRows(numCosts);
-    const int buttonY = static_cast<int>(HEADER_HEIGHT + listHeight + 2u * MARGIN);
-    AddFlatButton(ID_Details, DrawPoint(MARGIN, buttonY), Extent(80, BUTTON_HEIGHT), _("Details"),
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)->SetNumRows(numCosts);
+    AddFlatButton(ID_Details, DrawPoint(0, 0), Extent(80, BUTTON_HEIGHT), _("Details"),
                   _("Costs, inputs, outputs, tools and duration"));
-    AddFlatButton(ID_GoTo, DrawPoint(MARGIN + 84, buttonY), Extent(80, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
-    AddFlatButton(ID_Demolish, DrawPoint(static_cast<int>(WIDTH - MARGIN) - 86, buttonY), Extent(86, BUTTON_HEIGHT),
-                  _("Demolish"), _("Demolish house"));
-    SetIwSize(Extent(WIDTH, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
+    AddFlatButton(ID_GoTo, DrawPoint(0, 0), Extent(80, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
+    AddFlatButton(ID_Demolish, DrawPoint(0, 0), Extent(86, BUTTON_HEIGHT), _("Demolish"), _("Demolish house"));
+    SetAutoSize(Extent(WIDTH, HEADER_HEIGHT + listHeight + BUTTON_HEIGHT + 3u * MARGIN));
     MoveNextToMouse();
+}
+
+void iwConstruction::Layout(const Extent& size)
+{
+    const int buttonY = static_cast<int>(size.y) - static_cast<int>(MARGIN + BUTTON_HEIGHT);
+    constexpr int listY = MARGIN + HEADER_HEIGHT;
+    Place(ID_List, DrawPoint(MARGIN, listY),
+          Extent(size.x - 2u * MARGIN, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN) - listY))));
+    Place(ID_Details, DrawPoint(MARGIN, buttonY), Extent(80, BUTTON_HEIGHT));
+    Place(ID_GoTo, DrawPoint(MARGIN + 84, buttonY), Extent(80, BUTTON_HEIGHT));
+    Place(ID_Demolish, DrawPoint(static_cast<int>(size.x - MARGIN) - 86, buttonY), Extent(86, BUTTON_HEIGHT));
 }
 
 std::string iwConstruction::GetNote(const unsigned row) const
@@ -86,7 +94,7 @@ void iwConstruction::DrawContent()
     flat::drawBox(picture, flat::PANEL_DARK);
     flat::drawTexture(&site_->GetBuildingImage(), Rect(pos + DrawPoint(3, 3), picture.getSize() - Extent(6, 6)));
     const DrawPoint textPos = pos + DrawPoint(PICTURE_WIDTH + 8, 0);
-    constexpr unsigned textWidth = WIDTH - 2u * MARGIN - PICTURE_WIDTH - 8u;
+    const unsigned textWidth = GetIwSize().x - 2u * MARGIN - PICTURE_WIDTH - 8u;
     flat::drawText(Rect(textPos, Extent(textWidth, 18)),
                    site_->HasBuilder() ? _("Under construction") : _("Waits for its builder"),
                    site_->HasBuilder() ? flat::TEXT : flat::WARN);
@@ -108,7 +116,10 @@ void iwConstruction::DrawRow(const unsigned /*listId*/, const unsigned row, cons
     DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
     const DrawPoint pos = area.getOrigin();
     const Extent size = area.getSize();
-    constexpr int nameX = 27, barX = 222, noteX = 274;
+    // Breiter gezogen: Der Name bekommt den Platz
+    constexpr int nameX = 27;
+    const int shift = static_cast<int>(size.x) - static_cast<int>(WIDTH - 2u * MARGIN);
+    const int barX = 222 + std::max(0, shift), noteX = barX + 52;
     const GoodType icon = material.delivered.empty() ? costs[row].wares.front() : material.delivered.front();
     flat::drawWare(icon, Rect(pos + DrawPoint(3, 1), Extent(21, size.y - 2u)), here == 0);
     flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(barX - nameX - 4, size.y)),

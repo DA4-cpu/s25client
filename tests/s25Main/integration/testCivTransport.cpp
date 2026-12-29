@@ -462,21 +462,21 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     const civ::TransportRules& rules = content.GetTransport();
     // Tragkraft 2 (Nutzer, 2026-12-26)
     BOOST_TEST(rules.capacity == 200u);
-    // Obergrenze der Entfernung (Nutzer, 2026-12-25)
-    BOOST_TEST(rules.maxDistance == 100u);
+    // Obergrenze der Entfernung (Nutzer, 2026-12-28)
+    BOOST_TEST(rules.maxDistance == 40u);
     const auto ware = [&](const std::string& name) {
         BOOST_TEST_INFO(name);
         const auto good = content.FindGood(name);
         BOOST_TEST_REQUIRE(good.has_value());
         return *good;
     };
-    // Volumen: ein Stamm 2, ein Kohlkopf 0,6 (Nutzer, 2026-12-26)
+    // Volumen: ein Stamm 2, ein Kohlkopf 0,6 (Nutzer, 2026-12-26 und 2026-12-28)
     const std::vector<std::pair<std::string, unsigned>> volumes = {
       {"PineLog", 200},   {"EucalyptusLog", 200}, {"Boat", 200},         {"Handcart", 200},     {"Cabbage", 60},
-      {"Wheat", 60},      {"Flour", 60},          {"Bread", 60},         {"IronAxe", 60},       {"IronSword", 60},
-      {"CowSkin", 60},    {"Reed", 60},           {"Rope", 60},          {"Poultry", 60},       {"Acorn", 60},
+      {"Wheat", 60},      {"Flour", 200},         {"Bread", 60},         {"IronAxe", 60},       {"IronSword", 60},
+      {"CowSkin", 100},   {"Reed", 60},           {"Rope", 60},          {"Poultry", 100},      {"Acorn", 60},
       {"WheatSeed", 20},  {"PineSapling", 20},    {"Coins", 20},         {"IronArrow", 20},     {"Beeswax", 20},
-      {"TeaLeaves", 20},  {"QuipuLWP", 20},       {"ParchmentMWP", 20},  {"Boards", 100},       {"Coal", 100},
+      {"TeaLeaves", 20},  {"QuipuLWP", 40},       {"ParchmentMWP", 40},  {"Boards", 100},       {"Coal", 100},
       {"Water", 100},     {"Beer", 100},          {"Adobe", 100},        {"Cobblestones", 170}, {"LoamBrick", 170},
       {"Limestone", 170}, {"WoodenPress", 400},   {"BronzePlough", 400}, {"IronPlough", 400}};
     for(const auto& [name, volume] : volumes)

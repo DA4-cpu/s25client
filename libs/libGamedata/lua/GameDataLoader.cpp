@@ -64,6 +64,7 @@ void GameDataLoader::Register(kaguya::State& state)
         .addFunction("AddNeed", &GameDataLoader::AddNeed)
         .addFunction("AddEstate", &GameDataLoader::AddEstate)
         .addFunction("SetPopulation", &GameDataLoader::SetPopulation)
+        .addFunction("SetStartWares", &GameDataLoader::SetStartWares)
         .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
         .addFunction("SetPlantGrowth", &GameDataLoader::SetPlantGrowth)
         .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
@@ -498,6 +499,13 @@ void GameDataLoader::SetPopulation(const kaguya::LuaTable& data)
     if(worldDesc_.population)
         throw GameDataError("Population (rttr:SetPopulation) is defined twice");
     worldDesc_.population = PopulationDesc(data);
+}
+
+void GameDataLoader::SetStartWares(const kaguya::LuaTable& data)
+{
+    if(worldDesc_.startWares)
+        throw GameDataError("Start wares (rttr:SetStartWares) are defined twice");
+    worldDesc_.startWares = StartWaresDesc(data);
 }
 
 void GameDataLoader::SetAIStartStockNoSurplus(const kaguya::LuaTable& data)

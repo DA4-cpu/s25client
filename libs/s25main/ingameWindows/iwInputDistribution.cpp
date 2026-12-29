@@ -58,6 +58,7 @@ enum
     ID_List,
     ID_Page,
     ID_Group,
+    ID_Player,
     ID_Filter = 20
 };
 
@@ -91,6 +92,7 @@ iwInputDistribution::iwInputDistribution(const GameWorldViewer& gwv, GameCommand
         AddFlatButton(ID_Filter + i, DrawPoint(0, 0), Extent(70, 20), _(filters[i].first), _(filters[i].second));
     AddRowList(ID_List, DrawPoint(0, 0), Extent(LIST_WIDTH, 100), WIDE_LIST_ROW_HEIGHT);
     AddRowList(ID_Page, DrawPoint(0, 0), Extent(PAGE_WIDTH, 100), WIDE_PAGE_ROW_HEIGHT);
+    AddPlayerSelector(ID_Player, DrawPoint(0, 0), LIST_WIDTH, gwv);
     FindWares();
     UpdateList();
     StartLayout();
@@ -128,6 +130,11 @@ void iwInputDistribution::Layout(const Extent& size)
         constexpr int x = NARROW_MARGIN;
         const unsigned width = size.x - 2u * NARROW_MARGIN;
         int y = NARROW_MARGIN;
+        if(HasPlayerSelector())
+        {
+            PlacePlayerSelector(DrawPoint(x, y), width);
+            y += 23;
+        }
         const unsigned searchWidth = width - 134u;
         Place(ID_Search, DrawPoint(x, y), Extent(searchWidth, 20));
         Place(ID_Group, DrawPoint(x + static_cast<int>(searchWidth) + 2, y), Extent(42, 20));
@@ -146,7 +153,9 @@ void iwInputDistribution::Layout(const Extent& size)
         const auto right = static_cast<int>(page->GetRowWidth());
         columns_.amount = {right - 38, 36};
         columns_.mode = {columns_.amount.x - 18, 16};
-        columns_.share = {columns_.mode.x - 62, 58};
+        // Breiter gezogen: Der Balken bekommt die Hälfte davon, der Name den Rest
+        const unsigned shareWidth = 58u + (width - std::min(width, NARROW_WIDTH - 2u * NARROW_MARGIN)) / 2u;
+        columns_.share = {columns_.mode.x - 4 - static_cast<int>(shareWidth), shareWidth};
         // Die Abnehmer stehen eingerückt unter ihrer Ware
         columns_.icon = {10, 20};
         columns_.name = {33, static_cast<unsigned>(columns_.share.x - 35)};
@@ -159,17 +168,27 @@ void iwInputDistribution::Layout(const Extent& size)
         PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN, TOP + 26), LIST_WIDTH, 20);
         list->SetRowHeight(WIDE_LIST_ROW_HEIGHT);
         page->SetRowHeight(WIDE_PAGE_ROW_HEIGHT);
-        const unsigned height = size.y - WIDE_LIST_Y - MARGIN;
-        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, height));
-        Place(ID_Page, DrawPoint(PAGE_X, WIDE_LIST_Y), Extent(PAGE_WIDTH, height));
+        const unsigned height = size.y - std::min(size.y, WIDE_LIST_Y + MARGIN);
+        unsigned listHeight = height;
+        if(HasPlayerSelector())
+        {
+            listHeight -= std::min(listHeight, 26u);
+            PlacePlayerSelector(DrawPoint(MARGIN, static_cast<int>(size.y - MARGIN) - 20), LIST_WIDTH);
+        }
+        // Die Liste behält ihre Breite, die Abnehmer bekommen den Rest: je zur Hälfte Name und Balken
+        const unsigned pageWidth = size.x - LIST_WIDTH - 3u * MARGIN;
+        const unsigned extra = pageWidth - std::min(pageWidth, PAGE_WIDTH);
+        const auto afterName = static_cast<int>(extra / 2u), afterShare = static_cast<int>(extra);
+        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, listHeight));
+        Place(ID_Page, DrawPoint(PAGE_X, WIDE_LIST_Y), Extent(pageWidth, height));
         pageHeadPos_ = DrawPoint(PAGE_X, TOP);
-        pageWidth_ = PAGE_WIDTH;
+        pageWidth_ = pageWidth;
         columns_.icon = {4, 28};
-        columns_.name = {36, 150};
-        columns_.share = {190, 170};
-        columns_.mode = {364, 24};
-        columns_.amount = {394, 60};
-        columns_.worth = {460, 60};
+        columns_.name = {36, 150u + extra / 2u};
+        columns_.share = {190 + afterName, 170u + extra - extra / 2u};
+        columns_.mode = {364 + afterShare, 24};
+        columns_.amount = {394 + afterShare, 60};
+        columns_.worth = {460 + afterShare, 60};
     }
     list->SetVisible(!IsNarrow());
     if(IsNarrow())
@@ -180,7 +199,7 @@ void iwInputDistribution::Layout(const Extent& size)
 
 void iwInputDistribution::UpdateShareRows()
 {
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     shareRows_.clear();
     for(const ListRow& listRow : listRows_)
@@ -261,7 +280,7 @@ void iwInputDistribution::FindWares()
 void iwInputDistribution::UpdateList()
 {
     CheckButton(ID_Filter, NUM_FILTERS, static_cast<unsigned>(filter_));
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     std::vector<GoodType> shown;
     for(const WareEntry& ware : wares_)
@@ -361,7 +380,7 @@ void iwInputDistribution::ToggleGroup(const unsigned group)
 
 int64_t iwInputDistribution::GetTotalAmount(const GoodType good) const
 {
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     const auto it = helpers::find_if(wares_, [good](const WareEntry& ware) { return ware.good == good; });
     int64_t total = 0;
     if(it != wares_.end())
@@ -374,7 +393,7 @@ int64_t iwInputDistribution::GetTotalAmount(const GoodType good) const
 
 std::string iwInputDistribution::GetGroupTooltip(const unsigned group) const
 {
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     std::vector<std::pair<BuildingType, int64_t>> amounts;
     int64_t total = 0;
     for(const GoodType good : guide_->GetGroups()[group].wares)
@@ -395,8 +414,9 @@ std::string iwInputDistribution::GetGroupTooltip(const unsigned group) const
     }
     std::stable_sort(amounts.begin(), amounts.end(),
                      [](const auto& lhs, const auto& rhs) { return lhs.second > rhs.second; });
-    std::string text = guide_->GetGroups()[group].title + "\n" + withOneDecimal(total, civ::AMOUNT_UNIT) + " "
-                       + _("pieces in 10 minutes");
+    std::string text = guide_->GetGroups()[group].title + "\n"
+                       + civ::WareGuide::DescribeNumbers(guide_->CalcGroupValues(gwv_.GetShownPlayer(), group)) + "\n\n"
+                       + withOneDecimal(total, civ::AMOUNT_UNIT) + " " + _("pieces in 10 minutes");
     for(const auto& [consumer, amount] : amounts)
     {
         if(amount > 0)
@@ -419,6 +439,16 @@ std::string iwInputDistribution::GetConsumerTitle(const BuildingType consumer) c
     return consumer == BuildingType::Headquarters ? _("Construction sites") : civ::getBuildingTitle(consumer);
 }
 
+bool iwInputDistribution::IsEditable() const
+{
+    return !isReplay_ && gwv_.GetShownPlayerId() == gwv_.GetPlayerId();
+}
+
+void iwInputDistribution::OnShownPlayerChanged()
+{
+    UpdateList();
+}
+
 void iwInputDistribution::SelectWare(const GoodType good)
 {
     selected_ = good;
@@ -432,19 +462,19 @@ void iwInputDistribution::SelectWare(const GoodType good)
 
 void iwInputDistribution::SetShare(const BuildingType consumer, const unsigned percent)
 {
-    if(isReplay_ || selected_ == GoodType::Nothing)
+    if(!IsEditable() || selected_ == GoodType::Nothing)
         return;
-    const auto manual = gwv_.GetPlayer().GetWareDistribution().GetInputs().GetManualPercent(selected_, consumer);
+    const auto manual = gwv_.GetShownPlayer().GetWareDistribution().GetInputs().GetManualPercent(selected_, consumer);
     if(!manual || *manual != percent)
         gcFactory_.SetInputShare(selected_, consumer, static_cast<uint8_t>(std::min(percent, 100u)));
 }
 
 void iwInputDistribution::ToggleShareMode(const BuildingType consumer)
 {
-    if(isReplay_ || selected_ == GoodType::Nothing)
+    if(!IsEditable() || selected_ == GoodType::Nothing)
         return;
     // Automatisch: der Anteil, der gerade gezeigt wird, bleibt. Von Hand: wieder automatisch
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     if(distribution.GetManualPercent(selected_, consumer))
         gcFactory_.SetInputShare(selected_, consumer, std::nullopt);
     else
@@ -454,10 +484,10 @@ void iwInputDistribution::ToggleShareMode(const BuildingType consumer)
 
 void iwInputDistribution::SetDefaults()
 {
-    if(isReplay_)
+    if(!IsEditable())
         return;
     // Alle Anteile wieder automatisch
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     for(const WareEntry& ware : wares_)
     {
         for(const BuildingType consumer : ware.consumers)
@@ -476,7 +506,7 @@ void iwInputDistribution::DrawContent()
     {
         if(selected_ == GoodType::Nothing)
             return;
-        const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+        const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
         civ::Amount total = 0;
         for(const BuildingType consumer : GetConsumers())
             total += distribution.GetAmount(selected_, consumer);
@@ -508,7 +538,7 @@ void iwInputDistribution::DrawContent()
 void iwInputDistribution::DrawGroup(const unsigned group, const Rect& area) const
 {
     // Links das Symbol der Ware mit dem größten Vorrat, rechts die Menge aller Waren und das Dreieck zum Aufklappen
-    const civ::WareGroupValues values = guide_->CalcGroupValues(gwv_.GetPlayer(), group);
+    const civ::WareNumbers values = guide_->CalcGroupValues(gwv_.GetShownPlayer(), group);
     int64_t total = 0;
     for(const GoodType good : guide_->GetGroups()[group].wares)
         total += GetTotalAmount(good);
@@ -527,7 +557,7 @@ void iwInputDistribution::DrawRow(const unsigned listId, const unsigned row, con
                                   const std::optional<DrawPoint>& mousePos)
 {
     const unsigned background = mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW);
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     if(listId == ID_List)
     {
         if(row >= listRows_.size())
@@ -589,7 +619,7 @@ void iwInputDistribution::DrawRow(const unsigned listId, const unsigned row, con
 void iwInputDistribution::DrawConsumer(const GoodType good, const BuildingType consumer, const Rect& area,
                                        const std::optional<DrawPoint>& mousePos) const
 {
-    const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
+    const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
     const int padding = IsNarrow() ? 1 : 4;
     const auto manual = distribution.GetManualPercent(good, consumer);
     const unsigned percent = manual ? *manual : distribution.GetPercent(good, consumer);
@@ -598,7 +628,7 @@ void iwInputDistribution::DrawConsumer(const GoodType good, const BuildingType c
     else if(consumer == civ::InputTarget::HOUSEHOLDS)
         flat::drawJob(Job::Helper, flat::getColumn(area, columns_.icon, 1));
     else
-        flat::drawBuilding(gwv_.GetPlayer().nation, consumer, flat::getColumn(area, columns_.icon, 1));
+        flat::drawBuilding(gwv_.GetShownPlayer().nation, consumer, flat::getColumn(area, columns_.icon, 1));
     flat::drawText(flat::getColumn(area, columns_.name), GetConsumerTitle(consumer), flat::TEXT);
     flat::drawBar(flat::getColumn(area, columns_.share, padding), percent, 100, manual ? flat::MANUAL : flat::GOOD,
                   helpers::toString(percent) + "%");
@@ -675,8 +705,9 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
         if(row >= listRows_.size() || listRows_[row].good == GoodType::Nothing)
             return "";
         const GoodType good = listRows_[row].good;
-        const civ::InputDistribution& distribution = gwv_.GetPlayer().GetWareDistribution().GetInputs();
-        std::string text = civ::getWareTitle(good);
+        const civ::InputDistribution& distribution = gwv_.GetShownPlayer().GetWareDistribution().GetInputs();
+        std::string text = civ::getWareTitle(good) + "\n"
+                           + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n";
         const auto it = helpers::find_if(wares_, [good](const WareEntry& ware) { return ware.good == good; });
         for(const BuildingType consumer : it->consumers)
         {
@@ -692,6 +723,7 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
         return GetGroupTooltip(*shareRows_[row].group);
     if(IsNarrow() && !shareRows_[row].consumer)
         return civ::getWareTitle(shareRows_[row].good) + "\n"
+               + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), shareRows_[row].good)) + "\n"
                + (shareRows_[row].numHidden > 0 ? _("Click: show also those who get nothing now") :
                                                   _("Click: show only those who get something"));
     const GoodType good = IsNarrow() ? shareRows_[row].good : selected_;
@@ -706,11 +738,12 @@ std::string iwInputDistribution::GetRowTooltip(const unsigned listId, const unsi
     const BuildingType consumer = IsNarrow() ? *shareRows_[row].consumer : GetConsumers()[row];
     // Schmal gibt es keine Spalte für den Wert
     const std::string worth =
-      IsNarrow() ? std::string(_("One piece is worth here:")) + " "
-                     + withOneDecimal(gwv_.GetPlayer().GetWareDistribution().GetInputs().GetWorthFor(good, consumer),
-                                      civ::WORTH_UNIT)
-                     + "\n" :
-                   "";
+      IsNarrow() ?
+        std::string(_("One piece is worth here:")) + " "
+          + withOneDecimal(gwv_.GetShownPlayer().GetWareDistribution().GetInputs().GetWorthFor(good, consumer),
+                           civ::WORTH_UNIT)
+          + "\n" :
+        "";
     return worth
            + (consumer == BuildingType::Headquarters || consumer == civ::InputTarget::HOUSEHOLDS ?
                 GetConsumerTitle(consumer) :
@@ -750,6 +783,7 @@ void iwInputDistribution::Msg_ButtonClick(const unsigned ctrl_id)
 void iwInputDistribution::Msg_PaintBefore()
 {
     iwFlat::Msg_PaintBefore();
+    UpdatePlayerSelector(gwv_);
     // Mengen und Abnehmer ändern sich von selbst. Nicht, solange der Spieler einen Balken zieht
     const unsigned now = VIDEODRIVER.GetTickCount();
     if(now - lastUpdate_ >= UPDATE_INTERVAL && !VIDEODRIVER.IsLeftDown())

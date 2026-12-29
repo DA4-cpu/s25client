@@ -119,6 +119,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         for(const GoodType good : consumers[i])
             consumersOf[good].push_back(i);
     }
+    FindGroups(world);
     FindOtherUses(world);
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -393,12 +394,113 @@ unsigned getScarcityStep(const unsigned scarcity)
     return step;
 }
 
+std::string findGroupTag(const std::vector<GoodType>& wares)
+{
+    if(wares.empty())
+        return "";
+    const Content& content = getActiveContent();
+    std::string best;
+    std::size_t numBest = 0;
+    for(const std::string& tag : content.GetTags(wares.front()))
+    {
+        if(!std::all_of(wares.begin(), wares.end(),
+                        [&](const GoodType good) { return helpers::contains(content.GetTags(good), tag); }))
+            continue;
+        const std::size_t num = content.FindWares({tag}).size();
+        if(best.empty() || num < numBest)
+        {
+            best = tag;
+            numBest = num;
+        }
+    }
+    return best;
+}
+
+void DistributionData::FindGroups(const GameWorldBase& world)
+{
+    std::vector<std::vector<GoodType>> sets = consumers;
+    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(isUnused(bld))
+            continue;
+        for(const BuildingTools::Slot& slot : getActiveContent().GetBuildingTools(bld).slots)
+        {
+            std::vector<GoodType> wares(slot.wares.begin(), slot.wares.end());
+            helpers::erase(wares, GoodType::Nothing);
+            std::sort(wares.begin(), wares.end());
+            wares.erase(std::unique(wares.begin(), wares.end()), wares.end());
+            sets.push_back(std::move(wares));
+        }
+    }
+    for(const std::vector<GoodType>& wares : sets)
+    {
+        if(wares.size() < 2u || groupOf_.count(wares))
+            continue;
+        const std::string tag = findGroupTag(wares);
+        // Mit demselben Tag dieselbe Gruppe, auch wenn einer nicht alle ihre Waren nimmt
+        auto it = groups.end();
+        if(!tag.empty())
+            it = helpers::find_if(groups, [&tag](const WareGroup& group) { return group.tag == tag; });
+        if(it == groups.end())
+            it = groups.insert(groups.end(), WareGroup{tag, {}});
+        for(const GoodType good : wares)
+        {
+            const auto pos = std::lower_bound(it->wares.begin(), it->wares.end(), good);
+            if(pos == it->wares.end() || *pos != good)
+                it->wares.insert(pos, good);
+        }
+        groupOf_[wares] = static_cast<unsigned>(it - groups.begin());
+    }
+}
+
+std::optional<unsigned> DistributionData::FindGroup(const std::vector<GoodType>& wares) const
+{
+    if(wares.size() < 2u)
+        return std::nullopt;
+    const auto known = groupOf_.find(wares);
+    if(known != groupOf_.end())
+        return known->second;
+    const std::string tag = findGroupTag(wares);
+    const auto it = helpers::find_if(
+      groups, [&](const WareGroup& group) { return tag.empty() ? group.wares == wares : group.tag == tag; });
+    std::optional<unsigned> result;
+    if(it != groups.end())
+        result = static_cast<unsigned>(it - groups.begin());
+    groupOf_[wares] = result;
+    return result;
+}
+
+std::vector<ForecastStatus> getGroupStatuses(const DistributionData& data, const EconomyForecast& forecast)
+{
+    std::vector<std::vector<std::vector<GoodType>>> askedFor(data.groups.size());
+    for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
+    {
+        if(const std::optional<unsigned> group = data.FindGroup(wares))
+            askedFor[*group].push_back(wares);
+    }
+    std::vector<ForecastStatus> result;
+    for(unsigned i = 0; i < data.groups.size(); ++i)
+        result.push_back(forecast.GetGroup(data.groups[i].wares, askedFor[i]));
+    return result;
+}
+
+unsigned WareDistribution::GetGroupScarcity(const DistributionData& data, const unsigned group) const
+{
+    // Legt der Spieler den Bedarf ihrer Waren selbst fest, gilt das auch für die Gruppe
+    unsigned highest = MIN_SCARCITY;
+    for(const GoodType good : data.groups[group].wares)
+        highest = std::max(highest, GetScarcity(good));
+    return std::min(highest, worths_.GetGroupScarcity(group));
+}
+
 WareDistribution::WareDistribution() : inputs_(std::make_unique<InputDistribution>()) {}
 WareDistribution::~WareDistribution() = default;
 WareDistribution::WareDistribution(const WareDistribution& other)
-    : settings_(other.settings_), orders_(other.orders_), numbers_(other.numbers_), states_(other.states_),
-      unwanted_(other.unwanted_), planned_(other.planned_), openKnowledge_(other.openKnowledge_),
-      worths_(other.worths_), inputs_(std::make_unique<InputDistribution>(*other.inputs_))
+    : settings_(other.settings_), orders_(other.orders_), numbers_(other.numbers_), groupNumbers_(other.groupNumbers_),
+      numUpdates_(other.numUpdates_), states_(other.states_), unwanted_(other.unwanted_), planned_(other.planned_),
+      openKnowledge_(other.openKnowledge_), worths_(other.worths_),
+      inputs_(std::make_unique<InputDistribution>(*other.inputs_))
 {}
 WareDistribution& WareDistribution::operator=(const WareDistribution& other)
 {
@@ -448,6 +550,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
 void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned playerId,
                                     const EconomyForecast& forecast)
 {
+    ++numUpdates_;
     const GamePlayer& player = world.GetPlayer(playerId);
     const DistributionData& data = world.GetDistributionData();
     // Was die fertigen Gebäude herstellen könnten (jedes Produkt, dessen Technologie erforscht ist, E5, Nutzer
@@ -505,6 +608,9 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
                 surplus[good] = false;
         }
     }
+    groupNumbers_.clear();
+    for(const ForecastStatus& status : getGroupStatuses(data, forecast))
+        groupNumbers_.push_back(status.count);
     // Austauschbare Waren (Nutzer 2026-12-23): Nimmt jeder Abnehmer einer Ware auch andere Waren und hat von allen
     // zusammen genug, ist sie Überschuss, auch wenn von ihr selbst wenig oder nichts daliegt. Beispiel: 400 PineLog, 0
     // CherryLog, und jede Baustelle nimmt jedes Holz: CherryLog fehlt niemandem. Vorher galt CherryLog als gebraucht,
@@ -661,6 +767,9 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
         helpers::pushEnum<uint8_t>(sgd, states_[good]);
         sgd.PushBool(unwanted_[good]);
     }
+    sgd.PushVarSize(static_cast<unsigned>(groupNumbers_.size()));
+    for(const Amount number : groupNumbers_)
+        sgd.PushSignedInt(static_cast<int32_t>(std::clamp<Amount>(number, INT32_MIN, INT32_MAX)));
     sgd.PushUnsignedInt(static_cast<uint32_t>(planned_.size()));
     for(const PlannedDemand& demand : planned_)
     {
@@ -689,6 +798,9 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
         states_[good] = helpers::popEnum<WareDistState>(sgd);
         unwanted_[good] = sgd.PopBool();
     }
+    groupNumbers_.resize(sgd.PopVarSize());
+    for(Amount& number : groupNumbers_)
+        number = sgd.PopSignedInt();
     planned_.resize(sgd.PopUnsignedInt());
     for(PlannedDemand& demand : planned_)
     {

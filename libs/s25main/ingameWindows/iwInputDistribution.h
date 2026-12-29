@@ -79,6 +79,9 @@ private:
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
     void Msg_PaintBefore() override;
+    void OnShownPlayerChanged() override;
+    /// Der Spieler kann nur seine eigenen Anteile einstellen
+    bool IsEditable() const;
     void DrawContent() override;
     void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;

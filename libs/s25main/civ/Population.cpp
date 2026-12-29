@@ -3,12 +3,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "civ/Population.h"
+#include "BuildingRegister.h"
+#include "EconomySnapshot.h"
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "SerializedGameData.h"
 #include "buildings/BurnedWarehouse.h"
 #include "buildings/PorterCrew.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
@@ -865,6 +868,7 @@ void Population::Run(const unsigned gf)
 
     SendStrandedHome();
     Rehouse();
+    CountUnemployed(isNewSlice);
     for(const auto& dwelling : dwellings_)
     {
         Consume(*dwelling, isNewSlice);
@@ -878,6 +882,75 @@ void Population::Run(const unsigned gf)
         GetPlayer().FindWarehouseForAllJobs();
     for(nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
         wh->CheckRecruiting();
+}
+
+void Population::CountUnemployed(const bool isNewSlice)
+{
+    if(isNewSlice)
+    {
+        std::copy_backward(idleSum_.begin(), idleSum_.end() - 1, idleSum_.end());
+        std::copy_backward(settlerSum_.begin(), settlerSum_.end() - 1, settlerSum_.end());
+        idleSum_.front() = settlerSum_.front() = 0;
+    }
+    idleSum_.front() += GetNumIdle();
+    settlerSum_.front() += GetNumSettlers();
+}
+
+unsigned Population::GetUnemployment() const
+{
+    // Je Minute der Anteil, davon das Mittel: Minuten, die es noch nicht gab, zählen mit 0 %
+    uint64_t sum = 0;
+    for(unsigned i = 0; i < idleSum_.size(); ++i)
+        sum += settlerSum_[i] == 0 ? 0u : static_cast<uint64_t>(idleSum_[i]) * 10000u / settlerSum_[i];
+    return static_cast<unsigned>((sum / idleSum_.size() + 50u) / 100u);
+}
+
+unsigned Population::GetUnemploymentPenalty() const
+{
+    return getActiveContent().GetPopulation()->GetUnemploymentPenalty(GetUnemployment());
+}
+
+PopulationBalance Population::CalcBalance(const EconomySnapshot& snapshot) const
+{
+    const Content& content = getActiveContent();
+    const GamePlayer& player = GetPlayer();
+    const BuildingRegister& buildings = player.GetBuildingRegister();
+    PopulationBalance result;
+    result.freeSettlers = snapshot.freeSettlers;
+    for(const auto job : helpers::enumRange<Job>())
+        result.openJobs += snapshot.jobsWanted[job];
+    for(const noBuildingSite* site : buildings.GetBuildingSites())
+    {
+        if(BuildingProperties::IsUsual(site->GetBuildingType()))
+            ++result.siteJobs;
+        if(const auto& dwelling = content.GetDwelling(site->GetBuildingType()))
+            result.siteBeds += dwelling->beds;
+    }
+    // Rekruten: So viele, wie Plätze frei sind und wie die Waffen in den Lagern reichen
+    unsigned soldiers = GetNumSoldiers();
+    for(const nobBaseWarehouse* wh : buildings.GetStorehouses())
+        soldiers += CountRecruitsComing(*wh);
+    const unsigned places = GetNumSoldierPlaces();
+    result.recruits = places > soldiers ? places - soldiers : 0u;
+    for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
+    {
+        unsigned stock = 0;
+        for(const GoodType good : wares)
+            stock += snapshot.inWarehouses[good];
+        result.recruits = std::min(result.recruits, stock);
+    }
+    result.withoutBed = GetNumHomeless();
+    for(const auto& dwelling : dwellings_)
+    {
+        const unsigned beds = GetNumBeds(*dwelling);
+        const unsigned residents = dwelling->GetNumResidents();
+        result.freeBeds += GetNumFreeBeds(*dwelling);
+        result.withoutBed += residents > beds ? residents - beds : 0u;
+        // Kommt es bei dieser Versorgung zu neuen Siedlern?
+        if(GetGFsToNextSettler(*dwelling))
+            result.births += residents * content.GetPopulation()->growth;
+    }
+    return result;
 }
 
 void Population::Consume(Dwelling& dwelling, const bool isNewSlice)
@@ -929,7 +1002,9 @@ void Population::UpdateSatisfaction(Dwelling& dwelling)
     const unsigned residents = dwelling.GetNumResidents(), beds = GetNumBeds(dwelling);
     if(residents > beds)
         result = result * beds / residents;
-    dwelling.satisfaction = result;
+    // Arbeitslose im ganzen Land
+    const unsigned penalty = GetUnemploymentPenalty();
+    dwelling.satisfaction = result - std::min(result, penalty);
 }
 
 void Population::Grow(Dwelling& dwelling)
@@ -1605,6 +1680,8 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(*startSoldiers_);
     }
     sgd.PushUnsignedInt(numBorn_);
+    helpers::pushContainer(sgd, idleSum_);
+    helpers::pushContainer(sgd, settlerSum_);
     sgd.PushUnsignedInt(lastReportGF_);
     sgd.PushVarSize(static_cast<unsigned>(numDead_.size()));
     for(unsigned i = 0; i < numDead_.size(); ++i)
@@ -1662,6 +1739,8 @@ void Population::Deserialize(SerializedGameData& sgd)
         startSoldiers_ = sgd.PopUnsignedInt();
     }
     numBorn_ = sgd.PopUnsignedInt();
+    helpers::popContainer(sgd, idleSum_);
+    helpers::popContainer(sgd, settlerSum_);
     lastReportGF_ = sgd.PopUnsignedInt();
     numDead_.resize(sgd.PopVarSize());
     newDead_.resize(numDead_.size());

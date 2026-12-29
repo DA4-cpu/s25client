@@ -54,7 +54,8 @@ public:
     void RelayMouseMessage(MouseMsgHandler msg, const MouseCoords& mc, Window* window = nullptr);
 
     /// Öffnet ein IngameWindow und fügt es zur Fensterliste hinzu.
-    IngameWindow& DoShow(std::unique_ptr<IngameWindow> window, bool mouse = false);
+    /// isOpenedByUser: false für Fenster, die beim Start einer Partie wieder erscheinen (IngameWindow::OnOpen)
+    IngameWindow& DoShow(std::unique_ptr<IngameWindow> window, bool mouse = false, bool isOpenedByUser = true);
     template<typename T>
     T& Show(std::unique_ptr<T> window, bool mouse = false)
     {

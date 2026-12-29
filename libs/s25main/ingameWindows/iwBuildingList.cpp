@@ -77,7 +77,7 @@ iwBuildingList::iwBuildingList(GameWorldView& gwv)
 unsigned iwBuildingList::GetWideHeight() const
 {
     // Zwei Zeilen mehr für Gebäude, die dazukommen
-    return WIDE_LIST_Y + (static_cast<unsigned>(rows_.size()) + 2u) * WIDE_ROW_HEIGHT + MARGIN;
+    return WIDE_LIST_Y + (static_cast<unsigned>(rows_.size()) + 2u) * WIDE_ROW_HEIGHT + 4u + WIDE_ROW_HEIGHT + MARGIN;
 }
 
 void iwBuildingList::Layout(const Extent& size)
@@ -104,10 +104,15 @@ void iwBuildingList::Layout(const Extent& size)
         headerHeight = 16;
         const int listY = headerY + static_cast<int>(headerHeight) + 2;
         list->SetRowHeight(NARROW_ROW_HEIGHT);
-        Place(ID_List, DrawPoint(x, listY), Extent(width, size.y - static_cast<unsigned>(listY) - NARROW_MARGIN));
+        const int totalY = static_cast<int>(size.y) - static_cast<int>(NARROW_MARGIN + NARROW_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(x, listY), Extent(width, static_cast<unsigned>(std::max(0, totalY - 4 - listY))));
+        totalArea_ = Rect(DrawPoint(x, totalY), Extent(width, NARROW_ROW_HEIGHT));
         const auto right = static_cast<int>(list->GetRowWidth());
         columns_.go = {right - 19, 18};
-        columns_.productivity = {columns_.go.x - 44, 42};
+        // Breiter gezogen: ein längerer Balken, sonst bekommt der Name den Rest
+        const unsigned extra = size.x - std::min(size.x, NARROW_WIDTH);
+        const unsigned barWidth = 42u + std::min(60u, extra / 3u);
+        columns_.productivity = {columns_.go.x - 2 - static_cast<int>(barWidth), barWidth};
         columns_.sites = {columns_.productivity.x - 24, 22};
         columns_.number = {columns_.sites.x - 26, 24};
         columns_.icon = {1, 25};
@@ -115,19 +120,27 @@ void iwBuildingList::Layout(const Extent& size)
     } else
     {
         listX = MARGIN;
-        Place(ID_Search, DrawPoint(MARGIN, MARGIN), Extent(214, 22));
-        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN + 224, MARGIN), 248, 22);
-        PlacePlayerSelector(DrawPoint(MARGIN + 476, MARGIN + 1), 110);
+        const unsigned listWidth = size.x - 2u * MARGIN;
+        const unsigned extra = listWidth - std::min(listWidth, LIST_WIDTH);
+        const unsigned extraName = extra / 2u;
+        const auto left = static_cast<int>(MARGIN + extraName);
+        Place(ID_Search, DrawPoint(MARGIN, MARGIN), Extent(214u + extraName, 22));
+        PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(left + 224, MARGIN), 248u, 22);
+        PlacePlayerSelector(DrawPoint(left + 476, MARGIN + 1), 110u + extra - extraName);
         headerY = MARGIN + 28;
         headerHeight = 20;
         list->SetRowHeight(WIDE_ROW_HEIGHT);
-        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
+        const int totalY = static_cast<int>(size.y) - static_cast<int>(MARGIN + WIDE_ROW_HEIGHT);
+        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y),
+              Extent(listWidth, static_cast<unsigned>(std::max(0, totalY - 4 - static_cast<int>(WIDE_LIST_Y)))));
+        totalArea_ = Rect(DrawPoint(MARGIN, totalY), Extent(listWidth, WIDE_ROW_HEIGHT));
+        const auto shift = static_cast<int>(extraName);
         columns_.icon = {4, 30};
-        columns_.name = {40, 180};
-        columns_.number = {224, 64};
-        columns_.sites = {292, 64};
-        columns_.productivity = {362, 150};
-        columns_.go = {518, 56};
+        columns_.name = {40, 180u + extraName};
+        columns_.number = {224 + shift, 64};
+        columns_.sites = {292 + shift, 64};
+        columns_.productivity = {362 + shift, 150u + extra - extraName};
+        columns_.go = {518 + static_cast<int>(extra), 56};
     }
     const std::array<flat::Column, NUM_COLUMNS> headers = {
       {{0, static_cast<unsigned>(columns_.name.x) + columns_.name.width},
@@ -155,26 +168,38 @@ void iwBuildingList::UpdateRows()
     CheckButton(ID_Header, NUM_COLUMNS, static_cast<unsigned>(sortColumn_));
     for(unsigned i = 0; i < NUM_COLUMNS; ++i)
         GetCtrl<ctrlFlatButton>(ID_Header + i)->SetSortArrow(i == static_cast<unsigned>(sortColumn_), sortDescending_);
-    const BuildingRegister& reg = GetSelectedPlayer(gwv_.GetViewer()).GetBuildingRegister();
+    const BuildingRegister& reg = gwv_.GetViewer().GetShownPlayer().GetBuildingRegister();
     const BuildingCount count = reg.GetBuildingNums();
     const auto productivities = reg.CalcProductivities();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     rows_.clear();
+    total_ = Row{BuildingType::Headquarters};
+    unsigned numWorking = 0, productivitySum = 0;
     for(const BuildingType bld : guide_->GetBuildings())
     {
-        if(!guide_->Matches(bld, search))
-            continue;
         Row row{bld};
         row.number = count.buildings[bld];
         row.sites = count.buildingSites[bld];
         const bool works = BuildingProperties::IsUsual(bld) && guide_->GetBuilding(bld).stepGFs > 0;
         if(works && row.number > 0)
             row.productivity = productivities[bld];
+        // Die Summe zählt alle Gebäude, auch die, die Suche und Filter gerade nicht zeigen
+        total_.number += row.number;
+        total_.sites += row.sites;
+        if(row.productivity)
+        {
+            numWorking += row.number;
+            productivitySum += *row.productivity * row.number;
+        }
+        if(!guide_->Matches(bld, search))
+            continue;
         const bool isShown = filter_ == Filter::All || (filter_ == Filter::Built && (row.number > 0 || row.sites > 0))
                              || (filter_ == Filter::Slow && row.productivity && *row.productivity <= 50u);
         if(isShown)
             rows_.push_back(row);
     }
+    if(numWorking > 0)
+        total_.productivity = (productivitySum + numWorking / 2u) / numWorking;
     const auto getValue = [this](const Row& row) -> int {
         switch(sortColumn_)
         {
@@ -219,7 +244,7 @@ std::vector<BuildingType> iwBuildingList::GetShown() const
 
 void iwBuildingList::GoToNext(const BuildingType bld)
 {
-    const BuildingRegister& reg = GetSelectedPlayer(gwv_.GetViewer()).GetBuildingRegister();
+    const BuildingRegister& reg = gwv_.GetViewer().GetShownPlayer().GetBuildingRegister();
     std::vector<MapPoint> places;
     const auto addPlaces = [&](const auto& buildings) {
         for(const auto* building : buildings)
@@ -247,18 +272,8 @@ void iwBuildingList::GoToNext(const BuildingType bld)
     nextIdx_ = (nextIdx_ + 1u) % static_cast<unsigned>(places.size());
 }
 
-void iwBuildingList::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect& area,
-                             const std::optional<DrawPoint>& mousePos)
+void iwBuildingList::DrawNumbers(const Row& entry, const Rect& area) const
 {
-    if(row >= rows_.size())
-        return;
-    const Row& entry = rows_[row];
-    const bool exists = entry.number > 0 || entry.sites > 0;
-    DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
-    flat::drawBuilding(GetSelectedPlayer(gwv_.GetViewer()).nation, entry.bld, flat::getColumn(area, columns_.icon, 1),
-                       !exists);
-    flat::drawText(flat::getColumn(area, columns_.name), civ::getBuildingTitle(entry.bld),
-                   exists ? flat::TEXT : flat::TEXT_DIM);
     flat::drawText(flat::getColumn(area, columns_.number), helpers::toString(entry.number),
                    entry.number > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
     flat::drawText(flat::getColumn(area, columns_.sites),
@@ -270,6 +285,32 @@ void iwBuildingList::DrawRow(const unsigned /*listId*/, const unsigned row, cons
         flat::drawBar(flat::getColumn(area, columns_.productivity, IsNarrow() ? 2 : 3), value, 100,
                       value > 50 ? flat::GOOD : (value > 20 ? flat::WARN : flat::BAD), helpers::toString(value) + "%");
     }
+}
+
+void iwBuildingList::DrawContent()
+{
+    // Summe aller Gebäude (Nutzer 2026-12-27)
+    const Rect area(GetContentPos(totalArea_.getOrigin()), totalArea_.getSize());
+    flat::drawBox(area, flat::HEADING);
+    flat::drawText(Rect(area.getOrigin() + DrawPoint(6, 0),
+                        Extent(static_cast<unsigned>(columns_.name.x) + columns_.name.width - 6u, area.getSize().y)),
+                   _("All buildings"), flat::TEXT_HEAD);
+    DrawNumbers(total_, area);
+}
+
+void iwBuildingList::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect& area,
+                             const std::optional<DrawPoint>& mousePos)
+{
+    if(row >= rows_.size())
+        return;
+    const Row& entry = rows_[row];
+    const bool exists = entry.number > 0 || entry.sites > 0;
+    DrawRectangle(area, mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW));
+    flat::drawBuilding(gwv_.GetViewer().GetShownPlayer().nation, entry.bld, flat::getColumn(area, columns_.icon, 1),
+                       !exists);
+    flat::drawText(flat::getColumn(area, columns_.name), civ::getBuildingTitle(entry.bld),
+                   exists ? flat::TEXT : flat::TEXT_DIM);
+    DrawNumbers(entry, area);
     if(!exists)
         return;
     const bool isHovered = mousePos && flat::isInColumn(*mousePos, columns_.go);
@@ -312,9 +353,8 @@ void iwBuildingList::Msg_EditChange(const unsigned /*ctrl_id*/)
     GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
 }
 
-void iwBuildingList::Msg_ComboSelectItem(const unsigned ctrl_id, const unsigned selection)
+void iwBuildingList::OnShownPlayerChanged()
 {
-    iwFlat::Msg_ComboSelectItem(ctrl_id, selection);
     UpdateRows();
 }
 

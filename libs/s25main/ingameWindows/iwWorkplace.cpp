@@ -174,29 +174,45 @@ iwWorkplace::iwWorkplace(GameWorldView& gwv, GameCommandFactory& gcFactory, nobU
     const unsigned numRows = std::clamp(static_cast<unsigned>(rows_.size()) + maxProducts - numNow, MIN_ROWS, maxRows);
     const unsigned listHeight = numRows * ROW_HEIGHT;
     const unsigned width = GetIwSize().x;
-    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(width - 2u * MARGIN, listHeight), ROW_HEIGHT)
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(width - 2u * MARGIN, listHeight), ROW_HEIGHT)
       ->SetNumRows(static_cast<unsigned>(rows_.size()));
+    const auto addButton = [&](const unsigned id, const std::string& text, const std::string& tooltip) {
+        AddFlatButton(id, DrawPoint(0, 0), Extent(50, BUTTON_HEIGHT), text, tooltip);
+    };
+    addButton(ID_Details, _("Details"), _("Costs, inputs, outputs, tools and duration"));
+    addButton(ID_Production, "", _("Stop or continue the production"));
+    addButton(ID_GoTo, _("Go to"), _("Go to place"));
+    addButton(ID_Next, _("Next"), _("Go to next building of same type"));
+    if(type_ == BuildingType::Shipyard)
+        addButton(ID_ShipMode, "", _("What it builds: boats or ships"));
+    addButton(ID_Demolish, _("Demolish"), _("Demolish house"));
+    UpdateButtons();
+    SetAutoSize(Extent(width, HEADER_HEIGHT + listHeight + BUTTON_HEIGHT + 3u * MARGIN));
+    MoveNextToMouse();
+}
 
-    const int buttonY = static_cast<int>(HEADER_HEIGHT + listHeight + 2u * MARGIN);
+void iwWorkplace::Layout(const Extent& size)
+{
+    const int buttonY = static_cast<int>(size.y) - static_cast<int>(MARGIN + BUTTON_HEIGHT);
+    constexpr int listY = MARGIN + HEADER_HEIGHT;
+    Place(ID_List, DrawPoint(MARGIN, listY),
+          Extent(size.x - 2u * MARGIN, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN) - listY))));
     int x = MARGIN;
-    const auto addButton = [&](const unsigned id, const unsigned width, const std::string& text,
-                               const std::string& tooltip) {
-        AddFlatButton(id, DrawPoint(x, buttonY), Extent(width, BUTTON_HEIGHT), text, tooltip);
+    const auto placeButton = [&](const unsigned id, const unsigned width) {
+        Place(id, DrawPoint(x, buttonY), Extent(width, BUTTON_HEIGHT));
         x += static_cast<int>(width) + 4;
     };
-    addButton(ID_Details, 60, _("Details"), _("Costs, inputs, outputs, tools and duration"));
-    addButton(ID_Production, 48, "", _("Stop or continue the production"));
-    addButton(ID_GoTo, 52, _("Go to"), _("Go to place"));
-    addButton(ID_Next, 46, _("Next"), _("Go to next building of same type"));
+    placeButton(ID_Details, 60);
+    placeButton(ID_Production, 48);
+    placeButton(ID_GoTo, 52);
+    placeButton(ID_Next, 46);
     if(type_ == BuildingType::Shipyard)
-        addButton(ID_ShipMode, 60, "", _("What it builds: boats or ships"));
-    x = static_cast<int>(width - MARGIN) - 78;
-    addButton(ID_Demolish, 78, _("Demolish"), _("Demolish house"));
+        placeButton(ID_ShipMode, 60);
+    x = static_cast<int>(size.x - MARGIN) - 78;
+    placeButton(ID_Demolish, 78);
+    // Ein Aussichtsturm stellt nichts her
     if(type_ == BuildingType::LookoutTower)
-        GetCtrl<Window>(ID_Production)->SetVisible(false);
-    UpdateButtons();
-    SetIwSize(Extent(width, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
-    MoveNextToMouse();
+        Hide(ID_Production);
 }
 
 void iwWorkplace::UpdateButtons()
@@ -711,7 +727,10 @@ void iwWorkplace::DrawRow(const unsigned /*listId*/, const unsigned row, const R
         flat::drawText(Rect(pos + DrawPoint(6, 0), Extent(size.x - 12u, size.y)), entry.text, entry.color);
         return;
     }
-    constexpr int nameX = 27, barX = 184, noteX = 262;
+    // Breiter gezogen: Name, Balken und Bemerkung teilen sich den Platz
+    const int extra = std::max(0, static_cast<int>(size.x) - static_cast<int>(WIDTH - 2u * MARGIN));
+    constexpr int nameX = 27;
+    const int barX = 184 + extra * 2 / 5, noteX = 262 + extra * 3 / 5;
     flat::drawWare(entry.good, Rect(pos + DrawPoint(3, 1), Extent(21, size.y - 2u)), entry.isDim);
     const unsigned nameWidth = static_cast<unsigned>((entry.barWhole > 0 ? barX : noteX) - nameX - 4);
     flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(nameWidth, size.y)), entry.text, entry.color);

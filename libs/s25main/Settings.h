@@ -33,6 +33,8 @@ struct PersistentWindowSettings
     /// Schmale Fassung: so hoch wie der Bildschirm unter der Warenleiste (nur Fenster mit zwei Fassungen, siehe
     /// iwFlat). Standard, damit Fenster beim Spielen offen bleiben können (Nutzer 2026-12-25)
     bool isNarrow = true;
+    /// Größe des Inhalts, die der Spieler am Rand gezogen hat, je Fassung. 0: Das Fenster bestimmt sie selbst
+    Extent narrowSize = Extent(0, 0), wideSize = Extent(0, 0);
 };
 
 enum class MapScrollMode

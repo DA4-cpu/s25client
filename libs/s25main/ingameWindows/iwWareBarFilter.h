@@ -22,6 +22,9 @@ public:
     /// Öffnet die Auswahl. Ist sie schon offen, schließt sie sie, ist es die andere, wechselt sie
     static void Toggle(Kind kind, const DrawPoint& pos);
 
+    /// Eine Auswahl, die aufklappt, kein Fenster mit Inhalt
+    bool IsResizable() const override { return false; }
+
 private:
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void DrawRow(unsigned, unsigned, const Rect&, const std::optional<DrawPoint>&) override {}

@@ -15,7 +15,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 class GamePlayer;
@@ -27,6 +30,7 @@ class nobUsual;
 namespace civ {
 
 class InputDistribution;
+struct DistributionData;
 
 /// Distribution of all wares (Gesamtverteilung, DESIGN.md): Je Ware, wie viel mehr davon gebraucht wird, als da ist:
 /// die Knappheit der Warenwerte, Bedarf ÷ Angebot der nächsten 10 Minuten (F-204, Nutzer 2026-12-24). 1 heißt
@@ -125,6 +129,15 @@ public:
     }
     /// Warenzahl in Hundertsteln: im Lager und unterwegs, ohne das, was schon jemand angefragt hat (auch negativ)
     Amount GetNumber(GoodType good) const { return numbers_[good]; }
+    /// Dasselbe für alle Waren einer Gruppe zusammen (Nummer in DistributionData::groups). Was einem Abnehmer der
+    /// Gruppe fehlt, zählt einmal. Beispiel: Eine Weberei wartet auf 14 Fibers, keine der 5 Fasern ist da: GetNumber
+    /// ist für jede -14, denn jede würde helfen, für die Gruppe auch -14 und nicht 5 × -14 = -70 (Nutzer 2026-12-27)
+    Amount GetGroupNumber(unsigned group) const { return group < groupNumbers_.size() ? groupNumbers_[group] : 0; }
+    /// So oft wurde seit dem Laden gerechnet. Ändert sich die Zahl, hat ein Fenster neue Werte zu zeigen
+    unsigned GetNumUpdates() const { return numUpdates_; }
+    /// Bedarf ÷ Angebot der Gruppe in Tausendsteln, gemittelt wie bei den Waren. Nie höher als bei der Ware der Gruppe,
+    /// die am meisten fehlt
+    unsigned GetGroupScarcity(const DistributionData& data, unsigned group) const;
     WareDistState GetState(GoodType good) const { return states_[good]; }
     /// Not wanted: surplus (automatic stop) or stopped by the player. Its buildings stop making it. Wissensmedien sind
     /// Überschuss, wenn die freien Wissenspunkte für alle noch offenen Technologien reichen (F-152)
@@ -162,6 +175,10 @@ private:
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};
     helpers::EnumArray<Amount, GoodType> numbers_{};
+    /// Je Gruppe (DistributionData::groups)
+    std::vector<Amount> groupNumbers_;
+    /// Nur für die Anzeige, nicht im Spielstand
+    unsigned numUpdates_ = 0;
     helpers::EnumArray<WareDistState, GoodType> states_{};
     helpers::EnumArray<bool, GoodType> unwanted_{};
     std::vector<PlannedDemand> planned_;
@@ -217,6 +234,20 @@ struct DistributionData
     std::vector<std::vector<GoodType>> consumers;
     /// Je Ware die Abnehmer, die sie nehmen (Nummern in consumers)
     helpers::EnumArray<std::vector<unsigned>, GoodType> consumersOf;
+    /// Waren, die ein Abnehmer oder ein Werkzeugplatz gleich gern nimmt, z. B. „Fibers“ (F-247, Nutzer 2026-12-27).
+    /// Eine Ware kann zu mehreren gehören: Reed zu Fibers und zu BasicRoofMaterial
+    struct WareGroup
+    {
+        /// Der Tag, der diese Waren am genauesten trifft (findGroupTag). Leer: Sie haben keinen gemeinsamen
+        std::string tag;
+        /// Sortiert
+        std::vector<GoodType> wares;
+    };
+    std::vector<WareGroup> groups;
+    /// Die Gruppe (Nummer in groups), nach der jemand fragt, der genau diese Waren nimmt (sortiert). Nimmt er nur einen
+    /// Teil der Waren mit diesem Tag, fragt er trotzdem nach der Gruppe. Beispiel: Fibers ohne Reed, weil ein früherer
+    /// Eingang des Gebäudes Reed nimmt. Nichts: eine einzelne Ware oder keine Gruppe
+    std::optional<unsigned> FindGroup(const std::vector<GoodType>& wares) const;
     /// Je Werkzeug alle, die es ersetzen (F-158, Nutzer 2026-12-23), auch es selbst (sortiert): mindestens so gut
     /// (getToolQuality), und jeder Werkzeugplatz und Abnehmer, der dieses nimmt, nimmt auch sie. Beispiel: CopperAxe:
     /// CopperAxe, BronzeAxe, ObsidianAxe, IronAxe; IronAxe: nur IronAxe. Leer: kein Werkzeug eines Gebäudes, oder ein
@@ -253,6 +284,9 @@ struct DistributionData
     }
 
 private:
+    void FindGroups(const GameWorldBase& world);
+    /// Je Menge von Waren ihre Gruppe, damit nicht jedes Mal alle Tags verglichen werden
+    mutable std::map<std::vector<GoodType>, std::optional<unsigned>> groupOf_;
     void FindCollectorsOfTrees(const GameWorldBase& world);
     void FindReplacingTools(const GameWorldBase& world);
     void FindOwnSeeds();
@@ -262,6 +296,12 @@ private:
     unsigned plantStride_ = 1, plantFieldsX_ = 0;
     std::vector<uint64_t> plantsAt_;
 };
+
+/// Der Tag, den alle diese Waren haben und der am wenigsten andere Waren trifft. Leer: keiner
+std::string findGroupTag(const std::vector<GoodType>& wares);
+/// Alles über jede Gruppe (DistributionData::groups) aus der Prognose: was von ihren Waren da ist und wem etwas davon
+/// fehlt
+std::vector<ForecastStatus> getGroupStatuses(const DistributionData& data, const EconomyForecast& forecast);
 
 /// Compute the distributions of the players whose turn it is (Game::RunGF). Before: the buildings stopped in the
 /// interval are counted in the economy statistic (recordStoppedBuildings)

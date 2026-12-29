@@ -7,6 +7,8 @@
 #include "GlobalGameSettings.h"
 #include "Loader.h"
 #include "SerializedGameData.h"
+#include "civ/Content.h"
+#include "civ/Research.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "world/GameWorld.h"
@@ -319,7 +321,10 @@ GoodsAndPeopleCounts nobHQ::getStartInventory(StartWares setting)
 
 void nobHQ::addStartWares()
 {
-    AddToInventory(getStartInventory(world->GetGGS().startWares), true);
+    const StartWares level = world->GetGGS().startWares;
+    // Zivilisationsmodus: aus Lua (gamedata/civ/startwares.lua, Nutzer 2026-12-27)
+    const auto& fromLua = civ::getActiveContent().GetStartInventory(level);
+    AddToInventory(civ::isEnabled(*world) && fromLua ? *fromLua : getStartInventory(level), true);
 }
 
 void nobHQ::DestroyBuilding()

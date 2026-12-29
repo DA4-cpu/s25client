@@ -84,12 +84,14 @@ iwStock::iwStock(const GameWorldViewer& gwv)
 
 unsigned iwStock::GetNumColumns() const
 {
-    return IsNarrow() ? 1u : WIDE_COLUMNS;
+    // Je breiter das Fenster, desto mehr Waren nebeneinander
+    const unsigned width = GetCtrl<ctrlRowList>(ID_List)->GetRowWidth();
+    return std::max(IsNarrow() ? 1u : WIDE_COLUMNS, width / WIDE_COLUMN_WIDTH);
 }
 
 unsigned iwStock::GetColumnWidth() const
 {
-    return IsNarrow() ? GetCtrl<ctrlRowList>(ID_List)->GetRowWidth() : WIDE_COLUMN_WIDTH;
+    return std::max(1u, GetCtrl<ctrlRowList>(ID_List)->GetRowWidth() / GetNumColumns());
 }
 
 unsigned iwStock::GetWideHeight() const
@@ -154,13 +156,15 @@ void iwStock::Layout(const Extent& size)
     } else
     {
         constexpr int listX = SIDE_WIDTH + 2 * MARGIN;
+        const unsigned listWidth = size.x - SIDE_WIDTH - 3u * MARGIN;
         Place(ID_Search, DrawPoint(listX, MARGIN), Extent(230, 22));
         Place(ID_HideEmpty, DrawPoint(listX + 240, MARGIN), Extent(100, 22));
         Place(ID_SortByNumber, DrawPoint(listX + 344, MARGIN), Extent(100, 22));
         Place(ID_Group, DrawPoint(listX + 448, MARGIN), Extent(110, 22));
         PlaceCategories(ID_Category, NUM_CATEGORIES, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, tooltips);
         list->SetRowHeight(WIDE_ROW_HEIGHT);
-        Place(ID_List, DrawPoint(listX, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
+        Place(ID_List, DrawPoint(listX, WIDE_LIST_Y),
+              Extent(listWidth, size.y - std::min(size.y, WIDE_LIST_Y + MARGIN)));
         PlacePlayerSelector(DrawPoint(MARGIN, static_cast<int>(size.y) - 30), SIDE_WIDTH);
     }
     UpdateRows();
@@ -168,7 +172,7 @@ void iwStock::Layout(const Extent& size)
 
 unsigned iwStock::GetNumber(const Item& item) const
 {
-    const Inventory& inventory = GetSelectedPlayer(gwv_).GetInventory();
+    const Inventory& inventory = gwv_.GetShownPlayer().GetInventory();
     if(const GoodType* good = std::get_if<GoodType>(&item))
         return inventory[*good];
     if(const Group* group = std::get_if<Group>(&item))
@@ -362,7 +366,7 @@ void iwStock::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect&
     }
     DrawRectangle(area, row % 2 ? flat::ROW_ALT : flat::ROW);
     const Item* hovered = mousePos ? GetItemAt(row, *mousePos) : nullptr;
-    const GamePlayer& player = GetSelectedPlayer(gwv_);
+    const GamePlayer& player = gwv_.GetShownPlayer();
     const unsigned columnWidth = GetColumnWidth();
     const unsigned rowHeight = area.getSize().y;
     for(unsigned column = 0; column < entry.items.size(); ++column)
@@ -382,7 +386,7 @@ void iwStock::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect&
             title = civ::getWareTitle(*good);
         } else if(const Group* group = std::get_if<Group>(&item))
         {
-            const civ::WareGroupValues values = guide_->CalcGroupValues(player, group->idx);
+            const civ::WareNumbers values = guide_->CalcGroupValues(player, group->idx);
             DrawRectangle(Rect(pos + DrawPoint(1, 2), Extent(3, rowHeight - 4u)), flat::getNeedColor(values.scarcity));
             flat::drawWare(convertShieldToNation(values.mostStocked, player.nation), iconArea, number == 0);
             title = guide_->GetGroups()[group->idx].title;
@@ -427,17 +431,17 @@ std::string iwStock::GetRowTooltip(const unsigned /*listId*/, const unsigned row
     if(item && std::holds_alternative<Group>(*item))
     {
         const unsigned idx = std::get<Group>(*item).idx;
-        const GamePlayer& player = GetSelectedPlayer(gwv_);
-        return guide_->GetGroups()[idx].title + "\n" + _("In stock:") + " " + helpers::toString(GetNumber(*item)) + "\n"
-               + _("Needed:") + " " + civ::formatScarcity(guide_->CalcGroupValues(player, idx).scarcity) + "\n\n"
+        const GamePlayer& player = gwv_.GetShownPlayer();
+        return guide_->GetGroups()[idx].title + "\n"
+               + civ::WareGuide::DescribeNumbers(guide_->CalcGroupValues(player, idx)) + "\n\n"
                + guide_->DescribeGroup(player, idx) + "\n\n" + _("Click: show or hide its wares");
     }
     if(!item || !std::holds_alternative<GoodType>(*item))
         return "";
     const GoodType good = std::get<GoodType>(*item);
-    const unsigned scarcity = GetSelectedPlayer(gwv_).GetWareDistribution().GetScarcity(good);
-    return civ::getWareTitle(good) + "\n" + _("In stock:") + " " + helpers::toString(GetNumber(*item)) + "\n"
-           + _("Needed:") + " " + civ::formatScarcity(scarcity) + "\n" + _("Click: who makes and needs it");
+    return civ::getWareTitle(good) + "\n"
+           + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n"
+           + _("Click: who makes and needs it");
 }
 
 void iwStock::Msg_EditChange(const unsigned /*ctrl_id*/)
@@ -446,9 +450,8 @@ void iwStock::Msg_EditChange(const unsigned /*ctrl_id*/)
     GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
 }
 
-void iwStock::Msg_ComboSelectItem(const unsigned ctrl_id, const unsigned selection)
+void iwStock::OnShownPlayerChanged()
 {
-    iwFlat::Msg_ComboSelectItem(ctrl_id, selection);
     UpdateRows();
 }
 

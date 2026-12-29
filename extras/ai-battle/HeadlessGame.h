@@ -12,11 +12,37 @@
 #include <boost/filesystem.hpp>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <vector>
 
 class GameWorld;
 class GlobalGameSettings;
+namespace civ {
+class WareGuide;
+} // namespace civ
 class EventManager;
+
+/// Zivilisationsmodus: prüft jede Spielminute, ob sich Zahlen widersprechen, die der Spieler sieht
+/// (civ::WareGuide::FindContradictions), und schreibt jeden Widerspruch als „WIDERSPRUCH“ in die Ausgabe
+class NumberCheck
+{
+public:
+    explicit NumberCheck(const GameWorld& world);
+    ~NumberCheck();
+    void RunGF(unsigned gf);
+    /// Zum Schluss: wie viele es waren
+    void PrintSummary() const;
+
+private:
+    const GameWorld& world_;
+    std::unique_ptr<civ::WareGuide> guide_;
+    /// Je Spieler: so oft hatte seine Gesamtverteilung beim letzten Mal schon gerechnet
+    std::vector<unsigned> numUpdates_;
+    unsigned numChecks_ = 0, numContradictions_ = 0;
+};
+
+/// Speichert das Spiel ohne Nebel des Krieges
+void saveGame(const Game& game, const boost::filesystem::path& path, const std::string& mapName);
 
 /// Run an ai-only game without user-interface.
 class HeadlessGame

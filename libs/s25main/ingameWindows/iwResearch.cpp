@@ -37,9 +37,9 @@ constexpr unsigned NUM_KNOWLEDGE_TYPES = helpers::NumEnumValues_v<civ::Knowledge
 constexpr unsigned CURRENT_HEIGHT = 54;
 /// Breite Fassung
 constexpr unsigned MARGIN = 8;
-constexpr unsigned WIDE_WIDTH = 1290;
+constexpr unsigned WIDE_WIDTH = 1290, MIN_WIDE_WIDTH = 800;
 constexpr unsigned NODE_HEIGHT = 24;
-constexpr unsigned NODE_ROW_HEIGHT = 30;
+constexpr unsigned NODE_ROW_HEIGHT = 30, MAX_NODE_ROW_HEIGHT = 48;
 /// Platz für die Linien zwischen zwei Spalten
 constexpr unsigned NODE_GAP = 30;
 constexpr unsigned WIDE_TREE_Y = MARGIN + CURRENT_HEIGHT + 8;
@@ -572,10 +572,11 @@ Rect iwResearch::GetNodeRect(const Node& node) const
 {
     if(!treeArea_ || numColumns_ == 0)
         return Rect();
-    // Die Spalten füllen die Breite, die Zeilen rücken enger zusammen, wenn der Bildschirm nicht reicht
+    // Die Spalten füllen die Breite, die Zeilen rücken enger zusammen, wenn der Bildschirm nicht reicht, und
+    // auseinander, wenn der Spieler das Fenster höher zieht
     const unsigned columnWidth = (treeArea_->getSize().x + NODE_GAP) / numColumns_;
     const unsigned width = columnWidth > NODE_GAP + 20u ? columnWidth - NODE_GAP : 20u;
-    const unsigned rowHeight = std::min(NODE_ROW_HEIGHT, treeArea_->getSize().y / std::max(1u, numRows_));
+    const unsigned rowHeight = std::min(MAX_NODE_ROW_HEIGHT, treeArea_->getSize().y / std::max(1u, numRows_));
     const unsigned height = std::min(NODE_HEIGHT, rowHeight > 4u ? rowHeight - 4u : 1u);
     return Rect(treeArea_->getOrigin()
                   + DrawPoint(static_cast<int>(node.column * columnWidth),
@@ -807,10 +808,19 @@ void iwResearch::Msg_EditChange(const unsigned /*ctrl_id*/)
     GetCtrl<ctrlRowList>(ID_List)->SetFirstRow(0);
 }
 
-void iwResearch::Msg_ComboSelectItem(const unsigned ctrl_id, const unsigned selection)
+const GamePlayer& iwResearch::GetViewedPlayer() const
 {
-    iwFlat::Msg_ComboSelectItem(ctrl_id, selection);
+    return gwv_.GetShownPlayer();
+}
+
+void iwResearch::OnShownPlayerChanged()
+{
     UpdateRows();
+}
+
+unsigned iwResearch::GetMinWideWidth() const
+{
+    return std::min(iwFlat::GetMinWideWidth(), MIN_WIDE_WIDTH);
 }
 
 void iwResearch::Msg_PaintBefore()

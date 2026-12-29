@@ -173,9 +173,11 @@
 ///     WareUse::Household
 /// 57: Wissensmedien nach Bedarf (T90): fehlende Wissenspunkte je Spieler, die Regler „Wissen“ und „Werkzeuge“ gibt es
 ///     nicht mehr. Je Gebäude, was es wann verbraucht und hergestellt hat (T75)
-static const unsigned currentGameDataVersion = 57;
-/// Oldest game data that can still be loaded (ab 57 ohne die Regler „Wissen“ und „Werkzeuge“)
-static const unsigned minGameDataVersion = 57;
+/// 58: Bedarf und Zahl je Warengruppe, Bauplätze nach Platz statt nach Knoten, Wert der Betten, Arbeitslose der letzten
+/// 10 Minuten
+static const unsigned currentGameDataVersion = 58;
+/// Oldest game data that can still be loaded
+static const unsigned minGameDataVersion = 58;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

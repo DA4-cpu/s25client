@@ -12,6 +12,7 @@
 #include "gameTypes/Direction.h"
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/MapTypes.h"
+#include <optional>
 
 class FOWObject;
 class GamePlayer;
@@ -43,6 +44,15 @@ public:
     /// Get the ID of the views player
     unsigned GetPlayerId() const { return playerId_; }
     unsigned GetNumPlayers() const;
+
+    /// Der Spieler, dessen Zahlen alle Fenster und die Warenleiste zeigen: ohne Cheats immer der eigene. Mit Cheats
+    /// wählt ihn eins der Fenster, und alle anderen zeigen denselben (Nutzer 2026-12-27: „damit ich nicht für jedes UI
+    /// einzeln umstellen muss“). Ändert nur die Anzeige: Befehle gelten immer für den eigenen Spieler
+    unsigned GetShownPlayerId() const;
+    const GamePlayer& GetShownPlayer() const;
+    void SetShownPlayer(unsigned playerId) const;
+    /// Mit Cheats kann der Spieler die Zahlen der anderen ansehen
+    bool CanChooseShownPlayer() const;
 
     /// Get number of soldiers that can attack bld at that point
     unsigned GetNumSoldiersForAttack(MapPoint pt) const;
@@ -104,6 +114,8 @@ private:
         BuildingQuality bq;
     };
     unsigned playerId_;
+    /// Der in einem Fenster gewählte Spieler. Nichts: der eigene
+    mutable std::optional<unsigned> shownPlayer_;
     GameWorldBase& gwb;
     TerrainRenderer tr;
     Subscription evVisibilityChanged, evAltitudeChanged, evRoadConstruction, evBQChanged;

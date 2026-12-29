@@ -18,6 +18,7 @@
 #include "civ/EconomyForecast.h"
 #include "civ/Guests.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -44,8 +45,8 @@ namespace {
     /// Mit den Waren, die ein Gebäudetyp wirklich verbraucht, kostet eine Ware höchstens so viele Mal so viel wie auf
     /// dem billigsten Weg (sonst könnten sich die Werte in Kreisläufen hochschaukeln)
     constexpr Worth MAX_MIXTURE_FACTOR = 3;
-    /// Karten bis zu so vielen Knoten werden ganz gezählt, größere jeder 2. Knoten in x und y
-    constexpr unsigned MAX_NODES_FULL_COUNT = 65536;
+    /// Knoten je Bauplatz, wo dicht gebaut wird. Nur solange die Bauplätze noch nicht gezählt sind
+    constexpr unsigned NODES_PER_PLACE = 4;
 
     PlaceSize getPlaceSizeOf(const BuildingType bld)
     {
@@ -155,9 +156,9 @@ Worth WareValues::GetCostWorth(const BuildingType bld) const
     return result;
 }
 
-unsigned WareValues::GetFreeLandShare() const
+unsigned WareValues::GetPlaceDensity() const
 {
-    return own_.land == 0 ? 0u : static_cast<unsigned>(uint64_t(own_.free[PlaceSize::Small]) * 1000u / own_.land);
+    return own_.land == 0 ? 0u : static_cast<unsigned>(uint64_t(own_.places[PlaceSize::Small]) * 1000u / own_.land);
 }
 
 std::optional<BuildingType> getCheapestMilitaryBuilding(const GamePlayer& player, const WareValues& values)
@@ -659,10 +660,14 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         if(good != GoodType::Nothing)
             scarcities[good] = MIN_SCARCITY;
     }
+    const DistributionData& data = player.GetGameWorld().GetDistributionData();
+    std::vector<std::optional<unsigned>> groupScarcities(data.groups.size());
     // Eine Ware ist so knapp wie die knappste Gruppe, die sie decken kann
     for(const DemandGroup& group : calcDemandGroups(player, forecast))
     {
         const unsigned scarcity = group.GetScarcity();
+        if(const std::optional<unsigned> idx = data.FindGroup(group.wares))
+            groupScarcities[*idx] = std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), scarcity);
         const Worth groupBase = group.wares.size() > 1u ? GetGroupBase(group.wares) : 0;
         for(const GoodType good : group.wares)
         {
@@ -692,16 +697,25 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         if(good != GoodType::Nothing)
             wares_[good].scarcity.Add(scarcities[good]);
     }
+    groups_.resize(data.groups.size());
+    for(unsigned i = 0; i < data.groups.size(); ++i)
+    {
+        // Niemand nimmt gerade diese Gruppe: Eine ihrer Waren, die niemandem fehlt, genügt
+        unsigned lowest = MAX_SCARCITY;
+        for(const GoodType good : data.groups[i].wares)
+            lowest = std::min(lowest, scarcities[good]);
+        groups_[i].Add(groupScarcities[i].value_or(lowest));
+    }
 }
 
 void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySnapshot& snapshot, const unsigned gf)
 {
     const BuildingRegister& buildings = player.GetBuildingRegister();
     const Content& content = getActiveContent();
-    // Arbeiter: ein Teil eines Lagerhauses (das billigste, das Gehilfen aufnimmt; Bauwerte auch, wenn es noch gesperrt
-    // ist)
-    Worth warehouse = GetCostWorth(BuildingType::Storehouse);
-    worker_.base = std::max<Worth>(1, warehouse / HELPERS_PER_WAREHOUSE);
+    // Siedler: ohne Bevölkerung ein Teil eines Lagerhauses (das billigste, das Gehilfen aufnimmt; Bauwerte auch, wenn
+    // es noch gesperrt ist)
+    worker_.base = std::max<Worth>(1, GetCostWorth(BuildingType::Storehouse) / HELPERS_PER_WAREHOUSE);
+    const bool hasPopulation = usesPopulation(player.GetGameWorld());
     // Bevölkerung: die Nahrung, die ein neuer Siedler kostet. Beispiel: 1 neuer Siedler je 4 Bewohner in 10 Minuten,
     // die in dieser Zeit je 0,2 Nahrung essen: 0,8 Nahrung
     if(const auto& population = content.GetPopulation(); population && population->growth > 0)
@@ -714,14 +728,23 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
         }
         worker_.base = std::max<Worth>(1, food / static_cast<Worth>(population->growth));
     }
-    int64_t workersNeeded = 0;
-    for(const auto job : helpers::enumRange<Job>())
-        workersNeeded += snapshot.jobsWanted[job];
-    for(const noBuildingSite* site : buildings.GetBuildingSites())
-        workersNeeded += BuildingProperties::IsUsual(site->GetBuildingType()) ? 1 : 0;
-    worker_.scarcity.Add(calcScarcity(workersNeeded, snapshot.freeSettlers));
+    // Bedarf ÷ Angebot der nächsten 10 Minuten, bei Siedlern und Betten wie bei den Waren
+    if(hasPopulation)
+    {
+        const PopulationBalance balance = player.GetPopulation().CalcBalance(snapshot);
+        worker_.scarcity.Add(calcScarcity(balance.GetSettlersNeeded(), balance.GetSettlersAvailable()));
+        bed_.scarcity.Add(calcScarcity(balance.GetBedsNeeded(), balance.GetBedsAvailable()));
+    } else
+    {
+        int64_t workersNeeded = 0;
+        for(const auto job : helpers::enumRange<Job>())
+            workersNeeded += snapshot.jobsWanted[job];
+        for(const noBuildingSite* site : buildings.GetBuildingSites())
+            workersNeeded += BuildingProperties::IsUsual(site->GetBuildingType()) ? 1 : 0;
+        worker_.scarcity.Add(calcScarcity(workersNeeded, snapshot.freeSettlers));
+    }
 
-    // Soldat: 1 Gehilfe und die Waren der Rekrutierung
+    // Soldat: 1 Siedler und die Waren der Rekrutierung
     soldier_.base = worker_.base;
     // Je Eintrag die billigste Ware, die der Spieler bekommen kann (Schwert aus Bronze oder Eisen)
     for(const std::vector<GoodType>& wares : content.GetRecruitmentWares())
@@ -774,11 +797,11 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     {
         // Bauplätze je Militärgebäude in Hundertsteln, mindestens 0,1
         // (noch nicht gezählt: ein Viertel des Neulands ist frei)
-        const int64_t gained = sample.land > 0 ? static_cast<int64_t>(newLand_) * sample.free[size] * 100
-                                                   / (static_cast<int64_t>(sample.land) * NODES_PER_PLACE) :
-                                                 static_cast<int64_t>(newLand_) * 25 / NODES_PER_PLACE;
+        const int64_t gained = sample.land > 0 ?
+                                 static_cast<int64_t>(newLand_) * sample.places[size] * 100 / sample.land :
+                                 static_cast<int64_t>(newLand_) * 25 / NODES_PER_PLACE;
         places_[size].base = expansion * 100 / std::max<int64_t>(10, gained);
-        unsigned scarcity = calcScarcity(needed[size] * NODES_PER_PLACE, own_.free[size]);
+        unsigned scarcity = calcScarcity(needed[size], own_.places[size]);
         // Ein großer Bauplatz ist auch ein mittlerer und ein kleiner: Er ist mindestens so knapp wie diese
         if(size == PlaceSize::Medium || size == PlaceSize::Large)
             scarcity = std::max(scarcity, smallerScarcity);
@@ -786,6 +809,22 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
             smallerScarcity = scarcity;
         places_[size].scarcity.Add(scarcity);
     }
+
+    // Bett: das billigste Wohnhaus, das der Spieler bauen darf, mit seinem Bauplatz. Jeder Siedler braucht eins
+    bed_.base = 0;
+    if(!hasPopulation)
+        return;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const auto& dwelling = content.GetDwelling(bld);
+        if(!BuildingProperties::IsHouse(bld) || !dwelling || dwelling->beds == 0 || !player.IsBuildingEnabled(bld))
+            continue;
+        const Worth perBed =
+          std::max<Worth>(1, (GetCostWorth(bld) + places_[getPlaceSizeOf(bld)].GetWorth()) / dwelling->beds);
+        if(bed_.base == 0 || perBed < bed_.base)
+            bed_.base = perBed;
+    }
+    worker_.base += bed_.base;
 }
 
 void WareValues::Serialize(SerializedGameData& sgd) const
@@ -804,10 +843,16 @@ void WareValues::Serialize(SerializedGameData& sgd) const
     for(const auto size : helpers::enumRange<PlaceSize>())
         pushEntry(places_[size]);
     pushEntry(worker_);
+    pushEntry(bed_);
     pushEntry(soldier_);
+    sgd.PushVarSize(static_cast<unsigned>(groups_.size()));
+    for(const ScarcityMean& group : groups_)
+        group.Serialize(sgd);
     for(const PlaceNodes* nodes : {&own_, &unowned_})
     {
-        for(const uint32_t num : nodes->free)
+        for(const uint32_t num : nodes->places)
+            sgd.PushUnsignedInt(num);
+        for(const uint32_t num : nodes->nodes)
             sgd.PushUnsignedInt(num);
         sgd.PushUnsignedInt(nodes->land);
         helpers::pushContainer(sgd, nodes->sources);
@@ -837,10 +882,16 @@ void WareValues::Deserialize(SerializedGameData& sgd)
     for(const auto size : helpers::enumRange<PlaceSize>())
         popEntry(places_[size]);
     popEntry(worker_);
+    popEntry(bed_);
     popEntry(soldier_);
+    groups_.resize(sgd.PopVarSize());
+    for(ScarcityMean& group : groups_)
+        group.Deserialize(sgd);
     for(PlaceNodes* nodes : {&own_, &unowned_})
     {
-        for(uint32_t& num : nodes->free)
+        for(uint32_t& num : nodes->places)
+            num = sgd.PopUnsignedInt();
+        for(uint32_t& num : nodes->nodes)
             num = sgd.PopUnsignedInt();
         nodes->land = sgd.PopUnsignedInt();
         helpers::popContainer(sgd, nodes->sources);
@@ -908,40 +959,46 @@ void countPlaces(GameWorldBase& world)
     for(unsigned i = 0; i < numPlayers; ++i)
         own[i].sources = std::move(sources[i]);
     PlaceNodes unowned;
-    // Große Karten: jeder 2. Knoten in x und y, jeder zählt für 4
-    const MapExtent size = world.GetSize();
-    const unsigned stride = static_cast<unsigned>(size.x) * size.y <= MAX_NODES_FULL_COUNT ? 1u : 2u;
-    const uint32_t weight = stride * stride;
-    MapPoint pt(0, 0);
-    for(unsigned y = 0; y < size.y; y += stride)
-    {
-        pt.y = static_cast<MapCoord>(y);
-        for(unsigned x = 0; x < size.x; x += stride)
+    // Je Knoten ein Bit je Größe: zu nah an einem Gebäude dieser Größe, das in Gedanken schon steht
+    std::vector<uint8_t> isTooNear(prodOfComponents(world.GetSize()), 0u);
+    const auto addPlace = [&](PlaceNodes& nodes, const MapPoint pt, const PlaceSize size) {
+        const auto bit = static_cast<uint8_t>(1u << static_cast<unsigned>(size));
+        ++nodes.nodes[size];
+        if(isTooNear[world.GetIdx(pt)] & bit)
+            return;
+        ++nodes.places[size];
+        for(const MapPoint neighbour : world.GetNeighbours(pt))
         {
-            pt.x = static_cast<MapCoord>(x);
-            const MapNode& node = world.GetNode(pt);
-            // Wasser und anderes Gelände, das keinem gehört und auf dem nie jemand baut, zählt mit: Neuland enthält es
-            // auch
-            BuildingQuality quality = node.bq;
-            PlaceNodes* nodes = &unowned;
-            if(node.owner != 0)
-            {
-                if(node.owner > numPlayers)
-                    continue;
-                nodes = &own[node.owner - 1u];
-                quality = world.AdjustBQ(pt, static_cast<unsigned char>(node.owner - 1u), node.bq);
-            }
-            nodes->land += weight;
-            switch(quality)
-            {
-                case BuildingQuality::Nothing:
-                case BuildingQuality::Flag: break;
-                case BuildingQuality::Mine: nodes->free[PlaceSize::Mine] += weight; break;
-                case BuildingQuality::Harbor:
-                case BuildingQuality::Castle: nodes->free[PlaceSize::Large] += weight; [[fallthrough]];
-                case BuildingQuality::House: nodes->free[PlaceSize::Medium] += weight; [[fallthrough]];
-                case BuildingQuality::Hut: nodes->free[PlaceSize::Small] += weight; break;
-            }
+            isTooNear[world.GetIdx(neighbour)] |= bit;
+            if(size != PlaceSize::Large)
+                continue;
+            for(const MapPoint next : world.GetNeighbours(neighbour))
+                isTooNear[world.GetIdx(next)] |= bit;
+        }
+    };
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const MapNode& node = world.GetNode(pt);
+        // Wasser und anderes Gelände, das keinem gehört und auf dem nie jemand baut, zählt mit: Neuland enthält es auch
+        BuildingQuality quality = node.bq;
+        PlaceNodes* nodes = &unowned;
+        if(node.owner != 0)
+        {
+            if(node.owner > numPlayers)
+                continue;
+            nodes = &own[node.owner - 1u];
+            quality = world.AdjustBQ(pt, static_cast<unsigned char>(node.owner - 1u), node.bq);
+        }
+        ++nodes->land;
+        switch(quality)
+        {
+            case BuildingQuality::Nothing:
+            case BuildingQuality::Flag: break;
+            case BuildingQuality::Mine: addPlace(*nodes, pt, PlaceSize::Mine); break;
+            case BuildingQuality::Harbor:
+            case BuildingQuality::Castle: addPlace(*nodes, pt, PlaceSize::Large); [[fallthrough]];
+            case BuildingQuality::House: addPlace(*nodes, pt, PlaceSize::Medium); [[fallthrough]];
+            case BuildingQuality::Hut: addPlace(*nodes, pt, PlaceSize::Small); break;
         }
     }
     for(unsigned i = 0; i < numPlayers; ++i)

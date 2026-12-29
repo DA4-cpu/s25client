@@ -22,8 +22,8 @@ class GameWorldViewer;
 /// Knopf „Tags“ (T92, Nutzer 2026-12-26): Waren, die jemand gleich gern nimmt, stehen als eine Zelle da, z. B.
 /// „Fibers“. Sortieren wie im Fenster „Ware distribution“. Je mehr Waren, desto kleiner die Zellen, damit möglichst
 /// viele auf einmal zu sehen sind (Nutzer 2026-12-25): erst groß, dann in zwei Reihen mit Namen, zuletzt in zwei Reihen
-/// nur mit Symbol und Bestand. Passt auch das nicht: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im
-/// Nachschlagefenster
+/// nur mit Symbol und Bestand. Passt auch das nicht: Mausrad oder die Pfeile. Klick auf eine Ware oder Gruppe: ihre
+/// Seite im Nachschlagefenster. Hat der Spieler in einem Fenster einen anderen Spieler gewählt, zeigt sie dessen Waren
 class ctrlWareBar : public Window, public ctrlBaseTooltip
 {
 public:
@@ -67,9 +67,11 @@ public:
     struct Cell
     {
         std::vector<GoodType> wares;
+        /// Nummer der Gruppe in WareGuide::GetGroups. Nichts: eine einzelne Ware
+        std::optional<unsigned> group;
         std::string title;
         unsigned stock = 0;
-        /// So viele fehlen (Stück, aufgerundet). 0: nichts
+        /// So viele fehlen jetzt (Stück, aufgerundet), bei jedem Filter dieselbe Zahl. 0: nichts
         unsigned missing = 0;
         unsigned scarcity = 0;
         /// Frei in Hundertsteln und Wert eines Stücks, zum Sortieren
@@ -122,7 +124,7 @@ private:
     CellSize cellSize_ = CellSize::Large;
     unsigned cellWidth_ = 1;
     unsigned first_ = 0;
-    unsigned lastFilter_ = 0;
+    unsigned lastFilter_ = 0, lastPlayer_ = 0;
     std::string lastSorting_;
     bool wasGrouped_ = false;
     std::optional<unsigned> lastUpdate_;

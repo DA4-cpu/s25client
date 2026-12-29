@@ -734,6 +734,7 @@ Content::Content(const WorldDescription& desc) : Content()
     transport_.assistDelay = toGFs(desc.transport.assistDelay);
     applyTransport(desc);
     applyPopulation(desc);
+    applyStartWares(desc);
     for(unsigned i = 0; i < desc.workshops.size(); ++i)
         numPorters_[getCustomBuilding(i)] = desc.workshops[i].porters;
     for(const BuiltinBuildingDesc& bldDesc : desc.builtinBuildings)
@@ -1042,7 +1043,46 @@ void Content::applyPopulation(const WorldDescription& desc)
     rules.homeMinutes = desc.population->homeMinutes;
     rules.drinkGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->drinkTime)));
     rules.start = desc.population->start;
+    rules.unemploymentTolerance = desc.population->unemploymentTolerance;
+    rules.unemploymentWeight = desc.population->unemploymentWeight;
     population_ = rules;
+}
+
+void Content::applyStartWares(const WorldDescription& desc)
+{
+    if(!desc.startWares)
+        return;
+    const auto findJob = [this](const std::string& identifier) -> std::optional<Job> {
+        for(const auto job : helpers::enumRange<Job>())
+        {
+            const CustomWorker* custom = isCustomJob(job) ? GetWorker(job) : nullptr;
+            if(isCustomJob(job) ? custom && custom->name == identifier : getIdentifier(job) == identifier)
+                return job;
+        }
+        return std::nullopt;
+    };
+    for(const auto level : helpers::enumRange<StartWares>())
+    {
+        const auto& levelDesc = desc.startWares->levels[static_cast<unsigned>(level)];
+        if(!levelDesc)
+            continue;
+        GoodsAndPeopleCounts inventory;
+        for(const auto& [name, amount] : levelDesc->wares)
+        {
+            const std::optional<GoodType> good = FindGood(name);
+            if(!good || *good == GoodType::Nothing)
+                throw GameDataError("Start wares (rttr:SetStartWares): there is no ware '" + name + "'");
+            inventory[*good] = amount;
+        }
+        for(const auto& [name, amount] : levelDesc->people)
+        {
+            const std::optional<Job> job = findJob(name);
+            if(!job)
+                throw GameDataError("Start wares (rttr:SetStartWares): there is no job '" + name + "'");
+            inventory[*job] = amount;
+        }
+        startInventories_[level] = inventory;
+    }
 }
 
 void Content::applyTransport(const WorldDescription& desc)

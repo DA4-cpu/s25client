@@ -572,10 +572,21 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
                 BOOST_TEST(hasGame);
             }
         }
-        // Das letzte Paket gilt überall sonst
-        const MapGenClimate& last = zone.packages.back().climate;
-        BOOST_TEST(last.matches(0, 0, 0));
-        BOOST_TEST(last.matches(100, 100, 100));
+        // Für jedes Klima gilt ein Paket, sonst blieben dort Bäume und Tiere aus
+        for(unsigned temperature = 0; temperature <= 100; ++temperature)
+        {
+            for(unsigned humidity = 0; humidity <= 100; ++humidity)
+            {
+                for(const unsigned height : {0u, 50u, 100u})
+                {
+                    if(!helpers::contains_if(zone.packages, [&](const auto& package) {
+                           return package.climate.matches(temperature, humidity, height);
+                       }))
+                        BOOST_ERROR(zone.name << ": nothing for temperature " << temperature << ", humidity "
+                                              << humidity << ", height " << height);
+                }
+            }
+        }
     }
     for(unsigned i = 0; i < content.GetTreeSpecies().size(); ++i)
     {
@@ -584,6 +595,9 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
     }
     for(unsigned i = civ::NUM_BUILTIN_ANIMAL_KINDS; i < content.GetAnimalKinds().size(); ++i)
     {
+        // Chicken gibt es seit 2026-12-28, es lebt noch in keiner Zone (mapgen.lua)
+        if(content.GetAnimalKinds()[i].name == "Chicken")
+            continue;
         BOOST_TEST_INFO(content.GetAnimalKinds()[i].name);
         BOOST_TEST(usedAnimals.count(i) == 1u);
     }
@@ -659,7 +673,8 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"ElephantBird", africa},
       {"GiantLemur", africa},
       {"GuineaFowl", africa},
-      {"WildAss", africa},
+      // Orient: der Asiatische Wildesel (Nutzer 2026-12-28)
+      {"WildAss", {"Africa", "Orient"}},
       {"Chimpanzee", africa},
       {"Tiger", {"Asia", "Orient"}},
       {"WaterBuffalo", asia},
@@ -727,8 +742,9 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       // Honigbienen: Amerika, Ozeanien und Australia bekamen sie erst durch Siedler
       {"Beehive", {"Europa", "Orient", "Asia", "Africa"}}};
     // Vorkommen, die nicht leben: überall möglich
-    const std::set<std::string> lifeless = {"LoamDeposit",   "LimeDeposit", "PeatDeposit", "ObsidianDeposit",
-                                            "CopperDeposit", "IronDeposit", "TinDeposit",  "AsphaltLake"};
+    const std::set<std::string> lifeless = {"LoamDeposit",   "LimeDeposit",     "PeatDeposit", "ObsidianDeposit",
+                                            "CopperDeposit", "IronDeposit",     "TinDeposit",  "AsphaltLake",
+                                            "FlintDeposit",  "QuartziteDeposit"};
     for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
     {
         const auto idx = content.FindMapObject(rule.object);

@@ -1746,8 +1746,13 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    | Water | Water oder Trinken am Ufer | 0,25 | 2 | von 10 Eimern kommen 9 leer zurück |
    | Warmth | Firewood | 0,1 | 1 | unter Temperatur 30 mehr, bei 0 dreimal so viel |
 
-4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner.
+4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner, minus die Punkte
+   für Arbeitslose (siehe unten).
    *Beispiel:* Nahrung 100 %, Wasser 50 %, Wärme 100 %: (3 × 100 + 2 × 50 + 1 × 100) ÷ 6 = 83 %.
+   **Arbeitslose** (Nutzer 2026-12-27, `unemployment` in `population.lua`): Es zählt der Anteil der Siedler ohne Arbeit im
+   ganzen Land, Mittel der letzten 10 Minuten. Bis 10 % stört es niemanden, jedes Prozent darüber kostet jede Behausung 0,5
+   Prozentpunkte. *Beispiel:* 40 % ohne Arbeit sind 30 zu viel: 15 Punkte weniger, aus 83 % werden 68 %. Die Minuten vor
+   dem Spiel zählen mit 0 %, sonst wären zu Beginn alle unzufrieden, bevor es Arbeit gibt.
 5. **Arbeitstempo** = 75 % + Zufriedenheit × 50, im Beispiel 117 %. Es wird mit dem Tempo der Werkzeuge malgenommen.
    Träger tragen immer gleich schnell.
 6. **Neue Siedler:** 1 je 4 Bewohner in 10 Minuten, nur wo die Nahrung zu mindestens 90 % erfüllt ist. Ist das Haus voll,
@@ -1830,8 +1835,11 @@ In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert al
 
 - **Wohnhaus** (Klick auf eine Hut): Bewohner und Betten, je Bedürfnis Erfüllung und Vorrat, Zufriedenheit, Arbeitstempo,
   Zeit bis zum nächsten Siedler. Mit eingeschalteter Produktivitätsanzeige steht über dem Haus z. B. „6/8, 92 %“.
-- **Population** (Hauptmenü): je Bedürfnis eine Zeile, je Stand eine Spalte, dazu Siedler ohne Arbeit, Betten, Soldaten und
-  Soldatenplätze, neue und gestorbene Siedler, schlecht versorgte Häuser.
+- **Population** (Hauptmenü, neu 2026-12-28): aufgebaut wie die Warenverteilung, schmal und breit, mit Suche, Filtern (All,
+  Needs, Homes, Missing) und Spalten zum Sortieren. Drei Abschnitte: Leute (Siedler, Wohnraum, Arbeitslose, offene Stellen,
+  Tote, Soldaten, Zufriedenheit), je Stand die Bedürfnisse mit Bestand, Verbrauch, Herstellung und Erfüllung, alle
+  Behausungen. Die Zahl eines Bedürfnisses ist derselbe Bestand wie in der Warenleiste. Sein Tooltip nennt dazu den Verbrauch der Behausungen und wie lange der Vorrat reicht. Ein
+  Klick auf ein Bedürfnis öffnet die Warengruppe dazu, ein Klick auf eine Behausung springt dorthin.
 - Gebäudefenster, Hauptquartier, Baumenü, Inputverteilung und Nachschlagefenster (Taste G) zeigen Betten, Bewohner und
   Bedürfnisse mit.
 
@@ -1841,6 +1849,10 @@ In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert al
 `workshops.lua` je Gebäude `dwelling = { beds = 2, estate = "Tribesfolk" }` und `jobGroup` (`Land`, `Labour`, `Craft`,
 `Metal`, `Learning`, `Arms`). Ein `rttr:AddWorkshop` ohne `worker`, aber mit `dwelling`, ist ein Wohnhaus. Weitere Stände und
 Häuser sind nur noch Lua-Daten.
+
+**Startwaren** (Nutzer 2026-12-27): `rttr:SetStartWares` in `startwares.lua`, je Stufe (`verylow`, `low`, `normal`, `alot`) die
+Waren und Leute, die zu Beginn im Hauptquartier sind. Fehlt eine Stufe, gelten die Startwaren des Originals
+(`nobHQ::getStartInventory`). Die Zahl aller Siedler zu Beginn steht weiter in `population.lua` (`start`).
 
 ### Im Code
 
@@ -1856,7 +1868,7 @@ Häuser sind nur noch Lua-Daten.
 | KI | `PlanGoal::Supply`, `OrderCause::Housing` (`ai/civ/EconomyPlanner.*`) |
 | Fenster | `iwHouse.*`, `iwPopulation.*`, `dwellingRows.*` |
 
-Spielstand-Version 56, ältere Spielstände laden nicht.
+Spielstand-Version 58, ältere Spielstände laden nicht.
 
 Zwei ältere Fehler, die mit der Bevölkerung zum Absturz führten und deshalb hier behoben sind:
 
@@ -4912,8 +4924,8 @@ können? Das passt nicht zum Spiel.“
    ziehen = manuell; „-“, wenn seine Gebäude die Ware an keinem Platz bekommen), A/M für den Bedarf, Bestellungen mit +/−
    und dem Zustand der Herstellung (A: automatisch, „running“, „surplus“, „no building“, „not here“). Fehlt nur das
    Gebäude („no building“), steht der Bedarf seit 2026-12-25 da: Der Spieler sieht, wofür er eins braucht. Suche, Filter
-   und Kategorien: Abschnitt „Oberfläche“. Kategorie „Land and people“: Bauplätze je Größe, Arbeiter und Soldaten mit
-   ihrem Wert und der freien Zahl.
+   und Kategorien: Abschnitt „Oberfläche“. Siedler, Wohnraum, Soldaten und Bauplätze stehen seit 2026-12-28
+   mit denselben Spalten unter „All wares“ und in der Kategorie „Land and people“ (Abschnitt „Warenwerte“).
 10. **Waffenschmiede:** gehört dazu; das Addon „halbe Kosten für Militärausrüstung“ wirkt im Zivilisationsmodus nicht
     (es setzt das Abwechseln voraus). Schilde aller Völker zählen als eine Ware.
 11. **Lua:** `outputChoice` gibt es nur noch als `"knowledge"`. `rttr:AddRegulator`, die Regler `Equipment`,
@@ -5043,6 +5055,17 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
     Abnehmer, dem am wenigsten fehlt.
   - Ausnahmen: Werkzeuge und Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Eine Eisenaxt
     ist besser als eine Kupferaxt.
+  - **Warengruppen** („Tags“, seit 2026-12-28 Teil des Spielzustands, `DistributionData::groups`): Alle Abnehmer, deren Waren
+    denselben engsten Tag haben, fragen nach derselben Gruppe. Je Gruppe rechnet die Gesamtverteilung
+    - den **Bedarf** mit demselben Mittel der letzten Minute wie bei den Waren (`WareValues::GetGroupScarcity`): der Abnehmer
+      der Gruppe, dem am meisten fehlt. Eine Gruppe steht damit nie höher als ihre gesuchteste Ware.
+    - die **Zahl** (`GetGroupNumber`): Bestand der Lager und unterwegs, minus alle Anfragen. Was einem Abnehmer fehlt, zählt
+      einmal.
+
+    Bis dahin rechnete nur das Fenster die Gruppen, und zwar falsch: Der Bedarf war der Augenblick statt des Mittels (Arrows
+    x10 mit „Tags“, x2.6 ohne), und die Zahl war die Summe über alle Waren. Fehlen 6 Fibers, steht bei jeder der 12 Fasern −6,
+    denn jede würde helfen. Zusammen zeigte das Fenster −72 (nachgespielt in der Partie des Nutzers vom 27.12.). Auf das Spiel
+    selbst wirkte das nicht: Gebäude, Inputverteilung und KI rechnen je Ware.
   - Dieselben Gruppen gelten für die Liste der fehlenden Waren (Warenleiste, `WareGuide::FindNeeds`) und für den Wert der
     Endprodukte in der Inputverteilung. Der Tooltip der Spalte „Needed“ nennt sie, z. B. „Basic Building Material x1.9,
     Stones x0.56“ (`iwWareDistribution::GetNeedTooltip`).
@@ -5064,8 +5087,17 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   - **Grundwert** = (Baukosten des billigsten erlaubten Militärgebäudes + volle Besatzung × Wert eines Soldaten) ÷ Bauplätze
     dieser Größe, die es bringt.
   - **Bauplätze, die es bringt** = Neuland je Militärgebäude (Knoten, Mittel der letzten 5 Messungen; vorher die halbe Fläche
-    seines Radius) × Anteil der Knoten ohne Besitzer, auf denen diese Größe stehen kann ÷ 7, mindestens 0,1. Wasser und Gebirge
-    zählen bei diesem Anteil mit, denn auch Neuland enthält sie. 7 Knoten sind 1 Bauplatz, so viele belegt ein Gebäude.
+    seines Radius) × Bauplätze je Knoten im Land ohne Besitzer, mindestens 0,1. Wasser und Gebirge zählen bei den Knoten mit,
+    denn auch Neuland enthält sie.
+  - **So viele Bauplätze gibt es** (seit 2026-12-28): Das Spiel geht Knoten für Knoten durch das Land und stellt in Gedanken
+    überall ein Gebäude hin, wo eines stehen kann und keins der schon gedachten zu nah ist. Zwischen zwei kleinen oder
+    mittleren Gebäuden liegt mindestens ein freier Knoten, zwischen zwei großen mindestens zwei. Ein großer Bauplatz trägt
+    auch ein kleines Gebäude, er zählt also bei allen drei Größen. Bis dahin galt Knoten ÷ 7, auf großen Karten nur jeder
+    vierte Knoten geprüft: Das ist die kleinste Zahl, die überhaupt möglich ist, nicht die wirkliche. Beispiel aus der Partie
+    des Nutzers vom 27.12. (nach 58 Minuten): Die Bauhilfe zeigte 222 Symbole für Hütten, Häuser und Burgen, das Fenster nur
+    26 kleine Bauplätze.
+  - Die Zeilen heißen „Small plots“, „Medium plots“, „Large plots“ und „Mine plots“. Der Tooltip nennt beide Zahlen: wie viele gleichzeitig passen (`GetFreePlaces`) und auf wie vielen Knoten jetzt
+    eines stehen kann (`GetPlaceNodes`, die Symbole der Bauhilfe).
   - **Knappheit** = Bauplätze, die gebraucht werden ÷ freie Bauplätze im eigenen Land, 0,1 bis 10. Gebraucht: alle Baustellen
     und die Betriebe, die in den letzten 10 Minuten fertig wurden. Ein größeres Gebäude zählt auch bei den kleineren
     Größen mit, und ein größerer Bauplatz ist mindestens so knapp wie ein kleinerer (außer Mine).
@@ -5073,8 +5105,18 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   - Beispiel (Kartennummer 1, Spieler 1, Minute 100): Barracks kosten 6 Baumaterial × 0,7 = 4,2, dazu 2 Soldaten × 13,1 = 26,2,
     zusammen 30,4. Sie bringen 114 Knoten Neuland und damit 1,5 kleine Bauplätze. Grundwert 20,7, Knappheit 0,1 (126 frei), Wert
     2,1. Mittlere Bauplätze bringen sie nur 0,5: Grundwert 57,3, Wert 5,7.
-- **Arbeiter** (F-120): Kosten eines Lagerhauses ÷ 100, denn ein Lagerhaus stellt bis zu 100 Gehilfen bereit.
-- **Soldat** (F-120): 1 Arbeiter und die Waren der Rekrutierung.
+- **Siedler** (F-120, neu 2026-12-28, Nutzer: „vergleichbar mit Waren“), `Population::CalcBalance`:
+  - **Bedarf** der nächsten 10 Minuten: offene Stellen, Stellen der Gebäude im Bau, Soldaten, für die Platz und Waffen da sind.
+  - **Angebot:** Siedler ohne Arbeit und die neuen Siedler der nächsten 10 Minuten (je Behausung mit genug Nahrung Bewohner ×
+    `growth`).
+  - **Knappheit** = Bedarf ÷ Angebot. Beispiel: 6 offene Stellen und 2 auf Baustellen, 3 Siedler ohne Arbeit und 1 neuer:
+    8 ÷ 4 = x2.0.
+  - **Grundwert** = Nahrung, die ein neuer Siedler kostet (0,2 je Bewohner ÷ 0,25 neue = 0,8 Nahrung), und ein Bett.
+  - Ohne Bevölkerung (`rttr:SetPopulation` fehlt) wie früher: Kosten eines Lagerhauses ÷ 100.
+- **Wohnraum** (Bett, neu 2026-12-28): **Bedarf** = Siedler ohne Bett und die neuen Siedler der nächsten 10 Minuten.
+  **Angebot** = freie Betten und Betten der Behausungen im Bau. **Grundwert** = (Baukosten + Bauplatz des billigsten Wohnhauses,
+  das der Spieler bauen darf) ÷ seine Betten.
+- **Soldat** (F-120): Nahrung eines Siedlers und die Waren der Rekrutierung. Soldaten brauchen kein Bett.
 
 Beispiel (Seed 9, Spieler 2, Minute 100): kleiner Bauplatz 12,2 Arbeitsminuten (62,7 × 0,2), Eisenaxt 1,6 (7,3 × 0,2, viele
 im Lager), Angel 30,6 (3,1 × 10, keine da und gebraucht).
@@ -5261,8 +5303,8 @@ einmal zeigen, oder so viel wie möglich. Einzelheiten kommen beim Darüberfahre
 
 ### Breite und schmale Fassung
 
-Stock, Ware distribution, Input distribution, Buildings, Wares and buildings, Research und die Fenster der Lager gibt es in zwei
-Fassungen. Ein Knopf rechts in der Titelleiste wechselt. Er zeigt die Form, die das Fenster danach hat.
+Stock, Ware distribution, Input distribution, Buildings, Wares and buildings, Research, Population und die Fenster der Lager gibt es
+in zwei Fassungen. Ein Knopf rechts in der Titelleiste wechselt. Er zeigt die Form, die das Fenster danach hat.
 
 - **Schmal** (Standard): 206 bis 276 Pixel breit, so hoch wie der Bildschirm unter der Warenleiste. Beim ersten Öffnen stellt sich das
   Fenster an den linken Rand, das nächste daneben (`iwFlat::MoveToFreeSlot`). Danach bleibt jedes, wo der Spieler es hinzieht. Es lässt
@@ -5289,6 +5331,38 @@ Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht 
 | Research | Liste statt Baum |
 | Lager | die Einstellungen als Knöpfe mit einem Buchstaben: C = Collect, S = Send out, N = No entry |
 
+### Größe, Suche und Spielerauswahl (Stand 2026-12-28)
+
+- **Größe ziehen** (Nutzer: „Wie bei Windows“): Jedes Fenster dieses Stils lässt sich an seinen Rändern und unteren Ecken größer und
+  kleiner ziehen, oben an den obersten 4 Pixeln der Titelleiste. Der Mauszeiger wird dort zum Doppelpfeil. Reicht die Breite für alle
+  Spalten, wechselt das Fenster von selbst in die breite Fassung, darunter in die schmale. Auch dazwischen nutzt es den Platz: Die
+  schmale Warenverteilung zeigt breiter gezogen erst „Free“, dann „Worth“. Die Größe steht je Fassung in den Einstellungen
+  (`narrowSize`, `wideSize`). Was der Spieler nicht gezogen hat, bestimmt weiter das Fenster: Wer nur die Breite zieht, behält die Höhe
+  des Bildschirms. Ein Doppelklick auf den Rand setzt die Größe zurück. Fenster einzelner Gebäude merken sich keine.
+  Technik: `IngameWindow::IsResizable`, `GetEdgesAt`, `ResizeByUser`; `iwFlat::CalcContentSize`. `Layout(size)` muss die Größe benutzen,
+  die es bekommt, nicht die Konstanten des Fensters.
+- **Suche ohne Klick:** Öffnet der Spieler ein Fenster, hat sein Suchfeld den Fokus (`iwFlat::OnOpen`). Solange es ihn hat, tippt man in
+  die Suche, und die Tasten des Spiels (G, W, Leertaste ...) wirken nicht. Eingabe, ein Klick auf die Karte oder in ein anderes Fenster
+  gibt sie wieder frei. Fenster, die beim Start einer Partie von selbst erscheinen, nehmen den Fokus nicht.
+- **Ein Spieler für alle Fenster:** Mit Cheats wählt der Spieler in einem beliebigen Fenster, wessen Zahlen er sieht. Alle Fenster und
+  die Warenleiste zeigen dann diesen Spieler (`GameWorldViewer::GetShownPlayer`), die Leiste hat unten einen Strich in seiner Farbe.
+  Einstellen lässt sich nur das Eigene.
+
+### Dieselben Zahlen überall, und die Selbstprüfung (Stand 2026-12-28)
+
+Alle Fenster und die Warenleiste holen Bestand, freie Stück, Bedarf, Verbrauch und Herstellung einer Ware oder Gruppe von einer Stelle
+(`WareGuide::CalcValues`, `CalcGroupValues`) und beschreiben sie im Tooltip mit demselben Text (`DescribeNumbers`). „In stock“ ist alles,
+was dem Spieler gehört, in Klammern steht, wie viel davon in den Lagern liegt.
+
+`WareGuide::FindContradictions` prüft, ob sich Zahlen widersprechen, die der Spieler sieht. Die Regeln sind so einfach, wie ein Spieler
+sie anwenden würde: Eine Gruppe wird nicht mehr gebraucht als ihre gesuchteste Ware; einer Gruppe fehlt nicht mehr als ihrer
+knappsten Ware; zwischen Bauplätzen und bebaubaren Knoten passt das Verhältnis; Bewohner aller Häuser sind zusammen alle Siedler. Jedes Testspiel mit
+`extras/ai-battle` prüft damit jede Minute alle Spieler und meldet „WIDERSPRUCH“. Mit den Regeln von vorher hätte es die drei Fehler vom
+27.12. (70 Fibers, Arrows x10, Bauplätze) gemeldet.
+
+Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und speichern, um sie im Spiel anzusehen:
+`ai-battle --play-replay <Datei> --ignore-checksums --save <Datei>`.
+
 ### Aufbau des Codes
 
 - `civ/WareGuide.*`: die Daten zum Nachschlagen. Je Gebäude Baukosten, Gruppen aus Eingängen und Produkten, Werkzeugplätze mit allen
@@ -5306,7 +5380,7 @@ Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht 
 
 | Fenster | Öffnen | Inhalt |
 |---|---|---|
-| **Wares and buildings** (`iwGuide`) | Taste G, Hauptmenü, „Details“ in jedem Gebäudefenster, Klick auf eine Ware in jedem neuen Fenster | Links alle Gebäude oder alle Waren mit Suche, rechts die Seite. Gebäude: Baukosten, Eingänge → Produkte je Arbeitsschritt, Werkzeugplätze mit Bonus, Arbeitsdauer in Sekunden, welche Waren zu einer Gruppe wie „Basic Building Material“ gehören. Ware: wer sie herstellt, wer sie braucht. Jeder Name ist ein Link, „Back“ führt zurück. |
+| **Wares and buildings** (`iwGuide`) | Taste G, Hauptmenü, „Details“ in jedem Gebäudefenster, Klick auf eine Ware in jedem neuen Fenster | Links alle Gebäude, alle Waren oder alle Warengruppen („Tags“) mit Suche, rechts die Seite. Warengruppe (seit 2026-12-28): alle ihre Waren mit Bestand und Bedarf und wer eine davon nimmt. Gebäude: Baukosten, Eingänge → Produkte je Arbeitsschritt, Werkzeugplätze mit Bonus, Arbeitsdauer in Sekunden, welche Waren zu einer Gruppe wie „Basic Building Material“ gehören. Ware: wer sie herstellt, wer sie braucht. Jeder Name ist ein Link, „Back“ führt zurück. |
 | **Research** (`iwResearch`) | Hauptmenü | Oben die Wissenspunkte (frei/gesamt) und die laufende Forschung mit Balken und dem, worauf sie wartet. Breit der ganze Technologiebaum: jede Technologie rechts von ihren Voraussetzungen, mit Linien verbunden, die Farbe zeigt den Zustand. Schmal eine Liste: Available, Points missing, Locked, Researched; der Pfeil am Zeilenende erforscht sofort. Zeitalter, Beschreibung, Voraussetzungen und Kosten stehen im Tooltip und unten bei der gewählten Technologie (F-68 „Spalten und Breite“). Die Suche findet auch, was eine Technologie freischaltet. |
 | **Warenleiste** (`ctrlWareBar`, Auswahl `iwWareBarFilter`) | immer am oberen Rand, Taste W blendet sie aus und ein | Je Ware Symbol, Name, Bestand, rot die fehlenden Stück. Strich: rot = es fehlt viel, gelb = ausgeglichen, grün = genug. |
 | **Stock** (`iwStock`) | Taste I, Hauptmenü | Bestand aller Waren und Leute, nach Kategorien, Suche, „Hide empty“, „Most first“. |

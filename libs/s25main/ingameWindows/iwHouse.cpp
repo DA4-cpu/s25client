@@ -44,17 +44,27 @@ iwHouse::iwHouse(GameWorldView& gwv, GameCommandFactory& gcFactory, nobHouse* co
       gwv_(gwv), gcFactory_(gcFactory), building_(building), rows_(getDwellingRows(gwv.GetWorld(), *building))
 {
     const unsigned listHeight = static_cast<unsigned>(rows_.size()) * ROW_HEIGHT;
-    AddRowList(ID_List, DrawPoint(MARGIN, MARGIN + HEADER_HEIGHT), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)
+    AddRowList(ID_List, DrawPoint(0, 0), Extent(WIDTH - 2u * MARGIN, listHeight), ROW_HEIGHT)
       ->SetNumRows(static_cast<unsigned>(rows_.size()));
-    const int buttonY = static_cast<int>(HEADER_HEIGHT + listHeight + 2u * MARGIN);
-    AddFlatButton(ID_Details, DrawPoint(MARGIN, buttonY), Extent(60, BUTTON_HEIGHT), _("Details"), _("Costs and beds"));
-    AddFlatButton(ID_GoTo, DrawPoint(MARGIN + 64, buttonY), Extent(52, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
-    AddFlatButton(ID_Next, DrawPoint(MARGIN + 120, buttonY), Extent(46, BUTTON_HEIGHT), _("Next"),
+    AddFlatButton(ID_Details, DrawPoint(0, 0), Extent(60, BUTTON_HEIGHT), _("Details"), _("Costs and beds"));
+    AddFlatButton(ID_GoTo, DrawPoint(0, 0), Extent(52, BUTTON_HEIGHT), _("Go to"), _("Go to place"));
+    AddFlatButton(ID_Next, DrawPoint(0, 0), Extent(46, BUTTON_HEIGHT), _("Next"),
                   _("Go to next building of same type"));
-    AddFlatButton(ID_Demolish, DrawPoint(static_cast<int>(WIDTH - MARGIN) - 78, buttonY), Extent(78, BUTTON_HEIGHT),
-                  _("Demolish"), _("Demolish house"));
-    SetIwSize(Extent(WIDTH, static_cast<unsigned>(buttonY) + BUTTON_HEIGHT + MARGIN));
+    AddFlatButton(ID_Demolish, DrawPoint(0, 0), Extent(78, BUTTON_HEIGHT), _("Demolish"), _("Demolish house"));
+    SetAutoSize(Extent(WIDTH, HEADER_HEIGHT + listHeight + BUTTON_HEIGHT + 3u * MARGIN));
     MoveNextToMouse();
+}
+
+void iwHouse::Layout(const Extent& size)
+{
+    const int buttonY = static_cast<int>(size.y) - static_cast<int>(MARGIN + BUTTON_HEIGHT);
+    constexpr int listY = MARGIN + HEADER_HEIGHT;
+    Place(ID_List, DrawPoint(MARGIN, listY),
+          Extent(size.x - 2u * MARGIN, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN) - listY))));
+    Place(ID_Details, DrawPoint(MARGIN, buttonY), Extent(60, BUTTON_HEIGHT));
+    Place(ID_GoTo, DrawPoint(MARGIN + 64, buttonY), Extent(52, BUTTON_HEIGHT));
+    Place(ID_Next, DrawPoint(MARGIN + 120, buttonY), Extent(46, BUTTON_HEIGHT));
+    Place(ID_Demolish, DrawPoint(static_cast<int>(size.x - MARGIN) - 78, buttonY), Extent(78, BUTTON_HEIGHT));
 }
 
 std::vector<std::string> iwHouse::GetTexts() const
@@ -110,7 +120,10 @@ void iwHouse::DrawRow(const unsigned /*listId*/, const unsigned row, const Rect&
         flat::drawText(Rect(pos + DrawPoint(6, 0), Extent(size.x - 12u, size.y)), entry.text, entry.color);
         return;
     }
-    constexpr int nameX = 27, barX = 130, noteX = 226;
+    // Breiter gezogen: Name, Balken und Bemerkung teilen sich den Platz
+    const int extra = std::max(0, static_cast<int>(size.x) - static_cast<int>(WIDTH - 2u * MARGIN));
+    constexpr int nameX = 27;
+    const int barX = 130 + extra / 3, noteX = 226 + extra * 2 / 3;
     flat::drawWare(entry.good, Rect(pos + DrawPoint(3, 1), Extent(21, size.y - 2u)));
     flat::drawText(Rect(pos + DrawPoint(nameX, 0), Extent(barX - nameX - 4, size.y)), entry.text, entry.color);
     flat::drawBar(Rect(pos + DrawPoint(barX, 1), Extent(noteX - barX - 6, size.y - 2u)), entry.barPart, entry.barWhole,

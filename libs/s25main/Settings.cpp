@@ -62,6 +62,7 @@ const std::map<GUI_ID, std::string> persistentWindows = {{CGI_CHAT, "wnd_chat"},
                                                          {CGI_MERCHANDISE_STATISTICS, "wnd_merchandise_statistics"},
                                                          {CGI_GUIDE, "wnd_guide"},
                                                          {CGI_RESEARCH, "wnd_research"},
+                                                         {CGI_POPULATION, "wnd_population"},
                                                          {CGI_WAREHOUSE, "wnd_warehouse"}};
 
 namespace validate {
@@ -424,6 +425,12 @@ void Settings::LoadIngame()
             settings.isPinned = iniWindow->getValue("is_pinned", false);
             settings.isMinimized = iniWindow->getValue("is_minimized", false);
             settings.isNarrow = iniWindow->getValue("is_narrow", true);
+            const auto getSize = [iniWindow](const std::string& form) {
+                return Extent(static_cast<unsigned>(std::max(0, iniWindow->getValue(form + "_width", 0))),
+                              static_cast<unsigned>(std::max(0, iniWindow->getValue(form + "_height", 0))));
+            };
+            settings.narrowSize = getSize("narrow");
+            settings.wideSize = getSize("wide");
             // Positionen von vor den schmalen Fassungen gelten für andere Größen: Die Fenster stellen sich neu auf
             const bool hasNarrow = helpers::contains(
               std::array<GUI_ID, 5>{CGI_DISTRIBUTION, CGI_TOOLS, CGI_INVENTORY, CGI_BUILDINGS, CGI_GUIDE},
@@ -607,6 +614,10 @@ void Settings::SaveIngame()
         iniWindow->setValue("is_pinned", settings.isPinned);
         iniWindow->setValue("is_minimized", settings.isMinimized);
         iniWindow->setValue("is_narrow", settings.isNarrow);
+        iniWindow->setValue("narrow_width", static_cast<int>(settings.narrowSize.x));
+        iniWindow->setValue("narrow_height", static_cast<int>(settings.narrowSize.y));
+        iniWindow->setValue("wide_width", static_cast<int>(settings.wideSize.x));
+        iniWindow->setValue("wide_height", static_cast<int>(settings.wideSize.y));
     }
 
     bfs::path settingsPathIngame = RTTRCONFIG.ExpandPath(s25::resources::ingameOptions);

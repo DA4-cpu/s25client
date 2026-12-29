@@ -21,6 +21,7 @@ class GamePlayer;
 class GameWorld;
 class GameWorldBase;
 class SerializedGameData;
+struct EconomySnapshot;
 class noBaseBuilding;
 class noFigure;
 class noRoadNode;
@@ -30,6 +31,35 @@ class nofVillager;
 namespace civ {
 
 struct Need;
+
+/// Bedarf und Angebot an Siedlern und Betten in den nächsten 10 Minuten, vergleichbar mit einer Ware (Nutzer
+/// 2026-12-27: „Siedler sollten richtig in die Verteilung integriert werden“). Die Gesamtverteilung rechnet daraus, wie
+/// sehr sie gebraucht werden (WareValues::GetWorker, GetBed), das Fenster zeigt die einzelnen Zahlen
+struct PopulationBalance
+{
+    /// Siedler ohne Arbeit, die jede Arbeit annehmen können
+    unsigned freeSettlers = 0;
+    /// Offene Stellen: Gebäude und Baustellen, die jetzt jemanden suchen
+    unsigned openJobs = 0;
+    /// Stellen der Gebäude, die gerade gebaut werden: Dort braucht es jemanden, sobald sie fertig sind
+    unsigned siteJobs = 0;
+    /// Soldaten, die jetzt rekrutiert werden könnten: Es gibt Plätze für sie und Waffen in den Lagern
+    unsigned recruits = 0;
+    /// Neue Siedler in den nächsten 10 Minuten, in Hundertsteln: je Behausung mit genug Nahrung die Bewohner mal growth
+    unsigned births = 0;
+    /// Freie Betten, und Betten der Behausungen, die gerade gebaut werden
+    unsigned freeBeds = 0, siteBeds = 0;
+    /// Siedler ohne Zuhause und solche, für die es in ihrem Haus kein Bett gibt
+    unsigned withoutBed = 0;
+
+    /// Alles in Hundertsteln. Beispiel: 6 offene Stellen, 2 auf Baustellen, 3 Siedler ohne Arbeit und 1 neuer:
+    /// 8 ÷ 4, Siedler werden doppelt so sehr gebraucht, wie es sie gibt (x2.0)
+    int64_t GetSettlersNeeded() const { return (int64_t(openJobs) + siteJobs + recruits) * 100; }
+    int64_t GetSettlersAvailable() const { return int64_t(freeSettlers) * 100 + births; }
+    /// Jeder neue Siedler braucht ein Bett
+    int64_t GetBedsNeeded() const { return int64_t(withoutBed) * 100 + births; }
+    int64_t GetBedsAvailable() const { return (int64_t(freeBeds) + siteBeds) * 100; }
+};
 
 /// Zivilisationsmodus mit rttr:SetPopulation (T18 „Wohnhäuser“): Siedler wohnen in Behausungen und haben Bedürfnisse.
 /// Ohne den Modus oder ohne rttr:SetPopulation leben sie wie im Original in den Lagern
@@ -88,6 +118,7 @@ struct Dwelling
 /// - Jeder Siedler (alle außer Soldaten) wohnt in einer Behausung. Ohne Arbeit wartet er dort, nicht im Lager.
 /// - Die Behausung bestimmt den Stand, der Stand Bedürfnisse, erlaubte Berufe und Anteil bei der Verteilung.
 /// - Die Erfüllung der Bedürfnisse ergibt nach ihrem Gewicht die Zufriedenheit, sie bestimmt das Arbeitstempo.
+/// - Viele Siedler ohne Arbeit machen alle unzufriedener (Nutzer 2026-12-27).
 /// - Neue Siedler kommen nur, wo die Nahrung zu mindestens 90 % erfüllt ist.
 /// - Wer zu lange ohne Nahrung, Wasser oder in der Kälte ohne Wärme ist, stirbt (Nutzer 2026-12-26).
 /// Wer eine Ware bekommt, entscheidet die Inputverteilung: Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer
@@ -177,6 +208,13 @@ public:
     };
     /// Je Stand und Bedürfnis. Was die Bewohner am Ufer trinken können, zählt nicht
     std::vector<Demand> GetDemand() const;
+    /// Siedler und Betten der nächsten 10 Minuten
+    PopulationBalance CalcBalance(const EconomySnapshot& snapshot) const;
+    /// Anteil der Siedler ohne Arbeit in Prozent, Mittel der letzten 10 Minuten. Zu Beginn zählen die Minuten vor dem
+    /// Spiel mit 0 %, damit nicht alle unzufrieden sind, bevor es überhaupt Arbeit gibt
+    unsigned GetUnemployment() const;
+    /// So viele Prozentpunkte Zufriedenheit kostet das jede Behausung (PopulationRules::GetUnemploymentPenalty)
+    unsigned GetUnemploymentPenalty() const;
     /// Mittel über alle Behausungen des Standes (nichts: aller Stände), nach Bewohnern gewichtet. Nichts: niemand
     std::optional<unsigned> GetFulfilment(unsigned need, std::optional<unsigned> estate) const;
     std::optional<unsigned> GetSatisfaction(std::optional<unsigned> estate) const;
@@ -231,6 +269,7 @@ private:
     /// False: Alle haben Arbeit
     bool GiveUpJob(Job except);
 
+    void CountUnemployed(bool isNewSlice);
     void Consume(Dwelling& dwelling, bool isNewSlice);
     void UpdateSatisfaction(Dwelling& dwelling);
     void Grow(Dwelling& dwelling);
@@ -267,6 +306,8 @@ private:
     /// Siedler und Soldaten zu Beginn: Betten und Soldatenplätze des Hauptquartiers. Nichts: noch nicht gezählt
     std::optional<unsigned> startSettlers_, startSoldiers_;
     unsigned numBorn_ = 0;
+    /// Siedler ohne Arbeit und alle Siedler, je Minute der letzten 10 aufsummiert über die Rechnungen
+    std::array<uint32_t, NeedState::NUM_SLICES> idleSum_{}, settlerSum_{};
     /// Je Bedürfnis: Tote seit Beginn und seit der letzten Meldung, Ort des letzten, Hundertstel zurückkommender Waren
     std::vector<unsigned> numDead_, newDead_, savedReturns_;
     std::vector<MapPoint> deathPlace_;

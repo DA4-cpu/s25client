@@ -7,6 +7,7 @@
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
 #include "RttrConfig.h"
+#include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
 #include "ai/civ/EconomyGraph.h"
@@ -279,6 +280,9 @@ BOOST_FIXTURE_TEST_CASE(EveryWareOfTheGameHasABase, WorldWithGCExecution1P)
               BLD_WORK_DESC[bld].inputs, [good](const InputSlot& slot) { return helpers::contains(slot.wares, good); });
             if(good == GoodType::Nothing || isOwnSeed || content.GetTreeOfSapling(good))
                 continue;
+            // Für die Angel braucht es einen Haken (Tag Hook), den noch kein Gebäude herstellt (Stand 2026-12-28)
+            if(content.FindGood("RodAndLine") == good)
+                continue;
             BOOST_TEST_INFO(WARE_NAMES[good]);
             BOOST_TEST(worths.GetBase(good) > 0);
             ++numChecked;
@@ -437,6 +441,84 @@ BOOST_FIXTURE_TEST_CASE(PlacesWorkersAndSoldiersHaveAWorth, WareValuesFixture)
         equipment += worths().GetBase(good);
     BOOST_TEST(worths().GetSoldier().base == equipment);
     BOOST_TEST(equipment > worths().GetBase(GoodType::Beer));
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildingPlacesAreCountedAsTheyFit, WareValuesFixture)
+{
+    // „Man sieht viel mehr Bauplätze, als in der Warenverteilung stehen“ (Nutzer 2026-12-27)
+    update();
+    const auto countNodes = [&](const std::initializer_list<BuildingQuality> qualities) {
+        unsigned num = 0;
+        RTTR_FOREACH_PT(MapPoint, world.GetSize())
+        {
+            const MapNode& node = world.GetNode(pt);
+            num += node.owner == 1u && helpers::contains(qualities, world.AdjustBQ(pt, 0, node.bq)) ? 1u : 0u;
+        }
+        return num;
+    };
+    using BQ = BuildingQuality;
+    // So viele Symbole zeigt die Bauhilfe
+    BOOST_TEST(worths().GetPlaceNodes(civ::PlaceSize::Small)
+               == countNodes({BQ::Hut, BQ::House, BQ::Castle, BQ::Harbor}));
+    BOOST_TEST(worths().GetPlaceNodes(civ::PlaceSize::Medium) == countNodes({BQ::House, BQ::Castle, BQ::Harbor}));
+    BOOST_TEST(worths().GetPlaceNodes(civ::PlaceSize::Large) == countNodes({BQ::Castle, BQ::Harbor}));
+    BOOST_TEST(worths().GetPlaceNodes(civ::PlaceSize::Mine) == countNodes({BQ::Mine}));
+    // So viele passen gleichzeitig: Wer die Hütten nacheinander wirklich baut, bekommt mindestens fast so viele unter
+    const unsigned counted = worths().GetFreePlaces(civ::PlaceSize::Small);
+    unsigned built = 0;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        const MapNode& node = world.GetNode(pt);
+        const BuildingQuality quality = node.owner == 1u ? world.AdjustBQ(pt, 0, node.bq) : BQ::Nothing;
+        if(quality != BQ::Hut && quality != BQ::House && quality != BQ::Castle)
+            continue;
+        world.SetBuildingSite(MAKER, pt, 0);
+        ++built;
+    }
+    BOOST_TEST(built > 10u);
+    BOOST_TEST(counted <= built * 6u / 5u);
+    BOOST_TEST(counted >= built * 4u / 5u);
+    // Jetzt ist kein Platz mehr
+    civ::countPlaces(world);
+    BOOST_TEST(worths().GetFreePlaces(civ::PlaceSize::Small) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(AGroupIsNeededAsMuchAsItsNeediestWareAtMost, WareValuesFixture)
+{
+    // Gruppe TestFood: FoodA oder FoodB. Der Eater fragt sie an, nichts ist da
+    const civ::DistributionData& data = world.GetDistributionData();
+    const std::optional<unsigned> group = data.FindGroup({FOOD_A, FOOD_B});
+    BOOST_TEST_REQUIRE(group.has_value());
+    BOOST_TEST(data.groups[*group].tag == "TestFood");
+    BOOST_TEST(!data.FindGroup({FOOD_A}).has_value());
+    placeConnectedBuilding(EATER, Position(-4, 2));
+    // Der Bedarf entsteht gerade erst: Das Mittel steigt mit jeder Rechnung, bei Waren und Gruppe gleich (vorher zeigte
+    // die Gruppe sofort x10, die Waren x2.6)
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES + 2u; ++i)
+    {
+        civ::updateDistribution(world, 0);
+        const unsigned scarcity = distribution().GetGroupScarcity(data, *group);
+        BOOST_TEST(scarcity == distribution().GetScarcity(FOOD_A));
+        BOOST_TEST(scarcity == distribution().GetScarcity(FOOD_B));
+    }
+    BOOST_TEST(distribution().GetGroupScarcity(data, *group) == civ::MAX_SCARCITY);
+    // Es fehlt so viel, wie angefragt ist, nicht je Ware noch einmal
+    BOOST_TEST_REQUIRE(distribution().GetNumber(FOOD_A) < 0);
+    BOOST_TEST(distribution().GetGroupNumber(*group) == distribution().GetNumber(FOOD_A));
+    BOOST_TEST(distribution().GetGroupNumber(*group) == distribution().GetNumber(FOOD_B));
+    // Von Hand festgelegt gilt auch für die Gruppe
+    civ::WareSetting setting;
+    setting.autoValue = false;
+    setting.manualScarcity = 500;
+    this->SetWareDistribution({{FOOD_A, setting}, {FOOD_B, setting}});
+    BOOST_TEST(distribution().GetGroupScarcity(data, *group) == 500u);
+    // Es wird gespeichert
+    SerializedGameData sgd;
+    distribution().Serialize(sgd);
+    civ::WareDistribution loaded;
+    loaded.Deserialize(sgd);
+    BOOST_TEST(loaded.GetGroupNumber(*group) == distribution().GetGroupNumber(*group));
+    BOOST_TEST(loaded.GetWorths().GetGroupScarcity(*group) == worths().GetGroupScarcity(*group));
 }
 
 BOOST_FIXTURE_TEST_CASE(WorthsAreSaved, WareValuesFixture)

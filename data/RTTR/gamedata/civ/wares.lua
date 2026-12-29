@@ -99,7 +99,7 @@ rttr:SetWare{ Armor = { name = "LeatherArmor", kind = { "Armor" } } }
 rttr:SetWare{ Boat = { volume = 2 } }
 
 
-rttr:AddWare{ name = "Loam", title = "Lehm", properties = { "muddy" }, look = "Leather", transport = "Boards" }
+rttr:AddWare{ name = "Loam", title = "Loam", properties = { "muddy" }, look = "Leather", transport = "Boards" }
 
 rttr:AddWare{ name = "Clay", title = "Clay", look = "Wood", transport = "Boards" }
 rttr:AddWare{ name = "ClayMold", title = "Clay Mold", kind = "Mold", look = "Wine", transport = "Wine" }
@@ -110,7 +110,7 @@ rttr:AddWare{ name = "ClayMold", title = "Clay Mold", kind = "Mold", look = "Win
 -- je 1 WP. Anzeigenamen (title) dürfen jederzeit geändert werden, Bezeichner (name) nicht.
 -------------------------------------------------------------------------------
 -- Wissenschaft
-rttr:AddWare{ name = "Bones", title = "Knochen", kind = "CarvingMaterial", look = "Stones", transport = "Stones" } -- CarvingMaterial: was der BoneCarver schnitzt (Bones und Ivory)
+rttr:AddWare{ name = "Bones", title = "Bones", kind = "CarvingMaterial", look = "Stones", transport = "Stones" } -- CarvingMaterial: was der BoneCarver schnitzt (Bones und Ivory)
 
 rttr:AddWare{ name = "CarvedBoneLWP", title = "Carved Bone LWP", kind = "GeritzterKnochen", properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 1 } }
 rttr:AddWare{ name = "CarvedBoneIWP", title = "Carved Bone IWP", kind = "GeritzterKnochen", properties = { "IWP" }, look = "Stones", transport = "Stones", knowledge = { IWP = 1 } }
@@ -236,7 +236,7 @@ rttr:AddWare{ name = "NewWorldCottonSeed", title = "NewWorldCottonSeed", kind = 
 
 -- pflanzliche Waren. Wicker: Material, aus dem man Körbe flicht (BasketWeaver). Wolle, Baumwolle und Seide gehören nicht
 -- dazu, aus ihnen macht man Garn
-rttr:AddWare{name = "PapyrusPlant", title = "Papyruspflanze", kind = { "Fibers", "Wicker" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
+rttr:AddWare{name = "PapyrusPlant", title = "Papyrus Plant", kind = { "Fibers", "Wicker" }, properties = { "compostable"}, look = "Grain", transport = "Grain"} -- bitte Waren nur in 1 Zeile schreiben
 rttr:AddWare{ name = "Thatch", title = "Thatch", kind = { "Fibers", "Wicker", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Reed", title = "Reed", kind = { "Fibers", "Wicker", "BasicRoofMaterial" }, properties = { "compostable"}, look = "Grain", transport = "Grain"}
 rttr:AddWare{ name = "Hemp", title = "Hemp", kind = "Fibers", look = "Grain", properties = { "compostable"}, transport = "Grain"}

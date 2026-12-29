@@ -4,9 +4,9 @@ Eigene Grafiken für den Zivilisationsmodus
 Für jede Ware, Werkstatt, jedes Kartenobjekt und jedes Erz aus gamedata/civ/*.lua gibt es hier einen Ordner mit
 dem Bezeichner (name = "...") als Namen, z.B. für Lehm und Kupfer:
 
-  Loam/          Ware "Lehm"                      (civ/wares.lua)
+  Loam/          Ware "Loam"                      (civ/wares.lua)
   DiggingPit/       Werkstatt "Digging Pit" und ihr Arbeiter "Digger"  (civ/workshops.lua)
-  LoamDeposit/   Kartenobjekt "Lehmvorkommen"     (civ/mapobjects.lua)
+  LoamDeposit/   Kartenobjekt "Loam Deposit"      (civ/mapobjects.lua)
   Copper/        Erz "Kupfer" (Schilder des Geologen)  (civ/mapobjects.lua, rttr:AddOre)
 
 Jedes Bild ist freiwillig. Fehlt eines, zeichnet das Spiel wie bisher die Platzhaltergrafik (look = "..." in der

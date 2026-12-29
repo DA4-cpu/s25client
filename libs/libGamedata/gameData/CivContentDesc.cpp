@@ -997,6 +997,46 @@ EstateDesc::EstateDesc(const kaguya::LuaTable& luaTable)
     luaData.checkUnused();
 }
 
+/// Schlüssel der vier Stufen der Startwaren in der Reihenfolge von StartWares
+static constexpr std::array<const char*, 4> START_WARES_KEYS = {"verylow", "low", "normal", "alot"};
+
+StartWaresDesc::StartWaresDesc(const kaguya::LuaTable& luaTable)
+{
+    constexpr unsigned MAX_AMOUNT = 10000;
+    CheckedLuaTable luaData(luaTable);
+    const auto readAmounts = [](CheckedLuaTable& data, const char* key, const std::string& context) {
+        std::map<std::string, unsigned> result;
+        const auto table = data.getOptional<kaguya::LuaTable>(key);
+        if(!table)
+            return result;
+        for(const auto& entry : table->map<std::string, kaguya::LuaRef>())
+        {
+            const auto value = entry.second.type() == LUA_TNUMBER ? entry.second.get<double>() : -1.;
+            if(value != std::floor(value) || value < 0 || value > MAX_AMOUNT)
+            {
+                throw GameDataError(context + ", " + key + ": " + entry.first + " must be a whole number in [0, "
+                                    + std::to_string(MAX_AMOUNT) + "]");
+            }
+            result[entry.first] = static_cast<unsigned>(value);
+        }
+        return result;
+    };
+    for(unsigned i = 0; i < START_WARES_KEYS.size(); ++i)
+    {
+        const auto levelTable = luaData.getOptional<kaguya::LuaTable>(START_WARES_KEYS[i]);
+        if(!levelTable)
+            continue;
+        const std::string context = "Start wares (rttr:SetStartWares), " + std::string(START_WARES_KEYS[i]);
+        CheckedLuaTable levelData(*levelTable);
+        StartInventoryDesc level;
+        level.wares = readAmounts(levelData, "wares", context);
+        level.people = readAmounts(levelData, "people", context);
+        levelData.checkUnused();
+        levels[i] = std::move(level);
+    }
+    luaData.checkUnused();
+}
+
 PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
 {
     const std::string context = "Population (rttr:SetPopulation)";
@@ -1017,10 +1057,21 @@ PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
     if(const auto startTable = luaData.getOptional<kaguya::LuaTable>("start"))
     {
         CheckedLuaTable startData(*startTable);
-        constexpr std::array<const char*, 4> KEYS = {"verylow", "low", "normal", "alot"};
-        for(unsigned i = 0; i < KEYS.size(); ++i)
-            start[i] = readWholeNumber(startData, KEYS[i], 10, MAX_BEDS, context + ", start").value_or(start[i]);
+        for(unsigned i = 0; i < START_WARES_KEYS.size(); ++i)
+        {
+            start[i] =
+              readWholeNumber(startData, START_WARES_KEYS[i], 10, MAX_BEDS, context + ", start").value_or(start[i]);
+        }
         startData.checkUnused();
+    }
+    if(const auto unemploymentTable = luaData.getOptional<kaguya::LuaTable>("unemployment"))
+    {
+        CheckedLuaTable unemploymentData(*unemploymentTable);
+        unemploymentTolerance = readWholeNumber(unemploymentData, "tolerance", 0, 100, context + ", unemployment")
+                                  .value_or(unemploymentTolerance);
+        if(const auto value = unemploymentData.getOptional<double>("weight"))
+            unemploymentWeight = parseHundredths(*value, 0, 10, context + ", unemployment: weight");
+        unemploymentData.checkUnused();
     }
     luaData.checkUnused();
 }

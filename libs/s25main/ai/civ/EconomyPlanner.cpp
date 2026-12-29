@@ -3420,7 +3420,7 @@ double EconomyPlanner::GetExclusivePlaces(const Recipe& recipe) const
         }
     } else if(recipe.source.kind == SourceKind::Land)
         nodes = LAND_FIELD_NODES;
-    return nodes * GetWorths().GetFreeLandShare() / 1000. / civ::NODES_PER_PLACE;
+    return nodes * GetWorths().GetPlaceDensity() / 1000.;
 }
 
 double EconomyPlanner::GetExpectedGrowth(const Recipe& recipe) const

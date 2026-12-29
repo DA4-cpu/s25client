@@ -80,6 +80,8 @@ struct WorldDescription
     std::vector<NeedDesc> needs;
     std::vector<EstateDesc> estates;
     std::optional<PopulationDesc> population;
+    /// Startwaren (rttr:SetStartWares). Nichts: die des Originals
+    std::optional<StartWaresDesc> startWares;
     /// Volumen der Waren ohne eigenes (rttr:SetVolumes)
     std::optional<WareVolumesDesc> wareVolumes;
     /// Transportmittel (rttr:AddTransportGear) in der Reihenfolge der Definition

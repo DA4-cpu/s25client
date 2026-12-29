@@ -6,15 +6,17 @@
 
 #include "IngameWindow.h"
 #include "gameTypes/StatisticTypes.h"
+#include <vector>
 
 class ctrlText;
-class GamePlayer;
+class GameWorldViewer;
 
-/// Fenster mit den Warenstatistiken.
+/// Fenster mit den Warenstatistiken. Mit Cheats zeigt es den Spieler, der in einem der Fenster gewählt ist, und hat
+/// dafür dieselbe Auswahl (GameWorldViewer::GetShownPlayer)
 class iwMerchandiseStatistics : public IngameWindow
 {
 public:
-    iwMerchandiseStatistics(const GamePlayer& player);
+    explicit iwMerchandiseStatistics(const GameWorldViewer& gwv);
     ~iwMerchandiseStatistics() override;
 
 private:
@@ -27,7 +29,11 @@ private:
 
     // Die Farben für die einzelnen Warenlinien
     static const std::array<unsigned, 14> BarColors;
-    const GamePlayer& player;
+    const GameWorldViewer& gwv_;
+    /// Spieler in der Reihenfolge der Auswahl. Leer: Es gibt keine Auswahl
+    std::vector<unsigned> selectablePlayers_;
+    /// Setzt die Auswahl auf den Spieler, dessen Zahlen zu sehen sind
+    void SelectShownPlayer();
 
     // Aktueller Zeitbereich
     StatisticTime currentTime;
@@ -42,4 +48,6 @@ private:
     // Durchgereichte Methoden vom Window
     void Msg_OptionGroupChange(unsigned ctrl_id, unsigned selection) override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
+    void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
+    void Msg_PaintBefore() override;
 };

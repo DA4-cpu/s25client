@@ -17,6 +17,7 @@
 #include "controls/ctrlSearch.h"
 #include "controls/ctrlWareBar.h"
 #include "controls/flatStyle.h"
+#include "drivers/VideoDriverWrapper.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
 #include "iwHelp.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <sstream>
 #include <utility>
 
 namespace {
@@ -36,6 +38,9 @@ constexpr unsigned PAGE_WIDTH = 520;
 constexpr unsigned MARGIN = 8;
 constexpr unsigned WIDE_ROW_HEIGHT = 20;
 constexpr unsigned WIDE_LIST_Y = MARGIN + 78;
+constexpr unsigned NUM_TABS = 3;
+/// So oft liest die Seite ihre Zahlen neu (ms)
+constexpr unsigned UPDATE_INTERVAL = 1000;
 /// Schmale Fassung
 constexpr unsigned NARROW_MARGIN = 4;
 constexpr unsigned NARROW_WIDTH = 268;
@@ -53,6 +58,8 @@ enum
 {
     ID_Buildings = 1,
     ID_Wares,
+    ID_Tags,
+    ID_Player,
     ID_Search,
     ID_Filter,
     ID_List = ID_Filter + NUM_FILTERS,
@@ -72,9 +79,21 @@ bool isBuilding(const iwGuide::Entry& entry)
 {
     return std::holds_alternative<BuildingType>(entry);
 }
+bool isWare(const iwGuide::Entry& entry)
+{
+    return std::holds_alternative<GoodType>(entry);
+}
 GoodType getWareOf(const iwGuide::Entry& entry)
 {
     return std::get<GoodType>(entry);
+}
+unsigned getGroupOf(const iwGuide::Entry& entry)
+{
+    return std::get<iwGuide::GroupEntry>(entry).group;
+}
+iwGuide::Tab getTabOf(const iwGuide::Entry& entry)
+{
+    return isBuilding(entry) ? iwGuide::Tab::Buildings : (isWare(entry) ? iwGuide::Tab::Wares : iwGuide::Tab::Tags);
 }
 
 std::string getSizeText(const BuildingType bld)
@@ -94,10 +113,13 @@ std::string getSizeText(const BuildingType bld)
 iwGuide::iwGuide(const GameWorldViewer& gwv, const Entry& entry)
     : iwFlat(CGI_GUIDE, FlatWidths{LIST_WIDTH + PAGE_WIDTH + 3u * MARGIN, NARROW_WIDTH}, _("Wares and buildings")),
       gwv_(gwv), guide_(getWareGuide(gwv.GetWorld())), entry_(entry),
-      buildingNums_(gwv.GetPlayer().GetBuildingRegister().GetBuildingNums())
+      buildingNums_(gwv.GetShownPlayer().GetBuildingRegister().GetBuildingNums())
 {
     AddFlatButton(ID_Buildings, DrawPoint(0, 0), Extent(100, 24), _("Buildings"));
     AddFlatButton(ID_Wares, DrawPoint(0, 0), Extent(100, 24), _("Wares"));
+    AddFlatButton(ID_Tags, DrawPoint(0, 0), Extent(100, 24), _("Tags"),
+                  _("Groups of wares that replace each other, for example Fibers, with all their wares"));
+    AddPlayerSelector(ID_Player, DrawPoint(0, 0), LIST_WIDTH, gwv);
     AddSearch(ID_Search, DrawPoint(0, 0), LIST_WIDTH);
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
         AddFlatButton(ID_Filter + i, DrawPoint(0, 0), Extent(70, 20), "");
@@ -106,7 +128,7 @@ iwGuide::iwGuide(const GameWorldViewer& gwv, const Entry& entry)
     AddFlatButton(ID_Pin, DrawPoint(0, 0), Extent(100, 20), "",
                   _("The ware bar at the top shows your pinned wares with the filter \"My selection\""));
     AddRowList(ID_Page, DrawPoint(0, 0), Extent(PAGE_WIDTH, 100), WIDE_ROW_HEIGHT);
-    SetTab(!isBuilding(entry));
+    SetTab(getTabOf(entry));
     StartLayout();
     UpdatePage();
 }
@@ -129,7 +151,12 @@ void iwGuide::Layout(const Extent& size)
         constexpr int x = NARROW_MARGIN;
         const unsigned width = size.x - 2u * NARROW_MARGIN;
         int y = NARROW_MARGIN;
-        PlaceRow(ID_Buildings, 2, DrawPoint(x, y), width, 20);
+        if(HasPlayerSelector())
+        {
+            PlacePlayerSelector(DrawPoint(x, y), width);
+            y += 23;
+        }
+        PlaceRow(ID_Buildings, NUM_TABS, DrawPoint(x, y), width, 20);
         y += 22;
         Place(ID_Search, DrawPoint(x, y), Extent(width, 20));
         y += 22;
@@ -148,16 +175,25 @@ void iwGuide::Layout(const Extent& size)
         pageWidth_ = width;
     } else
     {
+        // Die Liste behält ihre Breite, die Seite bekommt den Rest
         constexpr int pageX = LIST_WIDTH + 2 * MARGIN;
-        PlaceRow(ID_Buildings, 2, DrawPoint(MARGIN, MARGIN), LIST_WIDTH, 24);
+        const unsigned pageWidth = size.x - LIST_WIDTH - 3u * MARGIN;
+        PlaceRow(ID_Buildings, NUM_TABS, DrawPoint(MARGIN, MARGIN), LIST_WIDTH, 24);
         Place(ID_Search, DrawPoint(MARGIN, MARGIN + 28), Extent(LIST_WIDTH, 22));
         PlaceRow(ID_Filter, NUM_FILTERS, DrawPoint(MARGIN, MARGIN + 54), LIST_WIDTH, 20);
-        Place(ID_List, DrawPoint(MARGIN, WIDE_LIST_Y), Extent(LIST_WIDTH, size.y - WIDE_LIST_Y - MARGIN));
+        unsigned listY = WIDE_LIST_Y;
+        if(HasPlayerSelector())
+        {
+            PlacePlayerSelector(DrawPoint(MARGIN, static_cast<int>(listY)), LIST_WIDTH);
+            listY += 24;
+        }
+        Place(ID_List, DrawPoint(MARGIN, static_cast<int>(listY)),
+              Extent(LIST_WIDTH, size.y - std::min(size.y, listY + MARGIN)));
         Place(ID_Page, DrawPoint(pageX, MARGIN + HEADER_HEIGHT),
-              Extent(PAGE_WIDTH, size.y - HEADER_HEIGHT - 2u * MARGIN));
+              Extent(pageWidth, size.y - std::min(size.y, HEADER_HEIGHT + 2u * MARGIN)));
         MakeLines();
         pageHeadPos_ = DrawPoint(pageX, MARGIN);
-        pageWidth_ = PAGE_WIDTH;
+        pageWidth_ = pageWidth;
     }
     const int right = pageHeadPos_.x + static_cast<int>(pageWidth_);
     if(IsNarrow())
@@ -188,8 +224,10 @@ std::unique_ptr<iwGuide> iwGuide::Create(const GameWorldViewer& gwv)
 {
     // Eine andere Partie kann andere Gebäude und Waren haben
     const auto guide = getWareGuide(gwv.GetWorld());
-    const bool isKnown = isBuilding(lastEntry) ? helpers::contains(guide->GetBuildings(), getBuildingOf(lastEntry)) :
-                                                 helpers::contains(guide->GetWares(), getWareOf(lastEntry));
+    const bool isKnown = isBuilding(lastEntry) ?
+                           helpers::contains(guide->GetBuildings(), getBuildingOf(lastEntry)) :
+                           (isWare(lastEntry) ? helpers::contains(guide->GetWares(), getWareOf(lastEntry)) :
+                                                getGroupOf(lastEntry) < guide->GetGroups().size());
     return std::make_unique<iwGuide>(gwv, isKnown ? lastEntry : Entry(guide->GetBuildings().front()));
 }
 
@@ -219,29 +257,31 @@ void iwGuide::ShowEntry(const Entry& entry)
 
 std::string iwGuide::GetTitleOf(const Entry& entry) const
 {
-    return isBuilding(entry) ? civ::getBuildingTitle(getBuildingOf(entry)) : civ::getWareTitle(getWareOf(entry));
+    if(isBuilding(entry))
+        return civ::getBuildingTitle(getBuildingOf(entry));
+    return isWare(entry) ? civ::getWareTitle(getWareOf(entry)) : guide_->GetGroups()[getGroupOf(entry)].title;
 }
 
 bool iwGuide::IsLocked(const BuildingType bld) const
 {
-    return !gwv_.GetPlayer().IsBuildingEnabled(bld);
+    return !gwv_.GetShownPlayer().IsBuildingEnabled(bld);
 }
 
-void iwGuide::SetTab(const bool showWares)
+void iwGuide::SetTab(const Tab tab)
 {
-    showWares_ = showWares;
+    tab_ = tab;
     filter_ = 0;
-    GetCtrl<ctrlFlatButton>(ID_Buildings)->SetChecked(!showWares);
-    GetCtrl<ctrlFlatButton>(ID_Wares)->SetChecked(showWares);
-    const std::array<std::pair<std::string, std::string>, NUM_FILTERS> filters =
-      showWares ?
-        std::array<std::pair<std::string, std::string>, NUM_FILTERS>{
-          std::make_pair(_("All"), _("All wares")), std::make_pair(_("In stock"), _("Wares you have")),
-          std::make_pair(_("Needed"), _("Wares of which at least twice as much is needed as there is"))} :
-        std::array<std::pair<std::string, std::string>, NUM_FILTERS>{
-          std::make_pair(_("All"), _("All buildings")),
-          std::make_pair(_("Can build"), _("Buildings you may build now")),
-          std::make_pair(_("Built"), _("Buildings you have"))};
+    CheckButton(ID_Buildings, NUM_TABS, static_cast<unsigned>(tab));
+    using Filters = std::array<std::pair<std::string, std::string>, NUM_FILTERS>;
+    Filters filters = {std::make_pair(_("All"), _("All buildings")),
+                       std::make_pair(_("Can build"), _("Buildings you may build now")),
+                       std::make_pair(_("Built"), _("Buildings you have"))};
+    if(tab != Tab::Buildings)
+    {
+        filters = {std::make_pair(_("All"), tab == Tab::Wares ? _("All wares") : _("All groups")),
+                   std::make_pair(_("In stock"), _("Wares you have")),
+                   std::make_pair(_("Needed"), _("Wares of which at least twice as much is needed as there is"))};
+    }
     for(unsigned i = 0; i < NUM_FILTERS; ++i)
     {
         auto* button = GetCtrl<ctrlFlatButton>(ID_Filter + i);
@@ -254,37 +294,53 @@ void iwGuide::SetTab(const bool showWares)
 void iwGuide::UpdateList()
 {
     CheckButton(ID_Filter, NUM_FILTERS, filter_);
-    const GamePlayer& player = gwv_.GetPlayer();
+    const GamePlayer& player = gwv_.GetShownPlayer();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     listRows_.clear();
-    if(showWares_)
+    const auto isShown = [this](const civ::WareNumbers& numbers) {
+        return filter_ == 0
+               || (filter_ == 1 ? numbers.stock > 0 : civ::getNeedLevel(numbers.scarcity) == civ::NeedLevel::High);
+    };
+    switch(tab_)
     {
-        std::optional<civ::WareCategory> lastCategory;
-        for(const GoodType good : guide_->GetWares())
+        case Tab::Wares:
         {
-            if(!guide_->Matches(good, search))
-                continue;
-            if(filter_ == 1 && player.GetInventory()[good] == 0)
-                continue;
-            if(filter_ == 2
-               && civ::getNeedLevel(player.GetWareDistribution().GetScarcity(good)) != civ::NeedLevel::High)
-                continue;
-            const civ::WareCategory category = guide_->GetCategory(good);
-            if(lastCategory != category)
-                listRows_.push_back({_(civ::getCategoryTitle(category)), std::nullopt});
-            lastCategory = category;
-            listRows_.push_back({"", good});
+            std::optional<civ::WareCategory> lastCategory;
+            for(const GoodType good : guide_->GetWares())
+            {
+                if(!guide_->Matches(good, search) || !isShown(guide_->CalcValues(player, good)))
+                    continue;
+                const civ::WareCategory category = guide_->GetCategory(good);
+                if(lastCategory != category)
+                    listRows_.push_back({_(civ::getCategoryTitle(category)), std::nullopt});
+                lastCategory = category;
+                listRows_.push_back({"", good});
+            }
+            break;
         }
-    } else
-    {
-        for(const BuildingType bld : guide_->GetBuildings())
-        {
-            if(!guide_->Matches(bld, search))
-                continue;
-            if((filter_ == 1 && IsLocked(bld)) || (filter_ == 2 && buildingNums_.buildings[bld] == 0))
-                continue;
-            listRows_.push_back({"", bld});
-        }
+        case Tab::Tags:
+            for(unsigned i = 0; i < guide_->GetGroups().size(); ++i)
+            {
+                // Die Suche trifft den Namen der Gruppe oder eine ihrer Waren
+                const civ::WareGroup& group = guide_->GetGroups()[i];
+                if(!civ::matchesSearch(group.title, search)
+                   && !helpers::contains_if(group.wares,
+                                            [&](const GoodType good) { return guide_->Matches(good, search); }))
+                    continue;
+                if(isShown(guide_->CalcGroupValues(player, i)))
+                    listRows_.push_back({"", GroupEntry{i}});
+            }
+            break;
+        case Tab::Buildings:
+            for(const BuildingType bld : guide_->GetBuildings())
+            {
+                if(!guide_->Matches(bld, search))
+                    continue;
+                if((filter_ == 1 && IsLocked(bld)) || (filter_ == 2 && buildingNums_.buildings[bld] == 0))
+                    continue;
+                listRows_.push_back({"", bld});
+            }
+            break;
     }
     GetCtrl<ctrlRowList>(ID_List)->SetNumRows(static_cast<unsigned>(listRows_.size()));
 }
@@ -299,10 +355,10 @@ void iwGuide::UpdatePage()
 {
     lastEntry = entry_;
     // Die Liste zeigt den Eintrag, auch wenn der Klick von der anderen Art kam
-    if(showWares_ == isBuilding(entry_))
+    if(tab_ != getTabOf(entry_))
     {
         GetCtrl<ctrlSearch>(ID_Search)->SetText("");
-        SetTab(!isBuilding(entry_));
+        SetTab(getTabOf(entry_));
     }
     Layout(GetIwSize());
     GetCtrl<ctrlRowList>(ID_Page)->SetFirstRow(0);
@@ -317,15 +373,17 @@ void iwGuide::MakeLines()
     lineIndent_ = 0;
     if(isBuilding(entry_))
         MakeBuildingPage(getBuildingOf(entry_));
-    else
+    else if(isWare(entry_))
         MakeWarePage(getWareOf(entry_));
+    else
+        MakeGroupPage(getGroupOf(entry_));
 }
 
 void iwGuide::UpdatePinButton()
 {
     auto* button = GetCtrl<ctrlFlatButton>(ID_Pin);
-    button->SetVisible(!isBuilding(entry_));
-    if(!isBuilding(entry_))
+    button->SetVisible(isWare(entry_));
+    if(isWare(entry_))
     {
         const bool isPinned = ctrlWareBar::IsPinned(getWareOf(entry_));
         button->SetText(IsNarrow() ? (isPinned ? _("Unpin") : _("Pin")) :
@@ -397,6 +455,8 @@ void iwGuide::AddAmount(const civ::GuideAmount& amount, const unsigned indent)
         segment.icon = amount.wares.front();
     if(amount.wares.size() == 1u)
         segment.link = amount.wares.front();
+    else if(const auto group = guide_->FindGroup(amount.wares))
+        segment.link = GroupEntry{*group};
     AddSegment(std::move(segment), indent);
     if(!amount.note.empty())
         AddText("(" + amount.note + ")", flat::TEXT_DIM, indent);
@@ -451,9 +511,182 @@ void iwGuide::AddGroups(const BuildingType bld)
     for(const civ::GuideAmount* group : groups)
     {
         NewLine(INDENT);
-        AddText(group->title + ":", flat::TEXT_HEAD, INDENT);
+        Segment title{group->title + ":", flat::TEXT_HEAD};
+        if(const auto idx = guide_->FindGroup(group->wares))
+            title.link = GroupEntry{*idx};
+        AddSegment(std::move(title), INDENT);
         for(const GoodType good : group->wares)
             AddWare(good, 2u * INDENT);
+    }
+}
+
+void iwGuide::AddNumbers(const civ::WareNumbers& numbers)
+{
+    AddHeading(_("Now"));
+    std::istringstream text(civ::WareGuide::DescribeNumbers(numbers));
+    std::string line;
+    while(std::getline(text, line))
+    {
+        NewLine(INDENT);
+        AddText(line, flat::TEXT, INDENT);
+    }
+}
+
+void iwGuide::AddBuildingState(const BuildingType bld)
+{
+    const unsigned num = buildingNums_.buildings[bld];
+    if(num > 0)
+        AddText("(" + std::string(_("you have")) + " " + helpers::toString(num) + ")", flat::GOOD, 3u * INDENT);
+    else if(IsLocked(bld))
+        AddText(_("(not researched)"), flat::BAD, 3u * INDENT);
+}
+
+bool iwGuide::AddNeeds(const std::vector<GoodType>& wares)
+{
+    if(!civ::usesPopulation(gwv_.GetWorld()))
+        return false;
+    bool isNeed = false;
+    for(const civ::Need& need : civ::getActiveContent().GetNeeds())
+    {
+        // Eine Gruppe nur, wenn sie das Bedürfnis erfüllt, nicht schon, wenn eine ihrer Waren es kann
+        const unsigned gives = need.GetGives(wares.front());
+        if(!std::all_of(wares.begin(), wares.end(), [&need](const GoodType good) { return need.GetGives(good) > 0; }))
+            continue;
+        NewLine(INDENT);
+        AddText(isNeed ? _("and at the same time:") : _("Settlers at home:"), flat::TEXT_HEAD, INDENT);
+        isNeed = true;
+        AddText(wares.size() == 1u ? civ::formatHundredths(gives) + " " + _(need.title) : std::string(_(need.title)),
+                flat::TEXT, 2u * INDENT);
+        AddText("(" + std::string(_("one settler needs")) + " " + civ::formatHundredths(need.amount) + " "
+                  + _("in 10 minutes") + ")",
+                flat::TEXT_DIM, 2u * INDENT);
+    }
+    return isNeed;
+}
+
+void iwGuide::AddOutputs(const civ::GuideRecipe& recipe)
+{
+    if(recipe.outputs.empty())
+        return;
+    Segment arrow{"", flat::TEXT_HEAD};
+    arrow.isArrow = true;
+    AddSegment(std::move(arrow), 3u * INDENT);
+    constexpr unsigned MAX_OUTPUTS = 4;
+    for(unsigned i = 0; i < recipe.outputs.size() && i < MAX_OUTPUTS; ++i)
+        AddText(recipe.outputs[i].title
+                  + (i + 1u < std::min<std::size_t>(recipe.outputs.size(), MAX_OUTPUTS) ? "," : ""),
+                flat::TEXT_DIM, 3u * INDENT);
+    if(recipe.outputs.size() > MAX_OUTPUTS)
+        AddText("...", flat::TEXT_DIM, 3u * INDENT);
+}
+
+void iwGuide::MakeGroupPage(const unsigned group)
+{
+    const GamePlayer& player = gwv_.GetShownPlayer();
+    const std::vector<GoodType>& wares = guide_->GetGroups()[group].wares;
+    const auto isThis = [&](const std::vector<GoodType>& other) { return guide_->FindGroup(other) == group; };
+    AddNumbers(guide_->CalcGroupValues(player, group));
+
+    AddHeading(std::string(_("Its wares")) + " (" + helpers::toString(wares.size()) + ")");
+    for(const GoodType good : wares)
+    {
+        const civ::WareNumbers numbers = guide_->CalcValues(player, good);
+        NewLine(INDENT);
+        AddWare(good, 3u * INDENT);
+        AddText(helpers::toString(numbers.stock) + " " + _("in stock") + ",",
+                numbers.stock > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM, 3u * INDENT);
+        AddText(civ::formatScarcity(numbers.scarcity), flat::getNeedColor(numbers.scarcity), 3u * INDENT);
+    }
+
+    AddHeading(_("Needed by"));
+    const auto numBefore = lines_.size();
+    AddNeeds(wares);
+    std::vector<BuildingType> tools, costs;
+    for(const BuildingType bld : guide_->GetBuildings())
+    {
+        const civ::GuideBuilding& building = guide_->GetBuilding(bld);
+        bool isFirst = true;
+        for(const civ::GuideRecipe& recipe : building.recipes)
+        {
+            const auto input =
+              helpers::find_if(recipe.inputs, [&](const civ::GuideAmount& amount) { return isThis(amount.wares); });
+            if(input == recipe.inputs.end())
+                continue;
+            NewLine(isFirst ? INDENT : 3u * INDENT);
+            if(isFirst)
+            {
+                AddBuildingLink(bld, INDENT);
+                AddBuildingState(bld);
+            }
+            isFirst = false;
+            if(input->amount > 0)
+                AddText(civ::formatHundredths(input->amount), flat::TEXT, 3u * INDENT);
+            AddOutputs(recipe);
+        }
+        const auto toolWares = [](const civ::GuideTool& tool) {
+            std::vector<GoodType> result;
+            for(const civ::GuideTool::Entry& entry : tool.tools)
+                result.push_back(entry.ware);
+            return result;
+        };
+        if(helpers::contains_if(building.tools, [&](const civ::GuideTool& tool) { return isThis(toolWares(tool)); }))
+            tools.push_back(bld);
+        if(helpers::contains_if(building.costs, [&](const civ::GuideAmount& cost) { return isThis(cost.wares); }))
+            costs.push_back(bld);
+    }
+    const auto addBuildings = [&](const std::string& title, const std::vector<BuildingType>& buildings,
+                                  const bool withAmount) {
+        if(buildings.empty())
+            return;
+        NewLine(INDENT);
+        AddText(title, flat::TEXT_HEAD, INDENT);
+        for(const BuildingType bld : buildings)
+        {
+            AddBuildingLink(bld, 2u * INDENT);
+            if(!withAmount)
+                continue;
+            unsigned amount = 0;
+            for(const civ::GuideAmount& cost : guide_->GetBuilding(bld).costs)
+                amount += isThis(cost.wares) ? cost.amount : 0u;
+            AddText("(" + civ::formatHundredths(amount) + ")", flat::TEXT_DIM, 2u * INDENT);
+        }
+    };
+    addBuildings(_("Tool in:"), tools, false);
+    addBuildings(_("Building material for:"), costs, true);
+    // Technologien
+    const civ::TechTree& techTree = gwv_.GetWorld().GetTechTree();
+    bool isFirst = true;
+    for(civ::TechIdx tech = 0; tech < techTree.size(); ++tech)
+    {
+        for(const civ::TechCost& cost : techTree.get(tech).cost)
+        {
+            if(!isThis(cost.wares))
+                continue;
+            if(isFirst)
+            {
+                NewLine(INDENT);
+                AddText(_("Research:"), flat::TEXT_HEAD, INDENT);
+            }
+            isFirst = false;
+            AddText(std::string(_(techTree.get(tech).title)) + " (" + helpers::toString(cost.amount) + ")", flat::TEXT,
+                    2u * INDENT);
+        }
+    }
+    if(helpers::contains_if(civ::getActiveContent().GetRecruitmentWares(), isThis))
+    {
+        NewLine(INDENT);
+        AddText(_("Recruiting soldiers"), flat::TEXT_HEAD, INDENT);
+    }
+    const std::vector<std::vector<GoodType>>& fuels = civ::getActiveContent().GetFuelKinds();
+    for(unsigned kind = 0; kind < fuels.size(); ++kind)
+    {
+        if(isThis(fuels[kind]))
+            AddFuelUsers({kind});
+    }
+    if(lines_.size() == numBefore)
+    {
+        NewLine(INDENT);
+        AddText(_("Nobody needs it"), flat::TEXT_DIM, INDENT);
     }
 }
 
@@ -664,6 +897,31 @@ void iwGuide::AddFuel(const GoodType good)
     }
 }
 
+bool iwGuide::AddFuelUsers(const std::vector<unsigned>& kinds)
+{
+    const civ::Content& content = civ::getActiveContent();
+    std::vector<GoodType> users;
+    for(const GoodType user : content.GetGoods())
+    {
+        if(user == GoodType::Nothing)
+            continue;
+        const civ::TransportGear* gear = content.GetTransportGear(user);
+        const civ::ToolInfo* tool = content.GetTool(user);
+        for(const civ::Fuel& fuel : {gear ? gear->fuel : civ::Fuel(), tool ? tool->fuel : civ::Fuel()})
+        {
+            if(fuel.IsNeeded() && helpers::contains(kinds, fuel.kind) && !helpers::contains(users, user))
+                users.push_back(user);
+        }
+    }
+    if(users.empty())
+        return false;
+    NewLine(INDENT);
+    AddText(_("Feed or fuel for:"), flat::TEXT_HEAD, INDENT);
+    for(const GoodType user : users)
+        AddWare(user, 2u * INDENT);
+    return true;
+}
+
 void iwGuide::AddTransport(const GoodType good)
 {
     const civ::Content& content = civ::getActiveContent();
@@ -700,13 +958,19 @@ void iwGuide::AddTransport(const GoodType good)
 
 void iwGuide::MakeWarePage(const GoodType good)
 {
-    const auto addState = [&](const BuildingType bld) {
-        const unsigned num = buildingNums_.buildings[bld];
-        if(num > 0)
-            AddText("(" + std::string(_("you have")) + " " + helpers::toString(num) + ")", flat::GOOD, 3u * INDENT);
-        else if(IsLocked(bld))
-            AddText(_("(not researched)"), flat::BAD, 3u * INDENT);
-    };
+    AddNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good));
+    const std::vector<unsigned> groups = guide_->FindGroupsOf({good});
+    if(!groups.empty())
+    {
+        NewLine(INDENT);
+        AddText(_("Belongs to:"), flat::TEXT_DIM, INDENT);
+        for(const unsigned group : groups)
+        {
+            Segment segment{guide_->GetGroups()[group].title + (group == groups.back() ? "" : ","), flat::TEXT_HEAD};
+            segment.link = GroupEntry{group};
+            AddSegment(std::move(segment), 2u * INDENT);
+        }
+    }
 
     AddHeading(_("Made by"));
     const std::vector<civ::GuideUse>& producers = guide_->GetProducers(good);
@@ -719,7 +983,7 @@ void iwGuide::MakeWarePage(const GoodType good)
     {
         NewLine(INDENT);
         AddBuildingLink(use.building, INDENT);
-        addState(use.building);
+        AddBuildingState(use.building);
         NewLine(3u * INDENT);
         // Nur dieses Produkt: Die anderen stehen auf der Seite des Gebäudes
         civ::GuideRecipe recipe = guide_->GetBuilding(use.building).recipes[use.recipe];
@@ -747,46 +1011,15 @@ void iwGuide::MakeWarePage(const GoodType good)
         }
     }
     // Futter und Treibstoff
-    std::vector<GoodType> fuelUsers;
-    for(const GoodType user : content.GetGoods())
+    std::vector<unsigned> fuelKinds;
+    for(unsigned kind = 0; kind < content.GetFuelKinds().size(); ++kind)
     {
-        if(user == GoodType::Nothing)
-            continue;
-        const civ::TransportGear* userGear = content.GetTransportGear(user);
-        const civ::ToolInfo* userTool = content.GetTool(user);
-        for(const civ::Fuel& fuel : {userGear ? userGear->fuel : civ::Fuel(), userTool ? userTool->fuel : civ::Fuel()})
-        {
-            if(fuel.IsNeeded() && helpers::contains(content.GetFuelKinds()[fuel.kind], good)
-               && !helpers::contains(fuelUsers, user))
-                fuelUsers.push_back(user);
-        }
+        if(helpers::contains(content.GetFuelKinds()[kind], good))
+            fuelKinds.push_back(kind);
     }
-    if(!fuelUsers.empty())
-    {
-        NewLine(INDENT);
-        AddText(_("Feed or fuel for:"), flat::TEXT_HEAD, INDENT);
-        for(const GoodType user : fuelUsers)
-            AddWare(user, 2u * INDENT);
-    }
-    // Bedürfnisse der Siedler
-    bool isNeed = false;
-    if(civ::usesPopulation(gwv_.GetWorld()))
-    {
-        for(const civ::Need& need : content.GetNeeds())
-        {
-            const unsigned gives = need.GetGives(good);
-            if(gives == 0)
-                continue;
-            NewLine(INDENT);
-            AddText(isNeed ? _("and at the same time:") : _("Settlers at home:"), flat::TEXT_HEAD, INDENT);
-            isNeed = true;
-            AddText(civ::formatHundredths(gives) + " " + _(need.title), flat::TEXT, 2u * INDENT);
-            AddText("(" + std::string(_("one settler needs")) + " " + civ::formatHundredths(need.amount) + " "
-                      + _("in 10 minutes") + ")",
-                    flat::TEXT_DIM, 2u * INDENT);
-        }
-    }
-    if(consumers.empty() && !gear && fuelUsers.empty() && !isNeed)
+    const bool isFuel = AddFuelUsers(fuelKinds);
+    const bool isNeed = AddNeeds({good});
+    if(consumers.empty() && !gear && !isFuel && !isNeed)
     {
         NewLine(INDENT);
         AddText(_("Nobody needs it"), flat::TEXT_DIM, INDENT);
@@ -798,7 +1031,7 @@ void iwGuide::MakeWarePage(const GoodType good)
             continue;
         NewLine(INDENT);
         AddBuildingLink(use.building, INDENT);
-        addState(use.building);
+        AddBuildingState(use.building);
         const civ::GuideRecipe& recipe = guide_->GetBuilding(use.building).recipes[use.recipe];
         const auto input = helpers::find_if(
           recipe.inputs, [good](const civ::GuideAmount& amount) { return helpers::contains(amount.wares, good); });
@@ -807,18 +1040,7 @@ void iwGuide::MakeWarePage(const GoodType good)
                        " " + std::string(_("as")) + " " + input->title :
                        std::string()),
                 flat::TEXT, 3u * INDENT);
-        if(recipe.outputs.empty())
-            continue;
-        Segment arrow{"", flat::TEXT_HEAD};
-        arrow.isArrow = true;
-        AddSegment(std::move(arrow), 3u * INDENT);
-        constexpr unsigned MAX_OUTPUTS = 4;
-        for(unsigned i = 0; i < recipe.outputs.size() && i < MAX_OUTPUTS; ++i)
-            AddText(recipe.outputs[i].title
-                      + (i + 1u < std::min<std::size_t>(recipe.outputs.size(), MAX_OUTPUTS) ? "," : ""),
-                    flat::TEXT_DIM, 3u * INDENT);
-        if(recipe.outputs.size() > MAX_OUTPUTS)
-            AddText("...", flat::TEXT_DIM, 3u * INDENT);
+        AddOutputs(recipe);
     }
     // Alles andere je Art in einem Absatz
     const auto addGroup = [&](const civ::GuideUse::Kind kind, const std::string& title) {
@@ -868,9 +1090,11 @@ std::vector<std::string> iwGuide::GetPageTexts() const
 void iwGuide::DrawIcon(const Entry& icon, const Rect& area, const bool dim) const
 {
     if(isBuilding(icon))
-        flat::drawBuilding(gwv_.GetPlayer().nation, getBuildingOf(icon), area, dim);
-    else
+        flat::drawBuilding(gwv_.GetShownPlayer().nation, getBuildingOf(icon), area, dim);
+    else if(isWare(icon))
         flat::drawWare(getWareOf(icon), area, dim);
+    else // Von einer Gruppe die Ware, von der am meisten da ist
+        flat::drawWare(guide_->CalcGroupValues(gwv_.GetShownPlayer(), getGroupOf(icon)).mostStocked, area, dim);
 }
 
 void iwGuide::DrawContent()
@@ -883,7 +1107,7 @@ void iwGuide::DrawContent()
                    flat::TEXT_HEAD, IsNarrow() ? NormalFont : LargeFont);
     std::string text;
     unsigned color = flat::TEXT_DIM;
-    const GamePlayer& player = gwv_.GetPlayer();
+    const GamePlayer& player = gwv_.GetShownPlayer();
     if(isBuilding(entry_))
     {
         const BuildingType bld = getBuildingOf(entry_);
@@ -895,13 +1119,14 @@ void iwGuide::DrawContent()
         }
     } else
     {
-        const GoodType good = getWareOf(entry_);
-        const unsigned scarcity = player.GetWareDistribution().GetScarcity(good);
+        const civ::WareNumbers numbers = isWare(entry_) ? guide_->CalcValues(player, getWareOf(entry_)) :
+                                                          guide_->CalcGroupValues(player, getGroupOf(entry_));
+        const std::string kind =
+          isWare(entry_) ? _(civ::getCategoryTitle(guide_->GetCategory(getWareOf(entry_)))) : _("Group of wares");
         // Schmal ohne die Kategorie: Sie steht in der Liste darüber
-        text = (IsNarrow() ? "" : std::string(_(civ::getCategoryTitle(guide_->GetCategory(good)))) + ", ")
-               + _("in stock:") + " " + helpers::toString(player.GetInventory()[good]) + ", " + _("needed:") + " "
-               + civ::formatScarcity(scarcity);
-        color = flat::getNeedColor(scarcity);
+        text = (IsNarrow() ? "" : kind + ", ") + _("in stock:") + " " + helpers::toString(numbers.stock) + ", "
+               + _("needed:") + " " + civ::formatScarcity(numbers.scarcity);
+        color = flat::getNeedColor(numbers.scarcity);
     }
     flat::drawText(Rect(textPos + DrawPoint(0, 22), Extent(pageWidth_ - (IsNarrow() ? 82u : 150u), 18)), text, color);
 }
@@ -928,8 +1153,10 @@ void iwGuide::DrawRow(const unsigned listId, const unsigned row, const Rect& are
         {
             num = buildingNums_.buildings[getBuildingOf(*entry.entry)];
             isLocked = IsLocked(getBuildingOf(*entry.entry));
-        } else
-            num = gwv_.GetPlayer().GetInventory()[getWareOf(*entry.entry)];
+        } else if(isWare(*entry.entry))
+            num = gwv_.GetShownPlayer().GetInventory()[getWareOf(*entry.entry)];
+        else
+            num = guide_->CalcGroupValues(gwv_.GetShownPlayer(), getGroupOf(*entry.entry)).stock;
         DrawIcon(*entry.entry, Rect(area.getOrigin() + DrawPoint(3, 1), Extent(ICON_SIZE, area.getSize().y - 2u)),
                  isLocked);
         constexpr unsigned numWidth = 34;
@@ -1020,7 +1247,26 @@ std::string iwGuide::GetRowTooltip(const unsigned listId, const unsigned row, co
 void iwGuide::Msg_PaintBefore()
 {
     iwFlat::Msg_PaintBefore();
-    buildingNums_ = gwv_.GetPlayer().GetBuildingRegister().GetBuildingNums();
+    UpdatePlayerSelector(gwv_);
+    buildingNums_ = gwv_.GetShownPlayer().GetBuildingRegister().GetBuildingNums();
+    // Die Zahlen der Seite ändern sich im Lauf der Partie
+    const unsigned now = VIDEODRIVER.GetTickCount();
+    if(!isBuilding(entry_) && now - lastUpdate_ >= UPDATE_INTERVAL)
+    {
+        lastUpdate_ = now;
+        const std::size_t numBefore = lines_.size();
+        MakeLines();
+        // Schmal hängt die Höhe der Seite von ihren Zeilen ab
+        if(lines_.size() != numBefore)
+            Layout(GetIwSize());
+    }
+}
+
+void iwGuide::OnShownPlayerChanged()
+{
+    buildingNums_ = gwv_.GetShownPlayer().GetBuildingRegister().GetBuildingNums();
+    UpdateList();
+    Layout(GetIwSize());
 }
 
 void iwGuide::Msg_EditChange(const unsigned /*ctrl_id*/)
@@ -1031,8 +1277,8 @@ void iwGuide::Msg_EditChange(const unsigned /*ctrl_id*/)
 
 void iwGuide::Msg_ButtonClick(const unsigned ctrl_id)
 {
-    if(ctrl_id == ID_Buildings || ctrl_id == ID_Wares)
-        SetTab(ctrl_id == ID_Wares);
+    if(ctrl_id >= ID_Buildings && ctrl_id < ID_Buildings + NUM_TABS)
+        SetTab(static_cast<Tab>(ctrl_id - ID_Buildings));
     else if(ctrl_id == ID_Back)
     {
         if(history_.empty())
@@ -1042,7 +1288,7 @@ void iwGuide::Msg_ButtonClick(const unsigned ctrl_id)
         UpdatePage();
     } else if(ctrl_id == ID_Pin)
     {
-        if(isBuilding(entry_))
+        if(!isWare(entry_))
             return;
         ctrlWareBar::TogglePinned(getWareOf(entry_));
         UpdatePinButton();

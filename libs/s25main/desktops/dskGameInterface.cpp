@@ -23,6 +23,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Haulage.h"
 #include "civ/NodeInfo.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlText.h"
@@ -60,6 +61,7 @@
 #include "ingameWindows/iwMinimap.h"
 #include "ingameWindows/iwMusicPlayer.h"
 #include "ingameWindows/iwOptionsWindow.h"
+#include "ingameWindows/iwPopulation.h"
 #include "ingameWindows/iwPostWindow.h"
 #include "ingameWindows/iwResearch.h"
 #include "ingameWindows/iwRoadWindow.h"
@@ -303,6 +305,8 @@ void dskGameInterface::ShowPersistentWindowsAfterSwitch()
             WINDOWMANAGER.ShowAfterSwitch(iwGuide::Create(gwv.GetViewer()));
         if(windows[CGI_RESEARCH].isOpen)
             WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwResearch>(gwv.GetViewer(), GAMECLIENT));
+        if(windows[CGI_POPULATION].isOpen && civ::usesPopulation(gwv.GetWorld()))
+            WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwPopulation>(gwv));
     } else
     {
         if(windows[CGI_DISTRIBUTION].isOpen)
@@ -337,7 +341,7 @@ void dskGameInterface::ShowPersistentWindowsAfterSwitch()
         WINDOWMANAGER.ShowAfterSwitch(
           std::make_unique<iwShip>(gwv, GAMECLIENT, gwv.GetViewer().GetPlayer().GetShipByID(0)));
     if(windows[CGI_MERCHANDISE_STATISTICS].isOpen)
-        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMerchandiseStatistics>(gwv.GetViewer().GetPlayer()));
+        WINDOWMANAGER.ShowAfterSwitch(std::make_unique<iwMerchandiseStatistics>(gwv.GetViewer()));
 }
 
 void dskGameInterface::Resize(const Extent& newSize)

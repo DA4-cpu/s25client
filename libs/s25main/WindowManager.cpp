@@ -36,6 +36,42 @@ constexpr std::make_unsigned_t<T> square(T x)
 {
     return x * x;
 }
+
+/// Doppelpfeil statt der Hand, wenn der Mauszeiger auf einem Rand steht, an dem sich die Größe eines Fensters ändern
+/// lässt. Aus kleinen Rechtecken, das Originalspiel hat kein Bild dafür
+void drawResizeCursor(const DrawPoint& pos, const WindowEdges& edges)
+{
+    constexpr int LENGTH = 9, HEAD = 4;
+    const bool isHorizontal = edges.left || edges.right, isVertical = edges.top || edges.bottom;
+    // Richtung des Pfeils: waagerecht, senkrecht oder zur gezogenen Ecke
+    const DrawPoint dir(isHorizontal ? 1 : 0, !isVertical ? 0 : (isHorizontal && edges.left != edges.top ? -1 : 1));
+    std::vector<DrawPoint> points;
+    const int length = isHorizontal && isVertical ? LENGTH - 2 : LENGTH;
+    for(int i = -length; i <= length; ++i)
+        points.push_back(dir * i);
+    for(const int side : {-1, 1})
+    {
+        const DrawPoint tip = dir * (side * length);
+        for(int i = 1; i <= HEAD; ++i)
+        {
+            if(isHorizontal && isVertical)
+            {
+                points.push_back(tip - DrawPoint(dir.x * side * i, 0));
+                points.push_back(tip - DrawPoint(0, dir.y * side * i));
+            } else
+            {
+                const DrawPoint across(dir.y, dir.x);
+                points.push_back(tip - dir * (side * i) + across * i);
+                points.push_back(tip - dir * (side * i) - across * i);
+            }
+        }
+    }
+    // Zuerst der dunkle Rand um alle Punkte, dann die Punkte selbst
+    for(const DrawPoint& pt : points)
+        Window::DrawRectangle(Rect(pos + pt - DrawPoint(1, 1), Extent(4, 4)), 0xFF000000);
+    for(const DrawPoint& pt : points)
+        Window::DrawRectangle(Rect(pos + pt, Extent(2, 2)), 0xFFFFFFFF);
+}
 } // namespace
 
 WindowManager::WindowManager()
@@ -59,6 +95,23 @@ void WindowManager::SetCursor(Cursor cursor)
 
 void WindowManager::DrawCursor()
 {
+    if(cursor_ == Cursor::Hand)
+    {
+        const Position mousePos = VIDEODRIVER.GetMousePos();
+        WindowEdges edges;
+        if(!windows.empty() && windows.back()->GetDraggedEdges().Any())
+            edges = windows.back()->GetDraggedEdges();
+        else if(!VIDEODRIVER.IsLeftDown())
+        {
+            if(const IngameWindow* wnd = FindWindowAtPos(mousePos))
+                edges = wnd->GetEdgesAt(mousePos);
+        }
+        if(edges.Any())
+        {
+            drawResizeCursor(mousePos, edges);
+            return;
+        }
+    }
     auto resId = static_cast<unsigned>(cursor_);
     switch(cursor_)
     {
@@ -165,7 +218,7 @@ void WindowManager::RelayMouseMessage(MouseMsgHandler msg, const MouseCoords& mc
 /**
  *  Öffnet ein IngameWindow und fügt es zur Fensterliste hinzu.
  */
-IngameWindow& WindowManager::DoShow(std::unique_ptr<IngameWindow> window, bool mouse)
+IngameWindow& WindowManager::DoShow(std::unique_ptr<IngameWindow> window, bool mouse, const bool isOpenedByUser)
 {
     RTTR_Assert(window);
     RTTR_Assert(!helpers::contains(windows, window));
@@ -182,6 +235,8 @@ IngameWindow& WindowManager::DoShow(std::unique_ptr<IngameWindow> window, bool m
 
     // Make the new window active (special cases handled in the function)
     SetActiveWindow(result);
+    if(isOpenedByUser && result.IsActive())
+        result.OnOpen();
 
     // Maus deaktivieren, bis sie losgelassen wurde (Fix des Switch-Anschließend-Drück-Bugs)
     if(!VIDEODRIVER.IsTouch())
@@ -508,7 +563,7 @@ void WindowManager::DoDesktopSwitch()
     curDesktop->SetActive(true);
 
     for(auto& nextWnd : nextWnds)
-        Show(std::move(nextWnd));
+        DoShow(std::move(nextWnd), false, false);
     nextWnds.clear();
 
     if(!VIDEODRIVER.IsLeftDown())

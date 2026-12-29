@@ -218,7 +218,11 @@ public:
     const ForecastStatus& GetWare(GoodType good) const { return wares_[good]; }
     /// The status of a group of wares (sorted, without duplicates): its wares with the shares given to them by all
     /// entries, and what is missing for the entries of exactly its wares. A ware alone is a group of one
-    ForecastStatus GetGroup(const std::vector<GoodType>& wares) const;
+    ForecastStatus GetGroup(const std::vector<GoodType>& wares) const { return GetGroup(wares, {wares}); }
+    /// Dasselbe mit dem, was den Einträgen genau dieser Mengen von Waren fehlt. Beispiel: Ein Abnehmer nimmt alle
+    /// Fibers, ein anderer alle außer Reed: Beide gehören zur Gruppe Fibers, und was ihnen fehlt, zählt zusammen
+    ForecastStatus GetGroup(const std::vector<GoodType>& wares,
+                            const std::vector<std::vector<GoodType>>& askedFor) const;
     /// The ware sets of all entries (what a consumer asks for exactly)
     const std::vector<std::vector<GoodType>>& GetEntrySets() const { return entrySets_; }
     /// Bedarf der Abnehmer, die genau diese Ware nehmen und keine andere: angefragt, geplant und in der Bilanzlänge

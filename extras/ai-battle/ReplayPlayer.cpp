@@ -6,11 +6,12 @@
 #include "EventManager.h"
 #include "Game.h"
 #include "GamePlayer.h"
+#include "HeadlessGame.h"
 #include "ILocalGameState.h"
 #include "PlayerInfo.h"
 #include "Replay.h"
-#include "ai/AIPlayer.h"
 #include "addons/const_addons.h"
+#include "ai/AIPlayer.h"
 #include "factories/AIFactory.h"
 #include "network/PlayerGameCommands.h"
 #include "random/Random.h"
@@ -22,6 +23,7 @@
 #include <boost/nowide/iostream.hpp>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace bfs = boost::filesystem;
@@ -37,7 +39,8 @@ struct ReplayLocalState : ILocalGameState
 };
 } // namespace
 
-int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
+int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs, const bfs::path& savePath,
+               const bool ignoreChecksums)
 {
     Replay replay;
     if(!replay.LoadHeader(path))
@@ -118,6 +121,8 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
     auto nextReport = startTime + std::chrono::seconds(5);
     EventManager& em = *static_cast<EventManager*>(game.em_.get());
     unsigned numCommands = 0;
+    std::optional<unsigned> differsSince;
+    NumberCheck numberCheck(world);
     while(em.GetCurrentGF() < maxGF && !game.IsGameFinished())
     {
         const unsigned curGF = em.GetCurrentGF();
@@ -135,7 +140,12 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
                 // Befehle in der Pause: Die Prüfsumme gilt direkt davor
                 if(gameCmd->inPause)
                     checksum = AsyncChecksum::create(game);
-                if(gameCmd->cmds.checksum.randChecksum != 0 && !(checksum == gameCmd->cmds.checksum))
+                const bool differs = gameCmd->cmds.checksum.randChecksum != 0 && !(checksum == gameCmd->cmds.checksum);
+                if(differs && ignoreChecksums)
+                {
+                    if(!differsSince)
+                        differsSince = curGF;
+                } else if(differs)
                 {
                     bnw::cerr << "Asynchronous at GF " << curGF << " (player " << unsigned(gameCmd->player)
                               << "): the game data differs from the recorded game" << std::endl
@@ -162,6 +172,7 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
             ai->FetchGameCommands();
         }
         game.RunGF();
+        numberCheck.RunGF(em.GetCurrentGF());
         if(std::chrono::steady_clock::now() > nextReport)
         {
             nextReport += std::chrono::seconds(5);
@@ -171,5 +182,10 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs)
             break;
     }
     bnw::cout << "Replay played to GF " << em.GetCurrentGF() << " (" << numCommands << " command packets)" << std::endl;
+    if(differsSince)
+        bnw::cout << "The game differs from the recorded one since GF " << *differsSince << std::endl;
+    numberCheck.PrintSummary();
+    if(!savePath.empty())
+        saveGame(game, savePath, replay.GetMapName());
     return 0;
 }

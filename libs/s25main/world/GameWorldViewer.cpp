@@ -87,6 +87,30 @@ unsigned GameWorldViewer::GetNumPlayers() const
     return GetWorld().GetNumPlayers();
 }
 
+bool GameWorldViewer::CanChooseShownPlayer() const
+{
+    const GameInterface* gi = GetWorld().GetGameInterface();
+    return gi && gi->GI_GetCheats().isCheatModeOn();
+}
+
+unsigned GameWorldViewer::GetShownPlayerId() const
+{
+    return shownPlayer_ && *shownPlayer_ < GetNumPlayers() && CanChooseShownPlayer() ? *shownPlayer_ : playerId_;
+}
+
+const GamePlayer& GameWorldViewer::GetShownPlayer() const
+{
+    return GetWorld().GetPlayer(GetShownPlayerId());
+}
+
+void GameWorldViewer::SetShownPlayer(const unsigned playerId) const
+{
+    if(playerId == playerId_)
+        shownPlayer_.reset();
+    else
+        shownPlayer_ = playerId;
+}
+
 unsigned GameWorldViewer::GetNumSoldiersForAttack(const MapPoint pt) const
 {
     const auto* attacked_building = GetWorld().GetSpecObj<nobBaseMilitary>(pt);
@@ -248,6 +272,7 @@ void GameWorldViewer::ChangePlayer(unsigned player, bool updateVisualData /* = t
     if(player == playerId_)
         return;
     playerId_ = player;
+    shownPlayer_.reset();
     if(updateVisualData)
     {
         RecalcAllColors();

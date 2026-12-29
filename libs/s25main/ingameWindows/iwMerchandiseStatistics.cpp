@@ -6,12 +6,19 @@
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "WindowManager.h"
+#include "controls/ctrlComboBox.h"
 #include "controls/ctrlMultiSelectGroup.h"
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlText.h"
+#include "helpers/containerUtils.h"
 #include "iwHelp.h"
 #include "ogl/FontStyle.h"
+#include "world/GameWorldBase.h"
+#include "world/GameWorldViewer.h"
 #include "gameData/const_gui_ids.h"
+
+/// Auswahl des Spielers
+constexpr unsigned ID_PLAYER = 40;
 
 // Farben für die einzelnen Balken
 const std::array<unsigned, 14> iwMerchandiseStatistics::BarColors = {
@@ -31,10 +38,10 @@ const std::array<unsigned, 14> iwMerchandiseStatistics::BarColors = {
   0xFF202420  // schwarz
 };
 
-iwMerchandiseStatistics::iwMerchandiseStatistics(const GamePlayer& player)
+iwMerchandiseStatistics::iwMerchandiseStatistics(const GameWorldViewer& gwv)
     : IngameWindow(CGI_MERCHANDISE_STATISTICS, IngameWindow::posLastOrCenter, Extent(252, 310), _("Merchandise"),
                    LOADER.GetImageN("resource", 41)),
-      player(player), currentTime(StatisticTime::T1Hour)
+      gwv_(gwv), currentTime(StatisticTime::T1Hour)
 {
     // Statistikfeld
     AddImage(0, DrawPoint(10 + 115, 23 + 81), LOADER.GetImageN("io", 228));
@@ -96,12 +103,52 @@ iwMerchandiseStatistics::iwMerchandiseStatistics(const GamePlayer& player)
                                      FontStyle::CENTER | FontStyle::TOP | FontStyle::NO_OUTLINE, NormalFont);
     }
 
+    // Auswahl des Spielers, nur mit Cheats: eine eigene Zeile unten
+    if(gwv.CanChooseShownPlayer())
+    {
+        ctrlComboBox* players =
+          AddComboBox(ID_PLAYER, DrawPoint(17, 297), Extent(216, 20), TextureColor::Grey, SmallFont, 100);
+        for(unsigned i = 0; i < gwv.GetNumPlayers(); ++i)
+        {
+            const GamePlayer& player = gwv.GetWorld().GetPlayer(i);
+            if(!player.isUsed())
+                continue;
+            players->AddItem(player.isHuman() ? player.name : player.name + " (" + _("AI") + ")");
+            selectablePlayers_.push_back(i);
+        }
+        SetIwSize(GetIwSize() + Extent(0, 24));
+        SelectShownPlayer();
+    }
+
     // Aktueller Maximalwert an der y-Achse
     maxValue = AddText(31, DrawPoint(211, 55), "1", MakeColor(255, 136, 96, 52),
                        FontStyle::RIGHT | FontStyle::VCENTER | FontStyle::NO_OUTLINE, NormalFont);
 }
 
 iwMerchandiseStatistics::~iwMerchandiseStatistics() = default;
+
+void iwMerchandiseStatistics::SelectShownPlayer()
+{
+    auto* players = GetCtrl<ctrlComboBox>(ID_PLAYER);
+    const auto it = helpers::find(selectablePlayers_, gwv_.GetShownPlayerId());
+    const auto idx = static_cast<unsigned>(it - selectablePlayers_.begin());
+    if(it != selectablePlayers_.end() && players->GetSelection() != idx)
+        players->SetSelection(idx);
+}
+
+void iwMerchandiseStatistics::Msg_ComboSelectItem(const unsigned ctrl_id, const unsigned selection)
+{
+    if(ctrl_id == ID_PLAYER && selection < selectablePlayers_.size())
+        gwv_.SetShownPlayer(selectablePlayers_[selection]);
+}
+
+void iwMerchandiseStatistics::Msg_PaintBefore()
+{
+    IngameWindow::Msg_PaintBefore();
+    // Ein anderes Fenster kann einen anderen Spieler gewählt haben
+    if(!selectablePlayers_.empty())
+        SelectShownPlayer();
+}
 
 void iwMerchandiseStatistics::Msg_ButtonClick(const unsigned ctrl_id)
 {
@@ -162,7 +209,7 @@ void iwMerchandiseStatistics::DrawStatistic()
     const std::set<unsigned>& active = GetCtrl<ctrlMultiSelectGroup>(22)->GetSelection();
 
     // Statistik holen
-    const GamePlayer::Statistic stat = player.GetStatistic(currentTime);
+    const GamePlayer::Statistic stat = gwv_.GetShownPlayer().GetStatistic(currentTime);
 
     // Maximalwert suchen
     unsigned short max = 1;

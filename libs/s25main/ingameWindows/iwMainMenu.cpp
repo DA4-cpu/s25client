@@ -42,6 +42,7 @@
 #include "world/GameWorldBase.h"
 #include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
+#include "gameTypes/JobTypes.h"
 #include "gameData/const_gui_ids.h"
 #include <algorithm>
 #include <memory>
@@ -49,6 +50,9 @@
 #include <vector>
 
 namespace {
+/// Knopf für das Fenster „Population“. Sein Bild ist ein Siedler, io.lst hat keins dafür
+constexpr unsigned ID_Population = 17;
+
 bool isAIDebugAllowed(const GameWorldView& gwv)
 {
 #ifdef NDEBUG
@@ -156,8 +160,8 @@ void iwMainMenu::MakeCivMenu()
                                  {4, 135, _("Merchandise statistics"), ""}};
     if(civ::usesPopulation(gwv.GetWorld()))
     {
-        others.insert(others.begin(),
-                      {17, 231, _("Population"), _("Settlers, their homes and needs, satisfaction and soldiers")});
+        others.insert(others.begin(), {ID_Population, 0, _("Population"),
+                                       _("Settlers, their homes and needs, satisfaction and soldiers")});
     }
     if(gwv.GetWorld().GetGGS().isEnabled(AddonId::CUSTOM_BUILD_SEQUENCE))
         others.push_back({10, 24, _("Building sequence"), _("Which building sites get their wares first")});
@@ -170,7 +174,10 @@ void iwMainMenu::MakeCivMenu()
     const auto addButton = [&](const Entry& entry, const DrawPoint& pos) {
         auto* button = AddCtrl(
           std::make_unique<ctrlFlatButton>(this, entry.id, pos, buttonSize, entry.title, entry.tooltip, NormalFont));
-        button->SetIcon(LOADER.GetImageN("io", entry.image));
+        if(entry.id != ID_Population)
+            button->SetIcon(LOADER.GetImageN("io", entry.image));
+        else if(LOADER.HasMapGraphics())
+            button->SetIcon(LOADER.GetJobTex(Job::Helper));
     };
     const auto addColumn = [&](const std::vector<Entry>& entries, const unsigned column) {
         for(unsigned i = 0; i < entries.size(); ++i)
@@ -231,7 +238,7 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
         break;
         case 4: // Warenstatistik
         {
-            WINDOWMANAGER.ToggleWindow(std::make_unique<iwMerchandiseStatistics>(gwv.GetViewer().GetPlayer()));
+            WINDOWMANAGER.ToggleWindow(std::make_unique<iwMerchandiseStatistics>(gwv.GetViewer()));
         }
         break;
         case 5: // Gebäudestatistik
@@ -311,7 +318,7 @@ void iwMainMenu::Msg_ButtonClick(const unsigned ctrl_id)
             GetCtrl<ctrlFlatButton>(16)->SetText(SETTINGS.wareBar.show ? _("Hide ware bar (W)") :
                                                                          _("Show ware bar (W)"));
             break;
-        case 17: // Bevölkerung
+        case ID_Population: // Bevölkerung
             WINDOWMANAGER.ToggleWindow(std::make_unique<iwPopulation>(gwv));
             break;
         case 30: // Optionen

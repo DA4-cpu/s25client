@@ -5,12 +5,14 @@
 #pragma once
 
 #include "civ/EconomyForecast.h"
+#include "civ/Population.h"
 #include "civ/WareDistribution.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -61,6 +63,9 @@ std::string getWareTitle(GoodType good);
 std::string getBuildingTitle(BuildingType bld);
 /// Menge in Hundertsteln ohne überflüssige Nullen: 100 wird "1", 50 "0.5", 125 "1.25"
 std::string formatHundredths(int64_t hundredths);
+/// Ganze Stück aus Hundertsteln, abgerundet: 13,5 übrig sind 13, 13,5 fehlend (-1350) sind -14. Überall gleich, damit
+/// die Warenleiste und die Fenster dieselbe Zahl zeigen
+int64_t toWholePieces(Amount amount);
 /// Bedarf ÷ Angebot als Faktor: 4000 wird "x4.0", 130 "x0.13"
 std::string formatScarcity(unsigned scarcity);
 /// Alle Wörter der Suche kommen im Text vor, Groß- und Kleinschreibung egal. Eine leere Suche trifft alles
@@ -168,10 +173,12 @@ struct WareNeed
     Amount demand = 0, supply = 0;
     /// Schon angefragt, aber nichts davon im Lager oder unterwegs dorthin, in Hundertsteln
     Amount waiting = 0;
-    /// Bedarf ÷ Angebot in Tausendsteln
+    /// Bedarf ÷ Angebot in Tausendsteln: das Mittel der letzten Minute, wie überall in den Fenstern
     unsigned scarcity = MIN_SCARCITY;
     /// In den Lagern
     unsigned stock = 0;
+    /// Die Gruppe (Nummer in WareGuide::GetGroups)
+    std::optional<unsigned> group;
 };
 
 /// Waren, die ein Eingang, eine Baustelle oder ein Werkzeugplatz gleich gern nimmt, z. B. "Fibers" (F-247, Nutzer
@@ -180,19 +187,30 @@ struct WareGroup
 {
     std::string title;
     std::vector<GoodType> wares;
+    /// Nummer in DistributionData::groups
+    unsigned idx = 0;
 };
 
-/// Alle Waren einer Gruppe zusammen
-struct WareGroupValues
+/// Die Zahlen einer Ware oder einer Warengruppe, die der Spieler sieht. Alle Fenster und die Warenleiste nehmen sie von
+/// hier (WareGuide::CalcValues), damit überall dieselben stehen (Nutzer 2026-12-27: Mit „Tags“ standen Arrows auf x10,
+/// ohne auf x2.6)
+struct WareNumbers
 {
+    /// Alles, was dem Spieler gehört, auch unterwegs und in den Gebäuden
     unsigned stock = 0;
-    /// Summe der Warenzahlen (WareDistribution::GetNumber) in Hundertsteln
+    /// Davon in den Lagern: Nur das kann jemand bekommen, der etwas anfragt
+    unsigned inWarehouses = 0;
+    /// Übrig nach allen Anfragen in Hundertsteln. Negativ: So viele fehlen jetzt (WareDistribution::GetNumber,
+    /// GetGroupNumber)
     Amount free = 0;
-    /// Wert eines Stücks der wertvollsten
+    /// Wert eines Stücks, bei einer Gruppe der wertvollsten Ware
     Worth worth = 0;
-    /// Bedarf ÷ Angebot der ganzen Gruppe in Tausendsteln
+    /// Bedarf ÷ Angebot in Tausendsteln
     unsigned scarcity = MIN_SCARCITY;
-    /// Die Ware, von der am meisten im Lager liegt
+    /// Verbrauch (mindestens so viel wie in den letzten 10 Minuten) und Herstellung der nächsten 10 Minuten in
+    /// Hundertsteln
+    Amount consumption = 0, production = 0;
+    /// Bei einer Gruppe die Ware, von der am meisten da ist
     GoodType mostStocked = GoodType::Nothing;
 };
 
@@ -223,9 +241,26 @@ public:
     bool IsInGroup(GoodType good) const;
     /// Gruppen (Nummern in GetGroups), zu denen mindestens eine dieser Waren gehört
     std::vector<unsigned> FindGroupsOf(const std::vector<GoodType>& wares) const;
-    /// Nachfrager der Gruppe zusammen, oder was von ihr am wenigsten fehlt: 20 CopperAxe im Lager heißt, dass Axe
-    /// niemandem fehlt, auch wenn es keine IronAxe gibt
-    WareGroupValues CalcGroupValues(const GamePlayer& player, unsigned group) const;
+    /// Mit „Tags“ steht eine Ware nicht einzeln da, wenn eine ihrer Gruppen genauso sehr fehlt wie sie. Beispiel: Coal
+    /// gehört zu Fuel. Braucht der Schmelzer genau Coal (x5) und niemand sonst Fuel (x0.3), steht Coal trotzdem
+    /// einzeln da, sonst sähe der Spieler den Mangel nicht (Nutzer 2026-12-27)
+    bool IsCoveredByGroup(const GamePlayer& player, GoodType good) const;
+    /// Siedler und Betten der nächsten 10 Minuten, nur mit Bevölkerung (usesPopulation)
+    const PopulationBalance& GetPopulationBalance(const GamePlayer& player) const;
+    /// Was die Gesamtverteilung über den Spieler weiß: Lager, Anfragen, offene Stellen
+    const EconomySnapshot& GetSnapshot(const GamePlayer& player) const;
+    /// Das erste Wohnhaus im Spiel, für das Symbol des Wohnraums. Nichts: Es gibt keins
+    std::optional<BuildingType> GetHouse() const;
+    /// Die Gruppe, nach der jemand fragt, der diese Waren gleich gern nimmt. Nichts: eine einzelne Ware
+    std::optional<unsigned> FindGroup(const std::vector<GoodType>& wares) const;
+    WareNumbers CalcValues(const GamePlayer& player, GoodType good) const;
+    WareNumbers CalcGroupValues(const GamePlayer& player, unsigned group) const;
+    /// Für Tooltips, je Zahl eine Zeile. Beispiel:
+    ///   In stock: 36 (12 in warehouses)
+    ///   Missing right now: 14
+    ///   Needed: x2.6
+    ///   Next 10 min: 30 used, 12 made
+    static std::string DescribeNumbers(const WareNumbers& numbers);
     /// Für Tooltips: was von jeder Ware im Lager liegt, die meisten zuerst, je Zeile eine
     std::string DescribeGroup(const GamePlayer& player, unsigned group) const;
 
@@ -248,6 +283,12 @@ public:
     /// Beispiel Cobblestones: Basic Building Material x1.9, Stones x0.56
     std::vector<WareNeed> FindDemandsOf(const GamePlayer& player, GoodType good) const;
 
+    /// Selbstprüfung (Nutzer 2026-12-27: „wie du solche Fehler in Zukunft selbst bemerkst“): Widersprechen sich Zahlen,
+    /// die der Spieler sieht? Je Widerspruch ein Satz mit beiden Zahlen, leer: alles passt zusammen. Die Regeln sind so
+    /// einfach, wie ein Spieler sie anwenden würde, z. B. „Von einer Gruppe kann nicht mehr fehlen, als jemand von ihr
+    /// angefragt hat“. Die Testspiele (extras/ai-battle) prüfen damit jede Minute alle Spieler
+    std::vector<std::string> FindContradictions(const GamePlayer& player) const;
+
 private:
     void FindCategories(const GameWorldBase& world);
     void DescribeBuildings(const GameWorldBase& world);
@@ -255,6 +296,7 @@ private:
     void FindGroups(const GameWorldBase& world);
     std::string DescribeSource(const civai::Source& source) const;
 
+    const DistributionData& data_;
     std::vector<GoodType> wares_;
     std::vector<BuildingType> buildings_;
     helpers::EnumArray<WareCategory, GoodType> categories_{};
@@ -266,14 +308,22 @@ private:
     helpers::EnumArray<std::string, BuildingType> buildingSearchText_;
     mutable std::map<std::vector<GoodType>, std::string> groupTitles_;
     std::vector<WareGroup> groups_;
-    /// Bedarf je Name einer Gruppe, gerechnet für diesen Spieler in diesem Abschnitt des Spiels
-    /// (DISTRIBUTION_INTERVAL), damit nicht jede Zeile neu rechnet
-    struct GroupScarcities
+
+    /// Die Rechnung der Gesamtverteilung (WareDistribution::Update) noch einmal, nur zum Anzeigen: Prognose und Status
+    /// jeder Gruppe (DistributionData::groups). Sie gilt, bis die Gesamtverteilung dieses Spielers wieder rechnet,
+    /// damit alle Zahlen aus demselben Augenblick sind und nicht jede Zeile eines Fensters neu rechnet
+    struct Calculation
     {
-        unsigned player = 0, interval = 0;
-        std::map<std::string, unsigned> values;
+        unsigned player = 0, numUpdates = 0;
+        EconomySnapshot snapshot;
+        std::unique_ptr<EconomyForecast> forecast;
+        std::vector<ForecastStatus> groups;
+        PopulationBalance balance;
     };
-    mutable std::optional<GroupScarcities> groupScarcities_;
+    const Calculation& GetCalculation(const GamePlayer& player) const;
+    /// Bedarf und Angebot jeder Ware und Gruppe, nach der gerade jemand fragt, ohne Titel
+    std::vector<WareNeed> FindDemands(const GamePlayer& player) const;
+    mutable std::optional<Calculation> calculation_;
 };
 
 } // namespace civ

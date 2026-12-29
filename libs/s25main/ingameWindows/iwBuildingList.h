@@ -18,6 +18,7 @@ class GameWorldView;
 /// Übersicht der Gebäude im Zivilisationsmodus (Nutzer 2026-12-25): je Art eine Zeile mit Namen, Zahl der Gebäude und
 /// Baustellen und ihrer Produktivität, mit Suche und Filter. Sie ersetzt die Fenster „Buildings“ und „Productivity“,
 /// die nur Bilder zeigten und mit den Gebäuden aus Lua höher als der Bildschirm waren.
+/// Unter der Liste die Summe aller Gebäude und Baustellen (Nutzer 2026-12-27).
 /// Ein Klick auf „Go to“ (schmal: der Pfeil am Ende der Zeile) springt zum Gebäude, noch einer zum nächsten
 class iwBuildingList final : public iwFlat
 {
@@ -44,6 +45,9 @@ public:
     void SetFilter(Filter filter);
     void SortBy(Column column);
     std::vector<BuildingType> GetShown() const;
+    /// Alle Gebäude und alle Baustellen des Spielers ohne das Hauptquartier, unabhängig von Suche und Filter
+    unsigned GetTotalNumber() const { return total_.number; }
+    unsigned GetTotalSites() const { return total_.sites; }
 
 private:
     struct Row
@@ -64,12 +68,16 @@ private:
     unsigned GetWideHeight() const override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
-    void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
+    void OnShownPlayerChanged() override;
     void Msg_PaintBefore() override;
     void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
+    /// Die Zeile mit der Summe
+    void DrawContent() override;
+    /// Zahl, Baustellen und Produktivität
+    void DrawNumbers(const Row& entry, const Rect& area) const;
     void UpdateRows();
     /// Springt zum nächsten Gebäude dieser Art, gibt es keins, zur nächsten Baustelle
     void GoToNext(BuildingType bld);
@@ -77,6 +85,8 @@ private:
     GameWorldView& gwv_;
     std::shared_ptr<const civ::WareGuide> guide_;
     std::vector<Row> rows_;
+    Row total_{BuildingType::Headquarters};
+    Rect totalArea_;
     Columns columns_;
     Filter filter_ = Filter::Built;
     Column sortColumn_ = Column::Name;

@@ -62,6 +62,7 @@ private:
         unsigned color = 0;
     };
 
+    void Layout(const Extent& size) override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_PaintBefore() override;
     void DrawContent() override;

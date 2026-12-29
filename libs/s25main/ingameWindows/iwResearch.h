@@ -59,7 +59,9 @@ private:
     void Msg_PaintBefore() override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
-    void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
+    void OnShownPlayerChanged() override;
+    /// Der Baum passt sich der Breite an, also darf der Spieler das Fenster auch schmaler ziehen
+    unsigned GetMinWideWidth() const override;
     bool Msg_LeftDown(const MouseCoords& mc) override;
     /// Hinter den Knöpfen: die laufende Forschung, der Baum und die Einzelheiten
     void DrawBackground() override;
@@ -67,7 +69,7 @@ private:
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;
     std::string GetRowTooltip(unsigned listId, unsigned row, const DrawPoint& pos) override;
 
-    const GamePlayer& GetViewedPlayer() const { return GetSelectedPlayer(gwv_); }
+    const GamePlayer& GetViewedPlayer() const;
     bool IsViewingOwnPlayer() const;
     /// Ordnet die Technologien im Baum an: Spalten nach den Voraussetzungen, Zeilen so, dass sich wenige Linien kreuzen
     void MakeTree();

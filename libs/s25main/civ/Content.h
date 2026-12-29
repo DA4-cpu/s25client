@@ -14,7 +14,9 @@
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/BuildingTypes.h"
+#include "gameTypes/GameSettingTypes.h"
 #include "gameTypes/GoodTypes.h"
+#include "gameTypes/GoodsAndPeopleArray.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
 #include "gameTypes/Resource.h"
@@ -249,7 +251,17 @@ struct PopulationRules
     unsigned growth = 25, dying = 25, minSpeed = 75, maxSpeed = 125, urgency = 3, residentsPerFetcher = 4;
     unsigned homeMinutes = 5, drinkGFs = 100;
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
+    /// Arbeitslose: Bis zu diesem Anteil in Prozent stört es niemanden, jedes Prozent darüber kostet so viele
+    /// Hundertstel Prozentpunkte Zufriedenheit
+    unsigned unemploymentTolerance = 10, unemploymentWeight = 50;
 
+    /// Prozentpunkte Zufriedenheit, die dieser Anteil Arbeitsloser (Prozent) jede Behausung kostet. Beispiel mit 10 und
+    /// 0,5: 40 % ohne Arbeit sind 30 zu viel, also 15 Punkte weniger
+    unsigned GetUnemploymentPenalty(unsigned unemployment) const
+    {
+        const unsigned tooMany = unemployment > unemploymentTolerance ? unemployment - unemploymentTolerance : 0u;
+        return (tooMany * unemploymentWeight + 50u) / 100u;
+    }
     /// Arbeitstempo in Prozent bei dieser Zufriedenheit (0 bis 100)
     unsigned GetWorkSpeed(unsigned satisfaction) const
     {
@@ -666,6 +678,11 @@ public:
     /// Bevölkerung (T18 „Wohnhäuser“): Siedler wohnen in Behausungen und haben Bedürfnisse. Nichts: Sie leben wie im
     /// Original in den Lagern
     const std::optional<PopulationRules>& GetPopulation() const { return population_; }
+    /// Waren und Leute zu Beginn bei dieser Stufe der Startwaren (rttr:SetStartWares). Nichts: die des Originals
+    const std::optional<GoodsAndPeopleCounts>& GetStartInventory(StartWares level) const
+    {
+        return startInventories_[level];
+    }
     const std::vector<Need>& GetNeeds() const { return needs_; }
     const std::vector<Estate>& GetEstates() const { return estates_; }
     /// Nichts: Hier wohnt niemand
@@ -820,6 +837,7 @@ private:
     void applyTransport(const WorldDescription& desc);
     /// Bedürfnisse, Stände, Behausungen, Berufsgruppen und Regeln der Bevölkerung
     void applyPopulation(const WorldDescription& desc);
+    void applyStartWares(const WorldDescription& desc);
     /// Sort the military buildings and set the search range (militaryBuildings_, militarySearchSquares_)
     void initMilitary();
     /// Original values of the built-in buildings (builtin_)
@@ -869,6 +887,7 @@ private:
     Fuel MakeFuel(const FuelDesc& desc, unsigned longest, const std::string& context);
     helpers::EnumArray<std::optional<unsigned>, BuildingType> numPorters_;
     std::optional<PopulationRules> population_;
+    helpers::EnumArray<std::optional<GoodsAndPeopleCounts>, StartWares> startInventories_;
     std::vector<Need> needs_;
     std::vector<Estate> estates_;
     helpers::EnumArray<std::optional<DwellingInfo>, BuildingType> dwellings_;

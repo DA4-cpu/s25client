@@ -40,6 +40,13 @@ constexpr auto maxEnumValue(IwButton)
     return IwButton::PinOrMinimize;
 }
 
+/// Ränder eines Fensters, die der Spieler gerade zieht oder über denen der Mauszeiger steht. Zwei auf einmal: eine Ecke
+struct WindowEdges
+{
+    bool left = false, right = false, top = false, bottom = false;
+    bool Any() const { return left || right || top || bottom; }
+};
+
 class IngameWindow : public Window
 {
 public:
@@ -100,6 +107,17 @@ public:
 
     CloseBehavior getCloseBehavior() const { return closeBehavior_; }
 
+    /// Der Spieler kann die Größe ändern, indem er einen Rand oder eine Ecke zieht (Nutzer 2026-12-27: „Wie bei
+    /// Windows“)
+    virtual bool IsResizable() const { return false; }
+    /// Rand oder Ecke unter diesem Punkt des Bildschirms, an dem sich die Größe ändern lässt
+    WindowEdges GetEdgesAt(const Position& pos) const;
+    /// Die Ränder, die der Spieler gerade zieht
+    const WindowEdges& GetDraggedEdges() const { return draggedEdges_; }
+
+    /// Der Spieler hat das Fenster gerade geöffnet. Nicht für Fenster, die beim Start einer Partie wieder erscheinen
+    virtual void OnOpen() {}
+
     /// Modal windows cannot be minimized, are always active and stay on top of non-modal ones
     bool IsModal() const { return isModal_; }
 
@@ -122,6 +140,15 @@ protected:
     void MoveToCenter();
     /// Move window next to current cursor position
     void MoveNextToMouse();
+
+    /// Kleinste Größe des Inhalts, die der Spieler einstellen kann
+    virtual Extent GetMinContentSize() const { return Extent(1, 1); }
+    /// Der Spieler zieht den Inhalt auf diese Größe. Das Fenster ordnet seine Steuerelemente neu an
+    virtual void ResizeByUser(const Extent& contentSize) { SetIwSize(contentSize); }
+    /// Der Spieler hat den Rand losgelassen
+    virtual void FinishResize() {}
+    /// Doppelklick auf einen Rand: wieder die Größe, die das Fenster von selbst hätte
+    virtual void ResetSize() {}
 
     /// Return if events (mouse move...) should be passed to controls of the window
     bool IsMessageRelayAllowed() const override;
@@ -147,6 +174,9 @@ protected:
 private:
     /// Get bounds of given button
     Rect GetButtonBounds(IwButton btn) const;
+    /// Der Mauszeiger steht jetzt hier, während der Spieler einen Rand zieht
+    void DragEdges(const Position& pos);
+    void StopDraggingEdges();
 
     int minPosY_ = 0;
     bool isModal_;
@@ -155,6 +185,10 @@ private:
     bool isMinimized_;
     bool isMoving;
     SnapOffset snapOffset_;
+    WindowEdges draggedEdges_;
+    /// Fenster und Mauszeiger, als der Spieler anfing, den Rand zu ziehen
+    Rect dragStartRect_;
+    Position dragStartPos_;
     helpers::EnumArray<ButtonState, IwButton> buttonStates_;
     PersistentWindowSettings* windowSettings_;
     DrawPoint restorePos_;

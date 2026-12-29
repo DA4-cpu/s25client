@@ -16,6 +16,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/WareGuide.h"
 #include "factories/AIFactory.h"
 #include "helpers/EnumRange.h"
 #include "network/PlayerGameCommands.h"
@@ -94,6 +95,7 @@ void HeadlessGame::Run(unsigned maxGF)
     auto nextReport = gameStartTime_ + std::chrono::seconds(1);
 
     game_.Start(false);
+    NumberCheck numberCheck(world_);
 
     while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished())
     {
@@ -126,6 +128,7 @@ void HeadlessGame::Run(unsigned maxGF)
             player->RunGF(em_.GetCurrentGF(), isnfw);
 
         game_.RunGF();
+        numberCheck.RunGF(em_.GetCurrentGF());
 
         if(replay_.IsRecording())
             replay_.UpdateLastGF(em_.GetCurrentGF());
@@ -138,6 +141,7 @@ void HeadlessGame::Run(unsigned maxGF)
     }
     PrintState();
     PrintCivSummary();
+    numberCheck.PrintSummary();
 }
 
 void HeadlessGame::PrintCivSummary()
@@ -240,21 +244,68 @@ void HeadlessGame::RecordReplay(const bfs::path& path, unsigned random_init)
         throw std::runtime_error("Replayfile could not be opened!");
 }
 
-void HeadlessGame::SaveGame(const bfs::path& path) const
+void saveGame(const Game& game, const bfs::path& path, const std::string& mapName)
 {
     // Remove old savegame
     bfs::remove(path);
 
     Savegame save;
-    for(unsigned playerId = 0; playerId < world_.GetNumPlayers(); ++playerId)
-        save.AddPlayer(world_.GetPlayer(playerId));
-    save.ggs = game_.ggs_;
+    for(unsigned playerId = 0; playerId < game.world_.GetNumPlayers(); ++playerId)
+        save.AddPlayer(game.world_.GetPlayer(playerId));
+    save.ggs = game.ggs_;
     save.ggs.exploration = Exploration::Disabled; // no FOW
-    save.start_gf = em_.GetCurrentGF();
-    save.sgd.MakeSnapshot(game_);
-    save.Save(path, "AI Battle");
+    save.start_gf = game.em_->GetCurrentGF();
+    save.sgd.MakeSnapshot(game);
+    save.Save(path, mapName);
 
     bnw::cout << "Savegame written to " << canonical(path) << '\n';
+}
+
+void HeadlessGame::SaveGame(const bfs::path& path) const
+{
+    saveGame(game_, path, "AI Battle");
+}
+
+NumberCheck::NumberCheck(const GameWorld& world) : world_(world)
+{
+    if(civ::isEnabled(world))
+        guide_ = std::make_unique<civ::WareGuide>(world);
+}
+NumberCheck::~NumberCheck() = default;
+
+void NumberCheck::RunGF(const unsigned gf)
+{
+    if(!guide_)
+        return;
+    // Jede sechste Rechnung der Gesamtverteilung (einmal je Minute), gleich danach: Dann sind alle Zahlen aus demselben
+    // Augenblick, und schon ein kleiner Unterschied ist ein Fehler
+    constexpr unsigned CHECK_EVERY = 6;
+    numUpdates_.resize(world_.GetNumPlayers());
+    for(unsigned i = 0; i < world_.GetNumPlayers(); ++i)
+    {
+        const GamePlayer& player = world_.GetPlayer(i);
+        if(!player.isUsed())
+            continue;
+        const unsigned numUpdates = player.GetWareDistribution().GetNumUpdates();
+        if(numUpdates == numUpdates_[i])
+            continue;
+        numUpdates_[i] = numUpdates;
+        if(numUpdates % CHECK_EVERY != 0)
+            continue;
+        ++numChecks_;
+        for(const std::string& text : guide_->FindContradictions(player))
+        {
+            ++numContradictions_;
+            bnw::cout << "WIDERSPRUCH player " << i << ", GF " << gf << ": " << text << '\n';
+        }
+    }
+}
+
+void NumberCheck::PrintSummary() const
+{
+    if(guide_)
+        bnw::cout << "Selbstprüfung der Zahlen: " << numChecks_ << " Prüfungen, " << numContradictions_
+                  << " Widersprüche\n";
 }
 
 std::string ToString(const std::chrono::milliseconds& time)

@@ -1236,7 +1236,8 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
     }
 }
 
-ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares) const
+ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares,
+                                         const std::vector<std::vector<GoodType>>& askedFor) const
 {
     ForecastStatus status;
     Shares shares;
@@ -1259,16 +1260,21 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares) con
         countGiven += givenCount_[good];
         countAvailable += availableCount_[good];
     }
-    const auto lacking = missing_.find(wares);
-    if(lacking != missing_.end())
+    for(const std::vector<GoodType>& asked : askedFor)
     {
+        const auto lackingCount = missingCount_.find(asked);
+        if(lackingCount != missingCount_.end())
+            status.countMissing += lackingCount->second;
+        const auto lacking = missing_.find(asked);
+        if(lacking == missing_.end())
+            continue;
         const Shares& lack = lacking->second;
         shares.open += lack.open;
         shares.consumption += lack.consumption;
         shares.planned += lack.planned;
         shares.plannedByOrders += lack.plannedByOrders;
         shares.reserve += lack.reserve;
-        status.missing = lack.open + lack.consumption + lack.planned;
+        status.missing += lack.open + lack.consumption + lack.planned;
     }
     status.openDemand = shares.open;
     status.planned = shares.planned;
@@ -1278,8 +1284,6 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares) con
     status.free =
       static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay - status.openDemand - status.planned;
     status.forecast = status.free + status.production - status.consumption;
-    const auto lackingCount = missingCount_.find(wares);
-    status.countMissing = lackingCount != missingCount_.end() ? lackingCount->second : 0;
     status.count = countAvailable - countGiven - status.countMissing;
     return status;
 }

@@ -26,6 +26,12 @@
 namespace {
 constexpr Extent ButtonSize(16, 16);
 constexpr unsigned TitleMargin = 32;
+/// So weit vom oberen Rand lässt sich die Höhe ziehen, darunter fängt die Titelleiste an, die das Fenster verschiebt
+constexpr int TopEdgeSize = 4;
+/// Links, rechts und unten greift er den gezeichneten Rand, mindestens so breit
+constexpr int MinEdgeSize = 4;
+/// So weit von einer Ecke zieht der Spieler Breite und Höhe zugleich
+constexpr int CornerSize = 16;
 } // namespace
 
 const DrawPoint IngameWindow::posLastOrCenter(DrawPoint::MaxElementValue, DrawPoint::MaxElementValue);
@@ -210,8 +216,65 @@ void IngameWindow::SetPinned(bool pinned)
         windowSettings_->isPinned = isPinned_;
 }
 
+WindowEdges IngameWindow::GetEdgesAt(const Position& pos) const
+{
+    WindowEdges edges;
+    const Rect rect = GetDrawRect();
+    if(!IsResizable() || isMinimized_ || isModal_ || !IsPointInRect(pos, rect))
+        return edges;
+    const int fromLeft = pos.x - rect.left, fromRight = rect.right - 1 - pos.x;
+    const int fromTop = pos.y - rect.top, fromBottom = rect.bottom - 1 - pos.y;
+    // Die Knöpfe in den Ecken der Titelleiste bleiben frei
+    const bool isTitle = fromTop < static_cast<int>(contentOffset.y);
+    const bool isTop = fromTop < TopEdgeSize && fromLeft >= static_cast<int>(ButtonSize.x)
+                       && fromRight >= static_cast<int>(ButtonSize.x);
+    const bool isBottom = fromBottom < std::max<int>(contentOffsetEnd.y, MinEdgeSize);
+    const bool isLeft = !isTitle && fromLeft < std::max<int>(contentOffset.x, MinEdgeSize);
+    const bool isRight = !isTitle && fromRight < std::max<int>(contentOffsetEnd.x, MinEdgeSize);
+    if(!isTop && !isBottom && !isLeft && !isRight)
+        return edges;
+    edges.top = isTop;
+    edges.bottom = isBottom || ((isLeft || isRight) && fromBottom < CornerSize);
+    edges.left = isLeft || (isBottom && fromLeft < CornerSize);
+    edges.right = isRight || (isBottom && fromRight < CornerSize);
+    return edges;
+}
+
+void IngameWindow::DragEdges(const Position& pos)
+{
+    const DrawPoint delta = pos - dragStartPos_;
+    const DrawPoint border(contentOffset + contentOffsetEnd);
+    const DrawPoint minSize = elMax(DrawPoint(GetMinSize()), DrawPoint(GetMinContentSize()) + border);
+    const DrawPoint screen(VIDEODRIVER.GetRenderSize());
+    Rect rect = dragStartRect_;
+    // Der andere Rand bleibt stehen. Kein Rand kommt über den Bildschirm hinaus
+    if(draggedEdges_.left)
+        rect.left = std::max(0, std::min(rect.left + delta.x, rect.right - minSize.x));
+    if(draggedEdges_.right)
+        rect.right = std::max(std::min(rect.right + delta.x, screen.x), rect.left + minSize.x);
+    if(draggedEdges_.top)
+        rect.top = std::max(minPosY_, std::min(rect.top + delta.y, rect.bottom - minSize.y));
+    if(draggedEdges_.bottom)
+        rect.bottom = std::max(std::min(rect.bottom + delta.y, screen.y), rect.top + minSize.y);
+    ResizeByUser(Extent(DrawPoint(rect.getSize()) - border));
+    SetPos(rect.getOrigin());
+}
+
+void IngameWindow::StopDraggingEdges()
+{
+    FinishResize();
+    draggedEdges_ = WindowEdges();
+}
+
 bool IngameWindow::Msg_LeftDown(const MouseCoords& mc)
 {
+    draggedEdges_ = GetEdgesAt(mc.pos);
+    if(draggedEdges_.Any())
+    {
+        dragStartRect_ = GetDrawRect();
+        dragStartPos_ = mc.pos;
+        return true;
+    }
     for(const auto btn : helpers::enumRange<IwButton>())
     {
         if(IsPointInRect(mc.pos, GetButtonBounds(btn)))
@@ -229,6 +292,13 @@ bool IngameWindow::Msg_LeftDown(const MouseCoords& mc)
 
 bool IngameWindow::Msg_LeftUp(const MouseCoords& mc)
 {
+    if(draggedEdges_.Any())
+    {
+        StopDraggingEdges();
+        if(mc.dbl_click)
+            ResetSize();
+        return true;
+    }
     // If we handled the msg event. Don't return yet in case touch dblclick triggered dragging
     const bool handled = StopDragging();
 
@@ -294,6 +364,15 @@ bool IngameWindow::Msg_MiddleUp(const MouseCoords&)
 
 bool IngameWindow::Msg_MouseMove(const MouseCoords& mc)
 {
+    if(draggedEdges_.Any())
+    {
+        // Die Taste kann außerhalb des Spielfensters losgelassen worden sein
+        if(!mc.ldown)
+            StopDraggingEdges();
+        else
+            DragEdges(mc.pos);
+        return true;
+    }
     if(isMoving)
     {
         // Calculate new window boundary rectangle without snapping
@@ -498,7 +577,7 @@ void IngameWindow::MoveNextToMouse()
 
 bool IngameWindow::IsMessageRelayAllowed() const
 {
-    return !isMinimized_ && !isMoving;
+    return !isMinimized_ && !isMoving && !draggedEdges_.Any();
 }
 
 void IngameWindow::SaveOpenStatus(bool isOpen) const

@@ -756,7 +756,7 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
                                                          {"SheepFarm", "SheepWool"},
                                                          {"CowFarm", "CowMilk"},
                                                          {"FiberFarm", "HempSeed"},
-                                                         {"OreCollector", "Obsidian"},
+                                                         {"Quarryy", "Obsidian"},
                                                          {"DiggingPit", "Loam"},
                                                          {"Mine", "Gold"},
                                                          {"SealHunter", "Meat"},

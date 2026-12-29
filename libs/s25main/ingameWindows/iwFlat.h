@@ -40,7 +40,11 @@ struct FlatWidths
 /// Übersichten haben zwei Fassungen (Nutzer 2026-12-25: „schmale Versionen, so hoch wie das Fenster, sodass man die
 /// obere Warenleiste noch erkennen kann“). Schmal: so hoch wie der Bildschirm unter der Warenleiste, damit neben ihnen
 /// Platz zum Spielen bleibt. Breit: alle Spalten, so hoch, dass alles auf einmal zu sehen ist, höchstens wie die
-/// schmale. Ein Knopf in der Titelleiste wechselt, die Einstellungen merken sich die Fassung je Fenster
+/// schmale. Ein Knopf in der Titelleiste wechselt, die Einstellungen merken sich die Fassung je Fenster.
+///
+/// Der Spieler kann jedes dieser Fenster am Rand größer und kleiner ziehen (Nutzer 2026-12-27). Fenster mit zwei
+/// Fassungen wechseln dabei von selbst die Fassung: Sobald die Breite für die breite reicht, zeigen sie alle Spalten.
+/// Die gezogene Größe steht je Fassung in den Einstellungen, ein Doppelklick auf den Rand setzt sie zurück
 class iwFlat : public IngameWindow, public RowListOwner
 {
 public:
@@ -57,8 +61,34 @@ public:
 
     void Msg_PaintBefore() override;
 
+    bool IsResizable() const override { return true; }
+    /// Wieder die Größe, die das Fenster von selbst hätte
+    void ResetSize() override;
+
+    /// Der Spieler kann sofort im Suchfeld tippen (Nutzer 2026-12-27: „ohne dass man extra vorher auf die Suchleiste
+    /// klicken muss“)
+    void OnOpen() override;
+    /// Ein Klick auf die Karte oder ein anderes Fenster nimmt dem Suchfeld den Fokus, damit die Tasten des Spiels
+    /// wieder gelten
+    void SetActive(bool activate = true) override;
+    /// Eingabe im Suchfeld: Fokus abgeben. Der gefilterte Inhalt bleibt, und die Tasten des Spiels gelten wieder
+    void Msg_EditEnter(unsigned ctrl_id) override;
+
 protected:
     void DrawBackground() override;
+
+    Extent GetMinContentSize() const override;
+    void ResizeByUser(const Extent& contentSize) override;
+    void FinishResize() override;
+    /// Fenster mit einer Fassung: die Größe, bei der alles zu sehen ist. Kleiner als so breit wird es nicht
+    void SetAutoSize(const Extent& contentSize);
+    /// Kleinste Breite der breiten Fassung. Schmaler gezogen wechselt das Fenster in die schmale
+    virtual unsigned GetMinWideWidth() const { return widths_ ? widths_->wide : 0u; }
+    /// Kleinste Höhe des Inhalts, bei der noch etwas Nützliches zu sehen ist
+    virtual unsigned GetMinHeight() const { return MIN_CONTENT_HEIGHT; }
+    static constexpr unsigned MIN_CONTENT_HEIGHT = 200;
+    /// Kleinste Breite der schmalen Fassung
+    virtual unsigned GetMinNarrowWidth() const { return widths_ ? widths_->narrow * 9u / 10u : 0u; }
 
     /// Ordnet die Steuerelemente zum ersten Mal an und gibt dem Fenster seine Größe
     void StartLayout();
@@ -94,14 +124,16 @@ protected:
     void AddButtonColumn(unsigned firstId, const DrawPoint& pos, unsigned width, const std::vector<std::string>& texts);
     /// Von diesen Knöpfen ist genau einer gedrückt
     void CheckButton(unsigned firstId, unsigned numButtons, unsigned checked);
-    /// Auswahl des Spielers für Fenster mit Zahlen, nur mit Cheats sichtbar (Hilfe beim Testen der KI)
+    /// Auswahl des Spielers für Fenster mit Zahlen, nur mit Cheats sichtbar (Hilfe beim Testen der KI). Alle Fenster
+    /// und die Warenleiste zeigen denselben Spieler (GameWorldViewer::GetShownPlayer)
     void AddPlayerSelector(unsigned id, const DrawPoint& pos, unsigned width, const GameWorldViewer& gwv);
     void PlacePlayerSelector(const DrawPoint& pos, unsigned width);
     bool HasPlayerSelector() const;
-    /// Zeigt oder versteckt die Auswahl, in jedem Bild aufrufen
+    /// Zeigt oder versteckt die Auswahl und übernimmt den Spieler, den ein anderes Fenster gewählt hat. In jedem Bild
+    /// aufrufen
     void UpdatePlayerSelector(const GameWorldViewer& gwv);
-    /// Der gewählte Spieler, ohne Cheats der eigene
-    const GamePlayer& GetSelectedPlayer(const GameWorldViewer& gwv) const;
+    /// Das Fenster zeigt ab jetzt die Zahlen eines anderen Spielers
+    virtual void OnShownPlayerChanged() {}
     void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
     /// Position im Inhalt auf dem Bildschirm
     DrawPoint GetContentPos(const DrawPoint& pos = DrawPoint(0, 0)) const;
@@ -112,6 +144,12 @@ protected:
 private:
     iwFlat(unsigned id, const FlatWidths& widths, const std::string& title, bool hasSavedPos);
     void AddWidthToggle();
+    /// Setzt die Auswahl des Spielers auf den, dessen Zahlen zu sehen sind
+    void SelectShownPlayer();
+    /// Übernimmt die gezogenen Größen beider Fassungen aus den Einstellungen
+    void LoadSizes();
+    /// Merkt sich die Fassung und die gezogenen Größen in den Einstellungen
+    void SaveForm() const;
     /// Größe des Inhalts der aktuellen Fassung
     Extent CalcContentSize() const;
     /// Andere schmale Fenster, die schon an ihrem Platz stehen
@@ -125,6 +163,13 @@ private:
     std::optional<FlatWidths> widths_;
     unsigned settingsId_ = 0;
     bool isNarrow_ = false;
+    /// Vom Spieler gezogene Größe des Inhalts je Fassung. 0: Das Fenster bestimmt sie selbst
+    Extent narrowSize_ = Extent(0, 0), wideSize_ = Extent(0, 0);
+    /// Größe, während der Spieler zieht, und die Fassung, mit der er anfing
+    std::optional<Extent> dragSize_;
+    bool wasNarrow_ = false;
+    /// Fenster mit einer Fassung: Größe, bei der alles zu sehen ist
+    Extent autoSize_ = Extent(0, 0);
     /// Es hatte schon einen Platz, als es geöffnet wurde
     bool hasSavedPos_ = false;
     /// Vor dem ersten Zeichnen prüfen, ob der Platz frei ist. Erst dann stehen alle Fenster fest, die beim Start der
@@ -135,5 +180,6 @@ private:
     std::optional<Position> lastHoverPos_;
     std::optional<unsigned> playerSelectorId_;
     std::vector<unsigned> selectablePlayers_;
-    std::optional<unsigned> otherPlayer_;
+    const GameWorldViewer* playerViewer_ = nullptr;
+    unsigned lastShownPlayer_ = 0;
 };

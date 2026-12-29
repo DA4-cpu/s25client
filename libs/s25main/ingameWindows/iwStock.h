@@ -48,7 +48,7 @@ private:
 
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void Msg_EditChange(unsigned ctrl_id) override;
-    void Msg_ComboSelectItem(unsigned ctrl_id, unsigned selection) override;
+    void OnShownPlayerChanged() override;
     void Msg_PaintBefore() override;
     void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;
     void ClickRow(unsigned listId, unsigned row, const DrawPoint& pos, bool isDrag) override;

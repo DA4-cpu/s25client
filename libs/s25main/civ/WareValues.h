@@ -47,9 +47,6 @@ constexpr unsigned MAX_SCARCITY = 10000;
 /// Die Knappheit ist das Mittel der letzten Rechnungen der Gesamtverteilung (6 × 200 GF = 1 Spielminute), damit sie
 /// nicht springt
 constexpr unsigned SCARCITY_SAMPLES = 6;
-/// Knoten, die ein Gebäude auf der Karte belegt: sein Knoten und die 6 Nachbarknoten. So viele freie Knoten mit genug
-/// Bauqualität sind 1 Bauplatz
-constexpr unsigned NODES_PER_PLACE = 7;
 /// Das Neuland je Militärgebäude ist das Mittel der letzten so vielen Messungen
 constexpr unsigned NEW_LAND_SAMPLES = 5;
 /// Abstand der Zählungen der freien Bauplätze in GFs (1 Spielminute)
@@ -100,10 +97,15 @@ struct ValueEntry
     Worth GetWorth() const { return base * scarcity.Get() / SCARCITY_UNIT; }
 };
 
-/// Freie Knoten mit genug Bauqualität je Größe des Bauplatzes und alle Knoten in einem Gebiet
+/// Bauplätze je Größe und alle Knoten in einem Gebiet
 struct PlaceNodes
 {
-    helpers::EnumArray<uint32_t, PlaceSize> free{};
+    /// So viele Gebäude dieser Größe passen gleichzeitig hinein (countPlaces). Ein großer Bauplatz trägt auch ein
+    /// kleines Gebäude, er zählt also bei allen drei Größen
+    helpers::EnumArray<uint32_t, PlaceSize> places{};
+    /// Knoten, auf denen jetzt ein Gebäude dieser Größe stehen kann: So viele Symbole zeigt das Spiel mit der Bauhilfe.
+    /// Es sind mehr als places, denn ein Gebäude nimmt seinen Nachbarknoten den Platz
+    helpers::EnumArray<uint32_t, PlaceSize> nodes{};
     uint32_t land = 0;
     /// Nur im eigenen Land: Vorkommen, Erze und Plätze für Pflanzen, die es dort gibt (makeSourceCode), sortiert
     std::vector<uint32_t> sources;
@@ -142,20 +144,35 @@ public:
     /// Bauplatz: Mehr Bauplätze gibt es nur durch Ausdehnung. Grundwert = Kosten des billigsten erlaubten
     /// Militärgebäudes mit seinen Soldaten ÷ Bauplätze, die sein Neuland im Mittel bringt
     const ValueEntry& GetPlace(PlaceSize size) const { return places_[size]; }
-    /// Arbeiter: Lagerhäuser stellen Gehilfen ohne Waren her. Grundwert = Kosten eines Lagerhauses ÷
-    /// HELPERS_PER_WAREHOUSE
+    /// Siedler (Nutzer 2026-12-27: „vergleichbar mit Waren“). Mit Bevölkerung (rttr:SetPopulation): Grundwert = die
+    /// Nahrung, die ein neuer Siedler kostet, und ein Bett. Knappheit = Bedarf ÷ Angebot der nächsten 10 Minuten
+    /// (PopulationBalance): offene Stellen ÷ Siedler ohne Arbeit und neue Siedler. Ohne Bevölkerung stellen Lagerhäuser
+    /// Gehilfen ohne Waren her: Grundwert = Kosten eines Lagerhauses ÷ HELPERS_PER_WAREHOUSE
     const ValueEntry& GetWorker() const { return worker_; }
-    /// Soldat: 1 Gehilfe und die Waren der Rekrutierung
+    /// Bett, der Wohnraum für einen Siedler (Nutzer 2026-12-27). Grundwert = Baukosten und Bauplatz des billigsten
+    /// Wohnhauses, das der Spieler bauen darf, ÷ seine Betten. Knappheit = Siedler ohne Bett und neue Siedler der
+    /// nächsten 10 Minuten ÷ freie Betten und Betten im Bau. Ohne Bevölkerung 0
+    const ValueEntry& GetBed() const { return bed_; }
+    /// Soldat: 1 Siedler (nur seine Nahrung: Soldaten brauchen kein Bett) und die Waren der Rekrutierung
     const ValueEntry& GetSoldier() const { return soldier_; }
-    /// Freie Bauplätze im eigenen Land (Knoten ÷ NODES_PER_PLACE)
-    unsigned GetFreePlaces(PlaceSize size) const { return own_.free[size] / NODES_PER_PLACE; }
-    /// Anteil der Knoten des eigenen Landes in Tausendsteln, auf denen ein kleines Gebäude stehen kann
-    unsigned GetFreeLandShare() const;
+    /// So viele Gebäude dieser Größe passen gleichzeitig ins eigene Land
+    unsigned GetFreePlaces(PlaceSize size) const { return own_.places[size]; }
+    /// Knoten des eigenen Landes, auf denen jetzt ein Gebäude dieser Größe stehen kann (die Symbole der Bauhilfe)
+    unsigned GetPlaceNodes(PlaceSize size) const { return own_.nodes[size]; }
+    /// Kleine Bauplätze je 1000 Knoten des eigenen Landes
+    unsigned GetPlaceDensity() const;
     /// Knoten Neuland, die ein Militärgebäude im Mittel bringt (gemessen, vorher aus seinem Radius)
     unsigned GetNewLandPerMilitaryBuilding() const { return newLand_; }
     bool ArePlacesCounted() const { return placesCounted_; }
     /// Die Werte wurden mindestens einmal gerechnet (vorher sind alle 0)
     bool IsComputed() const { return computed_; }
+    /// Bedarf ÷ Angebot einer Gruppe (Nummer in DistributionData::groups) in Tausendsteln, gemittelt wie bei den Waren:
+    /// der Abnehmer, dem von der Gruppe am meisten fehlt. Nimmt gerade niemand die Gruppe: wie die Ware der Gruppe, von
+    /// der am wenigsten fehlt. Beispiel: 20 CopperAxe liegen im Lager: Axe fehlt niemandem, auch ohne IronAxe
+    unsigned GetGroupScarcity(unsigned group) const
+    {
+        return group < groups_.size() ? groups_[group].Get() : MIN_SCARCITY;
+    }
 
     /// Neue Zählung der Bauplätze: im eigenen Land und im Land ohne Besitzer
     void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned);
@@ -181,7 +198,9 @@ private:
     /// Ein Gebäude stellt die Ware als erstes Produkt her (nicht nur nebenbei)
     helpers::EnumArray<bool, GoodType> isMainProduct_{};
     helpers::EnumArray<ValueEntry, PlaceSize> places_;
-    ValueEntry worker_, soldier_;
+    ValueEntry worker_, bed_, soldier_;
+    /// Je Gruppe (DistributionData::groups)
+    std::vector<ScarcityMean> groups_;
 
     PlaceNodes own_, unowned_;
     bool placesCounted_ = false, computed_ = false;
@@ -218,8 +237,12 @@ calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecas
 
 /// Nummer einer Quelle auf der Karte (Vorkommen, Erz oder Pflanze) für PlaceNodes::sources
 uint32_t makeSourceCode(const civai::Source& source);
-/// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Auf großen Karten jeden 4. Knoten.
-/// Dazu, welche Vorkommen, Erze und Pflanzen es im Land jedes Spielers gibt
+/// Zählt die freien Bauplätze aller Spieler und gibt sie an ihre Gesamtverteilung. Dazu, welche Vorkommen, Erze und
+/// Pflanzen es im Land jedes Spielers gibt.
+/// Wie viele Gebäude gleichzeitig passen (Fehler bis 2026-12-27: Knoten ÷ 7, das waren viel zu wenige): Es geht Knoten
+/// für Knoten durch das Land und stellt überall in Gedanken ein Gebäude hin, wo eines stehen kann und keins der schon
+/// gedachten zu nah ist. Nach den Regeln des Spiels liegt zwischen zwei kleinen oder mittleren Gebäuden mindestens ein
+/// freier Knoten, zwischen zwei großen mindestens zwei
 void countPlaces(GameWorldBase& world);
 /// Das billigste Militärgebäude, das der Spieler bauen darf (nach Warenwerten)
 std::optional<BuildingType> getCheapestMilitaryBuilding(const GamePlayer& player, const WareValues& values);

@@ -137,6 +137,11 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
     satisfaction.tooltip =
       std::string(_("Average of all needs by their weight, less with too many residents.\nThe residents work with"))
       + " " + helpers::toString(speed) + "% " + _("speed");
+    if(const unsigned penalty = population.GetUnemploymentPenalty(); penalty > 0)
+    {
+        satisfaction.tooltip += "\n" + std::string(_("Too many settlers in the land are without work:")) + " -"
+                                + helpers::toString(penalty) + "%";
+    }
     rows.push_back(satisfaction);
 
     DwellingRow next;

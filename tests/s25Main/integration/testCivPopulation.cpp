@@ -4,6 +4,7 @@
 
 // Zivilisationsmodus, T18 „Wohnhäuser“: Siedler wohnen in Behausungen, haben Bedürfnisse, vermehren sich und sterben
 
+#include "EconomySnapshot.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
@@ -83,8 +84,10 @@ enum NeedIdx
 };
 
 /// Waren: Bread ist Nahrung, Firewood und Coat bringen Wärme. Shop ohne Betten, Cottage mit 2, Hut mit 8, Manor mit 8
-/// für die Oberschicht (Faktor 1.2, darf keine Handarbeit). growth: neue Siedler je Bewohner in 10 Minuten
-std::string makeLua(const std::string& growth = "0.01", const std::string& deadlyBelow = "20")
+/// für die Oberschicht (Faktor 1.2, darf keine Handarbeit). growth: neue Siedler je Bewohner in 10 Minuten.
+/// unemploymentWeight: 0, damit Arbeitslose nur dort stören, wo es ein Test prüft
+std::string makeLua(const std::string& growth = "0.01", const std::string& deadlyBelow = "20",
+                    const std::string& unemploymentWeight = "0")
 {
     return R"(
 rttr:SetWare{ Bread = { kind = { "Food" } } }
@@ -102,7 +105,9 @@ rttr:AddEstate{ name = "Folk", rank = "lower", needs = { "Food", "Water", "Warmt
 rttr:AddEstate{ name = "Lords", rank = "upper", share = 1.2, needs = { "Food", "Water", "Warmth" }, jobs = { "Arms", "Learning" } }
 rttr:SetPopulation{ growth = )"
            + growth + R"(, dying = 0.25, minSpeed = 75, maxSpeed = 125, urgency = 3, residentsPerFetcher = 4,
-    homeMinutes = 5, drinkTime = 5, start = { verylow = 30, low = 40, normal = 50, alot = 70 } }
+    homeMinutes = 5, drinkTime = 5, start = { verylow = 30, low = 40, normal = 50, alot = 70 },
+    unemployment = { tolerance = 10, weight = )"
+           + unemploymentWeight + R"( } }
 rttr:SetBuilding{ name = "Headquarters", porters = 0, dwelling = { estate = "Folk" } }
 rttr:AddWorkshop{ name = "Shop", title = "Shop", size = "small", cost = { Boards = 1 }, look = "Sawmill",
     worker = { title = "Shopper", look = "Carpenter" }, jobGroup = "Craft", porters = 0,
@@ -291,6 +296,71 @@ BOOST_AUTO_TEST_CASE(WrongLuaIsReported)
     BOOST_TEST(fails(R"(rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 1 })"));
 }
 
+BOOST_AUTO_TEST_CASE(StartWaresFromLua)
+{
+    // „Startwaren in Lua einstellbar“ (Nutzer 2026-12-27)
+    const std::string startWares = R"(
+rttr:SetStartWares{ normal = { wares = { Bread = 7, Firewood = 3 }, people = { Builder = 4, Private = 5 } } }
+)";
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(makeLua() + startWares, desc));
+    {
+        WorldFixture<CreateEmptyWorld, 1> empty;
+        empty.ggs.setSelection(AddonId::CIVILIZATION, 1);
+        empty.world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+        const auto& content = civ::getActiveContent();
+        BOOST_TEST(!content.GetStartInventory(StartWares::VLow).has_value());
+        BOOST_TEST_REQUIRE(content.GetStartInventory(StartWares::Normal).has_value());
+        nobHQ& hq = *empty.world.GetPlayer(0).GetHQ();
+        const unsigned breadBefore = hq.GetNumRealWares(GoodType::Bread);
+        const unsigned boardsBefore = hq.GetNumRealWares(GoodType::Boards);
+        empty.ggs.startWares = StartWares::Normal;
+        hq.addStartWares();
+        BOOST_TEST(hq.GetNumRealWares(GoodType::Bread) == breadBefore + 7u);
+        BOOST_TEST(hq.GetNumRealWares(FIREWOOD) == 3u);
+        BOOST_TEST(hq.GetNumRealWares(GoodType::Boards) == boardsBefore);
+        // Eine Stufe, die fehlt: wie im Original
+        empty.ggs.startWares = StartWares::VLow;
+        hq.addStartWares();
+        BOOST_TEST(hq.GetNumRealWares(GoodType::Boards) == boardsBefore + 11u);
+    }
+    // Tippfehler nennt das Spiel beim Laden
+    for(const std::string wrong :
+        {"{ normal = { wares = { Braed = 7 } } }", "{ normal = { people = { Bilder = 7 } } }"})
+    {
+        WorldDescription wrongDesc;
+        BOOST_TEST_REQUIRE(loadLua(makeLua() + "rttr:SetStartWares" + wrong, wrongDesc));
+        BOOST_CHECK_THROW(std::make_unique<civ::TechTree>(wrongDesc), GameDataError);
+    }
+    for(const std::string wrong : {"{ normal = { wares = { Bread = 1.5 } } }",
+                                   "{ normal = { wares = { Bread = -1 } } }", "{ plenty = { wares = { Bread = 1 } } }"})
+    {
+        WorldDescription wrongDesc;
+        BOOST_TEST(!loadLua(makeLua() + "rttr:SetStartWares" + wrong, wrongDesc), wrong);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(ShippedStartWaresAreValid)
+{
+    WorldDescription desc;
+    GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+    BOOST_TEST_REQUIRE(loader.Load());
+    const civ::TechTree techTree(desc);
+    unsigned last = 0;
+    for(const auto level : helpers::enumRange<StartWares>())
+    {
+        const auto& inventory = techTree.GetContent().GetStartInventory(level);
+        BOOST_TEST_REQUIRE(inventory.has_value());
+        // Mehr Startwaren sind auch wirklich mehr
+        unsigned sum = 0;
+        for(const auto good : helpers::enumRange<GoodType>())
+            sum += (*inventory)[good];
+        BOOST_TEST(sum > last);
+        last = sum;
+        BOOST_TEST((*inventory)[Job::Builder] > 0u);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(ShippedPopulationIsValid)
 {
     WorldDescription desc;
@@ -337,6 +407,77 @@ BOOST_FIXTURE_TEST_CASE(NeedsMakeTheSatisfaction, PopulationFixture)
     // Und die Statistik zählt es als Verbrauch der Haushalte
     BOOST_TEST(player().GetEconomyStatistics().GetTotalUsed(GoodType::Bread, WareUse::Household)
                == 5u - hq().GetNumRealWares(GoodType::Bread));
+}
+
+BOOST_FIXTURE_TEST_CASE(ManyWithoutWorkMakeEverybodyUnhappy, PopulationFixture)
+{
+    // „Arbeitslose Siedler erhöhen Unzufriedenheit“ (Nutzer 2026-12-27)
+    init(makeLua("0", "20", "0.5"));
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    addSettlers(10);
+    // Zu Beginn stört es noch niemanden: Die Minuten vor dem Spiel zählen mit 0 %
+    step();
+    BOOST_TEST(population().GetUnemployment() <= 10u);
+    BOOST_TEST(home(hq()).satisfaction == 100u);
+    // Nach 10 Minuten ohne Arbeit: 100 %, 90 davon zu viel, je 0,5 Punkte
+    RTTR_SKIP_GFS(GFS_10_MINUTES + GFS_PER_MINUTE);
+    BOOST_TEST(population().GetUnemployment() == 100u);
+    BOOST_TEST(population().GetUnemploymentPenalty() == 45u);
+    BOOST_TEST(home(hq()).satisfaction == 55u);
+    BOOST_TEST(fulfilment(hq(), FOOD) == 100u);
+    // Es wird gespeichert
+    saveAndLoad();
+    BOOST_TEST(population().GetUnemployment() == 100u);
+    // Regeln: bis zur Grenze nichts, darüber gleichmäßig
+    civ::PopulationRules rules;
+    BOOST_TEST(rules.GetUnemploymentPenalty(0) == 0u);
+    BOOST_TEST(rules.GetUnemploymentPenalty(10) == 0u);
+    BOOST_TEST(rules.GetUnemploymentPenalty(12) == 1u);
+    BOOST_TEST(rules.GetUnemploymentPenalty(40) == 15u);
+}
+
+BOOST_FIXTURE_TEST_CASE(SettlersAndBedsAreBalancedLikeWares, PopulationFixture)
+{
+    // „Siedler sollten richtig in die Verteilung integriert werden“, dazu der Wohnraum (Nutzer 2026-12-27)
+    init(makeLua("0.25"));
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    auto& hut = place<nobHouse>(HUT, Position(4, 2));
+    moveIn(hut, 6);
+    const auto getBalance = [&] { return population().CalcBalance(takeEconomySnapshot(player())); };
+    civ::PopulationBalance balance = getBalance();
+    BOOST_TEST(balance.freeSettlers == 6u);
+    BOOST_TEST(balance.openJobs == 0u);
+    // 6 Bewohner, je 4 ein neuer in 10 Minuten: 1,5
+    BOOST_TEST(balance.births == 150u);
+    // Im Hut sind 2 Betten frei, im Hauptquartier wohnt niemand
+    BOOST_TEST(balance.freeBeds == 2u + population().GetNumFreeBeds(home(hq())));
+    BOOST_TEST(balance.withoutBed == 0u);
+    BOOST_TEST(balance.GetBedsNeeded() == 150);
+    // Baustellen: eine Stelle im Shop, 8 Betten im Hut. Planierer und Bauarbeiter fehlen
+    world.SetBuildingSite(SHOP, world.MakeMapPoint(hqPos + Position(-4, 2)), 0);
+    world.SetBuildingSite(HUT, world.MakeMapPoint(hqPos + Position(-4, -2)), 0);
+    balance = getBalance();
+    BOOST_TEST(balance.siteJobs == 1u);
+    BOOST_TEST(balance.siteBeds == 8u);
+    // Zu voll: Wer kein Bett hat, zählt als Bedarf
+    moveIn(hut, 5);
+    BOOST_TEST(getBalance().withoutBed == 3u);
+    // Die Gesamtverteilung rechnet damit: Es gibt mehr freie Siedler als Stellen
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    const civ::WareValues& worths = player().GetWareDistribution().GetWorths();
+    balance = getBalance();
+    BOOST_TEST(worths.GetWorker().scarcity.Get()
+               == civ::calcScarcity(balance.GetSettlersNeeded(), balance.GetSettlersAvailable()));
+    BOOST_TEST(worths.GetBed().scarcity.Get()
+               == civ::calcScarcity(balance.GetBedsNeeded(), balance.GetBedsAvailable()));
+    // Ein Bett kostet seinen Teil des billigsten Hauses, ein Siedler seine Nahrung und ein Bett
+    BOOST_TEST(worths.GetBed().base > 0);
+    BOOST_TEST(worths.GetWorker().base > worths.GetBed().base);
 }
 
 BOOST_FIXTURE_TEST_CASE(OneWareServesSeveralNeeds, PopulationFixture)

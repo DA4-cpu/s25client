@@ -234,30 +234,34 @@ void iwWarehouse::Layout(const Extent& size)
     } else
     {
         listX = SIDE_WIDTH + 2 * MARGIN;
+        // Breiter gezogen: Der Name bekommt den Platz
+        const unsigned listWidth = size.x - SIDE_WIDTH - 3u * MARGIN;
+        const unsigned extra = listWidth - std::min(listWidth, LIST_WIDTH);
+        const auto shift = static_cast<int>(extra);
         PlaceCategories(ID_Category, NUM_CATEGORIES, DrawPoint(MARGIN, MARGIN), SIDE_WIDTH, tooltips);
-        Place(ID_Search, DrawPoint(listX, MARGIN), Extent(246, 22));
-        Place(ID_HideEmpty, DrawPoint(listX + 256, MARGIN), Extent(113, 22));
-        Place(ID_OnlySet, DrawPoint(listX + 373, MARGIN), Extent(113, 22));
+        Place(ID_Search, DrawPoint(listX, MARGIN), Extent(246u + extra, 22));
+        Place(ID_HideEmpty, DrawPoint(listX + 256 + shift, MARGIN), Extent(113, 22));
+        Place(ID_OnlySet, DrawPoint(listX + 373 + shift, MARGIN), Extent(113, 22));
         headerY = MARGIN + 26;
         headerHeight = 20;
         const int buttonY = static_cast<int>(size.y - MARGIN - BUTTON_HEIGHT);
         list->SetRowHeight(WIDE_ROW_HEIGHT);
         Place(ID_List, DrawPoint(listX, WIDE_LIST_Y),
-              Extent(LIST_WIDTH, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN + WIDE_LIST_Y)))));
+              Extent(listWidth, static_cast<unsigned>(std::max(0, buttonY - static_cast<int>(MARGIN + WIDE_LIST_Y)))));
         const Extent buttonSize(80, BUTTON_HEIGHT);
         Place(ID_Details, DrawPoint(listX, buttonY), buttonSize);
         Place(ID_GoTo, DrawPoint(listX + 84, buttonY), buttonSize);
         Place(ID_Next, DrawPoint(listX + 168, buttonY), buttonSize);
-        Place(ID_Demolish, DrawPoint(listX + static_cast<int>(LIST_WIDTH) - 90, buttonY), Extent(90, BUTTON_HEIGHT));
+        Place(ID_Demolish, DrawPoint(listX + static_cast<int>(listWidth) - 90, buttonY), Extent(90, BUTTON_HEIGHT));
         columns_.icon = {4, 22};
-        columns_.name = {32, 160};
-        columns_.number = {194, 52};
-        columns_.settings = {{{256, 74}, {334, 74}, {412, 74}}};
-        columns_.minus = {256, 24};
-        columns_.reserve = {284, 60};
-        columns_.plus = {348, 24};
-        columns_.expeditionState = {212, 118};
-        columns_.expedition = {334, 152};
+        columns_.name = {32, 160u + extra};
+        columns_.number = {194 + shift, 52};
+        columns_.settings = {{{256 + shift, 74}, {334 + shift, 74}, {412 + shift, 74}}};
+        columns_.minus = {256 + shift, 24};
+        columns_.reserve = {284 + shift, 60};
+        columns_.plus = {348 + shift, 24};
+        columns_.expeditionState = {212 + shift, 118};
+        columns_.expedition = {334 + shift, 152};
     }
     GetCtrl<Window>(ID_Demolish)->SetVisible(hasDemolish);
     for(unsigned i = 0; i < NUM_CATEGORIES; ++i)

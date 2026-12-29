@@ -68,11 +68,6 @@ std::vector<std::string> getPinnedNames()
     return result;
 }
 
-/// Stück aus Hundertsteln, aufgerundet
-unsigned toPieces(const civ::Amount amount)
-{
-    return amount <= 0 ? 0u : static_cast<unsigned>((amount + civ::AMOUNT_UNIT - 1) / civ::AMOUNT_UNIT);
-}
 } // namespace
 
 ctrlWareBar::ctrlWareBar(Window* parent, const unsigned id, const DrawPoint& pos, const unsigned width,
@@ -177,50 +172,39 @@ void ctrlWareBar::Update()
 {
     if(!guide_)
         guide_ = getWareGuide(gwv_.GetWorld());
-    const GamePlayer& player = gwv_.GetPlayer();
+    const GamePlayer& player = gwv_.GetShownPlayer();
     const civ::WareDistribution& distribution = player.GetWareDistribution();
+    lastPlayer_ = player.GetPlayerId();
     const unsigned filter = GetFilter();
     if(filter != lastFilter_)
         first_ = 0;
     lastFilter_ = filter;
     cells_.clear();
 
-    const auto addWare = [&](const GoodType good) {
+    const auto addCell = [&](std::vector<GoodType> wares, const std::string& title, const civ::WareNumbers& numbers) {
         Cell cell;
-        cell.wares = {good};
-        cell.title = civ::getWareTitle(good);
-        cell.stock = player.GetInventory()[good];
-        cell.missing = toPieces(-distribution.GetNumber(good));
-        cell.scarcity = distribution.GetScarcity(good);
-        cell.free = distribution.GetNumber(good);
-        cell.worth = distribution.GetWorths().GetWorth(good);
-        cell.tooltip = cell.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n" + _("Needed:")
-                       + " " + civ::formatScarcity(cell.scarcity);
-        if(cell.missing > 0)
-            cell.tooltip += "\n" + std::string(_("Missing right now:")) + " " + helpers::toString(cell.missing);
+        cell.wares = std::move(wares);
+        cell.title = title;
+        cell.stock = numbers.stock;
+        cell.missing = static_cast<unsigned>(std::max<int64_t>(0, -civ::toWholePieces(numbers.free)));
+        cell.scarcity = numbers.scarcity;
+        cell.free = numbers.free;
+        cell.worth = numbers.worth;
+        cell.tooltip = cell.title + "\n" + civ::WareGuide::DescribeNumbers(numbers);
         cells_.push_back(std::move(cell));
     };
-
+    const auto addWare = [&](const GoodType good) {
+        addCell({good}, civ::getWareTitle(good), guide_->CalcValues(player, good));
+    };
     const auto addGroup = [&](const unsigned idx) {
         const civ::WareGroup& group = guide_->GetGroups()[idx];
-        const civ::WareGroupValues values = guide_->CalcGroupValues(player, idx);
-        Cell cell;
-        cell.wares = group.wares;
+        const civ::WareNumbers numbers = guide_->CalcGroupValues(player, idx);
+        std::vector<GoodType> wares = group.wares;
         // Das Symbol der Zelle ist die erste
-        std::rotate(cell.wares.begin(), std::find(cell.wares.begin(), cell.wares.end(), values.mostStocked),
-                    cell.wares.end());
-        cell.title = group.title;
-        cell.stock = values.stock;
-        cell.missing = toPieces(-values.free);
-        cell.scarcity = values.scarcity;
-        cell.free = values.free;
-        cell.worth = values.worth;
-        cell.tooltip = cell.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n" + _("Needed:")
-                       + " " + civ::formatScarcity(cell.scarcity);
-        if(cell.missing > 0)
-            cell.tooltip += "\n" + std::string(_("Missing right now:")) + " " + helpers::toString(cell.missing);
-        cell.tooltip += "\n\n" + guide_->DescribeGroup(player, idx);
-        cells_.push_back(std::move(cell));
+        std::rotate(wares.begin(), std::find(wares.begin(), wares.end(), numbers.mostStocked), wares.end());
+        addCell(std::move(wares), group.title, numbers);
+        cells_.back().group = idx;
+        cells_.back().tooltip += "\n\n" + guide_->DescribeGroup(player, idx);
     };
     // Eingeschaltet: zuerst die Gruppen dieser Waren, dann die ohne Gruppe
     const auto addWares = [&](const std::vector<GoodType>& wares) {
@@ -236,7 +220,7 @@ void ctrlWareBar::Update()
         }
         for(const GoodType good : wares)
         {
-            if(!isGrouped || !guide_->IsInGroup(good))
+            if(!isGrouped || !guide_->IsCoveredByGroup(player, good))
                 addWare(good);
         }
     };
@@ -245,33 +229,17 @@ void ctrlWareBar::Update()
     {
         for(const civ::WareNeed& need : guide_->FindNeeds(player))
         {
-            Cell cell;
-            cell.wares = need.wares;
-            cell.title = need.title;
-            for(const GoodType good : need.wares)
+            // Dieselben Zahlen wie bei allen anderen Filtern, dazu, wie viel in den nächsten 10 Minuten fehlt
+            if(need.group)
+                addGroup(*need.group);
+            else
+                addWare(need.wares.front());
+            cells_.back().scarcity = need.scarcity;
+            if(need.demand > need.supply)
             {
-                cell.stock += player.GetInventory()[good];
-                cell.free += distribution.GetNumber(good);
-                cell.worth = std::max<int64_t>(cell.worth, distribution.GetWorths().GetWorth(good));
+                cells_.back().tooltip += "\n" + std::string(_("Missing in the next 10 minutes:")) + " "
+                                         + helpers::toString(-civ::toWholePieces(need.supply - need.demand));
             }
-            cell.missing = toPieces(std::max(need.demand - need.supply, need.waiting));
-            cell.scarcity = need.scarcity;
-            cell.tooltip = need.title + "\n" + _("In stock:") + " " + helpers::toString(cell.stock) + "\n"
-                           + _("Needed in the next 10 minutes:") + " " + helpers::toString(toPieces(need.demand)) + "\n"
-                           + _("Available in this time:") + " " + helpers::toString(need.supply / civ::AMOUNT_UNIT);
-            if(need.waiting > 0)
-                cell.tooltip +=
-                  "\n" + std::string(_("Somebody is waiting for:")) + " " + helpers::toString(toPieces(need.waiting));
-            if(need.wares.size() > 1u)
-            {
-                constexpr unsigned MAX_NAMES = 8;
-                std::string names;
-                for(unsigned i = 0; i < need.wares.size() && i < MAX_NAMES; ++i)
-                    names += (i ? ", " : "") + civ::getWareTitle(need.wares[i]);
-                cell.tooltip +=
-                  "\n" + std::string(_("Any of:")) + " " + names + (need.wares.size() > MAX_NAMES ? ", ..." : "");
-            }
-            cells_.push_back(std::move(cell));
         }
     } else if(filter == FILTER_PINNED)
     {
@@ -455,16 +423,12 @@ bool ctrlWareBar::Msg_LeftDown(const MouseCoords& mc)
         Scroll(static_cast<int>(GetNumVisibleCells()));
     else if(const auto idx = GetCellAt(mc.pos))
     {
-        // Von einer Warengruppe die Ware, von der am meisten da ist, sonst eine, die der Spieler bekommen kann
-        const std::vector<GoodType>& wares = cells_[*idx].wares;
-        const Inventory& inventory = gwv_.GetPlayer().GetInventory();
-        const civ::WareValues& worths = gwv_.GetPlayer().GetWareDistribution().GetWorths();
-        const auto best = std::max_element(wares.begin(), wares.end(), [&](const GoodType lhs, const GoodType rhs) {
-            return std::make_pair(inventory[lhs], worths.IsObtainable(lhs))
-                   < std::make_pair(inventory[rhs], worths.IsObtainable(rhs));
-        });
-        if(best != wares.end())
-            iwGuide::Open(gwv_, *best);
+        // Eine Warengruppe hat ihre eigene Seite mit allen Waren
+        const Cell& cell = cells_[*idx];
+        if(cell.group)
+            iwGuide::Open(gwv_, iwGuide::GroupEntry{*cell.group});
+        else
+            iwGuide::Open(gwv_, cell.wares.front());
     }
     return true;
 }
@@ -493,12 +457,17 @@ bool ctrlWareBar::Msg_WheelDown(const MouseCoords& mc)
 void ctrlWareBar::Draw_()
 {
     if(!lastUpdate_ || VIDEODRIVER.GetTickCount() - *lastUpdate_ >= UPDATE_INTERVAL || GetFilter() != lastFilter_
-       || SETTINGS.groupWares.wareBar != wasGrouped_
+       || SETTINGS.groupWares.wareBar != wasGrouped_ || gwv_.GetShownPlayerId() != lastPlayer_
        || SETTINGS.wareBar.sort + (SETTINGS.wareBar.sortDescending ? "-" : "+") != lastSorting_)
         Update();
 
     DrawRectangle(GetDrawRect(), flat::PANEL);
-    DrawRectangle(Rect(GetDrawPos() + DrawPoint(0, HEIGHT - 1), Extent(GetSize().x, 1)), COLOR_BLACK);
+    // Zahlen eines anderen Spielers (in einem Fenster gewählt): unten ein Strich in seiner Farbe
+    const bool isOwnPlayer = gwv_.GetShownPlayerId() == gwv_.GetPlayerId();
+    const unsigned lineHeight = isOwnPlayer ? 1u : 2u;
+    DrawRectangle(
+      Rect(GetDrawPos() + DrawPoint(0, static_cast<int>(HEIGHT - lineHeight)), Extent(GetSize().x, lineHeight)),
+      isOwnPlayer ? COLOR_BLACK : gwv_.GetShownPlayer().color);
 
     // Der Mauszeiger zählt nur, wenn kein Fenster darüber liegt. Die Leiste fragt ihn selbst ab: Ist ein Fenster offen,
     // bekommt der Hintergrund keine Mausbewegungen
@@ -563,8 +532,11 @@ void ctrlWareBar::Draw_()
         DrawCell(cell, area);
     }
     if(isHovered(filterRect))
+    {
         tooltip = _("Choose what the bar shows. W: show or hide the bar");
-    else if(isReverseHovered)
+        if(!isOwnPlayer)
+            tooltip = std::string(_("Wares of")) + " " + gwv_.GetShownPlayer().name + "\n" + tooltip;
+    } else if(isReverseHovered)
         tooltip = _("Reverse the order");
     else if(isHovered(sortRect))
         tooltip = _("Choose the order of the wares");
@@ -580,7 +552,7 @@ void ctrlWareBar::DrawCell(const Cell& cell, const Rect& area) const
 {
     const DrawPoint pos = area.getOrigin();
     const Extent size = area.getSize();
-    const GoodType good = convertShieldToNation(cell.wares.front(), gwv_.GetPlayer().nation);
+    const GoodType good = convertShieldToNation(cell.wares.front(), gwv_.GetShownPlayer().nation);
     const std::string stock = helpers::toString(cell.stock);
     const std::string missing = cell.missing > 0 ? "-" + helpers::toString(cell.missing) : "";
     const unsigned stockColor = cell.stock > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM;

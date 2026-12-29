@@ -246,7 +246,7 @@ BOOST_FIXTURE_TEST_CASE(InputDistributionWindowSetsShares, TwoPlayerWorldFixture
     BOOST_TEST(!manualPercent());
 }
 
-BOOST_FIXTURE_TEST_CASE(ResearchWindowShowsOtherPlayers, TwoPlayerWorldFixture)
+BOOST_FIXTURE_TEST_CASE(ResearchWindowHidesOtherPlayers, TwoPlayerWorldFixture)
 {
     uiHelper::Fixture f;
     ggs.setSelection(AddonId::CIVILIZATION, 1);
@@ -273,15 +273,10 @@ BOOST_FIXTURE_TEST_CASE(ResearchWindowShowsOtherPlayers, TwoPlayerWorldFixture)
     BOOST_TEST(!cb->IsVisible()); // No cheat mode without a game interface
     BOOST_TEST(wnd.GetCurrentText() != "Beta");
 
-    // Switch to player 1: Shows its research, but it can't be changed
+    // Without cheats nobody sees the others (with cheats: AllWindowsShowTheSamePlayer in testCivWindows.cpp)
     static_cast<Window&>(wnd).Msg_ComboSelectItem(cb->GetID(), 1);
-    BOOST_TEST(wnd.GetCurrentText() == "Beta");
-    wnd.Research(0u);
-    BOOST_TEST(gcFactory.numGCs == 0u);
-    // Back to the own player
-    static_cast<Window&>(wnd).Msg_ComboSelectItem(cb->GetID(), 0);
     BOOST_TEST(wnd.GetCurrentText() != "Beta");
-    BOOST_TEST(gcFactory.numGCs == 0u);
+    BOOST_TEST(gwv.GetShownPlayerId() == 0u);
 }
 
 namespace {

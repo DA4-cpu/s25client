@@ -489,9 +489,27 @@ struct PopulationDesc
     unsigned drinkTime = 5;
     /// Siedler zu Beginn bei den Startwaren „sehr wenig“, „wenig“, „normal“ und „viel“
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
+    /// Arbeitslose (unemployment): bis zu so viel Prozent stört es niemanden, danach kostet jedes Prozent so viele
+    /// Hundertstel Prozentpunkte Zufriedenheit
+    unsigned unemploymentTolerance = 10, unemploymentWeight = 50;
 
     PopulationDesc() = default;
     explicit PopulationDesc(const kaguya::LuaTable& luaData);
+};
+
+/// Startwaren einer Stufe (rttr:SetStartWares, Nutzer 2026-12-27): Bezeichner -> Anzahl
+struct StartInventoryDesc
+{
+    std::map<std::string, unsigned> wares, people;
+};
+/// Die vier Stufen der Spieleinstellung „Goods at start“: „sehr wenig“, „wenig“, „normal“ und „viel“. Fehlt eine,
+/// gelten die Startwaren des Originals
+struct StartWaresDesc
+{
+    std::array<std::optional<StartInventoryDesc>, 4> levels;
+
+    StartWaresDesc() = default;
+    explicit StartWaresDesc(const kaguya::LuaTable& luaData);
 };
 
 /// Simple production building of the civilization mode as read from lua (rttr:AddWorkshop):

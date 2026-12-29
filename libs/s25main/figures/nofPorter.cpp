@@ -143,7 +143,8 @@ void nofPorter::DrawWithDonkey(DrawPoint drawPt)
     if(isPersonBehind)
         drawPerson();
     const unsigned frame = CalcWalkAnimationFrame();
-    const DrawPoint donkeyPt = drawPt + CalcFigurRelative();
+    // Wartet er an einem Knoten, steht auch der Esel
+    const DrawPoint donkeyPt = InterpolateWalkDrawPos(drawPt);
     LOADER.getDonkeySprite(dir, frame).draw(donkeyPt);
     if(!cargo_.empty())
         LOADER.GetWareDonkeyTex(cargo_.front()->type)->DrawFull(donkeyPt + WARE_POS_DONKEY[dir][frame]);

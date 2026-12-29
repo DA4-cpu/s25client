@@ -24,6 +24,7 @@ public:
     std::vector<std::string> GetTexts() const;
 
 private:
+    void Layout(const Extent& size) override;
     void Msg_ButtonClick(unsigned ctrl_id) override;
     void DrawContent() override;
     void DrawRow(unsigned listId, unsigned row, const Rect& area, const std::optional<DrawPoint>& mousePos) override;

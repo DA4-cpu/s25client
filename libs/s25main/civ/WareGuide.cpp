@@ -201,6 +201,11 @@ std::string formatHundredths(const int64_t hundredths)
     return result;
 }
 
+int64_t toWholePieces(const Amount amount)
+{
+    return amount >= 0 ? amount / AMOUNT_UNIT : -((-amount + AMOUNT_UNIT - 1) / AMOUNT_UNIT);
+}
+
 std::string formatScarcity(const unsigned scarcity)
 {
     std::ostringstream out;
@@ -230,7 +235,7 @@ NeedLevel getNeedLevel(const unsigned scarcity)
     return scarcity > SCARCITY_UNIT / 2 ? NeedLevel::Balanced : NeedLevel::Low;
 }
 
-WareGuide::WareGuide(const GameWorldBase& world)
+WareGuide::WareGuide(const GameWorldBase& world) : data_(world.GetDistributionData())
 {
     DescribeBuildings(world);
     FindUses(world);
@@ -248,22 +253,7 @@ std::string WareGuide::GetGroupTitle(std::vector<GoodType> wares) const
     const auto it = groupTitles_.find(wares);
     if(it != groupTitles_.end())
         return it->second;
-    // Der Tag, den alle haben und der am wenigsten andere Waren trifft
-    const Content& content = getActiveContent();
-    std::string bestTag;
-    std::size_t numBest = 0;
-    for(const std::string& tag : content.GetTags(wares.front()))
-    {
-        if(!std::all_of(wares.begin(), wares.end(),
-                        [&](const GoodType good) { return helpers::contains(content.GetTags(good), tag); }))
-            continue;
-        const std::size_t num = content.FindWares({tag}).size();
-        if(bestTag.empty() || num < numBest)
-        {
-            bestTag = tag;
-            numBest = num;
-        }
-    }
+    const std::string bestTag = findGroupTag(wares);
     std::string title;
     if(!bestTag.empty())
         title = splitName(bestTag);
@@ -514,36 +504,32 @@ void WareGuide::DescribeBuildings(const GameWorldBase& world)
 
 void WareGuide::FindGroups(const GameWorldBase& world)
 {
-    const auto add = [this](const std::vector<GoodType>& wares) {
-        if(wares.size() < 2u)
-            return;
-        // Dieselbe Gruppe mit und ohne eine Ware, die ein früherer Eingang nimmt, ist eine
-        const std::string title = GetGroupTitle(wares);
-        auto it = helpers::find_if(groups_, [&title](const WareGroup& group) { return group.title == title; });
-        if(it == groups_.end())
-            it = groups_.insert(groups_.end(), WareGroup{title, {}});
-        for(const GoodType good : wares)
-        {
-            if(good != GoodType::Nothing && !helpers::contains(it->wares, good))
-                it->wares.push_back(good);
-        }
-    };
-    for(const std::vector<GoodType>& wares : world.GetDistributionData().consumers)
-        add(wares);
-    for(const BuildingType bld : buildings_)
+    const std::vector<DistributionData::WareGroup>& groups = world.GetDistributionData().groups;
+    for(unsigned i = 0; i < groups.size(); ++i)
     {
-        for(const BuildingTools::Slot& slot : getActiveContent().GetBuildingTools(bld).slots)
-            add({slot.wares.begin(), slot.wares.end()});
+        // In der Reihenfolge des Nachschlagewerks, ohne Waren, die in dieser Partie niemand herstellt
+        std::vector<GoodType> wares;
+        for(const GoodType good : wares_)
+        {
+            if(helpers::contains(groups[i].wares, good))
+                wares.push_back(good);
+        }
+        if(wares.size() < 2u)
+            continue;
+        const std::string title = groups[i].tag.empty() ? GetGroupTitle(groups[i].wares) : splitName(groups[i].tag);
+        groups_.push_back({title, std::move(wares), i});
     }
     std::sort(groups_.begin(), groups_.end(),
               [](const WareGroup& lhs, const WareGroup& rhs) { return lhs.title < rhs.title; });
-    // In der Reihenfolge des Nachschlagewerks
-    for(WareGroup& group : groups_)
-    {
-        std::sort(group.wares.begin(), group.wares.end(), [this](const GoodType lhs, const GoodType rhs) {
-            return std::find(wares_.begin(), wares_.end(), lhs) < std::find(wares_.begin(), wares_.end(), rhs);
-        });
-    }
+}
+
+std::optional<unsigned> WareGuide::FindGroup(const std::vector<GoodType>& wares) const
+{
+    const std::optional<unsigned> idx = data_.FindGroup(sortedWares(wares));
+    const auto it = helpers::find_if(groups_, [&idx](const WareGroup& group) { return idx && group.idx == *idx; });
+    if(it == groups_.end())
+        return std::nullopt;
+    return static_cast<unsigned>(it - groups_.begin());
 }
 
 bool WareGuide::IsInGroup(const GoodType good) const
@@ -806,70 +792,170 @@ std::string WareGuide::DescribeShort(const BuildingType bld) const
     return inputs.empty() ? "> " + join(outputs) : join(inputs) + " > " + join(outputs);
 }
 
-namespace {
-    /// Bedarf und Angebot jeder Gruppe des Spielers, ohne Titel. Dieselbe Rechnung wie die Gesamtverteilung
-    /// (WareDistribution::Update), nur zum Anzeigen
-    std::vector<WareNeed> findDemands(const GamePlayer& player)
+const WareGuide::Calculation& WareGuide::GetCalculation(const GamePlayer& player) const
+{
+    const unsigned gf = player.GetGameWorld().GetEvMgr().GetCurrentGF();
+    const unsigned numUpdates = player.GetWareDistribution().GetNumUpdates();
+    if(!calculation_ || calculation_->player != player.GetPlayerId() || calculation_->numUpdates != numUpdates)
     {
-        const GameWorldBase& world = player.GetGameWorld();
-        const auto forecast = std::make_unique<EconomyForecast>(world.GetDistributionData().graph);
-        forecast->Compute(player, world.GetEvMgr().GetCurrentGF(), takeEconomySnapshot(player),
-                          getForecastExtra(player));
-        std::vector<WareNeed> result;
-        for(const DemandGroup& group : calcDemandGroups(player, *forecast))
-        {
-            const ForecastStatus status = forecast->GetGroup(group.wares);
-            WareNeed need;
-            need.wares = group.wares;
-            need.demand = group.demand;
-            need.supply = group.supply;
-            need.waiting = status.countMissing;
-            need.scarcity = group.GetScarcity();
-            need.stock = status.stock;
-            result.push_back(std::move(need));
-        }
-        return result;
+        Calculation calculation;
+        calculation.player = player.GetPlayerId();
+        calculation.numUpdates = numUpdates;
+        calculation.forecast = std::make_unique<EconomyForecast>(data_.graph);
+        calculation.snapshot = takeEconomySnapshot(player);
+        calculation.forecast->Compute(player, gf, calculation.snapshot, getForecastExtra(player));
+        if(usesPopulation(player.GetGameWorld()))
+            calculation.balance = player.GetPopulation().CalcBalance(calculation.snapshot);
+        calculation.groups = getGroupStatuses(data_, *calculation.forecast);
+        calculation_ = std::move(calculation);
+    }
+    return *calculation_;
+}
+
+const PopulationBalance& WareGuide::GetPopulationBalance(const GamePlayer& player) const
+{
+    return GetCalculation(player).balance;
+}
+
+const EconomySnapshot& WareGuide::GetSnapshot(const GamePlayer& player) const
+{
+    return GetCalculation(player).snapshot;
+}
+
+std::optional<BuildingType> WareGuide::GetHouse() const
+{
+    const auto it =
+      helpers::find_if(buildings_, [](const BuildingType bld) { return BuildingProperties::IsHouse(bld); });
+    if(it == buildings_.end())
+        return std::nullopt;
+    return *it;
+}
+
+bool WareGuide::IsCoveredByGroup(const GamePlayer& player, const GoodType good) const
+{
+    const WareDistribution& distribution = player.GetWareDistribution();
+    const unsigned scarcity = distribution.GetScarcity(good);
+    return helpers::contains_if(groups_, [&](const WareGroup& group) {
+        return helpers::contains(group.wares, good) && distribution.GetGroupScarcity(data_, group.idx) >= scarcity;
+    });
+}
+
+namespace {
+    /// Verbrauch der nächsten 10 Minuten, mindestens so viel wie in den letzten
+    Amount getConsumption(const ForecastStatus& status)
+    {
+        return std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
+    }
+
+    /// Der Bestand gilt für jetzt, die anderen Zahlen sind von der letzten Rechnung (alle 10 Sekunden). Wird dazwischen
+    /// etwas verbraucht, stünde sonst „In stock: 1, Free: 2“ da
+    void limitToStock(WareNumbers& numbers)
+    {
+        numbers.inWarehouses = std::min(numbers.inWarehouses, numbers.stock);
+        numbers.free = std::min(numbers.free, static_cast<Amount>(numbers.stock) * AMOUNT_UNIT);
     }
 } // namespace
 
-WareGroupValues WareGuide::CalcGroupValues(const GamePlayer& player, const unsigned group) const
+WareNumbers WareGuide::CalcValues(const GamePlayer& player, const GoodType good) const
 {
-    const unsigned interval = player.GetGameWorld().GetEvMgr().GetCurrentGF() / DISTRIBUTION_INTERVAL;
-    if(!groupScarcities_ || groupScarcities_->player != player.GetPlayerId() || groupScarcities_->interval != interval)
-    {
-        groupScarcities_ = GroupScarcities{player.GetPlayerId(), interval, {}};
-        for(const WareNeed& need : findDemands(player))
-        {
-            if(need.wares.size() < 2u)
-                continue;
-            unsigned& scarcity = groupScarcities_->values[GetGroupTitle(need.wares)];
-            scarcity = std::max(scarcity, need.scarcity);
-        }
-    }
     const WareDistribution& distribution = player.GetWareDistribution();
-    WareGroupValues result;
-    unsigned lowest = MAX_SCARCITY, highestStock = 0;
+    const ForecastStatus& status = GetCalculation(player).forecast->GetWare(good);
+    WareNumbers result;
+    result.stock = player.GetInventory()[good];
+    result.inWarehouses = status.stock;
+    result.free = distribution.GetNumber(good);
+    limitToStock(result);
+    result.worth = distribution.GetWorths().GetWorth(good);
+    result.scarcity = distribution.GetScarcity(good);
+    result.consumption = getConsumption(status);
+    result.production = status.production;
+    result.mostStocked = good;
+    return result;
+}
+
+WareNumbers WareGuide::CalcGroupValues(const GamePlayer& player, const unsigned group) const
+{
+    const WareDistribution& distribution = player.GetWareDistribution();
+    const unsigned idx = groups_[group].idx;
+    const ForecastStatus& status = GetCalculation(player).groups[idx];
+    WareNumbers result;
+    result.inWarehouses = status.stock;
+    result.free = distribution.GetGroupNumber(idx);
+    result.scarcity = distribution.GetGroupScarcity(data_, idx);
+    result.consumption = getConsumption(status);
+    result.production = status.production;
+    unsigned highestStock = 0;
     for(const GoodType good : groups_[group].wares)
     {
         const unsigned stock = player.GetInventory()[good];
         result.stock += stock;
-        result.free += distribution.GetNumber(good);
         result.worth = std::max(result.worth, distribution.GetWorths().GetWorth(good));
-        lowest = std::min(lowest, distribution.GetScarcity(good));
         if(result.mostStocked == GoodType::Nothing || stock > highestStock)
         {
             highestStock = stock;
             result.mostStocked = good;
         }
     }
-    const auto it = groupScarcities_->values.find(groups_[group].title);
-    result.scarcity = it != groupScarcities_->values.end() ? it->second : lowest;
+    limitToStock(result);
+    return result;
+}
+
+std::string WareGuide::DescribeNumbers(const WareNumbers& numbers)
+{
+    const auto toPieces = [](const Amount amount) { return std::to_string((amount + AMOUNT_UNIT / 2) / AMOUNT_UNIT); };
+    std::string result = std::string(_("In stock:")) + " " + std::to_string(numbers.stock);
+    if(numbers.inWarehouses != numbers.stock)
+        result += " (" + std::to_string(numbers.inWarehouses) + " " + _("in warehouses") + ")";
+    if(numbers.free < 0)
+        result += "\n" + std::string(_("Missing right now:")) + " " + std::to_string(-toWholePieces(numbers.free));
+    else
+        result += "\n" + std::string(_("Free:")) + " " + std::to_string(toWholePieces(numbers.free));
+    result += "\n" + std::string(_("Needed:")) + " " + formatScarcity(numbers.scarcity);
+    result += "\n" + std::string(_("Next 10 min:")) + " " + toPieces(numbers.consumption) + " " + _("used") + ", "
+              + toPieces(numbers.production) + " " + _("made");
+    return result;
+}
+
+std::vector<WareNeed> WareGuide::FindDemands(const GamePlayer& player) const
+{
+    const EconomyForecast& forecast = *GetCalculation(player).forecast;
+    const WareDistribution& distribution = player.GetWareDistribution();
+    const std::vector<DemandGroup> groups = calcDemandGroups(player, forecast);
+    std::vector<WareNeed> result;
+    for(const DemandGroup& group : groups)
+    {
+        const ForecastStatus status = forecast.GetGroup(group.wares);
+        WareNeed need;
+        need.wares = group.wares;
+        need.demand = group.demand;
+        need.supply = group.supply;
+        need.waiting = status.countMissing;
+        need.stock = status.stock;
+        need.group = FindGroup(group.wares);
+        // Gezeigt wird das Mittel der letzten Minute wie in allen anderen Fenstern, nicht der Augenblick
+        if(need.group)
+            need.scarcity = distribution.GetGroupScarcity(data_, groups_[*need.group].idx);
+        else
+        {
+            unsigned highest = MIN_SCARCITY;
+            for(const GoodType good : group.wares)
+                highest = std::max(highest, distribution.GetScarcity(good));
+            // Eine Ware ist so knapp wie der Abnehmer, dem sie am meisten fehlt. Ist das ein anderer, gilt hier der
+            // Augenblick, höchstens der Wert der Ware
+            const unsigned now = group.GetScarcity();
+            const bool isScarcest = std::none_of(groups.begin(), groups.end(), [&](const DemandGroup& other) {
+                return other.GetScarcity() > now && helpers::contains(other.wares, group.wares.front());
+            });
+            need.scarcity = isScarcest ? highest : std::min(highest, now);
+        }
+        result.push_back(std::move(need));
+    }
     return result;
 }
 
 std::vector<WareNeed> WareGuide::FindDemandsOf(const GamePlayer& player, const GoodType good) const
 {
-    std::vector<WareNeed> result = findDemands(player);
+    std::vector<WareNeed> result = FindDemands(player);
     helpers::erase_if(result, [good](const WareNeed& need) { return !helpers::contains(need.wares, good); });
     for(WareNeed& need : result)
         need.title = GetGroupTitle(need.wares);
@@ -880,7 +966,7 @@ std::vector<WareNeed> WareGuide::FindDemandsOf(const GamePlayer& player, const G
 
 std::vector<WareNeed> WareGuide::FindNeeds(const GamePlayer& player) const
 {
-    std::vector<WareNeed> result = findDemands(player);
+    std::vector<WareNeed> result = FindDemands(player);
     // Wartet jetzt jemand, fehlt die Ware auch dann, wenn in den nächsten 10 Minuten genug hergestellt wird
     helpers::erase_if(result, [](const WareNeed& need) { return need.demand <= need.supply && need.waiting <= 0; });
     for(WareNeed& need : result)
@@ -891,6 +977,7 @@ std::vector<WareNeed> WareGuide::FindNeeds(const GamePlayer& player) const
             return lhsWaits;
         if(lhs.scarcity != rhs.scarcity)
             return lhs.scarcity > rhs.scarcity;
+        // Gleich knapp (z. B. beide x10): zuerst, wovon mehr fehlt
         const Amount lhsMissing = lhs.demand - lhs.supply, rhsMissing = rhs.demand - rhs.supply;
         if(lhsMissing != rhsMissing)
             return lhsMissing > rhsMissing;
@@ -905,6 +992,97 @@ std::vector<WareNeed> WareGuide::FindNeeds(const GamePlayer& player) const
         titles.push_back(need.title);
         return false;
     });
+    return result;
+}
+
+std::vector<std::string> WareGuide::FindContradictions(const GamePlayer& player) const
+{
+    std::vector<std::string> result;
+    const Calculation& calculation = GetCalculation(player);
+    const WareDistribution& distribution = player.GetWareDistribution();
+    const WareValues& worths = distribution.GetWorths();
+    const auto expect = [&result](const bool isRight, const std::string& rule, const int64_t lhs, const int64_t rhs) {
+        if(!isRight)
+            result.push_back(rule + ": " + std::to_string(lhs) + " / " + std::to_string(rhs));
+    };
+    if(!worths.IsComputed())
+        return result;
+    // Waren und Gruppen: dieselben Zahlen, die Warenleiste und Fenster zeigen
+    for(const GoodType good : wares_)
+    {
+        const WareNumbers numbers = CalcValues(player, good);
+        const std::string name = getWareTitle(good);
+        expect(numbers.inWarehouses <= numbers.stock, name + ": in warehouses more than in stock", numbers.inWarehouses,
+               numbers.stock);
+        expect(numbers.scarcity >= MIN_SCARCITY && numbers.scarcity <= MAX_SCARCITY, name + ": need out of range",
+               numbers.scarcity, MAX_SCARCITY);
+        expect(numbers.consumption >= 0 && numbers.production >= 0, name + ": negative use or production",
+               numbers.consumption, numbers.production);
+    }
+    for(unsigned i = 0; i < groups_.size(); ++i)
+    {
+        const WareNumbers numbers = CalcGroupValues(player, i);
+        const std::string& name = groups_[i].title;
+        unsigned stock = 0, inWarehouses = 0, neediest = 0;
+        Amount mostMissing = 0;
+        for(const GoodType good : groups_[i].wares)
+        {
+            const WareNumbers ware = CalcValues(player, good);
+            stock += ware.stock;
+            inWarehouses += ware.inWarehouses;
+            neediest = std::max(neediest, ware.scarcity);
+            mostMissing = std::max(mostMissing, -ware.free);
+        }
+        expect(numbers.stock == stock, name + ": stock of the group and of its wares", numbers.stock, stock);
+        expect(numbers.inWarehouses >= inWarehouses, name + ": warehouses of the group and of its wares",
+               numbers.inWarehouses, inWarehouses);
+        expect(numbers.scarcity <= neediest, name + ": the group is needed more than its neediest ware",
+               numbers.scarcity, neediest);
+        // Fehler bis 2026-12-27: „Fibers missing right now 70“, obwohl nur 6 angefragt waren. Was einem Abnehmer der
+        // Gruppe fehlt, fehlt ihm von jeder ihrer Waren
+        expect(-numbers.free <= mostMissing, name + ": the group is missing more than any of its wares",
+               -toWholePieces(numbers.free), -toWholePieces(-mostMissing));
+    }
+    // Die gesuchtesten Waren: dieselbe Knappheit wie in der Warenverteilung
+    for(const WareNeed& need : FindNeeds(player))
+    {
+        unsigned neediest = 0;
+        for(const GoodType good : need.wares)
+            neediest = std::max(neediest, distribution.GetScarcity(good));
+        expect(need.scarcity <= neediest, need.title + ": \"Most needed\" and the distribution disagree", need.scarcity,
+               neediest);
+    }
+    // Bauplätze: Ein Gebäude nimmt höchstens seinem Knoten und den Nachbarn den Platz, ein großes noch eine Reihe mehr
+    for(const auto size : helpers::enumRange<PlaceSize>())
+    {
+        const unsigned places = worths.GetFreePlaces(size), nodes = worths.GetPlaceNodes(size);
+        expect(places <= nodes, "More building places than points to build on", places, nodes);
+        expect(nodes <= places * (size == PlaceSize::Large ? 19u : 7u), "Too few building places counted", places,
+               nodes);
+    }
+    if(!usesPopulation(player.GetGameWorld()))
+        return result;
+    // Bevölkerung
+    const Population& population = player.GetPopulation();
+    const PopulationBalance& balance = calculation.balance;
+    unsigned residents = population.GetNumHomeless(), idle = 0;
+    for(const auto& dwelling : population.GetDwellings())
+    {
+        residents += dwelling->GetNumResidents();
+        idle += dwelling->GetNumIdle();
+        expect(dwelling->satisfaction <= 100u, "Satisfaction above 100%", dwelling->satisfaction, 100);
+    }
+    expect(residents == population.GetNumSettlers(), "Settlers and the residents of all homes",
+           population.GetNumSettlers(), residents);
+    expect(idle == population.GetNumIdle(), "Settlers without work and those at home", population.GetNumIdle(), idle);
+    expect(idle <= residents, "More settlers without work than settlers", idle, residents);
+    expect(balance.freeSettlers <= residents, "More free settlers than settlers", balance.freeSettlers, residents);
+    expect(balance.freeBeds <= population.GetNumBeds(), "More free beds than beds", balance.freeBeds,
+           population.GetNumBeds());
+    expect(population.GetUnemployment() <= 100u, "Unemployment above 100%", population.GetUnemployment(), 100);
+    const std::string consistency = population.CheckConsistency();
+    if(!consistency.empty())
+        result.push_back(consistency);
     return result;
 }
 
