@@ -802,8 +802,10 @@ void iwWorkplace::DrawContent()
     std::string productivityText = std::string(_("Productivity")) + " " + helpers::toString(productivity) + "%";
     if(isStopped)
     {
-        productivityText = building_->GetWorkTotals().targetGFs > 0 ? productivityText + " " + _("before the pause") :
-                                                                      std::string(_("Paused for the last 10 min"));
+        // Kürzer als "Productivity ...", sonst passt es nicht in den Balken
+        productivityText = building_->GetWorkTotals().targetGFs > 0 ?
+                             helpers::toString(productivity) + "% " + _("before the pause") :
+                             std::string(_("Paused for the last 10 min"));
     }
     flat::drawBar(Rect(textPos + DrawPoint(0, 19), Extent(textWidth, 17)), productivity, 100,
                   isStopped ? flat::LINE : getFillColor(productivity, 100), productivityText);
