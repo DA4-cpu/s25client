@@ -114,6 +114,13 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
             row.note = std::string(_("missing for")) + " " + formatGFs(state.shortage / 1000u);
             row.color = flat::BAD;
         }
+        const auto storeDistance = population.GetStoreDistance(*dwelling);
+        row.tooltip += "\n"
+                       + (storeDistance ? std::string(_("Way to the next storehouse by road:")) + " "
+                                            + helpers::toString(*storeDistance) + " " + _("nodes") :
+                                          std::string(_("No road to a storehouse in reach")));
+        if(!storeDistance && need.drink == 0)
+            row.color = flat::BAD;
         if(need.drink > 0)
         {
             const auto distance = population.GetWaterDistance(*dwelling);

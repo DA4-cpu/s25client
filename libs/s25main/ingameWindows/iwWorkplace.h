@@ -72,6 +72,10 @@ private:
 
     void UpdateRows();
     void AddRow(RowType type, const std::string& text, unsigned color);
+    /// Warum die Produktivität unter 100 % liegt, z. B. "In vain 38%, 6 of 14 trips" (Nutzer 2026-12-29)
+    void AddLostTime();
+    /// Warum die Gesamtverteilung das Gebäude angehalten hat, z. B. "Paused: enough Resin"
+    void AddPauseReason();
     void AddInputs();
     /// Saatgut einer Plantage: wie gut die Pflanze hier wächst (T9), z. B. "growth 25%", im Tooltip auch die Ernte
     void AddGrowth(Row& row, unsigned plant) const;

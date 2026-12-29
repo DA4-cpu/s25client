@@ -123,6 +123,7 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs, c
     unsigned numCommands = 0;
     std::optional<unsigned> differsSince;
     NumberCheck numberCheck(world);
+    IdleCheck idleCheck(world);
     while(em.GetCurrentGF() < maxGF && !game.IsGameFinished())
     {
         const unsigned curGF = em.GetCurrentGF();
@@ -173,6 +174,7 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs, c
         }
         game.RunGF();
         numberCheck.RunGF(em.GetCurrentGF());
+        idleCheck.RunGF(em.GetCurrentGF());
         if(std::chrono::steady_clock::now() > nextReport)
         {
             nextReport += std::chrono::seconds(5);
@@ -185,6 +187,7 @@ int playReplay(const bfs::path& path, const unsigned maxGF, const bool runAIs, c
     if(differsSince)
         bnw::cout << "The game differs from the recorded one since GF " << *differsSince << std::endl;
     numberCheck.PrintSummary();
+    idleCheck.PrintSummary();
     if(!savePath.empty())
         saveGame(game, savePath, replay.GetMapName());
     return 0;

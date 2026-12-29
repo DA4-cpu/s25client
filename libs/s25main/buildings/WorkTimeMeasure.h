@@ -19,11 +19,14 @@ class SerializedGameData;
 ///   die Gesamtverteilung hat es angehalten.
 /// - Ist-Arbeitszeit: die Zeit davon, in der es gearbeitet hat (ein Arbeitsschritt lief, mit Warten, Arbeit, Gang nach
 ///   draußen und dem Ablegen der Ware an der Fahne).
+/// - Vergebliche Arbeitszeit: der Teil der Ist-Arbeitszeit, der nichts gebracht hat. Beispiel: Der Fischer geht zum
+///   Wasser, fängt nichts und geht heim. Die ganze Zeit seit dem Beginn dieses Arbeitsschritts zählt (FailStep).
 /// - Wartezeit auf Eingänge: die Zeit davon, in der es nicht arbeiten konnte, weil die Waren für einen Arbeitsschritt
 ///   fehlten, und wie oft das anfing.
 /// - Zeit für das Holen: die Zeit davon, in der es stand, weil der Arbeiter oder ein Träger die Waren gerade holte.
 /// - Waren (T75, Nutzer 2026-12-26): wie viele von jeder Ware es verbraucht und hergestellt hat (WareFlow).
-/// Produktivität = Ist-Arbeitszeit / Soll-Arbeitszeit. Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht
+/// Produktivität = (Ist-Arbeitszeit - vergebliche Arbeitszeit) / Soll-Arbeitszeit (Nutzer, 2026-12-28: Ein ResinTapper
+/// ohne eine einzige Ware stand auf 100 %). Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht
 /// angehalten (Soll 9 Minuten), 3 Minuten wartete er auf Eingänge, 1,5 Minuten war die Fahne voll, 4,5 Minuten
 /// arbeitete er: Produktivität 50 %, Wartezeit auf Eingänge 33 % der Soll-Arbeitszeit
 class WorkTimeMeasure
@@ -36,15 +39,31 @@ public:
         Off,
         /// Arbeitet: ein Arbeitsschritt läuft
         Working,
+        /// Der Arbeitsschritt ist misslungen, der Arbeiter geht ohne Ware heim. Zählt zur Ist-Arbeitszeit und zur
+        /// vergeblichen
+        WorkingInVain,
         /// Wartet, weil die Waren für einen Arbeitsschritt fehlen
         WaitingForInputs,
         /// Zivilisationsmodus: Die fehlenden Waren oder das fehlende Werkzeug holt gerade jemand (der Arbeiter selbst
         /// oder ein Träger des Gebäudes). Das ist der Weg, nicht der Mangel an Waren
         Fetching,
-        /// Wartet aus einem anderen Grund (Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen
-        /// ...)
-        WaitingOther
+        /// Wartet aus einem anderen Grund (kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen ...)
+        WaitingOther,
+        /// Die Fahne ist voll, der Arbeiter kann seine Ware nicht ablegen
+        FlagFull
     };
+
+    /// Warum jemand ohne Ware heimkommt
+    enum class Failure : uint8_t
+    {
+        /// Er war am Ziel, aber es brachte nichts (der Fischer hat nichts gefangen)
+        NothingCaught,
+        /// Das Ziel gibt es nicht mehr oder jemand war schneller (Baum gefällt, Tier weg)
+        TargetGone,
+        /// Der Weg dorthin ist versperrt
+        WayBlocked
+    };
+    static constexpr unsigned NUM_FAILURES = 3;
 
     enum class WareFlow : uint8_t
     {
@@ -66,17 +85,27 @@ public:
         uint32_t targetGFs = 0;
         /// Ist-Arbeitszeit in GFs
         uint32_t workedGFs = 0;
+        /// Vergebliche Arbeitszeit in GFs (in workedGFs enthalten)
+        uint32_t vainGFs = 0;
         /// Wartezeit auf Eingänge in GFs
         uint32_t inputWaitGFs = 0;
         /// Zeit in GFs, in der es stand, weil jemand die Waren holte
         uint32_t fetchGFs = 0;
         /// Wie oft das Gebäude anhalten musste, weil Eingänge fehlten
         uint32_t inputMissingCount = 0;
+        /// Zeit in GFs, in der die Fahne voll war
+        uint32_t flagFullGFs = 0;
+        /// Gänge nach draußen und wie viele davon warum vergeblich waren (Failure)
+        uint32_t trips = 0;
+        std::array<uint32_t, NUM_FAILURES> failures{};
         /// Hergestellte Waren
         uint32_t produced = 0;
 
-        /// Produktivität in Prozent (Ist / Soll), 0 ohne Soll-Arbeitszeit
+        /// Produktivität in Prozent (Ist ohne vergebliche / Soll), 0 ohne Soll-Arbeitszeit
         unsigned GetProductivity() const;
+        /// Auslastung in Prozent (Ist / Soll, auch vergebliche Arbeit), 0 ohne Soll-Arbeitszeit. Danach richtet sich,
+        /// ob ein Gebäude auf etwas wartet
+        unsigned GetWorkedPercent() const;
         /// Wartezeit auf Eingänge in Prozent der Soll-Arbeitszeit, 0 ohne Soll-Arbeitszeit
         unsigned GetInputWaitPercent() const;
         /// Zeit für das Holen in Prozent der Soll-Arbeitszeit, 0 ohne Soll-Arbeitszeit
@@ -86,6 +115,12 @@ public:
     /// Das Gebäude tut ab `gf` etwas anderes. Beginnt das Warten auf Eingänge, zählt es einmal
     void SetMode(Mode mode, unsigned gf);
     Mode GetMode() const { return mode_; }
+    /// Ab `gf` läuft ein neuer Arbeitsschritt
+    void BeginStep(unsigned gf);
+    /// Der Arbeitsschritt hat nichts gebracht: Seine Zeit bis `gf` und der Heimweg danach waren vergeblich
+    void FailStep(Failure reason, unsigned gf);
+    /// Der Arbeiter geht hinaus zu seinem Ziel
+    void CountTrip(unsigned gf);
     void AddWare(WareFlow flow, GoodType good, unsigned gf);
     /// Waren der letzten NUM_MINUTES Minuten bis `gf` mit ihrer Anzahl, die meisten zuerst
     std::vector<std::pair<GoodType, unsigned>> GetWares(WareFlow flow, unsigned gf) const;
@@ -107,8 +142,9 @@ private:
     {
         /// Spielminute seit Spielbeginn (gf / GFs je Minute), NO_MINUTE: leer
         uint32_t minute = NO_MINUTE;
-        uint32_t targetGFs = 0, workedGFs = 0, inputWaitGFs = 0, fetchGFs = 0;
-        uint16_t inputMissingCount = 0;
+        uint32_t targetGFs = 0, workedGFs = 0, vainGFs = 0, inputWaitGFs = 0, fetchGFs = 0, flagFullGFs = 0;
+        uint16_t inputMissingCount = 0, trips = 0;
+        std::array<uint16_t, NUM_FAILURES> failures{};
         std::vector<WareCount> wares;
     };
     static constexpr uint32_t NO_MINUTE = 0xFFFFFFFF;
@@ -118,6 +154,8 @@ private:
     /// Aktueller Zustand und seit welchem GF
     Mode mode_ = Mode::Off;
     uint32_t since_ = 0;
+    /// Beginn des laufenden Arbeitsschritts
+    uint32_t stepSince_ = 0;
 
     /// Die Zählung der Minute (eine ältere im selben Eintrag wird verworfen)
     Minute& At(unsigned minute);

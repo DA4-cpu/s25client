@@ -196,6 +196,7 @@ void nofHunter::TryStartHunting()
         StartWalking(Direction::SouthEast);
 
         workplace->StopNotWorking();
+        workplace->CountTrip();
     } else
     {
         // Weiter warten, vielleicht gibts ja später wieder mal was
@@ -293,7 +294,7 @@ void nofHunter::HandleStateChasing()
         } else
         {
             // kein Punkt gefunden --> nach Hause gehen
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::WayBlocked);
         }
 
     } else
@@ -307,7 +308,7 @@ void nofHunter::HandleStateChasing()
         } else
         {
             // kein Weg gefunden --> nach Hause laufen
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::WayBlocked);
         }
     }
 }
@@ -330,7 +331,7 @@ void nofHunter::HandleStateFindingShootingPoint()
         } else
         {
             // kein Weg gefunden --> nach Hause laufen
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::WayBlocked);
         }
     }
 }
@@ -348,7 +349,7 @@ void nofHunter::HandleStateWaitingForAnimalReady()
     else
     {
         // Something went wrong, animal is doing something else?
-        StartWalkingHome();
+        GiveUp(WorkTimeMeasure::Failure::TargetGone);
     }
 }
 
@@ -380,7 +381,7 @@ void nofHunter::HandleStateWalkingToCadaver()
         } else
         {
             // kein Weg gefunden --> nach Hause laufen
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::WayBlocked);
         }
     }
 }
@@ -416,6 +417,12 @@ void nofHunter::HandleStateEviscerating()
     ProducedWare();
     huntedKind_ = std::nullopt;
     // und zurück zur Hütte
+    StartWalkingHome();
+}
+
+void nofHunter::GiveUp(const WorkTimeMeasure::Failure reason)
+{
+    workplace->FailMeasuredStep(reason);
     StartWalkingHome();
 }
 
@@ -464,14 +471,14 @@ void nofHunter::AnimalLost()
         default: return;
         case State::HunterChasing:
         case State::HunterFindingShootingpoint:
-        case State::HunterWalkingToCadaver: StartWalkingHome(); break;
+        case State::HunterWalkingToCadaver: GiveUp(WorkTimeMeasure::Failure::TargetGone); break;
         case State::HunterShooting:
         case State::HunterEviscerating:
         case State::HunterWaitingForAnimalReady:
             // Arbeits-Event abmelden
             GetEvMgr().RemoveEvent(current_ev);
             // Nach Hause laufen
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::TargetGone);
             break;
     }
 }

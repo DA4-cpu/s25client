@@ -8,6 +8,7 @@
 #include "SerializedGameData.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "figures/nofCarrier.h"
+#include "figures/nofVillager.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
@@ -74,7 +75,12 @@ void RoadSegment::Destroy()
                 if(object.GetType() == NodalObjectType::Figure)
                 {
                     auto& figure = static_cast<noFigure&>(object);
-                    if(figure.GetCurrentRoad() == this)
+                    if(figure.GetCurrentRoad() != this)
+                        continue;
+                    // Der Abholer eines Haushalts geht querfeldein heim, er hat ja ein Zuhause
+                    if(figure.GetGOT() == GO_Type::NofVillager)
+                        static_cast<nofVillager&>(figure).RoadLost();
+                    else
                     {
                         figure.Abrogate();
                         figure.StartWandering();

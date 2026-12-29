@@ -405,7 +405,7 @@ void nofBuildingWorker::TryToWork()
                                            CATAPULT_WAIT1_LENGTH :
                                            std::max(scaledLength, outsideWork + 1u) - outsideWork,
                                          1);
-        workplace->StopNotWorking();
+        workplace->BeginMeasuredStep();
     } else
     {
         state = State::WaitingForWaresOrProductionStopped;

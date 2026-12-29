@@ -757,7 +757,9 @@ Amount EconomyForecast::GetStandingShare(const GamePlayer& player, const nobUsua
     if(diagnosis == Diagnosis::Working || diagnosis == Diagnosis::Stopped || diagnosis == Diagnosis::Exhausted
        || diagnosis == Diagnosis::FlagFull)
         return 0;
-    return building.HasWorker() ? AMOUNT_UNIT - std::min<Amount>(AMOUNT_UNIT, building.GetProductivity()) : AMOUNT_UNIT;
+    return building.HasWorker() ?
+             AMOUNT_UNIT - std::min<Amount>(AMOUNT_UNIT, building.GetWorkTotals().GetWorkedPercent()) :
+             AMOUNT_UNIT;
 }
 
 Amount EconomyForecast::GetMadeSteps(const BuildingType bld, const Amount outputRatio) const

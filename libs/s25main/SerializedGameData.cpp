@@ -175,9 +175,11 @@
 ///     nicht mehr. Je Gebäude, was es wann verbraucht und hergestellt hat (T75)
 /// 58: Bedarf und Zahl je Warengruppe, Bauplätze nach Platz statt nach Knoten, Wert der Betten, Arbeitslose der letzten
 /// 10 Minuten
-static const unsigned currentGameDataVersion = 58;
+/// 59: Je Gebäude: vergebliche Arbeitszeit, Gänge und warum sie misslangen, Zeit mit voller Fahne, Beginn des
+/// Arbeitsschritts. Abholer der Haushalte gehen auf Straßen (T95 und T97)
+static const unsigned currentGameDataVersion = 59;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 58;
+static const unsigned minGameDataVersion = 59;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

@@ -98,6 +98,9 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
         {
             // Done working -> Handle results of the work (step)
             WorkFinished();
+            // Ein Sammler ohne Ware in der Hand war umsonst draußen (der Fischer hat nichts gefangen)
+            if(!ware && workplace && IsCollector())
+                workplace->FailMeasuredStep(WorkTimeMeasure::Failure::NothingCaught);
             // Sammler mit Eingängen (collect und inputs, z.B. Eimer für den Asphaltsee): Die Waren liegen beim Losgehen
             // im Gebäude, verbraucht werden sie erst, wenn er etwas in der Hand hat (wie das Saatgut der Plantagen, das
             // erst beim Pflanzen verbraucht wird). War der Weg umsonst, bleiben sie liegen
@@ -127,6 +130,7 @@ void nofFarmhand::HandleDerivedEvent(const unsigned /*id*/)
                 // Start working
                 workplace->is_working = true;
                 workplace->StopNotWorking();
+                workplace->CountTrip();
 
                 // Avoid others taking this point too
                 world->SetReserved(dest, true);
@@ -269,6 +273,7 @@ void nofFarmhand::WalkToWorkpoint()
     {
         // Point became invalid -> Abort and go home
         WorkAborted();
+        workplace->FailMeasuredStep(WorkTimeMeasure::Failure::TargetGone);
         StartWalkingHome();
     } else if(pos == dest)
     {
@@ -287,6 +292,7 @@ void nofFarmhand::WalkToWorkpoint()
         {
             // Point now unreachable -> abort and go gome
             WorkAborted();
+            workplace->FailMeasuredStep(WorkTimeMeasure::Failure::WayBlocked);
             StartWalkingHome();
         }
     }

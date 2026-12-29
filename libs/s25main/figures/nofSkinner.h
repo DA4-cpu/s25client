@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "buildings/WorkTimeMeasure.h"
 #include "nofWorkman.h"
 
 class SerializedGameData;
@@ -31,6 +32,8 @@ class nofSkinner : public nofWorkman
     void TryStartSkinning();
     void HandleStateSkinningCarcass();
     void StartWalkingHome();
+    /// Er geht ohne Beute heim
+    void GiveUp(WorkTimeMeasure::Failure reason);
     void HandleStateWalkingHome();
 
 public:

@@ -4,16 +4,20 @@
 
 #include "HeadlessGame.h"
 #include "BuildingRegister.h"
+#include "EconomyStatistics.h"
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PlayerInfo.h"
 #include "RttrForeachPt.h"
 #include "Savegame.h"
+#include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
+#include "civ/Identifiers.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareGuide.h"
@@ -25,6 +29,8 @@
 #include "nodeObjs/noDeposit.h"
 #include "gameTypes/BuildingCount.h"
 #include "gameTypes/MapInfo.h"
+#include "gameData/BuildingConsts.h"
+#include "gameData/BuildingProperties.h"
 #include "gameData/GameConsts.h"
 #include "s25util/colors.h"
 #include <boost/nowide/iostream.hpp>
@@ -96,6 +102,7 @@ void HeadlessGame::Run(unsigned maxGF)
 
     game_.Start(false);
     NumberCheck numberCheck(world_);
+    IdleCheck idleCheck(world_);
 
     while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished())
     {
@@ -129,6 +136,7 @@ void HeadlessGame::Run(unsigned maxGF)
 
         game_.RunGF();
         numberCheck.RunGF(em_.GetCurrentGF());
+        idleCheck.RunGF(em_.GetCurrentGF());
 
         if(replay_.IsRecording())
             replay_.UpdateLastGF(em_.GetCurrentGF());
@@ -142,6 +150,7 @@ void HeadlessGame::Run(unsigned maxGF)
     PrintState();
     PrintCivSummary();
     numberCheck.PrintSummary();
+    idleCheck.PrintSummary();
 }
 
 void HeadlessGame::PrintCivSummary()
@@ -306,6 +315,110 @@ void NumberCheck::PrintSummary() const
     if(guide_)
         bnw::cout << "Selbstprüfung der Zahlen: " << numChecks_ << " Prüfungen, " << numContradictions_
                   << " Widersprüche\n";
+}
+
+IdleCheck::IdleCheck(const GameWorld& world) : world_(world) {}
+
+void IdleCheck::RunGF(const unsigned gf)
+{
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    if(!civ::isEnabled(world_) || gf % gfsPerMinute != 0)
+        return;
+    for(unsigned i = 0; i < world_.GetNumPlayers(); ++i)
+    {
+        const GamePlayer& player = world_.GetPlayer(i);
+        if(!player.isUsed())
+            continue;
+        const civ::Population& population = player.GetPopulation();
+        for(const auto& dwelling : population.GetDwellings())
+        {
+            residentMinutes_ += dwelling->GetNumResidents();
+            if(!population.GetStoreDistance(*dwelling))
+                residentMinutesWithoutStore_ += dwelling->GetNumResidents();
+        }
+        for(const auto type : helpers::enumRange<BuildingType>())
+        {
+            if(!BuildingProperties::IsUsual(type))
+                continue;
+            for(const nobUsual* bld : player.GetBuildingRegister().GetBuildings(type))
+            {
+                Building& entry =
+                  buildings_.try_emplace({i, world_.GetIdx(bld->GetPos()), bld->GetFinishedGF()}, Building{type})
+                    .first->second;
+                if(!bld->HasWorker() || bld->IsProductionStopped())
+                    continue;
+                ++entry.minutes;
+                if(!entry.firstWare && bld->GetWorkTotals().produced > 0)
+                    entry.firstWare = (gf - bld->GetFinishedGF()) / gfsPerMinute;
+                if(bld->GetWorkMode() != WorkTimeMeasure::Mode::WaitingForInputs)
+                    continue;
+                ++entry.waiting;
+                const auto& inputs = BLD_WORK_DESC[type].inputs;
+                for(unsigned k = 0; k < inputs.size(); ++k)
+                {
+                    if(!inputs[k].wares.empty() && bld->GetNumWares(k) == 0 && !inputs[k].fertilizer
+                       && !inputs[k].surplusOnly)
+                        ++entry.missing[civ::getIdentifier(inputs[k].wares.front())];
+                }
+            }
+        }
+    }
+}
+
+void IdleCheck::PrintSummary() const
+{
+    if(buildings_.empty())
+        return;
+    struct Sum
+    {
+        unsigned number = 0, minutes = 0, waiting = 0, never = 0, mostlyWaiting = 0, late = 0;
+        std::map<std::string, unsigned> missing;
+        /// Je Spieler: Gebäude, die nie etwas hergestellt haben
+        std::map<unsigned, unsigned> neverOf;
+    };
+    // „Nie“ und „meistens“ zählen nur Gebäude, die mindestens so lange arbeiten sollten
+    constexpr unsigned MIN_MINUTES = 20;
+    std::map<BuildingType, Sum> sums;
+    for(const auto& [key, bld] : buildings_)
+    {
+        Sum& sum = sums[bld.type];
+        ++sum.number;
+        sum.minutes += bld.minutes;
+        sum.waiting += bld.waiting;
+        if(bld.minutes >= MIN_MINUTES)
+        {
+            if(!bld.firstWare)
+            {
+                ++sum.never;
+                ++sum.neverOf[std::get<0>(key)];
+            }
+            sum.mostlyWaiting += bld.waiting * 2u > bld.minutes ? 1u : 0u;
+            sum.late += bld.firstWare && *bld.firstWare >= MIN_MINUTES ? 1u : 0u;
+        }
+        for(const auto& [name, count] : bld.missing)
+            sum.missing[name] += count;
+    }
+    bnw::cout << "Bewohner ohne Lager in Reichweite: "
+              << residentMinutesWithoutStore_ * 100u / std::max<uint64_t>(1u, residentMinutes_) << "% der Zeit\n";
+    std::vector<std::pair<BuildingType, Sum>> sorted(sums.begin(), sums.end());
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.second.waiting > rhs.second.waiting; });
+    bnw::cout << "Leerlauf (Gebäude; Soll-Minuten; davon auf Eingänge gewartet; ab " << MIN_MINUTES
+              << " Soll-Minuten: nie etwas hergestellt, erste Ware erst nach " << MIN_MINUTES
+              << " Minuten, über die Hälfte gewartet; Minuten je fehlendem Eingang):\n";
+    for(const auto& [type, sum] : sorted)
+    {
+        if(sum.waiting == 0 && sum.never == 0)
+            continue;
+        bnw::cout << "  LEERLAUF " << civ::getIdentifier(type) << ": " << sum.number << "; " << sum.minutes << "; "
+                  << sum.waiting * 100u / std::max(1u, sum.minutes) << "%; nie " << sum.never << ", spaet " << sum.late
+                  << ", meist " << sum.mostlyWaiting << ";";
+        for(const auto& [player, count] : sum.neverOf)
+            bnw::cout << " player " << player << ": " << count << " nie;";
+        for(const auto& [name, count] : sum.missing)
+            bnw::cout << " " << name << " " << count;
+        bnw::cout << "\n";
+    }
 }
 
 std::string ToString(const std::chrono::milliseconds& time)

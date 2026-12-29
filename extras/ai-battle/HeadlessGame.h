@@ -9,10 +9,16 @@
 #include "Replay.h"
 #include "ai/AIPlayer.h"
 #include "gameTypes/AIInfo.h"
+#include "gameTypes/BuildingType.h"
 #include <boost/filesystem.hpp>
 #include <chrono>
+#include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
 #include <vector>
 
 class GameWorld;
@@ -39,6 +45,35 @@ private:
     /// Je Spieler: so oft hatte seine Gesamtverteilung beim letzten Mal schon gerechnet
     std::vector<unsigned> numUpdates_;
     unsigned numChecks_ = 0, numContradictions_ = 0;
+};
+
+/// Zivilisationsmodus: merkt sich, welche Gebäude nichts leisten, und warum. Zum Schluss eine Tabelle: Gebäude, die auf
+/// Eingänge warten oder nie etwas hergestellt haben. So fallen Regeln auf, die für sich richtig gerechnet sind, aber im
+/// Spiel keinen Sinn ergeben (Nutzer 2026-12-29). Beispiel: ein AdobeProducer ohne Fibers
+class IdleCheck
+{
+public:
+    explicit IdleCheck(const GameWorld& world);
+    void RunGF(unsigned gf);
+    void PrintSummary() const;
+
+private:
+    /// Ein Gebäude: Spieler, Ort, Zeit der Fertigstellung
+    using Key = std::tuple<unsigned, unsigned, unsigned>;
+    struct Building
+    {
+        BuildingType type;
+        /// Minuten mit Arbeiter und nicht angehalten, davon ohne einen vollständigen Satz Eingänge
+        unsigned minutes = 0, waiting = 0;
+        /// Alter in Minuten bei der ersten Ware
+        std::optional<unsigned> firstWare;
+        /// Je Eingang: Minuten, in denen er leer war, während es wartete
+        std::map<std::string, unsigned> missing;
+    };
+    /// Bewohner je Minute: alle, und wer von zu Hause über die Straßen kein Lager erreicht (er bekommt keine Waren)
+    uint64_t residentMinutes_ = 0, residentMinutesWithoutStore_ = 0;
+    const GameWorld& world_;
+    std::map<Key, Building> buildings_;
 };
 
 /// Speichert das Spiel ohne Nebel des Krieges

@@ -430,6 +430,8 @@ void GameWorldView::DrawProductivity(const noBaseBuilding& no, const DrawPoint& 
             text = _("(House unoccupied)");
         else if(n.IsProductionDisabledVirtual())
             text = _("(stopped)");
+        else if(n.IsPausedByDistribution())
+            text = _("(paused)");
         else
         {
             // Catapult and Lookout tower doesn't have productivity!

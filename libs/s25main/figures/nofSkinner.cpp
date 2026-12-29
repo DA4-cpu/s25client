@@ -59,11 +59,11 @@ void nofSkinner::AnimalLost()
     switch(state)
     {
         default: return;
-        case State::SkinnerWalkingToCarcass: StartWalkingHome(); break;
+        case State::SkinnerWalkingToCarcass: GiveUp(WorkTimeMeasure::Failure::TargetGone); break;
         case State::SkinnerSkinningCarcass:
             // Remove Working-Event
             GetEvMgr().RemoveEvent(current_ev);
-            StartWalkingHome();
+            GiveUp(WorkTimeMeasure::Failure::TargetGone);
             break;
     }
 }
@@ -146,6 +146,12 @@ void nofSkinner::HandleStateSkinningCarcass()
     StartWalkingHome();
 }
 
+void nofSkinner::GiveUp(const WorkTimeMeasure::Failure reason)
+{
+    workplace->FailMeasuredStep(reason);
+    StartWalkingHome();
+}
+
 void nofSkinner::StartWalkingHome()
 {
     WorkAborted();
@@ -224,6 +230,7 @@ void nofSkinner::TryStartSkinning()
             animal->BeginSkinning(this);
             StartWalking(Direction::SouthEast);
             workplace->StopNotWorking();
+            workplace->CountTrip();
         } else
         {
             current_ev =
@@ -267,7 +274,7 @@ void nofSkinner::WalkedDerived()
                 else
                 {
                     // no way --> go home
-                    StartWalkingHome();
+                    GiveUp(WorkTimeMeasure::Failure::WayBlocked);
                 }
             }
             break;

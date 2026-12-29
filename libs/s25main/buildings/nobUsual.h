@@ -478,9 +478,10 @@ public:
 
     /// Gibt Pointer auf Produktivität zurück
     const unsigned short* GetProductivityPointer() const { return &productivity; }
-    /// Produktivität in Prozent: Ist-Arbeitszeit / Soll-Arbeitszeit der letzten Bilanzlänge (WorkTimeMeasure), alle
-    /// numProductivityGFs neu berechnet. Ohne Soll-Arbeitszeit bleibt der letzte Wert (ein neues Gebäude: die halbe
-    /// mittlere Produktivität seines Typs). 0, wenn nichts mehr in Reichweite ist
+    /// Produktivität in Prozent: erfolgreiche Arbeitszeit / Soll-Arbeitszeit der letzten Bilanzlänge (WorkTimeMeasure),
+    /// alle numProductivityGFs neu berechnet. 0, wenn nichts mehr in Reichweite ist oder es in dieser Zeit gar nicht
+    /// arbeiten sollte. Bis 2026-12-29 blieb dann der letzte Wert stehen: Ein ResinTapper, den die Gesamtverteilung
+    /// wegen genug Harz angehalten hatte, stand für immer auf 100 %
     unsigned short GetProductivity() const { return productivity; }
     /// Die Messung der Arbeitszeit bis jetzt (Soll, Ist, Wartezeit auf Eingänge, hergestellte Waren)
     WorkTimeMeasure::Totals GetWorkTotals() const;
@@ -516,6 +517,13 @@ public:
     void StartNotWorking(bool flagFull = false);
     /// Hört auf, nicht zu arbeiten, sprich fängt an zu arbeiten (fürs Ausrechnen der Produktivität)
     void StopNotWorking();
+    /// Ein neuer Arbeitsschritt beginnt
+    void BeginMeasuredStep();
+    /// Der Arbeitsschritt hat nichts gebracht (der Fischer hat nichts gefangen, das Tier ist weg): Seine Zeit zählt
+    /// nicht zur Produktivität
+    void FailMeasuredStep(WorkTimeMeasure::Failure reason);
+    /// Der Arbeiter geht hinaus zu seinem Ziel
+    void CountTrip();
     /// Bestimmt den Grund, warum das Gebäude nicht arbeitet, neu (das Anhalten durch die Gesamtverteilung oder ein
     /// fehlender Eingang kann sich ändern, ohne dass der Arbeiter etwas tut). Ändert nichts, solange es arbeitet
     void RefreshWorkMode();

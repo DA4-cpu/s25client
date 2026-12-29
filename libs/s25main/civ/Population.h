@@ -228,6 +228,8 @@ public:
     unsigned GetAmountPerSettler(const Dwelling& dwelling, unsigned needIdx) const;
     /// Weg zum Wasser in Knoten. Nichts: keins in Reichweite (oder noch nicht gesucht)
     std::optional<unsigned> GetWaterDistance(const Dwelling& dwelling) const;
+    /// Weg über Straßen zum nächsten Lager in Knoten. Nichts: keins in Reichweite. Von dort holt der Haushalt Waren
+    std::optional<unsigned> GetStoreDistance(const Dwelling& dwelling) const;
     unsigned GetNumFetchers(const Dwelling& dwelling) const;
     /// GFs bis zum nächsten neuen Siedler. Nichts: Es kommt keiner
     std::optional<unsigned> GetGFsToNextSettler(const Dwelling& dwelling) const;
@@ -235,6 +237,10 @@ public:
     /// Eigene Ware zuerst: Wohnt in diesem Gebäude jemand, der sein neues Produkt braucht und nehmen darf, bleibt es
     /// gleich zu Hause. Beispiel: Der Fisch der Fishery. True: Es ist verbraucht und kommt nicht an die Fahne
     bool KeepOwnProduct(const noBaseBuilding& building, GoodType good);
+    /// Der Abholer ist im Lager, bekommt die Waren und gibt die leeren Eimer zurück
+    void FetcherTakesWares(const nofVillager& villager, nobBaseWarehouse& warehouse);
+    /// Der Abholer kommt nicht zum Lager und geht ohne die Waren heim
+    void FetcherWithoutWares(const nofVillager& villager);
     /// Der Abholer ist zurück und bringt das mit
     void FetcherBack(nofVillager& villager);
     /// Der Abholer kommt nicht zurück
@@ -293,7 +299,14 @@ private:
     bool MayTake(unsigned estate, unsigned need, GoodType ware, bool take);
     /// 1 Stück dieser Ware kommt in den Vorrat aller Bedürfnisse, die es erfüllt
     void AddToStock(Dwelling& dwelling, GoodType ware);
-    void ReturnEmpties(const Dwelling& dwelling, const Need& need);
+    /// So viele leere Behälter (Eimer) bringt 1 verbrauchtes Stück für dieses Bedürfnis zurück. In dieses Lager,
+    /// nullptr: in das nächste
+    void ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBaseWarehouse* warehouse);
+    /// 1 Stück, das dieser Haushalt für das Bedürfnis aus dem Lager nehmen kann und das so schwer sein darf
+    GoodType FindWareFor(const Dwelling& dwelling, unsigned needIdx, const nobBaseWarehouse& warehouse,
+                         unsigned maxVolume);
+    /// Das über die Straßen nächste Lager in erlaubter Entfernung, das etwas für das Bedürfnis hat, und der Weg dorthin
+    std::pair<nobBaseWarehouse*, unsigned> FindSource(const Dwelling& dwelling, unsigned needIdx);
     const std::vector<unsigned>& GetNeedsOf(const Dwelling& dwelling) const;
 
     GamePlayer& GetPlayer() const;

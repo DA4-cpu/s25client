@@ -73,7 +73,8 @@ nobUsual::nobUsual(BuildingType type, MapPoint pos, unsigned char player, Nation
     lossSince_ = finishedGF_;
     GamePlayer& owner = world->GetPlayer(player);
     // New building gets half the average productivity from all buildings of the same type (until it is measured)
-    productivity = owner.GetBuildingRegister().CalcAverageProductivity(type) / 2u;
+    // Zivilisationsmodus: Es hat noch nichts geleistet
+    productivity = civ::isEnabled(*world) ? 0u : owner.GetBuildingRegister().CalcAverageProductivity(type) / 2u;
     UpdateSources();
 }
 
@@ -528,7 +529,7 @@ void nobUsual::HandleEvent(const unsigned id)
         else
         {
             const WorkTimeMeasure::Totals totals = GetWorkTotals();
-            if(totals.targetGFs > 0)
+            if(totals.targetGFs > 0 || civ::isEnabled(*world))
                 productivity = static_cast<unsigned short>(totals.GetProductivity());
         }
 
@@ -1947,6 +1948,22 @@ void nobUsual::StopNotWorking()
     SetWorkMode(WorkTimeMeasure::Mode::Working);
 }
 
+void nobUsual::BeginMeasuredStep()
+{
+    StopNotWorking();
+    workMeasure_.BeginStep(GetEvMgr().GetCurrentGF());
+}
+
+void nobUsual::FailMeasuredStep(const WorkTimeMeasure::Failure reason)
+{
+    workMeasure_.FailStep(reason, GetEvMgr().GetCurrentGF());
+}
+
+void nobUsual::CountTrip()
+{
+    workMeasure_.CountTrip(GetEvMgr().GetCurrentGF());
+}
+
 WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
 {
     // Angehalten (vom Spieler oder der Gesamtverteilung): Es soll nicht arbeiten, das zählt nicht zur Soll-Arbeitszeit
@@ -1954,7 +1971,7 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
         return WorkTimeMeasure::Mode::Off;
     // Eine volle Fahne hält es auf, auch wenn zugleich Eingänge fehlen (es hält eine fertige Ware in der Hand)
     if(flagFull)
-        return WorkTimeMeasure::Mode::WaitingOther;
+        return WorkTimeMeasure::Mode::FlagFull;
     // Was fehlt, holt gerade jemand
     if(porters_.GetCraftsman() || IsMissingOnTheWay())
         return WorkTimeMeasure::Mode::Fetching;
@@ -1972,7 +1989,8 @@ void nobUsual::RefreshWorkMode()
         return;
     }
     // Ein Arbeitsschritt läuft: Er wird zu Ende gebracht, auch wenn das Gebäude inzwischen angehalten wurde
-    if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working)
+    if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working
+       || workMeasure_.GetMode() == WorkTimeMeasure::Mode::WorkingInVain)
         return;
     const bool flagFull = worker->GetState() == nofBuildingWorker::State::WaitForWareSpace;
     SetWorkMode(GetNotWorkingMode(flagFull));

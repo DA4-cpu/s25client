@@ -36,6 +36,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "lua/GameDataLoader.h"
+#include "pathfinding/FindPathForRoad.h"
 #include "postSystem/PostBox.h"
 #include "postSystem/PostMsg.h"
 #include "worldFixtures/MockLocalGameState.h"
@@ -876,6 +877,159 @@ BOOST_FIXTURE_TEST_CASE(FetchersBringWaresAndEmptyBuckets, PopulationFixture)
     BOOST_TEST(hq().GetNumRealWares(BUCKET) == used * 9u / 10u);
     // Zu weit weg: Er findet kein Lager in 100 Knoten nicht mehr, hier ist alles näher
     BOOST_TEST(population().GetNumFetchers(home(hut)) == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FetchersWalkOnlyOnRoads, PopulationFixture)
+{
+    // „Wenn er etwas von Gebäuden holt, dann läuft er immer auf Straßen“ (Nutzer 2026-12-29)
+    init(makeLua());
+    addWares(GoodType::Bread, 40);
+    addWares(GoodType::Water, 40);
+    addWares(FIREWOOD, 40);
+    // Die Straße macht einen Umweg: 5 Knoten nach oben, 8 nach links, 5 nach unten, also rund 18 statt 8
+    const MapPoint hutPos = world.MakeMapPoint(hqPos + Position(8, 0));
+    BuildingFactory::CreateBuilding(world, HUT, hutPos, 0, Nation::Romans);
+    auto& hut = *world.GetSpecObj<nobHouse>(hutPos);
+    moveIn(hut, 8);
+    // Ohne Straße bekommt das Haus nichts
+    RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    BOOST_TEST(home(hut).fetchers.empty());
+    BOOST_TEST(home(hut).needs[FOOD].incoming == 0u);
+    BOOST_TEST(!population().GetStoreDistance(home(hut)).has_value());
+
+    std::vector<Direction> road(6, Direction::NorthEast);
+    road.insert(road.end(), 8, Direction::West);
+    road.insert(road.end(), 6, Direction::SouthWest);
+    const MapPoint flag = hut.GetFlagPos();
+    this->BuildRoad(flag, false, road);
+    BOOST_TEST_REQUIRE((world.GetPointRoad(flag, road.front()) == PointRoad::Normal));
+    BOOST_TEST_REQUIRE(population().GetStoreDistance(home(hut)).has_value());
+    // 20 auf der Straße, dazu 1 Schritt an jeder Tür
+    BOOST_TEST(*population().GetStoreDistance(home(hut)) == 22u);
+
+    unsigned numSteps = 0;
+    for(unsigned gf = 0; gf < GFS_10_MINUTES; gf += 5)
+    {
+        RTTR_SKIP_GFS(5);
+        for(const nofVillager* fetcher : home(hut).fetchers)
+        {
+            ++numSteps;
+            BOOST_TEST_REQUIRE(fetcher->IsOnRoads());
+            const MapPoint pos = fetcher->GetPos();
+            const bool isBuilding = pos == hutPos || pos == hqPos;
+            BOOST_TEST_REQUIRE((isBuilding || world.IsOnRoad(pos)));
+        }
+    }
+    BOOST_TEST(numSteps > 50u);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+        BOOST_TEST(home(hut).needs[need].stock > 0u);
+    BOOST_TEST(hq().GetNumRealWares(BUCKET) > 0u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(FetchersUseTheNearestStoreByRoad, PopulationFixture)
+{
+    init(makeLua());
+    addWares(GoodType::Bread, 10);
+    // Das Storehouse liegt 4 Knoten neben dem Haus, seine Straße führt aber erst zum Hauptquartier
+    auto& hut = place<nobHouse>(HUT, Position(10, 0));
+    const MapPoint storePos = world.MakeMapPoint(hqPos + Position(14, 0));
+    BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, storePos, 0, Nation::Romans);
+    auto& store = *world.GetSpecObj<nobBaseWarehouse>(storePos);
+    std::vector<Direction> road(5, Direction::SouthWest);
+    road.insert(road.end(), 9, Direction::West);
+    road.insert(road.end(), 5, Direction::NorthWest);
+    this->BuildRoad(store.GetFlagPos(), false, road);
+    BOOST_TEST_REQUIRE((world.GetPointRoad(store.GetFlagPos(), road.front()) == PointRoad::Normal));
+    store.AddToInventory(GoodCounts::make(GoodType::Bread, 10), true, WareSource::Added);
+    moveIn(hut, 8);
+    RTTR_EXEC_TILL(GFS_10_MINUTES, !home(hut).fetchers.empty());
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Bread) < 10u);
+    BOOST_TEST(store.GetNumRealWares(GoodType::Bread) == 10u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FetchersLoseTheirRoad, PopulationFixture)
+{
+    init(makeLua());
+    auto& hut = place<nobHouse>(HUT, Position(12, 0));
+    moveIn(hut, 8);
+    addWares(GoodType::Bread, 40);
+    const auto getBread = [&]() { return hq().GetNumRealWares(GoodType::Bread); };
+    // Auf dem Hinweg wird die Straße abgerissen: Das Brot bleibt im Lager, er geht querfeldein heim und holt nichts
+    // mehr
+    RTTR_EXEC_TILL(GFS_10_MINUTES, !home(hut).fetchers.empty());
+    BOOST_TEST_REQUIRE(getBread() < 40u);
+    RTTR_SKIP_GFS(100);
+    BOOST_TEST_REQUIRE(home(hut).fetchers.size() == 1u);
+    BOOST_TEST_REQUIRE(home(hut).fetchers.front()->GetCurrentRoad());
+    const unsigned settlers = population().GetNumSettlers();
+    for(const Direction dir :
+        {Direction::West, Direction::East, Direction::SouthWest, Direction::SouthEast, Direction::NorthEast})
+        hut.GetFlag()->DestroyRoad(dir);
+    RTTR_SKIP_GFS(40);
+    BOOST_TEST(getBread() == 40u);
+    for(const nofVillager* fetcher : home(hut).fetchers)
+        BOOST_TEST(!fetcher->IsOnRoads());
+    RTTR_SKIP_GFS(600);
+    BOOST_TEST(home(hut).fetchers.empty());
+    BOOST_TEST(home(hut).needs[FOOD].incoming == 0u);
+    BOOST_TEST(home(hut).needs[FOOD].stock < civ::Population::UNIT);
+    BOOST_TEST(population().GetNumSettlers() == settlers);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(FetchersSurviveChangingRoads, PopulationFixture)
+{
+    // Straßen verschwinden und entstehen zufällig, auch beim Speichern und Laden: Nie geht jemand verloren oder kommt
+    // dazu
+    init(makeLua());
+    std::vector<MapPoint> huts;
+    for(const Position offset : {Position(8, 0), Position(-8, 0), Position(0, 8), Position(8, 8)})
+    {
+        auto& hut = place<nobHouse>(HUT, offset);
+        moveIn(hut, 8);
+        huts.push_back(hut.GetPos());
+    }
+    addWares(GoodType::Bread, 400);
+    addWares(GoodType::Water, 400);
+    addWares(FIREWOOD, 400);
+    unsigned random = 7, numBroken = 0;
+    const auto next = [&](const unsigned max) {
+        random = random * 1103515245u + 12345u;
+        return (random >> 16) % max;
+    };
+    const unsigned settlers = population().GetNumSettlers();
+    for(unsigned i = 0; i < 400; ++i)
+    {
+        RTTR_SKIP_GFS(20 + next(60));
+        const MapPoint hutPos = huts[next(static_cast<unsigned>(huts.size()))];
+        const MapPoint flag = world.GetNeighbour(hutPos, Direction::SouthEast);
+        const auto* flagObj = world.GetSpecObj<noFlag>(flag);
+        BOOST_TEST_REQUIRE(flagObj);
+        bool hasRoad = false;
+        for(const Direction dir : helpers::EnumRange<Direction>{})
+        {
+            if(dir != Direction::NorthWest && flagObj->GetRoute(dir) && next(3) == 0)
+            {
+                world.GetSpecObj<noFlag>(flag)->DestroyRoad(dir);
+                ++numBroken;
+            } else if(dir != Direction::NorthWest && flagObj->GetRoute(dir))
+                hasRoad = true;
+        }
+        if(!hasRoad && next(2) == 0)
+        {
+            const std::vector<Direction> way = FindPathForRoad(world, flag, hq().GetFlagPos(), false);
+            if(!way.empty())
+                this->BuildRoad(flag, false, way);
+        }
+        BOOST_TEST_REQUIRE(population().CheckConsistency() == "");
+        if(i % 40 == 39)
+            saveAndLoad();
+    }
+    BOOST_TEST(numBroken > 20u);
+    BOOST_TEST(population().GetNumSettlers() + population().GetNumDead(FOOD) + population().GetNumDead(WATER)
+                 + population().GetNumDead(WARMTH)
+               == settlers + population().GetNumBorn());
 }
 
 BOOST_FIXTURE_TEST_CASE(OwnProductsStayAtHome, PopulationFixture)

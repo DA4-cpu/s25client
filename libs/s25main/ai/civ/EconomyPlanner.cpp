@@ -1626,7 +1626,7 @@ bool EconomyPlanner::WaitsForInput(const nobUsual& building, const Diagnosis dia
     const WorkTimeMeasure::Totals totals = building.GetWorkTotals();
     if(totals.targetGFs < MIN_MEASURED_MINUTES * EconomyStatistics::GetGFsPerMinute())
         return diagnosis == Diagnosis::NoInput;
-    if(totals.GetProductivity() >= WAITING_BELOW_PRODUCTIVITY)
+    if(totals.GetWorkedPercent() >= WAITING_BELOW_PRODUCTIVITY)
         return false;
     const uint32_t lostGFs = totals.targetGFs - std::min(totals.workedGFs, totals.targetGFs);
     return lostGFs > 0 && totals.inputWaitGFs * 100u >= lostGFs * WAITING_INPUT_SHARE;
@@ -8783,6 +8783,7 @@ std::string EconomyPlanner::GetReport() const
             ++numMeasured;
             sum.targetGFs += totals.targetGFs;
             sum.workedGFs += totals.workedGFs;
+            sum.vainGFs += totals.vainGFs;
             sum.inputWaitGFs += totals.inputWaitGFs;
             sum.fetchGFs += totals.fetchGFs;
             sum.inputMissingCount += totals.inputMissingCount;

@@ -1166,7 +1166,6 @@ BOOST_FIXTURE_TEST_CASE(BuildingWindowsNameTheirWares, CivWindowFixture)
                 BOOST_TEST(containsText(wnd.GetTexts(), "Coal 0/"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Loam Brick"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Porters 0/"));
-                BOOST_TEST(containsText(wnd.GetTexts(), "Fetching took 0% of the working time"));
                 // Verbrauch und Herstellung der letzten 10 Minuten (T75, Nutzer 2026-12-26)
                 BOOST_TEST(containsText(wnd.GetTexts(), "Last 1 min"));
                 BOOST_TEST(containsText(wnd.GetTexts(), "Used: nothing"));

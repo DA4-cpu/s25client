@@ -66,7 +66,8 @@ iwBuildingList::iwBuildingList(GameWorldView& gwv)
        {gettext_noop("Built"), gettext_noop("How many you have. Click: sort")},
        {gettext_noop("Sites"), gettext_noop("Building sites. Click: sort")},
        {gettext_noop("Productivity"),
-        gettext_noop("Productivity: how much of the last 10 minutes they worked. Click: sort")}}};
+        gettext_noop("Productivity: how much of the last 10 minutes they worked with success. Paused buildings do not "
+                     "count. Click: sort")}}};
     for(unsigned i = 0; i < NUM_COLUMNS; ++i)
         AddFlatButton(ID_Header + i, DrawPoint(0, 0), Extent(60, 20), _(headers[i].first), _(headers[i].second));
     AddRowList(ID_List, DrawPoint(0, 0), Extent(LIST_WIDTH, 100), WIDE_ROW_HEIGHT);
@@ -170,7 +171,6 @@ void iwBuildingList::UpdateRows()
         GetCtrl<ctrlFlatButton>(ID_Header + i)->SetSortArrow(i == static_cast<unsigned>(sortColumn_), sortDescending_);
     const BuildingRegister& reg = gwv_.GetViewer().GetShownPlayer().GetBuildingRegister();
     const BuildingCount count = reg.GetBuildingNums();
-    const auto productivities = reg.CalcProductivities();
     const std::string search = GetCtrl<ctrlSearch>(ID_Search)->GetText();
     rows_.clear();
     total_ = Row{BuildingType::Headquarters};
@@ -182,30 +182,43 @@ void iwBuildingList::UpdateRows()
         row.sites = count.buildingSites[bld];
         const bool works = BuildingProperties::IsUsual(bld) && guide_->GetBuilding(bld).stepGFs > 0;
         if(works && row.number > 0)
-            row.productivity = productivities[bld];
+        {
+            unsigned sum = 0;
+            for(const nobUsual* building : reg.GetBuildings(bld))
+            {
+                if(building->IsProductionStopped())
+                    continue;
+                ++row.numRunning;
+                sum += building->GetProductivity();
+            }
+            row.productivity = row.numRunning > 0 ? (sum + row.numRunning / 2u) / row.numRunning : 0u;
+        }
         // Die Summe zählt alle Gebäude, auch die, die Suche und Filter gerade nicht zeigen
         total_.number += row.number;
         total_.sites += row.sites;
         if(row.productivity)
         {
-            numWorking += row.number;
-            productivitySum += *row.productivity * row.number;
+            numWorking += row.numRunning;
+            productivitySum += *row.productivity * row.numRunning;
         }
         if(!guide_->Matches(bld, search))
             continue;
         const bool isShown = filter_ == Filter::All || (filter_ == Filter::Built && (row.number > 0 || row.sites > 0))
-                             || (filter_ == Filter::Slow && row.productivity && *row.productivity <= 50u);
+                             || (filter_ == Filter::Slow && row.numRunning > 0 && *row.productivity <= 50u);
         if(isShown)
             rows_.push_back(row);
     }
     if(numWorking > 0)
+    {
         total_.productivity = (productivitySum + numWorking / 2u) / numWorking;
+        total_.numRunning = numWorking;
+    }
     const auto getValue = [this](const Row& row) -> int {
         switch(sortColumn_)
         {
             case Column::Number: return static_cast<int>(row.number);
             case Column::Sites: return static_cast<int>(row.sites);
-            case Column::Productivity: return row.productivity ? static_cast<int>(*row.productivity) : -1;
+            case Column::Productivity: return row.numRunning > 0 ? static_cast<int>(*row.productivity) : -1;
             default: return 0;
         }
     };
@@ -279,7 +292,11 @@ void iwBuildingList::DrawNumbers(const Row& entry, const Rect& area) const
     flat::drawText(flat::getColumn(area, columns_.sites),
                    entry.sites > 0 ? (IsNarrow() ? "+" : "") + helpers::toString(entry.sites) : (IsNarrow() ? "" : "-"),
                    entry.sites > 0 ? flat::MANUAL : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
-    if(entry.productivity)
+    if(entry.productivity && entry.numRunning == 0)
+    {
+        flat::drawText(flat::getColumn(area, columns_.productivity), IsNarrow() ? _("off") : _("paused"),
+                       flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
+    } else if(entry.productivity)
     {
         const unsigned value = *entry.productivity;
         flat::drawBar(flat::getColumn(area, columns_.productivity, IsNarrow() ? 2 : 3), value, 100,

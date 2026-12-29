@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "buildings/WorkTimeMeasure.h"
 #include "nofBuildingWorker.h"
 #include "gameTypes/Direction.h"
 
@@ -34,6 +35,8 @@ private:
 
     /// Trifft Vorbereitungen fürs nach Hause - Laufen
     void StartWalkingHome();
+    /// Er geht ohne Beute heim
+    void GiveUp(WorkTimeMeasure::Failure reason);
     /// Läuft wieder zu seiner Hütte zurück
     void HandleStateWalkingHome();
 

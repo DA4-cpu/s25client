@@ -501,11 +501,6 @@ void iwWorkplace::AddPorters()
     }
     AddGear();
     AddFuel();
-    const unsigned percent = building_->GetWorkTotals().GetFetchPercent();
-    AddRow(RowType::Text,
-           std::string(_("Fetching took")) + " " + helpers::toString(percent) + "% " + _("of the working time"),
-           percent >= 20u ? flat::WARN : flat::TEXT);
-    rows_.back().tooltip = _("Time in which the building could not work because its wares or tools were being fetched");
 }
 
 void iwWorkplace::AddGear()
@@ -622,17 +617,123 @@ void iwWorkplace::AddResidents()
     }
 }
 
+void iwWorkplace::AddLostTime()
+{
+    const WorkTimeMeasure::Totals totals = building_->GetWorkTotals();
+    if(totals.targetGFs == 0)
+        return;
+    using Failure = WorkTimeMeasure::Failure;
+    std::vector<Row> rows;
+    const auto add = [&](const std::string& title, const uint32_t gfs, const std::string& note,
+                         const std::string& tooltip) {
+        const auto percent =
+          static_cast<unsigned>((static_cast<uint64_t>(gfs) * 100u + totals.targetGFs / 2u) / totals.targetGFs);
+        if(percent == 0)
+            return;
+        Row row{};
+        row.type = RowType::Text;
+        row.text = title + " " + helpers::toString(percent) + "%" + (note.empty() ? "" : ", " + note);
+        row.color = percent >= 20u ? flat::WARN : flat::TEXT;
+        row.tooltip = tooltip;
+        rows.push_back(row);
+    };
+    unsigned numFailed = 0;
+    std::string reasons = _("The worker came back without a ware. His time does not count as productive");
+    const std::array<std::pair<Failure, std::string>, WorkTimeMeasure::NUM_FAILURES> names = {
+      {{Failure::NothingCaught, _("caught or found nothing")},
+       {Failure::TargetGone, _("the target was gone")},
+       {Failure::WayBlocked, _("the way was blocked")}}};
+    for(const auto& [reason, name] : names)
+    {
+        const unsigned count = totals.failures[static_cast<unsigned>(reason)];
+        numFailed += count;
+        if(count > 0)
+            reasons += "\n" + helpers::toString(count) + "x " + name;
+    }
+    add(_("In vain"), totals.vainGFs,
+        helpers::toString(numFailed) + " " + _("of") + " " + helpers::toString(std::max(totals.trips, numFailed)) + " "
+          + _("trips"),
+        reasons);
+    add(_("Wares missing"), totals.inputWaitGFs, "", _("The building waited for inputs that nobody was fetching"));
+    add(_("Fetching wares"), totals.fetchGFs, "",
+        _("Time in which the building could not work because its wares or tools were being fetched"));
+    add(_("Flag full"), totals.flagFullGFs, "", _("The worker could not put down his ware"));
+    const uint32_t known = totals.workedGFs + totals.inputWaitGFs + totals.fetchGFs + totals.flagFullGFs;
+    add(_("Nothing to do"), totals.targetGFs - std::min(known, totals.targetGFs), "",
+        _("Nothing ready in range, no free place or no tool"));
+    if(rows.empty())
+        return;
+    AddRow(RowType::Heading, _("Lost working time"), flat::TEXT_HEAD);
+    rows_.insert(rows_.end(), rows.begin(), rows.end());
+}
+
+void iwWorkplace::AddPauseReason()
+{
+    // Ohne diese Zeile sah ein angehaltenes Gebäude aus wie eins, das arbeitet und nichts herstellt (Nutzer,
+    // 2026-12-28)
+    const GamePlayer& owner = gwv_.GetWorld().GetPlayer(building_->GetPlayer());
+    const civ::WareDistribution& distribution = owner.GetWareDistribution();
+    const civ::BuildingProducts& products = civ::getBuildingProducts(gwv_.GetWorld(), type_);
+    std::vector<GoodType> enough;
+    bool savesInputs = false, isManual = false;
+    for(unsigned i = 0; i < products.products.size(); ++i)
+    {
+        const GoodType good = products.products[i];
+        if(!products.IsUnlocked(owner, i) || products.IsOnlyReturned(good) || products.IsOnlyOwnSeed(good))
+            continue;
+        switch(distribution.GetState(good))
+        {
+            case civ::WareDistState::Surplus: enough.push_back(good); break;
+            case civ::WareDistState::SavesInputs: savesInputs = true; break;
+            case civ::WareDistState::Paused: isManual = true; break;
+            default: break;
+        }
+    }
+    std::string text = std::string(_("Paused:")) + " ";
+    std::string tooltip =
+      _("This building stopped by itself because nobody needs more of its wares. It goes on as soon "
+        "as somebody does");
+    if(!enough.empty())
+    {
+        constexpr unsigned MAX_NAMES = 2;
+        text += _("enough");
+        for(unsigned i = 0; i < enough.size() && i < MAX_NAMES; ++i)
+            text += (i == 0 ? " " : ", ") + civ::getWareTitle(enough[i]);
+        if(enough.size() > MAX_NAMES)
+            text += " ...";
+        for(const GoodType good : enough)
+        {
+            tooltip += "\n" + civ::getWareTitle(good) + ": " + helpers::toString(owner.GetInventory()[good]) + " "
+                       + _("in stock");
+        }
+    } else if(isManual)
+    {
+        text += _("stopped by you");
+        tooltip = _("You stopped its wares in the window \"Ware distribution\"");
+    } else if(savesInputs)
+    {
+        text += _("saves its inputs");
+        tooltip = _("Nobody needs its wares right now, and other buildings need the same inputs");
+    } else
+        text += _("its wares are not needed");
+    AddRow(RowType::Text, text, flat::WARN);
+    rows_.back().tooltip = tooltip;
+}
+
 void iwWorkplace::UpdateRows()
 {
     rows_.clear();
     if(!building_->HasAnySourceHere())
         AddRow(RowType::Text, _("Nothing in range to work with"), flat::BAD);
+    if(building_->IsPausedByDistribution())
+        AddPauseReason();
     if(building_->IsLibrary())
         AddMedia();
     else
     {
         AddInputs();
         AddProducts();
+        AddLostTime();
         AddRecentWares();
         AddTools();
     }
@@ -679,6 +780,10 @@ void iwWorkplace::DrawContent()
     {
         state = _("Stopped by you");
         color = flat::WARN;
+    } else if(building_->IsPausedByDistribution())
+    {
+        state = _("Paused, nobody needs more");
+        color = flat::WARN;
     } else if(job)
     {
         state = std::string(_("Worker:")) + " " + civ::splitName(_(JOB_NAMES[*job]));
@@ -692,9 +797,16 @@ void iwWorkplace::DrawContent()
     if(!hasProductivity)
         return;
     const unsigned productivity = *building_->GetProductivityPointer();
+    // Angehalten: Der Wert gilt für die Zeit davor. Nach 10 Minuten gibt es keinen mehr
+    const bool isStopped = building_->IsProductionStopped();
+    std::string productivityText = std::string(_("Productivity")) + " " + helpers::toString(productivity) + "%";
+    if(isStopped)
+    {
+        productivityText = building_->GetWorkTotals().targetGFs > 0 ? productivityText + " " + _("before the pause") :
+                                                                      std::string(_("Paused for the last 10 min"));
+    }
     flat::drawBar(Rect(textPos + DrawPoint(0, 19), Extent(textWidth, 17)), productivity, 100,
-                  getFillColor(productivity, 100),
-                  std::string(_("Productivity")) + " " + helpers::toString(productivity) + "%");
+                  isStopped ? flat::LINE : getFillColor(productivity, 100), productivityText);
     // Während eines Arbeitsschritts der Ertrag für sein Produkt, sonst für alle
     const unsigned speed = building_->GetWorkSpeed();
     const unsigned output = building_->GetOutputRatio(building_->GetChosenProduct());

@@ -12,7 +12,9 @@
 --                  Betten / Bewohner. Sie bestimmt, wie schnell die Bewohner arbeiten (minSpeed bis maxSpeed).
 --   Beispiel       Nahrung 100 % (Gewicht 3), Wasser 50 % (2), Wärme 100 % (1): (300 + 100 + 100) / 6 = 83 %
 --                  Zufriedenheit, also 75 + 0.83 * 50 = 117 % Arbeitstempo.
--- Abholer der Haushalte laufen quer übers Land zu einem Lager und holen, was die Inputverteilung den Haushalten zuteilt.
+-- Abholer der Haushalte gehen auf Straßen zum nächsten Lager (höchstens maxDistance aus transport.lua) und holen, was die
+-- Inputverteilung den Haushalten zuteilt. Ein Haus ohne Straße zu einem Lager bekommt nichts. Nur zum Trinken am Ufer
+-- laufen sie querfeldein.
 -- Bewohner des Hauptquartiers nehmen ihre Waren direkt aus seinem Lager.
 --
 -- rttr:AddNeed{ ... }     ein Bedürfnis

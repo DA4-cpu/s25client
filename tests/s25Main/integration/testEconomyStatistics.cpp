@@ -377,4 +377,48 @@ BOOST_AUTO_TEST_CASE(WorkTimeMeasureComparesTargetAndWorkedTime)
     BOOST_TEST(totals.produced == 0u);
 }
 
+BOOST_AUTO_TEST_CASE(WorkInVainIsNotProductive)
+{
+    // „Wer ohne Ware zurückkommt, hat in dieser Zeit nichts geleistet“ (Nutzer, 2026-12-29)
+    using Mode = WorkTimeMeasure::Mode;
+    using Failure = WorkTimeMeasure::Failure;
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    WorkTimeMeasure measure;
+    // Minute 0 und 1: ein Gang mit Erfolg. Minute 2 bis 5: 3 Minuten hin, nichts gefangen, 1 Minute zurück
+    measure.BeginStep(0);
+    measure.CountTrip(10);
+    measure.BeginStep(2 * gfsPerMinute);
+    measure.CountTrip(2 * gfsPerMinute + 10);
+    measure.FailStep(Failure::NothingCaught, 5 * gfsPerMinute);
+    // Zweimal melden zählt einmal
+    measure.FailStep(Failure::WayBlocked, 5 * gfsPerMinute);
+    BOOST_TEST((measure.GetMode() == Mode::WorkingInVain));
+    WorkTimeMeasure::Totals totals = measure.Get(6 * gfsPerMinute);
+    BOOST_TEST(totals.targetGFs == 6 * gfsPerMinute);
+    BOOST_TEST(totals.workedGFs == 6 * gfsPerMinute);
+    BOOST_TEST(totals.vainGFs == 4 * gfsPerMinute);
+    BOOST_TEST(totals.trips == 2u);
+    BOOST_TEST(totals.failures[static_cast<unsigned>(Failure::NothingCaught)] == 1u);
+    BOOST_TEST(totals.failures[static_cast<unsigned>(Failure::WayBlocked)] == 0u);
+    BOOST_TEST(totals.GetProductivity() == 33u);
+    BOOST_TEST(totals.GetWorkedPercent() == 100u);
+    // Der nächste Schritt zählt wieder, die volle Fahne danach nicht
+    measure.BeginStep(6 * gfsPerMinute);
+    measure.SetMode(Mode::FlagFull, 8 * gfsPerMinute);
+    totals = measure.Get(9 * gfsPerMinute);
+    BOOST_TEST(totals.vainGFs == 4 * gfsPerMinute);
+    BOOST_TEST(totals.flagFullGFs == gfsPerMinute);
+    BOOST_TEST(totals.GetProductivity() == 4u * 100u / 9u);
+    // Ohne Arbeitsschritt gibt es keinen Misserfolg
+    measure.FailStep(Failure::TargetGone, 9 * gfsPerMinute);
+    BOOST_TEST((measure.GetMode() == Mode::FlagFull));
+    // Lange nur vergebliche Gänge: 0 %, nie 100 % (ein ResinTapper ohne eine Ware)
+    for(unsigned minute = 10; minute < 24; minute += 2)
+    {
+        measure.BeginStep(minute * gfsPerMinute);
+        measure.FailStep(Failure::NothingCaught, (minute + 1) * gfsPerMinute);
+    }
+    BOOST_TEST(measure.Get(24 * gfsPerMinute).GetProductivity() == 0u);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

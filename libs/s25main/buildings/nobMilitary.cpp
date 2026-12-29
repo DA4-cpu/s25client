@@ -20,6 +20,7 @@
 #include "figures/nofAttacker.h"
 #include "figures/nofDefender.h"
 #include "figures/nofPassiveSoldier.h"
+#include "figures/nofVillager.h"
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
 #include "helpers/reverse.h"
@@ -1130,7 +1131,12 @@ void nobMilitary::Capture(const unsigned char new_owner)
             if(baseFigure.GetType() == NodalObjectType::Figure)
             {
                 auto& figure = static_cast<noFigure&>(baseFigure);
-                if(figure.GetCurrentRoad() == GetRoute(Direction::SouthEast) && figure.GetPlayer() != new_owner)
+                if(figure.GetCurrentRoad() != GetRoute(Direction::SouthEast) || figure.GetPlayer() == new_owner)
+                    continue;
+                // Der Abholer eines Haushalts geht querfeldein heim, er hat ja ein Zuhause
+                if(figure.GetGOT() == GO_Type::NofVillager)
+                    static_cast<nofVillager&>(figure).RoadLost();
+                else
                 {
                     figure.Abrogate();
                     figure.StartWandering();

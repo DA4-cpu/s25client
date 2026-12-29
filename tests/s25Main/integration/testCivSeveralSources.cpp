@@ -558,6 +558,20 @@ BOOST_FIXTURE_TEST_CASE(CollectorStopsWithOnlySurplusInReach, SeveralSourcesFixt
     civ::updateDistribution(world, 0);
     BOOST_TEST(!collector.IsProductionStopped());
     RTTR_EXEC_TILL(8000, countInHQ(COPPER_ORE) == civ::MIN_STOCK + 1u - 10u + 1u);
+    BOOST_TEST(collector.GetWorkTotals().GetProductivity() > 50u);
+    placeDeposit(Position(0, 3), COPPER_DEPOSIT, 7);
+    placeDeposit(Position(-2, 0), COPPER_DEPOSIT, 7);
+    // Lange angehalten: Die Anzeige bleibt nicht auf dem letzten Wert stehen (ResinTapper mit 100 %, Nutzer 2026-12-28)
+    // Den Verbrauch für die Forschung zählt die Verteilung noch 10 Minuten lang, danach hält sie ihn an
+    add(COPPER_ORE, 200);
+    for(unsigned i = 0; i < 30; ++i)
+    {
+        RTTR_SKIP_GFS(1000);
+        civ::updateDistribution(world, 0);
+    }
+    BOOST_TEST(collector.IsPausedByDistribution());
+    BOOST_TEST(collector.GetWorkTotals().targetGFs == 0u);
+    BOOST_TEST(collector.GetProductivity() == 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(EmptyCollectorTellsThePlayer, SeveralSourcesFixture)

@@ -56,6 +56,8 @@ private:
         unsigned number = 0, sites = 0;
         /// In Prozent. Nichts: Das Gebäude arbeitet nicht oder es gibt keins
         std::optional<unsigned> productivity = std::nullopt;
+        /// Gebäude, die arbeiten sollen. Nur sie zählen für die Produktivität
+        unsigned numRunning = 0;
     };
 
     /// Spalten einer Zeile

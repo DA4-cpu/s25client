@@ -8,6 +8,7 @@
 #include "gameTypes/BuildingType.h"
 #include "gameTypes/GoodTypes.h"
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -154,6 +155,8 @@ public:
     /// Einem Haushalt fehlt eine dieser Waren, und kein Lager in seiner Reichweite hat eine: Das Lager, aus dem er sich
     /// versorgt, bestellt 1 Stück der ersten, die ein anderes Lager hat
     void SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home);
+    /// Weg über Straßen zum nächsten Lager. Nichts: keins in erlaubter Entfernung
+    std::optional<unsigned> GetWarehouseDistance(GamePlayer& player, const noRoadNode& node);
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);

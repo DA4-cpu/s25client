@@ -333,6 +333,12 @@ const Haulage::NearestWarehouse* Haulage::GetNearestWarehouse(GamePlayer& player
     return it == nearest_.end() ? nullptr : &it->second;
 }
 
+std::optional<unsigned> Haulage::GetWarehouseDistance(GamePlayer& player, const noRoadNode& node)
+{
+    const NearestWarehouse* nearest = GetNearestWarehouse(player, node);
+    return nearest && nearest->warehouse ? std::make_optional(nearest->distance) : std::nullopt;
+}
+
 nobBaseWarehouse* Haulage::FindWarehouseForWare(GamePlayer& player, const noRoadNode& from, const GoodType good)
 {
     const auto& warehouses = player.GetBuildingRegister().GetStorehouses();

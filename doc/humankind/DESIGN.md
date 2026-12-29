@@ -1771,8 +1771,15 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    abgelaufen, stirbt sofort 1 Bewohner, danach 1 je 4 Bewohner in 10 Minuten: zuerst Siedler ohne Arbeit, dann Träger,
    zuletzt Facharbeiter. Der Spieler bekommt höchstens alle 5 Minuten eine Meldung, z. B. „3 settlers died of hunger.“
 8. **Holen:** 1 Abholer je angefangene 4 Bewohner. Er gehört zur Familie, zählt nicht als eigener Siedler und fehlt nicht
-   bei der Arbeit. Er läuft quer übers Land zum nächsten Lager, das etwas Passendes hat (höchstens `maxDistance`), und trägt
-   so viel wie jeder andere (2 Volumen). Ein Haushalt holt nach, sobald sein Vorrat nur noch 5 Minuten reicht
+   bei der Arbeit. Er geht zum nächsten Lager, das etwas Passendes hat, und trägt so viel wie jeder andere (2 Volumen).
+   **Hin und zurück geht er nur auf Straßen** (Nutzer, 2026-12-29: „Wenn er etwas von Gebäuden holt, dann läuft er immer auf
+   Straßen“), auch die Entfernung zum Lager zählt über die Straßen (höchstens `maxDistance`). Ein Haus ohne Straße zu einem Lager
+   bekommt nichts, wie jede Werkstatt. *Beispiel:* Ein Lagerhaus steht 4 Knoten neben dem Haus, der Weg über die
+   Straßen dorthin ist aber 25 Knoten lang, der zum Hauptquartier 11: Er geht zum Hauptquartier.
+   Ändert sich das Straßennetz, sucht er an der nächsten Fahne einen neuen Weg. Kommt er nicht mehr zum Lager, bleiben die
+   Waren dort, und er kehrt um. Reißt jemand die Straße unter ihm ab, geht er querfeldein heim (er irrt nicht herum und wird
+   kein zusätzlicher Siedler). Die leeren Eimer vom letzten Mal gibt er ab, wenn er im Lager ankommt.
+   Ein Haushalt holt nach, sobald sein Vorrat nur noch 5 Minuten reicht
    (`homeMinutes`). *Beispiel:* 8 Bewohner brauchen 0,8 Nahrung in 5 Minuten, bei 0,8 oder weniger holt er das nächste
    Stück. Bewohner des Hauptquartiers nehmen ihre Waren direkt aus dem Lager. Ein neues Haus beginnt mit 1 Einheit je
    Bedürfnis.
@@ -1783,8 +1790,8 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    über das Lagerhaus. Bewohner des Hauptquartiers bekommen auf demselben Weg, was nur in einem anderen Lager liegt.
    **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
    schlechtesten Erfüllung. Bei Mangel bekommen so alle etwa gleich viel.
-9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft der Abholer zum nächsten Fluss oder
-   See, trinkt 5 Sekunden und bringt 1 Portion (0,25). Ein Eimer Water sind 4 Portionen. Meerwasser zählt nicht.
+9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft der Abholer querfeldein zum nächsten Fluss oder
+   See (dorthin führt keine Straße), trinkt 5 Sekunden und bringt 1 Portion (0,25). Ein Eimer Water sind 4 Portionen. Meerwasser zählt nicht.
 10. **Eigene Ware zuerst:** Wohnt jemand in dem Gebäude, das eine passende Ware herstellt, behält er sie, sobald er sonst
     nachholen müsste. *Beispiel:* Reicht der Vorrat der Fishery nur noch 5 Minuten, kommt ihr nächster Fisch nicht an die
     Fahne.
@@ -3228,9 +3235,25 @@ Spielminute der letzten Bilanzlänge (10 Minuten: die laufende Minute und die 9 
   fehlten (auch eine Plantage ohne Saatgut, die nichts zu ernten findet), und **wie oft** das anfing.
 - **Andere Wartezeit:** Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen (Soll, aber kein Ist).
 - **Hergestellte Waren:** an die Fahne gelegt (Produkte und Nebenprodukte).
-- **Produktivität = Ist-Arbeitszeit ÷ Soll-Arbeitszeit**, alle 400 GF neu berechnet. Ohne Soll-Arbeitszeit (z. B. die
-  ganze Bilanzlänge angehalten) bleibt der letzte Wert; ein neues Gebäude zeigt bis zur ersten Messung die halbe
-  mittlere Produktivität seines Typs. „Nichts mehr in Reichweite“ setzt sie wie bisher auf 0.
+- **Produktivität = Ist-Arbeitszeit ÷ Soll-Arbeitszeit**, alle 400 GF neu berechnet. Seit 2026-12-29 zählt davon nur, was
+  etwas gebracht hat (siehe unten). „Nichts mehr in Reichweite“ setzt sie wie bisher auf 0.
+
+**Nur Erfolg zählt (Nutzer, 2026-12-29).** Anlass: Ein ResinTapper stand auf 100 % und hatte nichts hergestellt. Die Gesamtverteilung
+hatte ihn angehalten, weil genug Resin da war. Ohne Soll-Arbeitszeit blieb der letzte Wert für immer stehen, und kein
+Fenster sagte, dass er angehalten ist. Jetzt gilt:
+1. **Produktivität = (Ist-Arbeitszeit − vergebliche Arbeitszeit) ÷ Soll-Arbeitszeit.** Vergeblich ist ein Arbeitsschritt,
+   von dem der Arbeiter ohne Ware heimkommt, vom Beginn des Schritts bis er wieder im Haus ist. *Beispiel:* Der Fischer
+   arbeitet 10 Minuten ohne Pause, aber 4 davon gehören zu Gängen ohne Fisch: 60 %.
+2. **Ohne Soll-Arbeitszeit ist sie 0**, ebenso bei einem neuen Gebäude bis zur ersten Messung. Ein Gebäude, das 10 Minuten nichts
+   hergestellt hat, zeigt also nie 100 %. (Nur im Zivilisationsmodus. Förster und andere, die keine Ware herstellen,
+   zählen ihre Arbeit wie bisher.)
+3. **Der Grund steht im Gebäudefenster**, Abschnitt „Lost working time“: „In vain 38%, 6 of 14 trips“ (Tooltip: nichts gefangen oder
+   gefunden, Ziel weg, Weg versperrt), „Wares missing“, „Fetching wares“, „Flag full“, „Nothing to do“. Ein angehaltenes
+   Gebäude zeigt oben „Paused, nobody needs more“ und die Zeile „Paused: enough Resin“.
+4. In der Gebäudeliste zählen angehaltene Gebäude nicht mehr in den Mittelwert. Sind alle eines Typs angehalten, steht
+   dort „paused“.
+5. Die Prognose und die Regel „ein X wartet schon“ benutzen weiter Ist ÷ Soll (`GetWorkedPercent`): Dort geht es darum,
+   ob ein Gebäude stillsteht, nicht ob der letzte Gang Erfolg hatte.
 
 Beispiel: In 10 Minuten war der Arbeiter 9 Minuten da und nicht angehalten (Soll 9 min). 3 Minuten wartete er auf
 Eingänge, 1,5 Minuten war die Fahne voll, 4,5 Minuten arbeitete er: Produktivität 50 %, Eingänge fehlten 33 % der
@@ -5364,6 +5387,11 @@ sie anwenden würde: Eine Gruppe wird nicht mehr gebraucht als ihre gesuchteste 
 knappsten Ware; zwischen Bauplätzen und bebaubaren Knoten passt das Verhältnis; Bewohner aller Häuser sind zusammen alle Siedler. Jedes Testspiel mit
 `extras/ai-battle` prüft damit jede Minute alle Spieler und meldet „WIDERSPRUCH“. Mit den Regeln von vorher hätte es die drei Fehler vom
 27.12. (70 Fibers, Arrows x10, Bauplätze) gemeldet.
+
+Seit 2026-12-29 steht am Ende jedes Testspiels zusätzlich die Tabelle „Leerlauf“ (`IdleCheck` in `extras/ai-battle/HeadlessGame.*`): je
+Gebäudeart, wie viel Prozent der Soll-Arbeitszeit auf Eingänge gewartet wurde, welche fehlten und wie viele Gebäude nie etwas
+hergestellt haben, dazu der Anteil der Bewohner ohne Lager in Reichweite. Sie zeigt Regeln, die richtig gerechnet sind und im Spiel
+keinen Sinn ergeben. *Beispiel:* „AdobeProducer: 48 % gewartet, Fibers fehlten 116 Minuten“.
 
 Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und speichern, um sie im Spiel anzusehen:
 `ai-battle --play-replay <Datei> --ignore-checksums --save <Datei>`.

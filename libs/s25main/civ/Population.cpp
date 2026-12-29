@@ -1162,6 +1162,18 @@ std::optional<unsigned> Population::GetWaterDistance(const Dwelling& dwelling) c
     return static_cast<unsigned>(dwelling.waterRoute.size());
 }
 
+std::optional<unsigned> Population::GetStoreDistance(const Dwelling& dwelling) const
+{
+    if(dwelling.GetWarehouse())
+        return 0u;
+    const noFlag* flag = dwelling.building->GetFlag();
+    const auto distance = flag ? GetPlayer().GetHaulage().GetWarehouseDistance(GetPlayer(), *flag) : std::nullopt;
+    // Von der Tür zur Fahne ist es 1 Knoten mehr
+    if(!distance || *distance + 1u > getActiveContent().GetTransport().maxDistance)
+        return std::nullopt;
+    return *distance + 1u;
+}
+
 bool Population::NeedsMore(const Dwelling& dwelling, const unsigned needIdx) const
 {
     const uint32_t perStep = dwelling.GetNumResidents() * GetAmountPerSettler(dwelling, needIdx);
@@ -1183,7 +1195,7 @@ void Population::AddToStock(Dwelling& dwelling, const GoodType ware)
         dwelling.needs[i].stock += needs[GetNeedsOf(dwelling)[i]].GetGives(ware) * (UNIT / 100u);
 }
 
-void Population::ReturnEmpties(const Dwelling& dwelling, const Need& need)
+void Population::ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBaseWarehouse* const warehouse)
 {
     if(need.returns == GoodType::Nothing)
         return;
@@ -1192,7 +1204,10 @@ void Population::ReturnEmpties(const Dwelling& dwelling, const Need& need)
     if(savedReturns_[idx] >= 100u)
     {
         savedReturns_[idx] -= 100u;
-        ReturnTools(*dwelling.building, {need.returns});
+        if(warehouse)
+            warehouse->AddToInventory(GoodCounts::make(need.returns, 1), true, WareSource::Returned);
+        else
+            ReturnTools(*dwelling.building, {need.returns});
     }
 }
 
@@ -1211,7 +1226,7 @@ void Population::SupplyFromOwnStore(Dwelling& dwelling, const unsigned needIdx)
         MayTake(dwelling.estate, needId, it->ware, true);
         wh.TakeWares(it->ware, 1, WareUse::Household);
         AddToStock(dwelling, it->ware);
-        ReturnEmpties(dwelling, need);
+        ReturnEmpties(dwelling, need, &wh);
     }
 }
 
@@ -1228,84 +1243,91 @@ bool Population::KeepOwnProduct(const noBaseBuilding& building, const GoodType g
             continue;
         MayTake(dwelling->estate, needIds[i], good, true);
         AddToStock(*dwelling, good);
-        ReturnEmpties(*dwelling, need);
+        ReturnEmpties(*dwelling, need, nullptr);
         return true;
     }
     return false;
 }
 
-bool Population::SendForWares(Dwelling& dwelling, const unsigned needIdx)
+GoodType Population::FindWareFor(const Dwelling& dwelling, const unsigned needIdx, const nobBaseWarehouse& warehouse,
+                                 const unsigned maxVolume)
 {
-    const Content& content = getActiveContent();
-    GameWorld& world = world_;
-    const std::vector<unsigned>& needIds = GetNeedsOf(dwelling);
-    // Was dieser Haushalt gerade für das Bedürfnis aus dem Lager nehmen kann
-    const auto findWare = [&](const nobBaseWarehouse& wh, const unsigned idx, const unsigned maxVolume) -> GoodType {
-        if(!NeedsMore(dwelling, idx))
-            return GoodType::Nothing;
-        for(const Need::Satisfier& entry : content.GetNeeds()[needIds[idx]].satisfiers)
-        {
-            if(content.GetVolume(entry.ware) <= maxVolume && wh.GetNumRealWares(entry.ware) > 0
-               && MayTake(dwelling.estate, needIds[idx], entry.ware, false))
-                return entry.ware;
-        }
+    if(!NeedsMore(dwelling, needIdx))
         return GoodType::Nothing;
-    };
-    // Ein Mensch trägt auch eine Ware, die etwas schwerer ist, wenn es die einzige ist
-    const unsigned capacity = content.GetTransport().capacity;
-    std::vector<std::pair<unsigned, nobBaseWarehouse*>> warehouses;
-    const MapPoint home = dwelling.building->GetPos();
+    const Content& content = getActiveContent();
+    const unsigned need = GetNeedsOf(dwelling)[needIdx];
+    for(const Need::Satisfier& entry : content.GetNeeds()[need].satisfiers)
+    {
+        if(content.GetVolume(entry.ware) <= maxVolume && warehouse.GetNumRealWares(entry.ware) > 0
+           && MayTake(dwelling.estate, need, entry.ware, false))
+            return entry.ware;
+    }
+    return GoodType::Nothing;
+}
+
+std::pair<nobBaseWarehouse*, unsigned> Population::FindSource(const Dwelling& dwelling, const unsigned needIdx)
+{
+    const TransportRules& transport = getActiveContent().GetTransport();
+    std::vector<nobBaseWarehouse*> sources;
     for(nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
     {
-        const unsigned distance = world.CalcDistance(home, wh->GetPos());
-        if(distance <= content.GetTransport().maxDistance && findWare(*wh, needIdx, capacity) != GoodType::Nothing)
-            warehouses.emplace_back(distance, wh);
+        // Der Weg über die Straßen ist nie kürzer als die Luftlinie
+        if(world_.CalcDistance(dwelling.building->GetPos(), wh->GetPos()) <= transport.maxDistance
+           && FindWareFor(dwelling, needIdx, *wh, transport.capacity) != GoodType::Nothing)
+            sources.push_back(wh);
     }
-    std::stable_sort(warehouses.begin(), warehouses.end(),
-                     [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
-    constexpr unsigned MAX_TRIES = 3;
-    if(warehouses.size() > MAX_TRIES)
-        warehouses.resize(MAX_TRIES);
-    for(const auto& entry : warehouses)
+    std::pair<nobBaseWarehouse*, unsigned> result(nullptr, 0u);
+    if(sources.empty())
+        return result;
+    GameWorld& world = world_;
+    world.GetRoadPathFinder().Explore(
+      {dwelling.building}, transport.maxDistance, [&](const noRoadNode& node, const unsigned length) {
+          const auto it = helpers::find_if(
+            sources, [&node](const nobBaseWarehouse* wh) { return static_cast<const noRoadNode*>(wh) == &node; });
+          if(it == sources.end())
+              return false;
+          result = {*it, length};
+          return true;
+      });
+    return result;
+}
+
+bool Population::SendForWares(Dwelling& dwelling, const unsigned needIdx)
+{
+    // Er geht auf Straßen, also zählt der Weg über die Straßen (Nutzer 2026-12-28)
+    nobBaseWarehouse* const warehouse = FindSource(dwelling, needIdx).first;
+    if(!warehouse)
+        return false;
+    const Content& content = getActiveContent();
+    const std::vector<unsigned>& needIds = GetNeedsOf(dwelling);
+    const unsigned capacity = content.GetTransport().capacity;
+    // Seine Ladung: zuerst dieses Bedürfnis, dann die anderen
+    std::vector<GoodType> wares;
+    unsigned volume = 0;
+    for(unsigned n = 0; n < dwelling.needs.size(); ++n)
     {
-        nobBaseWarehouse& wh = *entry.second;
-        std::vector<Direction> route;
-        const MapPoint homeFlag = dwelling.building->GetFlagPos();
-        if(homeFlag != wh.GetFlagPos()
-           && !world.FindHumanPath(homeFlag, wh.GetFlagPos(), content.GetTransport().maxDistance, false, nullptr,
-                                   &route))
-            continue;
-        route.insert(route.begin(), Direction::SouthEast);
-        route.push_back(Direction::NorthWest);
-        // Seine Ladung: zuerst dieses Bedürfnis, dann die anderen
-        std::vector<GoodType> wares;
-        unsigned volume = 0;
-        for(unsigned n = 0; n < dwelling.needs.size(); ++n)
+        const unsigned idx = n == 0 ? needIdx : n <= needIdx ? n - 1u : n;
+        while(true)
         {
-            const unsigned idx = n == 0 ? needIdx : n <= needIdx ? n - 1u : n;
-            while(true)
-            {
-                const GoodType ware = findWare(wh, idx, capacity - volume);
-                if(ware == GoodType::Nothing)
-                    break;
-                MayTake(dwelling.estate, needIds[idx], ware, true);
-                wh.TakeWares(ware, 1, WareUse::Household);
-                ReturnEmpties(dwelling, content.GetNeeds()[needIds[idx]]);
-                volume += content.GetVolume(ware);
-                wares.push_back(ware);
-                for(unsigned i = 0; i < dwelling.needs.size(); ++i)
-                    dwelling.needs[i].incoming += content.GetNeeds()[needIds[i]].GetGives(ware) * (UNIT / 100u);
-            }
+            const GoodType ware = FindWareFor(dwelling, idx, *warehouse, capacity - volume);
+            if(ware == GoodType::Nothing)
+                break;
+            MayTake(dwelling.estate, needIds[idx], ware, true);
+            warehouse->TakeWares(ware, 1, WareUse::Household);
+            volume += content.GetVolume(ware);
+            wares.push_back(ware);
+            for(unsigned i = 0; i < dwelling.needs.size(); ++i)
+                dwelling.needs[i].incoming += content.GetNeeds()[needIds[i]].GetGives(ware) * (UNIT / 100u);
         }
-        RTTR_Assert(!wares.empty());
-        auto& villager = world.AddFigure(
-          home, std::make_unique<nofVillager>(home, static_cast<unsigned char>(playerId_), *dwelling.building,
-                                              std::move(route), std::move(wares), needIds[needIdx]));
-        dwelling.fetchers.push_back(&villager);
-        villager.Start();
-        return true;
     }
-    return false;
+    RTTR_Assert(!wares.empty());
+    const MapPoint home = dwelling.building->GetPos();
+    auto& villager = world_.AddFigure(home, std::make_unique<nofVillager>(home, static_cast<unsigned char>(playerId_),
+                                                                          *dwelling.building, *warehouse,
+                                                                          std::move(wares), needIds[needIdx]));
+    dwelling.fetchers.push_back(&villager);
+    villager.Start();
+    return true;
 }
 
 void Population::OrderFromFar(const Dwelling& dwelling, const unsigned needIdx)
@@ -1378,9 +1400,9 @@ bool Population::SendToWater(Dwelling& dwelling, const unsigned needIdx)
         return false;
     state.incoming += portion;
     const MapPoint home = dwelling.building->GetPos();
-    auto& villager = world_.AddFigure(
-      home, std::make_unique<nofVillager>(home, static_cast<unsigned char>(playerId_), *dwelling.building,
-                                          dwelling.waterRoute, std::vector<GoodType>(), GetNeedsOf(dwelling)[needIdx]));
+    auto& villager = world_.AddFigure(home, std::make_unique<nofVillager>(home, static_cast<unsigned char>(playerId_),
+                                                                          *dwelling.building, dwelling.waterRoute,
+                                                                          GetNeedsOf(dwelling)[needIdx]));
     dwelling.fetchers.push_back(&villager);
     villager.Start();
     return true;
@@ -1441,17 +1463,8 @@ void Population::Supply()
                 const auto getCost = [](const uint64_t gfs, const unsigned gives) { return gfs * 100u / gives; };
                 const uint64_t drinkCost =
                   getCost(2u * dwelling.waterRoute.size() * WALK_GFS + content.GetPopulation()->drinkGFs, need.drink);
-                std::optional<unsigned> distance;
-                for(const nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
-                {
-                    if(helpers::contains_if(need.wares,
-                                            [wh](const GoodType ware) { return wh->GetNumRealWares(ware) > 0; }))
-                    {
-                        const unsigned cur = world.CalcDistance(dwelling.building->GetPos(), wh->GetPos());
-                        distance = std::min(distance.value_or(cur), cur);
-                    }
-                }
-                waresFirst = distance && getCost(2u * *distance * WALK_GFS, need.satisfiers.front().gives) < drinkCost;
+                const auto [source, distance] = FindSource(dwelling, entry.need);
+                waresFirst = source && getCost(2u * distance * WALK_GFS, need.satisfiers.front().gives) < drinkCost;
             }
             if(!(waresFirst && !ownsStore && SendForWares(dwelling, entry.need))
                && !(need.drink > 0 && SendToWater(dwelling, entry.need))
@@ -1461,6 +1474,36 @@ void Population::Supply()
                 break;
             }
         }
+    }
+}
+
+void Population::FetcherTakesWares(const nofVillager& villager, nobBaseWarehouse& warehouse)
+{
+    const Dwelling* dwelling = FindDwelling(villager.GetHomeBuilding());
+    if(!dwelling)
+        return;
+    for(const GoodType ware : villager.GetWares())
+    {
+        for(const unsigned need : GetNeedsOf(*dwelling))
+        {
+            if(getActiveContent().GetNeeds()[need].GetGives(ware) > 0)
+                ReturnEmpties(*dwelling, getActiveContent().GetNeeds()[need], &warehouse);
+        }
+    }
+}
+
+void Population::FetcherWithoutWares(const nofVillager& villager)
+{
+    Dwelling* dwelling = FindDwelling(villager.GetHomeBuilding());
+    if(!dwelling)
+        return;
+    const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
+    for(unsigned i = 0; i < dwelling->needs.size(); ++i)
+    {
+        uint32_t lost = 0;
+        for(const GoodType ware : villager.GetWares())
+            lost += getActiveContent().GetNeeds()[needIds[i]].GetGives(ware) * (UNIT / 100u);
+        dwelling->needs[i].incoming -= std::min(dwelling->needs[i].incoming, lost);
     }
 }
 
@@ -1501,28 +1544,21 @@ void Population::FetcherLost(nofVillager& villager)
     if(!dwelling)
         return;
     helpers::erase(dwelling->fetchers, &villager);
+    if(!villager.IsDrinking())
+    {
+        FetcherWithoutWares(villager);
+        return;
+    }
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
     for(unsigned i = 0; i < dwelling->needs.size(); ++i)
     {
-        uint32_t lost = 0;
-        if(villager.IsDrinking())
-        {
-            if(needIds[i] == villager.GetNeed())
-                lost = needs[needIds[i]].drink * (UNIT / 100u);
-        } else
-        {
-            for(const GoodType ware : villager.GetWares())
-                lost += needs[needIds[i]].GetGives(ware) * (UNIT / 100u);
-        }
+        const uint32_t lost = needIds[i] == villager.GetNeed() ? needs[needIds[i]].drink * (UNIT / 100u) : 0u;
         dwelling->needs[i].incoming -= std::min(dwelling->needs[i].incoming, lost);
     }
     // Ein Haus versperrt den Weg zum Wasser: neu suchen
-    if(villager.IsDrinking())
-    {
-        dwelling->isWaterKnown = false;
-        dwelling->nextWaterSearchGF = 0;
-    }
+    dwelling->isWaterKnown = false;
+    dwelling->nextWaterSearchGF = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
