@@ -600,12 +600,25 @@ void Haulage::Restock(GamePlayer& player, const std::vector<GoodType>& wares, no
                       const WarehouseFilter& filter)
 {
     const NearestWarehouse* nearest = GetNearestWarehouse(player, *goal.GetFlag());
-    if(!nearest || !nearest->warehouse)
-        return;
-    nobBaseWarehouse& wh = *nearest->warehouse;
+    if(nearest && nearest->warehouse && nearest->warehouse != &goal)
+        RestockWarehouse(player, wares, *nearest->warehouse, filter);
+}
+
+void Haulage::SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home)
+{
+    // Wer im Hauptquartier wohnt, versorgt sich dort
+    if(isWarehouse(home))
+        RestockWarehouse(player, wares, static_cast<nobBaseWarehouse&>(home), nullptr);
+    else
+        Restock(player, wares, home, nullptr);
+}
+
+void Haulage::RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh,
+                               const WarehouseFilter& filter)
+{
     for(const GoodType good : wares)
     {
-        if(&wh == &goal || !FW::AcceptsWareButNoSend(good)(wh) || wh.GetNumRealWares(good) > 0
+        if(!FW::AcceptsWareButNoSend(good)(wh) || wh.GetNumRealWares(good) > 0
            || wh.CountWaresOnTheWay(good) >= MAX_RESTOCK_ON_THE_WAY)
             continue;
         const WarehouseFilter hasGood = [&](const nobBaseWarehouse& other) {

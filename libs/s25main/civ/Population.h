@@ -284,6 +284,8 @@ private:
     /// Der Haushalt holt nach: Sein Vorrat reicht mit dem, was unterwegs ist, für höchstens homeMinutes
     bool NeedsMore(const Dwelling& dwelling, unsigned needIdx) const;
     void SupplyFromOwnStore(Dwelling& dwelling, unsigned needIdx);
+    /// Kein Lager in Reichweite hat, was dem Haushalt fehlt: Sein Lager bestellt es bei einem anderen
+    void OrderFromFar(const Dwelling& dwelling, unsigned needIdx);
     bool SendForWares(Dwelling& dwelling, unsigned needIdx);
     bool SendToWater(Dwelling& dwelling, unsigned needIdx);
     void UpdateWater(Dwelling& dwelling);

@@ -817,6 +817,47 @@ BOOST_FIXTURE_TEST_CASE(ALostHomeMakesThemFlee, PopulationFixture)
     checkSettlers();
 }
 
+BOOST_FIXTURE_TEST_CASE(FarWaresComeToTheWarehouseOfTheHousehold, PopulationFixture)
+{
+    // Testspiele 2026-12-29: Siedler erfroren, obwohl Brennholz im Lager lag, nur in einem weiter als maxDistance. Das
+    // Lager in ihrer Nähe bestellt es jetzt dort, wie für ein Gebäude (Regel 10 des Transports)
+    std::string lua = makeLua() + "rttr:SetTransport{ maxDistance = 20 }";
+    const std::string noPorters = R"("Headquarters", porters = 0)";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 2)");
+    init(lua);
+    addSettlers(6);
+    auto& storehouse = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(16, 0));
+    const MapPoint hutPos = world.MakeMapPoint(storehouse.GetPos() + Position(10, 0));
+    BuildingFactory::CreateBuilding(world, HUT, hutPos, 0, Nation::Romans);
+    this->BuildRoadForBlds(hutPos, storehouse.GetPos());
+    auto& hut = *world.GetSpecObj<nobHouse>(hutPos);
+    moveIn(hut, 6);
+    addWares(GoodType::Bread, 40);
+    addWares(GoodType::Water, 40);
+    addWares(FIREWOOD, 40);
+    BOOST_TEST(world.CalcDistance(hutPos, hqPos) > 20u);
+    RTTR_SKIP_GFS(3 * GFS_10_MINUTES);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+        BOOST_TEST(fulfilment(hut, need) >= 90u);
+    BOOST_TEST(population().GetNumDead(FOOD) == 0u);
+    // Nicht mehr, als gebraucht wird: Das meiste bleibt, wo es ist
+    BOOST_TEST(storehouse.GetNumRealWares(GoodType::Bread) <= 6u);
+    BOOST_TEST(storehouse.GetNumRealWares(FIREWOOD) <= 6u);
+    checkSettlers();
+
+    // Umgekehrt: Wer im Hauptquartier wohnt, bekommt es aus dem anderen Lager
+    for(const GoodType good : {GoodType::Bread, GoodType::Water, FIREWOOD})
+    {
+        const unsigned count = hq().GetNumRealWares(good);
+        hq().TakeWares(good, count, WareUse::Lost);
+        storehouse.AddToInventory(GoodCounts::make(good, count), true, WareSource::Added);
+    }
+    RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+        BOOST_TEST(fulfilment(hq(), need) >= 90u);
+    checkSettlers();
+}
+
 BOOST_FIXTURE_TEST_CASE(FetchersBringWaresAndEmptyBuckets, PopulationFixture)
 {
     init(makeLua());

@@ -1771,11 +1771,16 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    abgelaufen, stirbt sofort 1 Bewohner, danach 1 je 4 Bewohner in 10 Minuten: zuerst Siedler ohne Arbeit, dann Träger,
    zuletzt Facharbeiter. Der Spieler bekommt höchstens alle 5 Minuten eine Meldung, z. B. „3 settlers died of hunger.“
 8. **Holen:** 1 Abholer je angefangene 4 Bewohner. Er gehört zur Familie, zählt nicht als eigener Siedler und fehlt nicht
-   bei der Arbeit. Er läuft quer übers Land zum nächsten Lager, das etwas Passendes hat (höchstens 100 Knoten), und trägt
+   bei der Arbeit. Er läuft quer übers Land zum nächsten Lager, das etwas Passendes hat (höchstens `maxDistance`), und trägt
    so viel wie jeder andere (2 Volumen). Ein Haushalt holt nach, sobald sein Vorrat nur noch 5 Minuten reicht
    (`homeMinutes`). *Beispiel:* 8 Bewohner brauchen 0,8 Nahrung in 5 Minuten, bei 0,8 oder weniger holt er das nächste
    Stück. Bewohner des Hauptquartiers nehmen ihre Waren direkt aus dem Lager. Ein neues Haus beginnt mit 1 Einheit je
    Bedürfnis.
+   **Liegt das Passende nur in einem weiter entfernten Lager,** bestellt das Lager in der Nähe des Hauses es dort, höchstens
+   6 Stück gleichzeitig, und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“, gilt genauso für Gebäude). Von dort
+   holt es der Abholer. *Beispiel mit `maxDistance = 40`:* Das Firewood liegt im Hauptquartier, 60 Knoten vom Haus
+   entfernt, ein Lagerhaus steht 10 Knoten daneben. Bis zum 29.12. fror das Haus, obwohl Firewood da war, jetzt kommt es
+   über das Lagerhaus. Bewohner des Hauptquartiers bekommen auf demselben Weg, was nur in einem anderen Lager liegt.
    **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
    schlechtesten Erfüllung. Bei Mangel bekommen so alle etwa gleich viel.
 9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft der Abholer zum nächsten Fluss oder

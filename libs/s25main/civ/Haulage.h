@@ -151,6 +151,10 @@ public:
     /// Ein Lagerträger geht zurück: Er nimmt Waren ohne Ziel mit, die fast auf seinem Weg liegen
     void TakeReturnFreight(GamePlayer& player, nofPorter& porter, noRoadNode& here);
 
+    /// Einem Haushalt fehlt eine dieser Waren, und kein Lager in seiner Reichweite hat eine: Das Lager, aus dem er sich
+    /// versorgt, bestellt 1 Stück der ersten, die ein anderes Lager hat
+    void SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home);
+
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);
 
@@ -192,6 +196,8 @@ private:
     /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie
     void Restock(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
                  const WarehouseFilter& filter);
+    void RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh,
+                          const WarehouseFilter& filter);
 
     /// GF der nächsten Verteilung und der nächsten Prüfung, ob Arbeitsgebäude Träger brauchen
     unsigned nextRunGF_ = 0, nextHireGF_ = 0;

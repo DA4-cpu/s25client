@@ -1308,6 +1308,20 @@ bool Population::SendForWares(Dwelling& dwelling, const unsigned needIdx)
     return false;
 }
 
+void Population::OrderFromFar(const Dwelling& dwelling, const unsigned needIdx)
+{
+    if(!NeedsMore(dwelling, needIdx))
+        return;
+    const unsigned needId = GetNeedsOf(dwelling)[needIdx];
+    std::vector<GoodType> wares;
+    for(const Need::Satisfier& entry : getActiveContent().GetNeeds()[needId].satisfiers)
+    {
+        if(MayTake(dwelling.estate, needId, entry.ware, false))
+            wares.push_back(entry.ware);
+    }
+    GetPlayer().GetHaulage().SupplyHome(GetPlayer(), wares, *dwelling.building);
+}
+
 void Population::UpdateWater(Dwelling& dwelling)
 {
     GameWorld& world = world_;
@@ -1442,7 +1456,10 @@ void Population::Supply()
             if(!(waresFirst && !ownsStore && SendForWares(dwelling, entry.need))
                && !(need.drink > 0 && SendToWater(dwelling, entry.need))
                && !(!waresFirst && !ownsStore && !dwelling.isWaterKnown && SendForWares(dwelling, entry.need)))
+            {
+                OrderFromFar(dwelling, entry.need);
                 break;
+            }
         }
     }
 }
