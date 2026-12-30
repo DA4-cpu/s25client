@@ -95,7 +95,7 @@ void nofWoodcutter::WorkStarted()
     RTTR_Assert(world->GetSpecObj<noTree>(dest)->GetType() == NodalObjectType::Tree);
 
     auto* tree = world->GetSpecObj<noTree>(dest);
-    // Die Art bestimmt das Holz und die Nebenprodukte mit tree (Zivilisationsmodus)
+    // Die Art bestimmt das Holz und die Waren mit tree (Zivilisationsmodus)
     felledTree_ = static_cast<uint8_t>(tree->GetSpecies());
     tree->FallSoon();
 }

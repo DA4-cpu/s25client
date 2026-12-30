@@ -681,6 +681,16 @@ void iwWorkplace::AddLostTime()
     rows_.insert(rows_.end(), rows.begin(), rows.end());
 }
 
+bool iwWorkplace::IsPausedForLoss() const
+{
+    for(unsigned recipe = 0; recipe < building_->GetNumRecipes(); ++recipe)
+    {
+        if(civ::isMakingLoss(gwv_.GetWorld(), building_->GetPlayer(), type_, recipe))
+            return true;
+    }
+    return false;
+}
+
 void iwWorkplace::AddPauseReason()
 {
     // Ohne diese Zeile sah ein angehaltenes Gebäude aus wie eins, das arbeitet und nichts herstellt (Nutzer,
@@ -690,6 +700,7 @@ void iwWorkplace::AddPauseReason()
     const civ::BuildingProducts& products = civ::getBuildingProducts(gwv_.GetWorld(), type_);
     std::vector<GoodType> enough;
     bool savesInputs = false, isManual = false;
+    const bool isLoss = IsPausedForLoss();
     for(unsigned i = 0; i < products.products.size(); ++i)
     {
         const GoodType good = products.products[i];
@@ -728,6 +739,12 @@ void iwWorkplace::AddPauseReason()
     {
         text += _("saves its inputs");
         tooltip = _("Nobody needs its wares right now, and other buildings need the same inputs");
+    } else if(isLoss)
+    {
+        text += _("costs more than it earns");
+        tooltip = _("For the last 10 minutes its wares were worth less than the wares it uses, the work and the way to "
+                    "the warehouse. It goes on as soon as this changes. To keep it running, order one of its wares in "
+                    "the window \"Ware distribution\"");
     } else
         text += _("its wares are not needed");
     AddRow(RowType::Text, text, flat::WARN);
@@ -796,7 +813,8 @@ void iwWorkplace::DrawContent()
         color = flat::WARN;
     } else if(building_->IsPausedByDistribution())
     {
-        state = _("Paused, nobody needs more");
+        // Verlust nur, wenn nicht ohnehin genug davon da ist
+        state = IsPausedForLoss() ? _("Paused, costs more than it earns") : _("Paused, nobody needs more");
         color = flat::WARN;
     } else if(job)
     {

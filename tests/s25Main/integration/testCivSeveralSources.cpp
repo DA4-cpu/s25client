@@ -761,12 +761,14 @@ BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixtur
     // Zu wenig Arbeit: noch keine Messung, hier reicht sie. Der Grundwert folgt der gemessenen Zeit
     const auto worked = static_cast<civ::Worth>(forecast.GetMeasure(SHOP).workedGFs);
     BOOST_TEST_REQUIRE(worked >= 3 * static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()));
-    const civ::Worth base = player.GetWareDistribution().GetWorths().GetBase(COPPER_ORE);
+    const civ::WareValues& worths = player.GetWareDistribution().GetWorths();
+    const civ::Worth work = worths.GetPriceParts(COPPER_ORE).work;
     const civ::Worth perPiece =
       worked * civ::WORTH_UNIT / (static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()) * (copper + tin));
-    // Dazu kommen kleine Teile für Bau und Platz: Der Grundwert liegt in der Nähe
-    BOOST_TEST(base >= perPiece * 9 / 10);
-    BOOST_TEST(base <= perPiece * 2);
+    // Dazu kommt die Zeit, in der er Waren holt und Pause macht, und die Arbeit seiner Träger
+    const civ::Worth expected = perPiece * static_cast<civ::Worth>(worths.GetCosts().GetLabour(SHOP)) / 1000;
+    BOOST_TEST(work >= expected * 9 / 10);
+    BOOST_TEST(work <= expected * 11 / 10);
 }
 
 // Wachstum nach Klima (T9, Nutzer 2026-12-26, claude/konzept-2026-12-26-pflanzenwachstum.md)

@@ -315,7 +315,7 @@ void forEachPossibleProduct(const GameWorldBase& world, const nobUsual& building
     const bool isWoodcutter = bld == BuildingType::Woodcutter && !work;
     const bool isHunter = bld == BuildingType::Hunter && !work;
     // Holz, Setzling, Rinde oder Haut gibt es nur von Arten, die hier stehen oder leben. Eine Baumart ohne eigenes Holz
-    // bringt das Hauptprodukt des Holzfällers
+    // bringt das Holz des Holzfällers
     const GoodType mainWood = products ? products->product : GoodType::Wood;
     const auto isOfSpeciesHere = [&](const GoodType good) {
         if(!isWoodcutter)

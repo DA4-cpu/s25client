@@ -447,7 +447,13 @@ bool InputPlan::GivePortion(const bool onlyLeft)
                 worth -= cost / 100;
         }
         const int64_t gain = worth * portion_[c];
-        if(possible && gain > bestGain)
+        // Gleich viel Gewinn: Wer für seine Arbeitszeit weniger hat, kommt zuerst dran. Sonst bekäme immer der erste
+        // alles, bis die Runden zu Ende sind
+        const auto hasLess = [&](const unsigned lhs, const unsigned rhs) {
+            return steps_[lhs] * resources[consumers[rhs].workTime].supply
+                   < steps_[rhs] * resources[consumers[lhs].workTime].supply;
+        };
+        if(possible && gain > 0 && (gain > bestGain || (gain == bestGain && hasLess(c, static_cast<unsigned>(best)))))
         {
             bestGain = gain;
             best = static_cast<int>(c);

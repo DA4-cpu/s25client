@@ -2329,6 +2329,16 @@ void GamePlayer::CountUsedBy(const BuildingType bld, const GoodType ware)
     economyStatistics_.AddUsedBy(bld, ConvertShields(ware), 1, world.GetEvMgr().GetCurrentGF());
 }
 
+void GamePlayer::CountBuilt(const BuildingType bld)
+{
+    economyStatistics_.AddBuilt(bld, world.GetEvMgr().GetCurrentGF());
+}
+
+void GamePlayer::CountPorterGFs(const unsigned gfs)
+{
+    economyStatistics_.AddPorterGFs(gfs, world.GetEvMgr().GetCurrentGF());
+}
+
 void GamePlayer::CountSoldiersCreated(const unsigned count)
 {
     economyStatistics_.AddSoldiersCreated(count, world.GetEvMgr().GetCurrentGF());

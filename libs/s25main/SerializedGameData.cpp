@@ -182,9 +182,11 @@
 /// 62: Pendeln (T107): Pausen der Arbeiter, vorgemerkte Waren an Fahnen, Werkzeug zu Fuß, Bedürfnisse der Soldaten
 /// 63: Haushalte: Waren, die für Häuser in Not liegen bleiben
 /// 64: Tote Soldaten zählen einzeln, Soldaten in Lagern haben Bedürfnisse
-static const unsigned currentGameDataVersion = 64;
+/// 65: Preise der Waren mit Lohn, Gebäuden und Wegen (T109): Preis jetzt, woraus er besteht, Lohn und Ertrag; je Minute
+/// fertig gewordene Gebäude und Laufzeit der Lagerträger
+static const unsigned currentGameDataVersion = 65;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 64;
+static const unsigned minGameDataVersion = 65;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

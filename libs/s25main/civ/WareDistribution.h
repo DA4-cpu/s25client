@@ -64,11 +64,13 @@ enum class WareDistState : uint8_t
     Paused,
     /// Ein Werkzeug oder Wissensmedium, das gerade niemand braucht, und seine Eingänge fehlen anderen (F-210): Es wird
     /// erst wieder hergestellt, wenn sie reichen oder jemand es braucht
-    SavesInputs
+    SavesInputs,
+    /// Jedes Gebäude, das sie herstellt, macht damit Verlust (isMakingLoss in Recipes.h) und hat angehalten
+    MakesLoss
 };
 constexpr auto maxEnumValue(WareDistState)
 {
-    return WareDistState::SavesInputs;
+    return WareDistState::MakesLoss;
 }
 
 /// What the player sets for a ware
@@ -150,6 +152,8 @@ public:
     /// Warenwerte: Was eine Einheit jeder Ware gerade wert ist, dazu Bauplatz, Arbeiter und Soldat (DESIGN.md
     /// „Warenwerte“). Sie werden mit jeder Rechnung neu bestimmt
     const WareValues& GetWorths() const { return worths_; }
+    /// Mittlere Wege der Gebäudetypen zum nächsten Lager, vor jeder Rechnung
+    void SetDistances(const WarehouseDistances& distances) { worths_.SetDistances(distances); }
     /// Neue Zählung der Bauplätze (countPlaces): im eigenen Land und im Land ohne Besitzer
     void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned)
     {

@@ -38,15 +38,14 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsign
 /// Dasselbe nur nach den Produkten der Gruppe, ohne den Platz und ohne Eingänge „nur Überschuss“
 bool areRecipeProductsWanted(const GameWorldBase& world, unsigned playerId, BuildingType bld, unsigned recipe);
 
-/// Wert einer Ware für die Wahl der Gruppe: der Warenwert (Grundwert mal Knappheit). Hat der Spieler die Knappheit im
-/// Fenster „Ware distribution“ festgelegt, gilt seine
+/// Wert einer Ware, als Produkt wie als Eingang: ihr Preis jetzt (T109, Regel 10 „Ein Preis für alles“). Hat der
+/// Spieler die Knappheit im Fenster „Ware distribution“ festgelegt, gilt seine
 Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 
-/// Was eine Ware als Eingang kostet (W4, Nutzer 2026-12-24): der Verdrängungswert der Inputverteilung, also was
-/// verloren geht, wenn sie woanders fehlt. Ohne Plan höchstens ihr Grundwert. Nicht der Warenwert: Seine Knappheit käme
-/// doppelt vor. Beispiel: Reed ist nur knapp, weil die SpinningMill es für Yarn braucht. Mit dem Warenwert schiene sie
-/// Wert zu vernichten
-Worth getInputPrice(const WareDistribution& distribution, GoodType good);
+/// Das Gebäude macht mit dieser Gruppe seit 10 Minuten Verlust (WareValues::IsMakingLoss): Seine Waren sind weniger
+/// wert als das, was es verbraucht, und die Arbeit. Bestellt der Spieler eine davon, legt ihren Bedarf fest oder lässt
+/// sie von Hand laufen, zählt das nicht. Gebäude ohne Gruppen: 0
+bool isMakingLoss(const GameWorldBase& world, unsigned playerId, BuildingType bld, unsigned recipe);
 
 /// Wissensmedien, von denen ein Arbeitsschritt eins macht (ein Eintrag von outputs trifft mehrere, T90 „Wissensmedien
 /// nach Bedarf“, Nutzer 2026-12-26): Gewicht je Medium. Es gilt dieselbe Regel wie bei jeder Werkstatt mit mehreren
@@ -58,8 +57,8 @@ std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playe
                                       const std::vector<KnowledgeType>& types,
                                       const std::function<bool(GoodType)>& canMake);
 
-/// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht
-/// (getInputPrice).
+/// Wert eines Arbeitsschritts der Gruppe: alle Produkte, die er bringt, minus alle Eingänge, die er verbraucht. Beide
+/// zählen mit demselben Preis (getChoiceWorth).
 /// Beispiel CowFarm: 1 CowMilk und 1/3 Cow minus 1 Grain und 0,2 Bucket. Wissensmedien: der Wert dessen, das der
 /// Schritt machen würde (getMediaWeights) Plantage: Die Produkte (nicht ihr Saatgut) zählen mit der Ernte, die das
 /// Klima hier zulässt (T9)

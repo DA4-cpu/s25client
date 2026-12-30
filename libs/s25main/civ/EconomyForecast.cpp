@@ -840,7 +840,7 @@ Amount EconomyForecast::GetMadeSteps(const BuildingType bld, const Amount output
         {
             const GoodType good = recipe.outputs[k];
             // Die Statistik zählt je Gebäudetyp, nicht je Gruppe. Was andere Gruppen nebenbei davon bringen, gehört zu
-            // deren Schritten (Meat der Robben beim SealHunter). Ist sie in mehreren Gruppen das Hauptprodukt (Cotton
+            // deren Schritten (Meat der Robben beim SealHunter). Ist sie in mehreren Gruppen die erste Ware (Cotton
             // beider Arten), zählt sie für jede zum gleichen Teil
             Amount made = getMade(good) * AMOUNT_UNIT;
             Amount numMain = 0;

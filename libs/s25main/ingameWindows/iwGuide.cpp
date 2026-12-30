@@ -524,7 +524,7 @@ void iwGuide::AddGroups(const BuildingType bld)
 void iwGuide::AddNumbers(const civ::WareNumbers& numbers)
 {
     AddHeading(_("Now"));
-    std::istringstream text(civ::WareGuide::DescribeNumbers(numbers));
+    std::istringstream text(civ::WareGuide::DescribeNumbers(numbers) + "\n" + civ::WareGuide::DescribePrice(numbers));
     std::string line;
     while(std::getline(text, line))
     {

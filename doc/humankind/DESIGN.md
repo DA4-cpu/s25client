@@ -121,6 +121,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-27 | **Werkzeugvorrat (F-210) genauer** (T88, Fehler des Nutzers: „Ich habe einen deutlichen Bedarf an ClayMolds und die Pottery stellt ClayTablets her.“): Ein Werkzeug gilt auch dann als gebraucht, wenn in den letzten 10 Minuten welche verschlissen und nicht genug da sind. Ein Eingang fehlt nur, wenn ihn jemand **anderes** braucht. Eine Werkstatt wartet nicht auf die Zutaten der besseren Ware (F-244 „Nein“). |
 | 2026-12-27 | **Zweite Ursache für „Absturz beim Speichern“** (T87, Nutzer 2026-12-26: „als ich auf speichern gedrückt habe, ist das Spiel abgestürzt“): Verschwand eine Fahne, an der mehrere Waren lagen (abgerissen oder vom Gegner übernommen), konnte eine Baustelle als Ersatz für ihre verlorene Ware eine bekommen, die im selben Augenblick vernichtet wurde. Sie merkte sich eine Ware, die es nicht mehr gab. Jetzt nimmt `noFlag::DestroyWares` zuerst alle Waren von der Fahne. Test: `SiteForgetsTheWaresOfALostFlag`. Dazu prüft das Speichern jedes gemerkte Ereignis: Gibt es eins nicht mehr, steht es im Log, und der Spielstand wird trotzdem geschrieben. |
 | 2026-12-27 | **Umkreis vor dem Bauen, Verbrauch je Gebäude, Gruppen, Werte der Werkzeuge** (T91, T75, T92, T93, Nutzer 2026-12-26, F-247 „Ja“): Abschnitt „Oberfläche“. |
+| 2026-12-30 | **Worth neu aufgebaut** (T109, F-275 bis F-280, Nutzer: „Es sollte halt so wie in der echten Welt berechnet werden, damit eine realistische Wirtschaft entstehen kann“, „Womit begründest du den Lohn von Siedlern 0.25-4? […] Das sollte realistisch berechnet werden. Nebenprodukte gibt es nicht mehr. Jede Ware hat ihren eigenen Preis“): Der Preis einer Ware enthält alle Kosten: Waren, Arbeit × Lohn, Ertrag von Gebäude und Boden, Weg. Lohn und Ertrag rechnet das Spiel aus der Partie: ohne Arbeitslose steigt der Lohn, mit Arbeitslosen deckt er genau das Leben eines Siedlers. Knappheit wandert durch die Warenkette, Nahrung, Wasser und Wärme steigen steiler. Alle benutzen denselben Preis. Ein Werkzeug muss mehr sparen, als es kostet, ein Gebäude hält nach 10 Minuten Verlust an. Abschnitt „Warenwerte“. Spielstand-Version 65. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -234,6 +235,7 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
 | Wahl des Wissensmediums | `civ::getMediaWeights` (`Recipes.*`), `nofBuildingWorker::ChooseKnowledgeProduct`, Bedarf: `calcKnowledgeScarcities` (`WareValues.*`) |
 | Nutzen eines Werkzeugs | `civ/ToolBenefit.*`, `nobUsual::OrderTools` |
+| Lohn, Ertrag der Gebäude, Wege, Preise, Verlust | `civ/ProductionCosts.*`, `civ/WareValues.*`, `civ::isMakingLoss` (`Recipes.*`) |
 | Umkreis eines Bauplatzes | `civ/PlaceSurvey.*`, `ctrlBuildMenu` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
 | Bevölkerung: Behausungen, Bedürfnisse, neue Siedler | `libs/s25main/civ/Population.*`, Abschnitt „Bevölkerung: Wohnhäuser und Bedürfnisse“ |
@@ -349,10 +351,11 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
      mindestens eins gebraucht wird (kein Überschuss, nicht vom Spieler angehalten) oder bestellt ist.
    - Gruppen mit einem bestellten Produkt gehen vor.
    - Sonst gewinnt der höchste Wert: Summe der Produkte des Schritts (Menge × Warenwert) minus Summe der Eingänge (Menge
-     × Warenwert der billigsten Ware, die der Platz nimmt). Warenwert = Grundwert × Knappheit (Abschnitt „Warenwerte“).
+     × Preis der billigsten Ware, die der Platz nimmt). Beide zählen mit demselben Preis (Abschnitt „Warenwerte“).
      Hat der Spieler im Fenster „Gesamtverteilung“ einen Wert von Hand eingestellt, ersetzt er die Knappheit (x0.10 bis
-     x10). Gleicher Wert: die zuerst genannte Gruppe. Von austauschbaren Waren zählt der Grundwert der billigsten
-     (`GetUseBase`, Abschnitt „Warenwerte“).
+     x10). Gleicher Wert: die zuerst genannte Gruppe. Von austauschbaren Waren zählt der Preis der billigsten
+     (`GetUseWorth`, Abschnitt „Warenwerte“).
+   - Eine Gruppe, die seit 10 Minuten Verlust macht, wählt es nicht (Abschnitt „Warenwerte“, „Verlust“).
    - Beispiel: Cow ist 20 wert, CowMilk 9, Grain 5, Bucket 10. Gruppe 1: 20 − 5 = 15. Gruppe 2: 9 + 20 ÷ 3 − 5 − 0,2 × 10
      = 8,7. Das Gebäude macht eine Kuh. Wird Milch knapp und steigt auf 18, ist Gruppe 2 mit 17,7 besser.
 5. **Eingänge:** Gruppen, die genau dieselben Waren nennen, teilen sich einen Platz im Gebäude (Grain). Überschneiden sie
@@ -1108,13 +1111,19 @@ sonst gilt das alte System.
   jedem Schritt (`OrderTools`). Ersatz, wenn höchstens `rttr:SetToolReorder(n)` Prozent Haltbarkeit übrig sind.
   Werkzeuge haben eine niedrige Transportpriorität; bei vollen Straßen dauert die Lieferung.
 - **Welches Werkzeug** (T90, F-246, Nutzer 2026-12-27; `civ/ToolBenefit.*`): von denen, die im Lager liegen, das mit dem
-  höchsten Nutzen. Nutzen = Arbeitstempo × (Wert der Produkte eines Schritts − Wert seiner Eingänge − Treibstoff der
-  Werkzeuge), also der Warenwert, den das Gebäude damit je Minute herstellt. Gerechnet wird mit den Werkzeugen, die an den
+  höchsten Nutzen. Nutzen = Arbeitstempo × (Wert der Produkte eines Schritts − Wert seiner Eingänge − Treibstoff und
+  Verschleiß der Werkzeuge), also der Warenwert, den das Gebäude damit je Minute herstellt. Ein Schritt ist mindestens so viel
+  wert wie die Zeit, die er kostet (Lohn und Ertrag des Gebäudes, T109): So viel spart, wer ihn schneller schafft. Gerechnet wird mit den Werkzeugen, die an den
   anderen Plätzen in Gebrauch sind, und mit dem wertvollsten Produkt (oder der wertvollsten Gruppe), das gebraucht wird.
   Geht der Arbeiter für jeden Schritt hinaus (Holzfäller, Sammler, Farmen), zählt das Tempo des Werkzeugs halb: Der Weg wird
   nicht kürzer.
-  - *Beispiel Sawmill* (Tempo 25 % ohne Werkzeug), 1 Pole ist 3 wert, 1 Stamm kostet 1: CopperSaw (+20 %, +0,20) 45 % ×
-    (1,2 × 3 − 1) = 1,17. IronSaw (+30 %, +0,30) 55 % × (1,3 × 3 − 1) = 1,60. Liegen beide da, holt sie die IronSaw.
+  - *Beispiel Sawmill* (Tempo 25 % ohne Werkzeug), 1 Pole ist 3 wert, 1 Stamm kostet 1: CopperSaw (+20 %, +0,20, Verschleiß 0,1
+    je Schritt) 45 % × (1,2 × 3 − 1 − 0,1) = 1,13. IronSaw (+30 %, +0,30, Verschleiß 0,2) 55 % × (1,3 × 3 − 1 − 0,2) = 1,49.
+    Liegen beide da, holt sie die IronSaw.
+  - **Ein Werkzeug, das mehr kostet, als es bringt, bleibt im Lager** (T109, 2026-12-30). *Beispiel:* Eine Maschine verdoppelt das
+    Tempo und verbrennt 0,2 Coal je Schritt von 1 Minute. Arbeit billig, Coal teuer (die Minute kostet 0,4, Coal 4): 2 × (0,4 − 0,8)
+    ist weniger als 0,4, sie bleibt liegen. Arbeit teuer, Coal billig (1,5 und 1): 2 × (1,5 − 0,2) = 2,6 ist mehr als 1,5, sie
+    lohnt sich. Kann das Gebäude ohne Werkzeug nicht arbeiten, nimmt es trotzdem das beste. Test: `AToolMustSaveMoreThanItCosts`.
   - Gleicher Nutzen: das haltbarere. ObsidianSaw und IronSaw bringen beide +30 % und +0,30, die IronSaw hält 200 statt 50
     Schritte und wird genommen.
   - Ist mit einem der Werkzeuge der Wert eines Schritts nicht positiv, zählt bei allen Tempo × Ertrag.
@@ -1931,7 +1940,7 @@ jede andere Kleidung.
   weiter (`EconomyForecast::AddHouseholds`). Eine Ware der Haushalte wird erst angehalten, wenn von ihr selbst genug für ihre
   Plätze daliegt oder die Waren zusammen, jede nur bis zu ihren Plätzen gerechnet, den ganzen Bedarf decken
   (`EconomyForecast::DoHouseholdsHaveEnough`). Vorher hielt ein Berg Meat alle Fisheries an, und die Siedler blieben bei 50 %.
-- **Warenwerte:** Ein Arbeiter ist die Nahrung wert, die ein neuer Siedler kostet (0,3 ÷ 0,25 = 1,2 Stück), statt eines
+- **Warenwerte:** Ein Siedler ist wert, was seine Eltern verbrauchen, bis er da ist (Nahrung, Wasser und Wärme), statt eines
   Teils des Lagerhauses.
 
 ### KI
@@ -2181,7 +2190,7 @@ Jeder Schritt ist für sich testbar und mit der alten KI vergleichbar (ai-battle
 Code in `libs/s25main/ai/civ/`, Namensraum `civai`. Läuft im Zivilisationsmodus in jeder AIJH-KI mit
 (`AIPlayerJH::RunGF`), gibt keine Befehle.
 
-- `EconomyGraph`: Rezepte (Gebäude → Eingänge, Produkte, Nebenprodukte, Quelle auf der Karte, nötige Werkzeuge,
+- `EconomyGraph`: Rezepte (Gebäude → Eingänge, alle Produkte eines Arbeitsschritts, Quelle auf der Karte, nötige Werkzeuge,
   gesperrt durch Forschung, Waren pro Minute). Eingebaute Gebäude aus `BLD_WORK_DESC`/`JOB_CONSTS`; nur ihre Quellen
   (Holzfäller → Bäume, Steinbruch → Steinhaufen, Minen → Erz, Fischer, Brunnen, Jäger, Bauer/Weinberg/Köhler → Land)
   und die Mehrfachprodukte (Schlosserei, Waffenschmiede, Tempel) stehen als Tabelle im Code, weil diese Gebäude eigene
@@ -2396,7 +2405,7 @@ Code: `EconomyStatistics.*` (Zähler, im Spielstand, Version 26) und `EconomySna
 Statistik läuft in allen Spielen mit, nicht nur im Zivilisationsmodus.
 
 - **Jede Änderung des Warenbestands nennt ihren Grund.**
-  - `GamePlayer::IncreaseInventoryWare(Ware, Anzahl, WareSource)`. Quellen: Produktion (auch Nebenprodukte), Rückgabe
+  - `GamePlayer::IncreaseInventoryWare(Ware, Anzahl, WareSource)`. Quellen: Produktion (alle Waren), Rückgabe
     (Abriss, abgebrochene Forschung), Werkzeug zurück, erobert, Handel, hinzugefügt (Startwaren, Lua, Cheats).
   - `DecreaseInventoryWare(Ware, Anzahl, WareUse)`. Verwendungen: Produktion (Eingang je Arbeitsschritt), Bau (an der
     Baustelle abgeliefert, auch Expeditions-Hafen), Werkzeug (Arbeiter rekrutiert oder in einen Werkzeugplatz
@@ -2414,7 +2423,7 @@ Statistik läuft in allen Spielen mit, nicht nur im Zivilisationsmodus.
   Straße gegangen; Nutzer 2026-11-13: Träger zählen mit), je Minute. Davon zu Arbeitern geworden: `helpersForJobs`
   (Spielstand 29).
 - **Je Gebäudetyp** (2026-11-17, Spielstand 29): was die Arbeiter eines Gebäudetyps an der Fahne abgelegt haben
-  (Produkte und Nebenprodukte) und was sie als Eingang genommen haben, je Minute (`GetProducedBy`, `GetUsedBy`).
+  (alle Waren) und was sie als Eingang genommen haben, je Minute (`GetProducedBy`, `GetUsedBy`).
 - Freie Gehilfen und Arbeiter liefert die Momentaufnahme.
 - **Expansionsliste:** `data/RTTR/gamedata/civ/ai.lua` mit `rttr:SetAIExpandingBuildings{ ... }` (Liste von
   Gebäudenamen, auch Werkstätten aus Lua), abfragbar mit `civ::TechTree::IsAIExpanding`. **Entfallen am 2026-12-14**
@@ -3234,7 +3243,7 @@ freigegeben. Die Zielebene (T43) ist verworfen: Es gibt keine Ziele, nur Aufträ
   an Brettern, ein benötigtes Sawmill.
 - **Herstellbar:** Ein fertiges Gebäude des Planers, das die Ware herstellt, hat eine dieser Diagnosen: arbeitet,
   von der Gesamtverteilung angehalten (vom Spieler angehalten zählt nicht, F-105), Werkzeugplatz leer, schlechtes
-  Werkzeug, Vorkommen weit, wenige Felder, Fahne voll. Ein Nebenprodukt ist herstellbar, wenn sein Gebäude so
+  Werkzeug, Vorkommen weit, wenige Felder, Fahne voll. Eine Ware, die mit einer anderen zusammen entsteht, ist herstellbar, wenn ihr Gebäude so
   herstellbar ist und seine Technologie erforscht ist (`ProducesWare`). „Fahne voll“ und „wenige Felder“ zählen als
   herstellbar (Entscheidung von Claude: Das Gebäude stellt her, nur langsamer). Bei keine Straße, kein Arbeiter,
   Arbeiter unterwegs, kein Werkzeug (Grundgeschwindigkeit 0) und Eingang fehlt ist es **trotzdem herstellbar, wenn das
@@ -3351,7 +3360,7 @@ Spielminute der letzten Bilanzlänge (10 Minuten: die laufende Minute und die 9 
 - **Wartezeit auf Eingänge:** Zeit davon, in der es nicht arbeiten konnte, weil die Waren für einen Arbeitsschritt
   fehlten (auch eine Plantage ohne Saatgut, die nichts zu ernten findet), und **wie oft** das anfing.
 - **Andere Wartezeit:** Fahne voll, kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen (Soll, aber kein Ist).
-- **Hergestellte Waren:** an die Fahne gelegt (Produkte und Nebenprodukte).
+- **Hergestellte Waren:** an die Fahne gelegt (alle Waren).
 - **Produktivität = Ist-Arbeitszeit ÷ Soll-Arbeitszeit**, alle 400 GF neu berechnet. Seit 2026-12-29 zählt davon nur, was
   etwas gebracht hat (siehe unten). „Nichts mehr in Reichweite“ setzt sie wie bisher auf 0.
 
@@ -3577,11 +3586,15 @@ Erzeuger kommt und **wie viele**: Darüber entscheiden Kosten und Nutzen in Ware
 **Amortisationszeit = Fixkosten ÷ (Nettowert je Stück × Menge je Minute)**, in Minuten. Es gibt keine feste
 Abschreibungszeit (F-115).
 
-- **Fixkosten** (`GetFixedCost`): Baukosten, Bauplatz und Arbeiter in Warenwerten, dazu Fläche, die das Gebäude allein
+- **Fixkosten** (`GetFixedCost`): Baumaterial, Bauarbeit, Wege und Bauplatz in Warenwerten (seit 2026-12-30 ohne den Arbeiter: Er
+  steht als Lohn im Nettowert), dazu Fläche, die das Gebäude allein
   nutzt (Felder einer Plantage; Wald und Anteil am Förster bei einem dauerhaften Holzfäller; nichts davon bei einem
   Holzfäller in freiem Wald, er wird danach abgerissen), und die Zulieferer, die für diese Menge fehlen. Bringt das Gebäude
   Wissenspunkte, die der gewünschten Forschung fehlen, sinken die Kosten um ihren Preis.
-- **Nettowert:** Wert des Produkts − Wert der Eingänge − Verschleiß der Werkzeuge.
+- **Nettowert:** Wert des Produkts − Wert der Eingänge − Verschleiß der Werkzeuge − Lohn − Weg ins Lager (die letzten beiden seit
+  2026-12-30, T109). *Folge:* Sind Siedler knapp, plant die KI zuerst Gebäude, die mit wenig Arbeit viel herstellen.
+- **Mehrere Waren je Arbeitsschritt:** Alle zählen gleich. Nur eine Ware, die es nicht bei jedem Schritt gibt (LindenBast nur von
+  Linden), kommt hinter Gebäuden, die sie immer herstellen (`PlanOption::everyStep`).
 - **Gemessene Leistung** (`PlanOutputPerBuilding`): hergestellte Waren ÷ (Soll-Arbeitszeit − Warten auf Eingänge), ab 10
   gemessenen Arbeitsminuten, begrenzt auf das 0,5- bis 3-fache der Spieldaten. Pausierte Gebäude drücken den Wert nicht.
 - **Produkte einzelner Baumarten** (Fehler behoben am 22.12., `DependsOnTheTree`): LindenBast, BirchBark oder ein
@@ -3649,7 +3662,7 @@ Vorher reichte 1 Einheit, wenn kein anderer Sammler das Vorkommen erreichte. Vie
 brachten weniger ein, als sie kosteten. Jetzt muss das Vorkommen im Umkreis so viele Einheiten haben, dass ihr Nettowert
 mindestens die Fixkosten des Sammlers deckt (`GetUnitsToPayOff`):
 
-- Nötige Einheiten = Fixkosten (Baumaterial, Bauplatz, Arbeiter) ÷ Nettowert je Ware (Warenwert minus Eingänge und
+- Nötige Einheiten = Fixkosten (Baumaterial, Bauplatz) ÷ Nettowert je Ware (Warenwert minus Eingänge und
   Verschleiß). Beispiel LoamPit: Fixkosten 24 Arbeitsminuten, 1 Loam bringt 1,2: Er braucht 20 Loam. Wird Loam doppelt so
   knapp, reichen 10.
 - Gezählt werden nur Einheiten, die der Arbeiter erreicht, geteilt durch die Sammler, die sie auch erreichen. Teilt er
@@ -4726,7 +4739,7 @@ anderer Arbeitsweise, Teil 3) kann diese Objekte nicht sammeln oder pflanzen. Gr
 
 Konzept: Projektdokument `claude/konzept-2026-12-04-baeume-wirt-gast.md` (Teil A). Antworten des Nutzers am 04.12.:
 neue Baumarten sind echte Bäume (F-33); der Holzfäller fällt alle Baumarten, kein Filter (F-34); der Förster braucht
-als Eingang einen Setzling der Art und pflanzt dessen Art, Setzlinge sind Nebenprodukte des Holzfällers (F-35); Claude
+als Eingang einen Setzling der Art und pflanzt dessen Art, Setzlinge bringt der Holzfäller mit (F-35); Claude
 trägt Vorschläge für Waren und Arten ein (F-36); Claude legt die Pech-Werkstatt an (F-41).
 
 Regeln:
@@ -5100,7 +5113,7 @@ können? Das passt nicht zum Spiel.“
    selbst anhält, läuft von selbst wieder an; was der Spieler anhält, bleibt angehalten. Ein Gebäude speichert keinen
    eigenen Zustand dafür; ändert er sich, wird der Arbeiter geweckt bzw. gestoppt.
    **Holzfäller und Förster** (Nutzer, 2026-12-23, `isTreeWanted`): Eine Baumart ist gebraucht, wenn ihr Holz oder ein
-   Nebenprodukt nur dieser Art (LindenBast, BirchBark) nicht unerwünscht oder bestellt ist. Setzlinge zählen dabei
+   Produkt nur dieser Art (LindenBast, BirchBark) nicht unerwünscht oder bestellt ist. Setzlinge zählen dabei
    nicht. Der Holzfäller geht nur zu Bäumen gebrauchter Arten; stehen nur andere da, hält er an, und das Gebäude gilt
    nicht als erschöpft (F-203; der Jäger ebenso, wenn in seinem Gebiet nur Tiere leben, deren Waren Überschuss sind). Der Förster bestellt nur Setzlinge gebrauchter Arten und pflanzt sie zuerst. Ist keine Art
    gebraucht, halten beide an. Beispiel: 400 PineLog im Lager, der SpinningMill fehlt LindenBast: Es werden nur Linden
@@ -5185,50 +5198,114 @@ Entscheidungen des Nutzers: F-16, F-17 (Schreibweise und Regeln) und F-130 vom 2
 Code: `Content::GetRecruitmentWares`, `nobBaseWarehouse::HandleRecrutingEvent`, `EconomyForecast` (Gruppen),
 `EconomyPlanner::PlanGoals`. Tests: `CivRecruitmentSuite`.
 
-### Warenwerte (Stand 2026-12-24)
+### Warenwerte (Stand 2026-12-30)
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
-Werte. Code: `civ/WareValues.*`, Test-Suite `CivWareValuesSuite`. Spielregel: nur ganze Zahlen, auf jedem Rechner gleich, im
-Spielstand gespeichert (seit Version 48 mit den Regeln W1 bis W4, seit Version 49 mit `GetUseBase`; ältere Spielstände laden
-nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt die Knappheit (F-204).
+Werte. Seit 2026-12-30 (T109 „Worth neu aufbauen“, Nutzer: „Es sollte halt so wie in der echten Welt berechnet werden, damit
+eine realistische Wirtschaft entstehen kann“) gehören alle Kosten dazu: Arbeit mit einem Lohn, Gebäude und Boden mit einem
+Ertrag, und die Wege. Keine dieser Zahlen ist festgelegt, das Spiel rechnet sie aus der laufenden Partie.
 
-**Warenwert = Grundwert × Knappheit**, in Arbeitsminuten (gespeichert in Tausendsteln).
+Code: `civ/ProductionCosts.*` (Lohn, Ertrag, Wege), `civ/WareValues.*` (Preise), Test-Suiten `ProductionCostsSuite` und
+`CivWareValuesSuite`. Nur ganze Zahlen, auf jedem Rechner gleich, im Spielstand gespeichert (Version 65, ältere Spielstände laden
+nicht). Einheit: 1 ist der Wert einer durchschnittlichen Arbeitsminute (gespeichert in Tausendsteln).
 
-- **Grundwert** (F-118, Variante A): die Arbeitszeit, die in 1 Stück steckt.
-  - Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück (gemessen, sonst aus den Spieldaten).
-  - **Messung** (`EconomyForecast::GetMadeSteps`): Arbeitszeit aller Gebäude des Typs in den letzten 10 Minuten ÷
-    Arbeitsschritte, die in ihren hergestellten Waren stecken. Sie gilt für alle Gebäude, auch für die mit mehreren
-    Gruppen. Fehler bis 2026-12-24: Für Gebäude mit mehreren Gruppen (alle zusammengelegten: OreCollector, DiggingPit, Mine
-    und die Farmen) galt immer die Zeit der Spieldaten mal 2 für die Wege. In Testspielen brauchte die FiberFarm nur 25 bis
-    31 % dieser Zeit, der OreCollector 40 bis 47 %, der DiggingPit 45 bis 61 %. Ihre Waren zählten also 1,4- bis 4-mal zu
-    viel.
-  - Hergestellte Ware: Grundwerte der Eingänge + eigene Arbeitszeit + Verschleiß der Werkzeuge.
-  - **Mehrere Produkte in einem Arbeitsschritt** (W1, F-176 „Nebenprodukte“, Nutzer 2026-12-24): Die Kosten verteilen sich
-    gleich auf alle Stücke, die der Schritt bringt. Beispiel SheepFarm: 1 Schritt kostet 0,70 Minuten Arbeit und 1 Wheat
-    (0,45), zusammen 1,15. Er bringt ½ Sheep und ½ SheepWool, also 1 Stück. Beide sind 1,15 wert (vorher 3,20 und 0).
-    Saatgut und Setzlinge tragen keine Kosten: Sie dienen nur dazu, dieselbe Pflanze wieder zu bekommen. Waren, die nur
-    zurückkommen (WoodenBucket des Wassers), senken die Kosten der Eingänge. Was nur bei einzelnen Baum- oder Tierarten
-    entsteht, zählt mit dem Anteil dieser Arten.
-  - **Mehrere Wege:** der billigste, den der Spieler gehen kann (W2). Er muss das Gebäude bauen dürfen. Braucht das Rezept
-    ein Vorkommen oder ein Erz, muss es eins davon im eigenen Land geben, oder ein Gebäude des Spielers hat in den letzten
-    10 Minuten so gearbeitet. Braucht es eine Pflanze, muss sie im eigenen Land wachsen können, und der Spieler muss
-    Saatgut davon besitzen oder die Pflanze muss dort stehen (F-203). Beispiel: In Europa wächst kein Cotton. Yarn ist dort nicht so billig, wie es
-    mit Cotton wäre. Alle anderen Wege zählen nur für Waren, die sonst gar keinen Wert hätten.
-  - **Mehrere mögliche Waren in einem Eingang** (W3): Es zählt die Mischung, die der Gebäudetyp in den letzten 10 Minuten
-    wirklich verbraucht hat, ohne Verbrauch die billigste Ware. Beispiel: Die SpinningMill hat 6 Reed und 1 SheepWool
-    verbraucht. Yarn kostet das Mittel davon. Höchstens das Dreifache des billigsten Wegs, damit sich Werte in Kreisläufen
-    nicht hochschaukeln (`MAX_MIXTURE_FACTOR`).
-  - Auch noch nicht hergestellte Waren haben einen Grundwert.
-  - **Austauschbare Waren** (`GetUseBase`, `GetUseWorth`, 2026-12-24): Nimmt der Abnehmer, dem die Ware am meisten fehlt, auch
-    andere Waren, ist sie ihm nur so viel wert wie die billigste davon. Damit wählen Gebäude zwischen ihren Gruppen.
-    Beispiel: 1 Reed kostet 1,9 Arbeitsminuten, 1 Cotton 0,9. Der SpinningMill ist es gleich, was sie bekommt. Mit den
-    eigenen Grundwerten baute die FiberFarm die teurere Pflanze an, die je Arbeitsschritt weniger bringt (in Testspielen auf
-    den Karten 1 und 9 bei 27 und 33 % der Entscheidungen, jetzt bei 1 und 0 %). Werkzeuge behalten ihren eigenen Grundwert, denn eine Eisenaxt ist
-    besser als eine Kupferaxt.
-- **Eingangspreis** (W4, `getInputPrice` in `civ/Recipes.cpp`): Was ein Eingang kostet, wenn ein Gebäude zwischen seinen
-  Gruppen wählt. Mit einem Plan der Inputverteilung ist es der Verdrängungswert der Ware, sonst das Kleinere aus Grundwert und
-  Warenwert. Vorher zählte der volle Warenwert mit Knappheit. Dann schien ein Gebäude Wert zu vernichten, dessen Eingang nur
-  deshalb knapp ist, weil es ihn selbst braucht.
+**In Kürze**
+
+1. *Normaler Preis* (`GetBase`): was es kostet, 1 Stück herzustellen und ins Lager zu bringen.
+2. *Preis jetzt* (`GetWorth`): der normale Preis und die Knappheit. Er gilt für alles: Fenster, Wahl der Produkte, Werkzeuge,
+   Inputverteilung und KI.
+
+#### Lohn: was eine Arbeitsminute kostet
+
+- **Untergrenze sind die Lebenskosten eines Siedlers je Minute:** seine Nahrung, sein Wasser und seine Wärme zum normalen
+  Preis der Waren, die die Haushalte zuletzt verbraucht haben, und die Miete für sein Bett. Die Miete ist der Ertrag (unten), den
+  sein Anteil am Haus bringen muss. Kalte Orte brauchen mehr Brennholz, der Lohn ist dort also höher.
+- **Gibt es Siedler ohne Arbeit, ist der Lohn genau das.** Niemand muss mehr bieten.
+- **Fehlen Siedler, steigt er** auf das, was die am wenigsten einträgliche noch besetzte Stelle einbringt
+  (`FindMarketWage`). *Beispiel:* 100 Stellen, 95 Siedler. Die 5 schlechtesten Stellen bringen 0,1 bis 0,3 je Minute, die nächste
+  0,35. Der Lohn ist 0,35: Wer weniger einbringt, bekommt dafür niemanden.
+- **Obergrenze ist 1,** der ganze Ertrag der Arbeit.
+- Er folgt dem Markt langsam: in jeder Rechnung ein Sechzigstel des Unterschieds (10 Spielminuten).
+- Ohne Bevölkerung (`rttr:SetPopulation` fehlt) ist der Lohn 1 und der Ertrag 0. Dann zählt nur die Arbeit.
+
+#### Ertrag: was Gebäude und Boden kosten
+
+Von dem, was die Arbeit einbringt, bleibt nach dem Lohn ein Rest. Er ist der Ertrag aller Gebäude und Bauplätze und verteilt sich
+nach ihrem Wert. So bezahlen die Waren ihre Baukosten, ohne dass jemand festlegt, wie lange ein Gebäude steht (F-277).
+
+- **Ertrag je Minute** = (1 − Lohn) × Leute, die gerade arbeiten ÷ Wert der Gebäude, in denen sie arbeiten.
+  *Beispiel:* 100 Leute arbeiten, der Lohn ist 0,2. Je Minute bleiben 80 übrig. Die arbeitenden Gebäude sind zusammen 1600 wert:
+  5 % je Minute. Ein Gebäude im Wert von 12 trägt je Minute 0,6 zu seinen Waren bei.
+- **Wert eines Gebäudes** (`GetBuildingWorth`): Baumaterial, Arbeit des Bauarbeiters, Weg der Waren zur Baustelle, Bauplatz, und
+  Fläche, die es allein nutzt (Felder, Wald eines Holzfällers mit Förster).
+- **Folge, wie in der echten Welt:** Ist Arbeit billig, sind Gebäude und Maschinen im Vergleich teuer, und es lohnt sich
+  Handarbeit. Ist Arbeit teuer, sind sie billig, und es lohnt sich, Arbeit durch Maschinen zu ersetzen.
+- Ein durchschnittliches Gebäude, das die ganze Zeit arbeitet, zählt immer mit. Sonst spränge der Ertrag am Anfang.
+
+#### Wege
+
+Die Arbeitszeit der Lagerträger und der Ertrag der Lagerhäuser verteilen sich auf alle hergestellten Waren, nach Volumen × Weg vom
+Gebäude zum nächsten Lager (`GetTransportCost`). *Beispiel:* Ein Stamm (Volumen 2) aus einem Wald 40 Knoten vom Lager trägt
+gut 13-mal so viel wie ein Fisch (0,6) aus einer Fishery in 10 Knoten Entfernung. Die Zeit, in der Arbeiter und Träger eines
+Gebäudes selbst Waren holen, und ihre Pausen gehören zu seiner Arbeit (`GetLabour`).
+
+#### Normaler Preis (`PriceCalculation::CalcNormalPrices`)
+
+**Verbrauchte Waren + Verschleiß der Werkzeuge + Arbeitszeit × Lohn + Ertrag des Gebäudes und seines Bodens + Weg ins Lager.** Bei
+Holz kommt die Arbeit der Förster dazu. Das Fenster zeigt diese Teile („Made of“).
+
+- **Arbeitszeit** (`EconomyForecast::GetMadeSteps`): gemessen, Arbeitszeit aller Gebäude des Typs in den letzten 10 Minuten ÷
+  Arbeitsschritte, die in ihren Waren stecken. Ohne Messung aus den Spieldaten.
+- **Mehrere Waren in einem Arbeitsschritt** (Nutzer 2026-12-30: „Jede Ware hat ihren eigenen Preis […] Gebäude mit mehreren Waren
+  haben halt einfach mehrere Waren“, ersetzt F-176): Die Kosten des Schritts verteilen sich nach Menge × Bedarf.
+  *Beispiel:* Ein Schaf kostet 3 und bringt 1 Meat und 1 Wool. Fehlt Meat (x2) und liegt Wool herum (x0.5), trägt Meat 2,4 und
+  Wool 0,6. Werden beide gleich gebraucht, trägt jede 1,5. Den Weg ins Lager bezahlt jede selbst. Der Bedarf ist dafür das Mittel
+  von 10 Minuten (`costShares_`). Eine Hauptware gibt es nicht. Saatgut und Setzlinge tragen keine Kosten: Sie dienen nur dazu,
+  dieselbe Pflanze wieder zu bekommen. Waren, die nur zurückkommen (WoodenBucket des Wassers), senken die Kosten der Eingänge.
+- **Mehrere Gebäudetypen für dieselbe Ware** (`ChooseOffer`): Es zählt der teuerste, der für den Bedarf noch gebraucht wird.
+  *Beispiel:* Hunter und Slaughterhouse liefern je 10 Meat, der Hunter für 1,5, das Slaughterhouse für 4. Werden alle 20
+  gebraucht, kostet Meat 4, denn für 1,5 machte das Slaughterhouse keins mehr. Reichen 10, kostet es 1,5.
+- **Nur Wege, die der Spieler gehen kann** (W2): Er muss das Gebäude bauen dürfen. Braucht das Rezept ein Vorkommen oder ein Erz,
+  muss es eins im eigenen Land geben, oder ein Gebäude des Spielers hat in den letzten 10 Minuten so gearbeitet. Braucht es eine
+  Pflanze, muss sie im eigenen Land wachsen können, und der Spieler muss Saatgut davon besitzen oder die Pflanze muss dort stehen
+  (F-203). Alle anderen Wege zählen nur für Waren, die sonst gar keinen Preis hätten.
+- **Mehrere mögliche Waren in einem Eingang** (W3): Es zählt die Mischung, die der Gebäudetyp in den letzten 10 Minuten wirklich
+  verbraucht hat, ohne Verbrauch die billigste Ware.
+- Höchstens das Dreifache des billigsten Wegs, damit sich Preise in Kreisläufen nicht hochschaukeln (`MAX_MIXTURE_FACTOR`).
+
+#### Preis jetzt (`PriceCalculation::CalcPricesNow`)
+
+- **Die Ware fehlt:** das Größere aus (a) ihren Kosten mit den heutigen Preisen ihrer Eingänge und (b) normaler Preis ×
+  Preisanstieg. *Beispiel:* Iron kostet normal 5, davon 2 für Coal. Coal kostet gerade 10, von Iron fehlt die Hälfte: (a) 13,
+  (b) 10. Iron kostet 13. So wandert Knappheit durch die Warenkette.
+- **Es gibt zu viel:** Kosten mit den heutigen Preisen × Knappheit, der Preis sinkt also unter die Kosten.
+- **Preisanstieg** (`calcPriceRise`): Fehlt die Hälfte (x2), kostet eine Ware das Doppelte. Bei Food, Water und Warmth gilt die
+  Knappheit hoch 2,5, also das 5,7-Fache, denn auf sie kann niemand warten (`priceRise` in `population.lua`, nach den
+  Getreidepreisen von Gregory King und Charles Davenant um 1700).
+- **Grenzen:** ein Zehntel bis das Zehnfache des normalen Preises.
+- **Der beste Käufer ist die Obergrenze** (`LimitToBestBuyer`): Eine Ware, die nur Werkstätten verbrauchen, ist nie mehr wert, als
+  die beste davon daraus macht. *Beispiel:* Braucht nur noch der Pfeilmacher Kupfer und will niemand Pfeile, ist auch Kupfer billig.
+- **Austauschbare Waren** (`GetUseWorth`): Nimmt der Abnehmer, dem die Ware am meisten fehlt, auch andere Waren, ist sie ihm nur so
+  viel wert wie die billigste davon. Damit wählen Gebäude zwischen ihren Gruppen. Werkzeuge behalten ihren eigenen Preis, denn eine
+  Eisenaxt ist besser als eine Kupferaxt.
+- **Ein Preis für alles** (`getChoiceWorth`): Als Produkt und als Eingang zählt dieselbe Zahl. Hat der Spieler die Knappheit im
+  Fenster festgelegt, gilt seine.
+
+#### Verlust
+
+Sind die Waren eines Rezepts 10 Minuten lang ununterbrochen weniger wert als die verbrauchten Waren, die Arbeit und der Weg, hält das
+Gebäude an (`IsMakingLoss`, `isMakingLoss`). Das Fenster nennt den Grund („costs more than it earns“). Lohnt es sich wieder,
+arbeitet es sofort weiter. Der Ertrag des Gebäudes zählt nicht mit: Es steht schon da. *Beispiel:* 1 Beer ist gerade 1,5 wert, Grain
+und Water dafür kosten 3. Ausnahmen:
+
+- Eine Ware fehlt, und kein anderer Gebäudetyp stellt sie her.
+- Werkzeuge, Transportmittel und Wissensmedien. Ihr Vorrat entsteht aus übrigen Eingängen und ist deshalb zuerst wenig wert (F-96,
+  F-152, F-210). Dafür gelten die eigenen Regeln für den Vorrat.
+- Der Spieler hat eine der Waren bestellt, ihren Bedarf festgelegt oder lässt sie von Hand laufen.
+- Rodende Holzfäller (sie machen Land frei) und Gebäude mit einem Eingang „nur Überschuss“ (Composter).
+
+#### Knappheit
+
 - **Knappheit** (F-119): Bedarf ÷ Angebot in den nächsten 10 Minuten, zwischen 0,1 und 10, Mittel der letzten 6 Rechnungen
   (1 Minute). 1 heißt ausgeglichen. Bedarf = offene Anfragen + geplant + Verbrauch, Angebot = Lager + unterwegs +
   Herstellung.
@@ -5269,11 +5346,11 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   Medien nach diesen Gewichten. Tests: `MediaAreWorthMoreWhileKnowledgeIsMissing`, `ScarcityOfKnowledgePoints`,
   `MediaFollowTheMissingPoints`.
 - **Bedarf an einer Gruppe:** zählt mit der billigsten Ware der Gruppe, die der Spieler bekommen kann. Auf der Baustelle ist
-  1 Brett so viel wert wie 1 Stamm. Waren, die ein Gebäude als Hauptprodukt herstellt, gehen vor Waren, die nur nebenbei
-  entstehen (Thatch): Von diesen gibt es nicht mehr, nur weil jemand sie braucht (`GetCheapestOf`).
+  1 Brett so viel wert wie 1 Stamm. Waren, die ein Gebäude gezielt herstellt, gehen vor Waren, die immer nur mit einer anderen
+  zusammen kommen (Thatch mit Wheat): Von diesen gibt es nicht gleich mehr, wenn jemand sie braucht (`GetCheapestOf`).
 - **Bauplatz** (F-120, klein, mittel, groß, Mine), `WareValues::UpdatePlacesAndPeople`: Mehr Bauplätze gibt es nur durch
   Ausdehnung.
-  - **Grundwert** = (Baukosten des billigsten erlaubten Militärgebäudes + volle Besatzung × Wert eines Soldaten) ÷ Bauplätze
+  - **Normaler Preis** = (Baukosten des billigsten erlaubten Militärgebäudes mit Bauarbeit und Wegen + volle Besatzung × Wert eines Soldaten) ÷ Bauplätze
     dieser Größe, die es bringt.
   - **Bauplätze, die es bringt** = Neuland je Militärgebäude (Knoten, Mittel der letzten 5 Messungen; vorher die halbe Fläche
     seines Radius) × Bauplätze je Knoten im Land ohne Besitzer, mindestens 0,1. Wasser und Gebirge zählen bei den Knoten mit,
@@ -5288,27 +5365,25 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
   - Die Zeilen heißen „Small plots“, „Medium plots“, „Large plots“ und „Mine plots“. Der Tooltip nennt beide Zahlen: wie viele gleichzeitig passen (`GetFreePlaces`) und auf wie vielen Knoten jetzt
     eines stehen kann (`GetPlaceNodes`, die Symbole der Bauhilfe).
   - **Knappheit** = Bauplätze, die gebraucht werden ÷ freie Bauplätze im eigenen Land, 0,1 bis 10. Gebraucht: alle Baustellen
-    und die Betriebe, die in den letzten 10 Minuten fertig wurden. Ein größeres Gebäude zählt auch bei den kleineren
+    und alle Gebäude, die in den letzten 10 Minuten fertig wurden (bis 2026-12-30 ohne Wohnhäuser, Lager und Militärgebäude). Ein größeres Gebäude zählt auch bei den kleineren
     Größen mit, und ein größerer Bauplatz ist mindestens so knapp wie ein kleinerer (außer Mine).
   - Gezählt wird jede Minute (`countPlaces`).
   - Beispiel (Kartennummer 1, Spieler 1, Minute 100): Barracks kosten 6 Baumaterial × 0,7 = 4,2, dazu 2 Soldaten × 13,1 = 26,2,
-    zusammen 30,4. Sie bringen 114 Knoten Neuland und damit 1,5 kleine Bauplätze. Grundwert 20,7, Knappheit 0,1 (126 frei), Wert
-    2,1. Mittlere Bauplätze bringen sie nur 0,5: Grundwert 57,3, Wert 5,7.
+    zusammen 30,4. Sie bringen 114 Knoten Neuland und damit 1,5 kleine Bauplätze. Normaler Preis 20,7, Knappheit 0,1 (126 frei), Wert
+    2,1. Mittlere Bauplätze bringen sie nur 0,5: normaler Preis 57,3, Wert 5,7. (Zahlen von vor 2026-12-30.)
 - **Siedler** (F-120, neu 2026-12-28, Nutzer: „vergleichbar mit Waren“), `Population::CalcBalance`:
   - **Bedarf** der nächsten 10 Minuten: offene Stellen, Stellen der Gebäude im Bau, Soldaten, für die Platz und Waffen da sind.
   - **Angebot:** Siedler ohne Arbeit und die neuen Siedler der nächsten 10 Minuten (je Behausung mit genug Nahrung Bewohner ×
     `growth`).
   - **Knappheit** = Bedarf ÷ Angebot. Beispiel: 6 offene Stellen und 2 auf Baustellen, 3 Siedler ohne Arbeit und 1 neuer:
     8 ÷ 4 = x2.0.
-  - **Grundwert** = Nahrung, die ein neuer Siedler kostet (0,3 je Bewohner ÷ 0,25 neue = 1,2 Nahrung), und ein Bett.
+  - **Normaler Preis** = was seine Eltern verbrauchen, bis er da ist (Nahrung, Wasser und Wärme), und ein Bett. *Beispiel:* Aus 4
+    Bewohnern werden in 10 Minuten 5. Jeder verbraucht in dieser Zeit für 1,2, zusammen 4,8.
   - Ohne Bevölkerung (`rttr:SetPopulation` fehlt) wie früher: Kosten eines Lagerhauses ÷ 100.
 - **Wohnraum** (Bett, neu 2026-12-28): **Bedarf** = Siedler ohne Bett und die neuen Siedler der nächsten 10 Minuten.
-  **Angebot** = freie Betten und Betten der Behausungen im Bau. **Grundwert** = (Baukosten + Bauplatz des billigsten Wohnhauses,
-  das der Spieler bauen darf) ÷ seine Betten.
-- **Soldat** (F-120): Nahrung eines Siedlers und die Waren der Rekrutierung. Soldaten brauchen kein Bett.
-
-Beispiel (Seed 9, Spieler 2, Minute 100): kleiner Bauplatz 12,2 Arbeitsminuten (62,7 × 0,2), Eisenaxt 1,6 (7,3 × 0,2, viele
-im Lager), Angel 30,6 (3,1 × 10, keine da und gebraucht).
+  **Angebot** = freie Betten und Betten der Behausungen im Bau. **Normaler Preis** = Wert des billigsten Wohnhauses,
+  das der Spieler bauen darf ÷ seine Betten.
+- **Soldat** (F-120): Verbrauch der Eltern und die Waren der Rekrutierung. Soldaten brauchen kein Bett.
 
 ### Gemeinsame Rechnung
 
@@ -5354,7 +5429,8 @@ gespeichert (Version 48).
 
 - **F-175 „Baustellen“:** Baustellen bekommen ihr Material im selben Wettbewerb wie Werkstätten, ohne festen Vorrang. Beispiel: Ein
   Stamm kann erst ins Sägewerk gehen und als 2 Bretter zur Baustelle.
-- **F-176 „Nebenprodukte“:** Die Kosten eines Arbeitsschritts verteilen sich gleich auf alle seine Produkte (Abschnitt „Warenwerte“).
+- **F-176 „Mehrere Waren je Arbeitsschritt“:** Die Kosten verteilten sich gleich auf alle. Seit 2026-12-30 verteilen sie sich nach
+  dem Bedarf (Abschnitt „Warenwerte“).
 - **F-177 „Handeinstellung“:** Der Spieler kann Anteile von Hand festlegen (Knopf A/M). Standard ist automatisch.
 
 ### Das Beispiel des Nutzers
@@ -5375,7 +5451,7 @@ Reed (0,8), dem Schneider 1 Leather (1,6). Also bekommt der Schneider SheepWool,
 
 - **Abnehmer:** wer eine Ware verbraucht: jede Gruppe (`recipes`) oder jedes Produkt (`outputs`) eines Gebäudetyps, die Baustellen je
   Baukosten-Eintrag, und der übrige Bedarf (Forschung, Werkzeugplätze, geplanter Bedarf der KI) an Waren, die auch Eingang sind.
-- **Restwert:** was 1 Stück wert ist, wenn es im Lager bleibt: das Kleinere aus Grundwert und Warenwert.
+- **Restwert:** was 1 Stück wert ist, wenn es im Lager bleibt: das Kleinere aus normalem Preis und Preis jetzt.
 - **Verdrängungswert:** was verloren geht, wenn 1 Stück woanders fehlt. Ist noch welche übrig, der Restwert. Sonst das Kleinste aus
   *Tausch* (ein Abnehmer nimmt eine andere Ware seines Platzes) und *Verzicht* (ein Abnehmer macht einen Schritt weniger).
 - **Gebot:** so viel ist 1 Stück einer Ware einem Abnehmer wert. Gebote der letzten Rechnung bestimmen den Wert der
@@ -5390,7 +5466,7 @@ Reed (0,8), dem Schneider 1 Leather (1,6). Also bekommt der Schneider SheepWool,
    Gebäude mit Straße und Arbeiter, die nicht angehalten sind. Eine niedrige Produktivität senkt sie nicht: Wer wegen fehlender
    Eingänge wenig arbeitet, bekäme sonst auch künftig wenig. Die Arbeitszeit wird behandelt wie eine Ware. Gebäude eines Typs, die
    Verschiedenes können (Mine auf Gold, Mine auf Kohle), sind getrennte Gruppen (`nobUsual::GetSourcesMask`).
-3. **Wert der Produkte:** Endprodukte = Grundwert × Bedarf ÷ Vorhandenes, zwischen 0,1 und 10; er sinkt mit jedem Stück. Beispiel:
+3. **Wert der Produkte:** Endprodukte = normaler Preis × Bedarf ÷ Vorhandenes, zwischen 0,1 und 10; er sinkt mit jedem Stück. Beispiel:
    Bedarf 20 Beer. Das 10. Stück zählt doppelt, das 20. einfach, das 40. halb. Zwischenprodukte: die Gebote. Wissensmedien: ihr
    Warenwert. Stellt der Spieler den Wert einer Ware in der Gesamtverteilung von Hand ein, gilt dieser. Bestellte Stücke zählen
    zehnfach. Höhere Ausbeute durch Werkzeuge erhöht den Wert eines Schritts. Gebäude ohne Ware als Produkt (Eselzucht, Katapult,
@@ -5399,7 +5475,7 @@ Reed (0,8), dem Schneider 1 Leather (1,6). Also bekommt der Schneider SheepWool,
    bekommt eine Portion, dreimal mit halbierter Portion. Danach geht Übriges ohne Preis an Abnehmer mit freier Arbeitszeit, und
    zuletzt werden Waren getauscht, solange das den Gesamtwert erhöht.
 5. **Baustellen und übriger Bedarf** zählen dreifach dringend (`URGENCY`): Auch das letzte fehlende Stück ist noch das Dreifache des
-   Grundwerts wert. Der geplante Bedarf der KI zählt einfach.
+   normalen Preises wert. Der geplante Bedarf der KI zählt einfach.
 6. **Glättung:** neue Menge = (5 × alte + frisch gerechnete) ÷ 6. Ändert sich die Arbeitszeit des Typs, ändert sich die alte Menge im
    selben Verhältnis mit (Beispiel: Eine zweite Mine wird fertig, die alte Menge verdoppelt sich sofort).
 
@@ -5628,7 +5704,7 @@ Clay Tablet 1“. Steht das Gebäude kürzer, steht dort z. B. „Last 4 min“.
 (`WareFlow`):
 - *Used:* Eingänge und Dünger beim Verbrauch, Futter und Treibstoff beim Einlagern, Werkzeuge und Transportmittel, wenn sie
   verschlissen sind.
-- *Made:* was an die Fahne kommt, auch Nebenprodukte und zurückgegebene Eimer.
+- *Made:* was an die Fahne kommt, auch zurückgegebene Eimer.
 - *Residents used:* was die Bewohner des Gebäudes für ihre Bedürfnisse geholt haben (nur, wenn es etwas gibt).
 
 ### Waren nach Tag zusammenfassen (T92, F-247, Nutzer 2026-12-26, umgesetzt 2026-12-27)

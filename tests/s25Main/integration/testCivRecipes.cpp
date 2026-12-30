@@ -533,7 +533,6 @@ BOOST_FIXTURE_TEST_CASE(MediaFollowTheMissingPoints, RecipeFixture)
     BOOST_TEST(distribution().GetScarcity(SCROLL_L) == civ::MIN_SCARCITY);
     BOOST_TEST(getWeights().first == 3u * getWeights().second);
     BOOST_TEST(getWeights().second > 0u);
-    const civ::Worth withoutResearch = civ::calcRecipeWorth(world, shop, 0);
 
     world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
     updateAll();
@@ -544,8 +543,11 @@ BOOST_FIXTURE_TEST_CASE(MediaFollowTheMissingPoints, RecipeFixture)
     BOOST_TEST((distribution().GetState(SCROLL_I) == civ::WareDistState::Valued));
     BOOST_TEST(getWeights().first == 0u);
     BOOST_TEST(getWeights().second > 0u);
-    // Die Gruppe mit der Schriftrolle ist jetzt mehr wert
-    BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > withoutResearch);
+    // Die Gruppe mit der Schriftrolle ist mehr wert als die andere. Vom Feed bleibt ihr nicht mehr als vorher: Ihn
+    // braucht nur diese Werkstatt, sein Preis steigt mit
+    const civ::WareValues& worths = distribution().GetWorths();
+    BOOST_TEST(worths.GetWorth(SCROLL_I) > 2 * worths.GetWorth(SCROLL_L));
+    BOOST_TEST(civ::calcRecipeWorth(world, shop, 0) > civ::calcRecipeWorth(world, shop, 1));
 
     // Der Spieler kann ein Medium bestellen oder anhalten wie jede Ware
     BOOST_TEST_REQUIRE(this->ChangeWareOrders(SCROLL_L, 1));

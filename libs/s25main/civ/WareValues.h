@@ -6,6 +6,7 @@
 
 #include "ai/civ/EconomyGraph.h"
 #include "civ/Knowledge.h"
+#include "civ/ProductionCosts.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
@@ -24,19 +25,25 @@ namespace civ {
 
 class EconomyForecast;
 
-/// Warenwerte (DESIGN.md „Warenwerte“, Nutzer 2026-12-17 und 2026-12-22): Was eine Einheit einer Ware gerade wert ist,
-/// auf einer gemeinsamen Skala für alle Waren, Bauplätze, Arbeiter und Soldaten. Teil der Gesamtverteilung
-/// (WareDistribution), also Spielzustand: nur ganze Zahlen, auf jedem Rechner gleich.
+/// Warenwerte (DESIGN.md „Warenwerte“, Nutzer 2026-12-17, 2026-12-22 und 2026-12-30): Was eine Einheit einer Ware
+/// gerade wert ist, auf einer gemeinsamen Skala für alle Waren, Bauplätze, Siedler und Soldaten. Teil der
+/// Gesamtverteilung (WareDistribution), also Spielzustand: nur ganze Zahlen, auf jedem Rechner gleich.
 ///
-///   Warenwert = Grundwert × Knappheit
+/// Jede Ware hat ihren eigenen Preis (T109 „Worth neu aufbauen“). Er entsteht wie in der echten Welt in zwei Schritten:
 ///
-/// Grundwert: die Arbeitszeit, die in einer Einheit steckt. Rohstoff: Arbeitszeit eines Gebäudes für 1 Stück.
-/// Hergestellte Ware: die Grundwerte der Eingänge, die eigene Arbeitszeit und der Verschleiß der Werkzeuge. Bringt ein
-/// Arbeitsschritt mehrere Produkte, verteilen sich seine Kosten gleich auf alle Stücke (F-176, Nutzer 2026-12-24).
-/// Beispiel SheepFarm: 1 Schritt kostet 1,15 und bringt ein halbes Sheep und eine halbe SheepWool: beide sind 1,15 wert
-/// Knappheit: Bedarf ÷ Angebot in der Bilanzlänge. 1 heißt ausgeglichen, 2 doppelt so viel Bedarf wie Angebot.
-/// In Tausendstel Arbeitsminuten: 1900 heißt, ein Gebäude arbeitet 1,9 Minuten für 1 Stück
-using Worth = int64_t;
+/// 1. Normaler Preis (base): alles, was es kostet, 1 Stück herzustellen und ins Lager zu bringen.
+///    Verbrauchte Waren und Werkzeuge + Arbeit × Lohn + Ertrag des Gebäudes und seines Bodens + Weg (ProductionCosts)
+///    - Mehrere Gebäudetypen stellen sie her: Es zählt der teuerste, der für den Bedarf noch gebraucht wird.
+///    - Ein Arbeitsschritt bringt mehrere Waren: Seine Kosten verteilen sich danach, wie sehr jede gebraucht wird.
+///      Beispiel: Ein Schaf kostet 3 und bringt 1 Meat und 1 Wool. Meat fehlt (x2), Wool liegt herum (x0.5): Meat
+///      trägt 2,4, Wool 0,6. Werden beide gleich gebraucht, trägt jede 1,5.
+/// 2. Preis jetzt (price): der normale Preis und die Knappheit.
+///    - Fehlt die Ware, zählt das Größere aus „ihre Eingänge sind gerade teuer“ und „sie selbst fehlt“. Beispiel: Iron
+///      kostet normal 5, davon 2 für Coal. Coal kostet gerade 10: Iron kostet 13.
+///    - Gibt es zu viel davon, sinkt der Preis unter die Kosten.
+///    - Nahrung, Wasser und Wärme steigen steiler als andere Waren (Need::priceRise), denn auf sie kann niemand warten.
+///    - Ein Eingang ist nie mehr wert, als sein bester Käufer daraus macht.
+/// In Tausendstel Arbeitsminuten: 1900 heißt, so viel wert wie 1,9 Minuten durchschnittlicher Arbeit
 constexpr Worth WORTH_UNIT = 1000;
 
 /// Knappheit in Tausendsteln (1000: ausgeglichen) und ihre Grenzen (Nutzer, F-119): Ohne Bedarf ist eine Ware fast
@@ -55,6 +62,9 @@ constexpr unsigned PLACES_INTERVAL = 1200;
 constexpr unsigned SOLDIER_RESERVE = 16;
 /// Ein Lagerhaus stellt bis zu so vielen Gehilfen bereit: Ein Arbeiter ist diesen Teil eines Lagerhauses wert
 constexpr unsigned HELPERS_PER_WAREHOUSE = 100;
+
+/// Ein Gebäude hält an, wenn es so viele Rechnungen hintereinander Verlust macht (60 × 200 GF = 10 Spielminuten)
+constexpr unsigned LOSS_ROUNDS = 60;
 
 /// Größe eines Bauplatzes. Ein größerer Bauplatz trägt auch ein kleineres Gebäude (außer der Mine)
 enum class PlaceSize : uint8_t
@@ -89,12 +99,30 @@ private:
 /// Bedarf ÷ Angebot in Tausendsteln, in den Grenzen MIN_SCARCITY und MAX_SCARCITY. Ohne Bedarf: MIN_SCARCITY
 unsigned calcScarcity(int64_t demand, int64_t supply);
 
+/// Um wie viel der Preis bei dieser Knappheit steigt, in Tausendsteln. halfSteps: Hochzahl in halben Schritten.
+/// Beispiel: Es fehlt die Hälfte (2000). Mit 2 (hoch 1) kostet eine Ware doppelt so viel, mit 5 (hoch 2,5) 5,7-mal so
+/// viel. Unter 1000 (Überschuss) bleibt es bei der Knappheit
+unsigned calcPriceRise(unsigned scarcity, unsigned halfSteps);
+
 /// Ein Wert: Grundwert, Knappheit, und beide zusammen
 struct ValueEntry
 {
     Worth base = 0;
     ScarcityMean scarcity;
     Worth GetWorth() const { return base * scarcity.Get() / SCARCITY_UNIT; }
+};
+
+/// Woraus der normale Preis einer Ware besteht
+struct PriceParts
+{
+    /// Verbrauchte Waren und Werkzeuge
+    Worth wares = 0;
+    /// Arbeit aller Leute des Gebäudes mal Lohn
+    Worth work = 0;
+    /// Ertrag des Gebäudes und seines Bodens, bei Holz auch die Förster
+    Worth building = 0;
+    /// Weg ins Lager
+    Worth transport = 0;
 };
 
 /// Bauplätze je Größe und alle Knoten in einem Gebiet
@@ -115,37 +143,54 @@ struct PlaceNodes
 class WareValues
 {
 public:
-    /// Grundwert, 0: Es gibt kein Rezept. Auch Saatgut und Setzlinge haben 0: Sie dienen nur dazu, dieselbe Pflanze
-    /// wieder zu bekommen
+    /// Normaler Preis, 0: Es gibt kein Rezept. Auch Saatgut und Setzlinge haben 0: Sie dienen nur dazu, dieselbe
+    /// Pflanze wieder zu bekommen
     Worth GetBase(GoodType good) const { return wares_[good].base; }
     /// Knappheit in Tausendsteln (SCARCITY_UNIT = ausgeglichen)
     unsigned GetScarcity(GoodType good) const { return wares_[good].scarcity.Get(); }
-    Worth GetWorth(GoodType good) const { return wares_[good].GetWorth(); }
-    /// Grundwert für den, der sie braucht: Nimmt der Abnehmer, dem sie am meisten fehlt, auch andere Waren, ist sie ihm
-    /// nur so viel wert wie die billigste davon (GetGroupBase), höchstens ihr eigener Grundwert. Beispiel: 1 Reed
-    /// kostet 1,9 und 1 Cotton 0,9 Arbeitsminuten. Der SpinningMill ist es gleich, was sie bekommt: Beide sind ihr 0,9
-    /// wert. Mit ihren eigenen Grundwerten wählte eine Farm die teurere Pflanze. Werkzeuge: ihr eigener, denn eine
-    /// Eisenaxt ist besser als eine Kupferaxt
-    Worth GetUseBase(GoodType good) const { return useBase_[good]; }
-    /// Dasselbe mal Knappheit
-    Worth GetUseWorth(GoodType good) const { return useBase_[good] * GetScarcity(good) / SCARCITY_UNIT; }
+    /// Preis jetzt
+    Worth GetWorth(GoodType good) const { return prices_[good]; }
+    /// Preis jetzt für den, der sie braucht: Nimmt der Abnehmer, dem sie am meisten fehlt, auch andere Waren, ist sie
+    /// ihm nur so viel wert wie die billigste davon. Beispiel: 1 Reed kostet 1,9 und 1 Cotton 0,9. Der SpinningMill ist
+    /// es gleich, was sie bekommt: Beide sind ihr 0,9 wert. Mit ihren eigenen Preisen wählte eine Farm die teurere
+    /// Pflanze. Werkzeuge: ihr eigener, denn eine Eisenaxt ist besser als eine Kupferaxt
+    Worth GetUseWorth(GoodType good) const { return usePrices_[good]; }
+    /// Woraus der normale Preis besteht
+    const PriceParts& GetPriceParts(GoodType good) const { return parts_[good]; }
+    /// Lohn, Ertrag der Gebäude und Kosten der Wege
+    const ProductionCosts& GetCosts() const { return costs_; }
+    /// Verlust (T109, Regel 9): In den letzten 10 Minuten waren die Waren dieses Rezepts (Nummer in
+    /// EconomyGraph::GetRecipes) ununterbrochen weniger wert als die verbrauchten Waren, die Arbeit und der Weg ins
+    /// Lager. Beispiel Brewery: 1 Beer ist gerade 1,5 wert, Grain und Water dafür kosten 3. Lohnt es sich wieder, ist
+    /// es sofort vorbei. Nie Verlust: eine Ware, die fehlt und die sonst niemand herstellt, und der Vorrat an
+    /// Werkzeugen, Transportmitteln und Wissensmedien (F-96, F-152)
+    bool IsMakingLoss(unsigned recipe) const
+    {
+        return recipe < lossRounds_.size() && lossRounds_[recipe] >= LOSS_ROUNDS;
+    }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
     bool IsObtainable(GoodType good) const { return obtainable_[good]; }
     /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler gezielt
-    /// herstellen kann. Beispiel: Auf der Baustelle ist 1 Brett so viel wert wie 1 Stamm. Waren, die nur nebenbei
-    /// entstehen (Thatch beim Weizen), zählen erst, wenn es keine andere gibt: Von ihnen kommt nicht mehr, wenn mehr
-    /// gebraucht werden. Bekommt er keine: die billigste aller
+    /// herstellen kann. Beispiel: Auf der Baustelle ist 1 Brett so viel wert wie 1 Stamm. Waren, die kein Gebäude
+    /// gezielt herstellt (Thatch kommt immer mit Wheat), zählen erst, wenn es keine andere gibt: Wer mehr davon
+    /// braucht, bekommt nicht gleich mehr. Bekommt er keine: die billigste aller
     Worth GetGroupWorth(const std::vector<GoodType>& wares) const;
     /// Dasselbe ohne Knappheit
     Worth GetGroupBase(const std::vector<GoodType>& wares) const;
-    /// Baukosten des Gebäudetyps in Warenwerten: je Eintrag Menge × Wert der Gruppe
+    /// Baumaterial des Gebäudetyps in Warenwerten: je Eintrag Menge × Wert der Gruppe
     Worth GetCostWorth(BuildingType bld) const;
+    /// Was ein fertiges Gebäude gekostet hat: Baumaterial, Arbeit des Bauarbeiters, Weg der Waren und Bauplatz.
+    /// atNormalPrices: Das Material zählt mit seinem normalen Preis, sonst mit dem jetzigen
+    Worth GetBuildingWorth(BuildingType bld, bool atNormalPrices) const;
+    /// Dasselbe ohne Bauplatz
+    Worth GetConstructionWorth(BuildingType bld, bool atNormalPrices) const;
 
     /// Bauplatz: Mehr Bauplätze gibt es nur durch Ausdehnung. Grundwert = Kosten des billigsten erlaubten
     /// Militärgebäudes mit seinen Soldaten ÷ Bauplätze, die sein Neuland im Mittel bringt
     const ValueEntry& GetPlace(PlaceSize size) const { return places_[size]; }
-    /// Siedler (Nutzer 2026-12-27: „vergleichbar mit Waren“). Mit Bevölkerung (rttr:SetPopulation): Grundwert = die
-    /// Nahrung, die ein neuer Siedler kostet, und ein Bett. Knappheit = Bedarf ÷ Angebot der nächsten 10 Minuten
+    /// Siedler (Nutzer 2026-12-27: „vergleichbar mit Waren“): was ein neuer Siedler kostet. Was seine Arbeit kostet,
+    /// steht im Lohn (GetCosts). Mit Bevölkerung (rttr:SetPopulation): Grundwert = was seine Eltern verbrauchen, bis er
+    /// da ist (Nahrung, Wasser, Wärme), und ein Bett. Knappheit = Bedarf ÷ Angebot der nächsten 10 Minuten
     /// (PopulationBalance): offene Stellen ÷ Siedler ohne Arbeit und neue Siedler. Ohne Bevölkerung stellen Lagerhäuser
     /// Gehilfen ohne Waren her: Grundwert = Kosten eines Lagerhauses ÷ HELPERS_PER_WAREHOUSE
     const ValueEntry& GetWorker() const { return worker_; }
@@ -176,6 +221,8 @@ public:
 
     /// Neue Zählung der Bauplätze: im eigenen Land und im Land ohne Besitzer
     void SetPlaces(const GamePlayer& player, const PlaceNodes& own, const PlaceNodes& unowned);
+    /// Mittlere Wege der Gebäudetypen zum nächsten Lager
+    void SetDistances(const WarehouseDistances& distances) { distances_ = distances; }
     /// Alle Werte neu rechnen (mit jeder Rechnung der Gesamtverteilung)
     void Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
                 unsigned gf);
@@ -187,16 +234,31 @@ private:
     /// Die billigste Ware nach GetGroupWorth
     template<class T_GetValue>
     Worth GetCheapestOf(const std::vector<GoodType>& wares, const T_GetValue& getValue) const;
-    void UpdateBases(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
-                     unsigned gf);
+    /// Normale Preise und Preise jetzt. Sie hängen über ihre Eingänge voneinander ab (WareValues.cpp)
+    class PriceCalculation;
     void UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
     void UpdatePlacesAndPeople(const GamePlayer& player, const EconomySnapshot& snapshot, unsigned gf);
 
+    ProductionCosts costs_;
+    /// Vor jeder Rechnung neu bestimmt (nicht gespeichert)
+    WarehouseDistances distances_{};
     helpers::EnumArray<ValueEntry, GoodType> wares_;
-    helpers::EnumArray<Worth, GoodType> useBase_{};
+    /// Preis jetzt, für die Ware selbst und für den Abnehmer, dem sie am meisten fehlt
+    helpers::EnumArray<Worth, GoodType> prices_{}, usePrices_{};
+    helpers::EnumArray<PriceParts, GoodType> parts_{};
+    /// So viele Mal so viel wie normal ist sie wegen ihrer Knappheit wert. Bei Waren, ohne die jemand stirbt, mehr als
+    /// die Knappheit
+    helpers::EnumArray<ScarcityMean, GoodType> urgencies_;
+    /// Mittel der Knappheit über 10 Minuten in Tausendsteln: Danach verteilen sich die Kosten eines Arbeitsschritts auf
+    /// seine Waren. Langsamer als die Knappheit selbst, damit die normalen Preise nicht springen
+    helpers::EnumArray<uint16_t, GoodType> costShares_{};
+    /// Der Abnehmer, dem die Ware am meisten fehlt, nimmt jede dieser Waren (bei jeder Rechnung neu, nicht gespeichert)
+    helpers::EnumArray<std::vector<GoodType>, GoodType> neediestGroup_;
     helpers::EnumArray<bool, GoodType> obtainable_{};
-    /// Ein Gebäude stellt die Ware als erstes Produkt her (nicht nur nebenbei)
-    helpers::EnumArray<bool, GoodType> isMainProduct_{};
+    /// Ein Gebäude stellt die Ware gezielt her. Die anderen kommen immer nur zusammen mit einer solchen
+    helpers::EnumArray<bool, GoodType> canBeOrdered_{};
+    /// Je Rezept: Rechnungen hintereinander mit Verlust, höchstens LOSS_ROUNDS
+    std::vector<uint8_t> lossRounds_;
     helpers::EnumArray<ValueEntry, PlaceSize> places_;
     ValueEntry worker_, bed_, soldier_;
     /// Je Gruppe (DistributionData::groups)

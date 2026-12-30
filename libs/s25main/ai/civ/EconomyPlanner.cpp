@@ -2012,8 +2012,9 @@ void EconomyPlanner::UpdateProducible()
     // nicht aufhält (Werkzeugplatz leer, schlechtes Werkzeug, Vorkommen weit, wenige Felder) oder bei voller Fahne
     // (seine Waren liegen dort). „Arbeitet" heißt (Nutzer, 2026-12-15, F-111): arbeitet gerade, oder hat in der
     // Bilanzlänge mindestens eine Ware hergestellt (an die Fahne gelegt; ein Gebäude, das zwischendurch auf Eingänge
-    // wartet, bleibt so herstellbar). Nicht bei nichts mehr in Reichweite: Es kann nichts mehr herstellen. Ein
-    // Nebenprodukt ist herstellbar, wenn sein Gebäude so Waren herstellen kann und seine Technologie erforscht ist
+    // wartet, bleibt so herstellbar). Nicht bei nichts mehr in Reichweite: Es kann nichts mehr herstellen. Eine
+    // Ware, die mit einer anderen zusammen entsteht, ist herstellbar, wenn ihr Gebäude so Waren herstellen kann und
+    // ihre Technologie erforscht ist
     producible_ = {};
     for(const Recipe& recipe : civAI_.GetGraph().GetPlanRecipes())
     {
@@ -2306,8 +2307,8 @@ double EconomyPlanner::GetPiecesPerStep(const Recipe& recipe, const GoodType goo
     const auto out = std::find(recipe.outputs.begin(), recipe.outputs.end(), good);
     if(out != recipe.outputs.end())
         return ratio / std::max(1u, recipe.outputSteps[static_cast<std::size_t>(out - recipe.outputs.begin())]);
-    // Ein weiteres Produkt der Gruppe: byproductAmounts je Stück des Hauptprodukts (in Hundertsteln). Der Holzfäller
-    // hat je Holzart ein Produkt mit denselben steps, eine Gruppe mit Wissensmedien auch
+    // Eine andere Ware der Gruppe: byproductAmounts je Stück der ersten (in Hundertsteln). Der Holzfäller hat je
+    // Holzart ein Produkt mit denselben steps, eine Gruppe mit Wissensmedien auch
     const double main = recipe.outputs.empty() ? 1. : ratio / std::max(1u, recipe.outputSteps.front());
     for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
     {
@@ -2860,7 +2861,7 @@ const helpers::EnumArray<double, GoodType>& EconomyPlanner::GetFullProduction()
         const unsigned have = GetPlanHave(TypeOf(recipe));
         if(have == 0)
             continue;
-        // Hauptprodukte aller Gruppen: Ein Gebäude mit mehreren teilt seine Zeit so auf wie in der Bilanzlänge, ohne
+        // Die ersten Waren aller Gruppen: Ein Gebäude mit mehreren teilt seine Zeit so auf wie in der Bilanzlänge, ohne
         // Messung gleichmäßig
         double all = 0;
         unsigned numAll = 0;
@@ -3372,10 +3373,11 @@ std::optional<EconomyPlanner::KnowledgeOption> EconomyPlanner::ChooseKnowledgeBu
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Warenwerte und Amortisationszeit (Nutzer, 2026-12-17 und 2026-12-22, DESIGN.md „KI plant nach Warenwerten“). Jede
-// Möglichkeit, mehr von einer Ware herzustellen, hat Fixkosten (Baukosten, Bauplatz, Arbeiter, allein genutzte Fläche,
-// fehlende Zulieferer) und einen Nettowert je Minute (Wert der Produkte minus Eingänge minus Verschleiß). Die Fixkosten
-// geteilt durch den Nettowert sind die Amortisationszeit in Minuten: Die kleinste gewinnt. Beispiel für 1 Baumaterial
-// je Minute mehr: dauerhafte Holzfäller mit Förstern 33 Minuten, Sägewerke für vorhandenes Holz 9 Minuten
+// Möglichkeit, mehr von einer Ware herzustellen, hat Fixkosten (Baukosten, Bauplatz, allein genutzte Fläche,
+// fehlende Zulieferer) und einen Nettowert je Minute (Wert der Waren minus Eingänge, Verschleiß, Lohn und Weg ins
+// Lager). Die Fixkosten geteilt durch den Nettowert sind die Amortisationszeit in Minuten: Die kleinste gewinnt.
+// Beispiel für 1 Baumaterial je Minute mehr: dauerhafte Holzfäller mit Förstern 33 Minuten, Sägewerke für vorhandenes
+// Holz 9 Minuten
 
 const civ::WareValues& EconomyPlanner::GetWorths() const
 {
@@ -3423,6 +3425,14 @@ double EconomyPlanner::GetWearPerStep(const BuildingType bld) const
         }
     }
     return num > 0 ? wear / num : 0.;
+}
+
+double EconomyPlanner::GetLabourPerStep(const Recipe& recipe) const
+{
+    // Ohne Bevölkerung kostet niemand etwas: Lagerhäuser stellen so viele Gehilfen bereit, wie gebraucht werden
+    if(!civ::usesPopulation(player_.GetGameWorld()))
+        return 0;
+    return toMinutes(GetWorths().GetCosts().GetMinuteWage(recipe.building)) / PlanStepsPerBuilding(recipe);
 }
 
 bool EconomyPlanner::IsForestFree(const Recipe& recipe) const
@@ -3498,9 +3508,8 @@ double EconomyPlanner::GetFixedCost(const PlanType& type) const
     if(cached != fixedCostCache_.end())
         return cached->second;
     const civ::WareValues& worths = GetWorths();
-    double result =
-      toMinutes(worths.GetCostWorth(bld) + worths.GetPlace(civ::getPlaceSize(BUILDING_SIZE[bld])).GetWorth()
-                + worths.GetWorker().GetWorth());
+    // Was seine Leute kosten, steht im Lohn jeder Arbeitsminute (GetLabourPerStep)
+    double result = toMinutes(worths.GetBuildingWorth(bld, false));
     if(const Recipe* recipe = FindRecipe(type))
     {
         const double place = toMinutes(worths.GetPlace(civ::PlaceSize::Small).GetWorth());
@@ -3573,14 +3582,19 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
     option.good = good;
     option.wares = wares;
     const auto out = std::find(recipe.outputs.begin(), recipe.outputs.end(), good);
-    option.mainProduct = out != recipe.outputs.end();
+    const bool isFirst = out != recipe.outputs.end();
+    for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
+    {
+        if(!isFirst && recipe.byproducts[i] == good)
+            option.everyStep = recipe.byproductShares[i] >= 100;
+    }
     // Baumaterial für Baumaterial (die Kostengruppe hat nur Baumaterial) zählt nicht als weggenommen
     const bool forMaterial =
       std::all_of(wares.begin(), wares.end(), [this](const GoodType w) { return isMaterial_[w]; });
     option.takenBySites = !forMaterial && isMaterial_[good];
     // Arbeitsschritte je Ware, und was dabei an anderen Waren herauskommt
     double steps = 0, credit = 0;
-    // Plantage: Schlechtes Klima verkleinert die Ernte, nicht das Saatgut, das zurückkommt. Je Stück des Hauptprodukts
+    // Plantage: Schlechtes Klima verkleinert die Ernte, nicht das Saatgut, das zurückkommt. Je Stück der ersten Ware
     // kommt dann mehr Saatgut zurück
     const double harvest = recipe.outputs.empty() ? 1. : GetHarvestFactor(recipe, recipe.outputs.front());
     const auto byproductsPerProduct = [&](const GoodType without) {
@@ -3596,13 +3610,13 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
         }
         return sum;
     };
-    if(option.mainProduct)
+    if(isFirst)
     {
         steps = 1. / (GetPiecesPerStep(recipe, good) * GetHarvestFactor(recipe, good));
         credit = byproductsPerProduct(GoodType::Nothing);
     } else
     {
-        // Ein weiteres Produkt der Gruppe: Je Stück entsteht das Hauptprodukt mit
+        // Eine andere Ware der Gruppe: Je Stück entsteht die erste mit
         double amount = 1;
         for(unsigned i = 0; i < recipe.byproducts.size(); ++i)
         {
@@ -3615,7 +3629,7 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
             product += ProducesWare(recipe, output) ? toMinutes(worths.GetWorth(output)) / recipe.outputs.size() : 0.;
         credit = (product + byproductsPerProduct(good)) / amount;
     }
-    double cost = GetWearPerStep(recipe.building), used = 0;
+    double cost = GetWearPerStep(recipe.building) + GetLabourPerStep(recipe), used = 0;
     for(const RecipeInput& input : recipe.inputs)
     {
         const double amount =
@@ -3632,7 +3646,8 @@ std::optional<EconomyPlanner::PlanOption> EconomyPlanner::MakePlanOption(const R
     const double net = 1. - used;
     option.ownUse = used / net;
     option.steps = steps / net;
-    option.unitCost = (cost * steps - credit) / net;
+    option.unitCost =
+      (cost * steps + toMinutes(worths.GetCosts().GetTransportCost(good, recipe.building)) - credit) / net;
     option.output = PlanOutputPerBuilding(recipe, good, wares) * net;
     return option;
 }
@@ -3648,8 +3663,8 @@ std::vector<EconomyPlanner::PlanOption> EconomyPlanner::GetPlanOptions(const std
             return lhs.way.canAdd;
         if(lhs.way.lacksMaterial != rhs.way.lacksMaterial)
             return !lhs.way.lacksMaterial;
-        if(lhs.mainProduct != rhs.mainProduct)
-            return lhs.mainProduct;
+        if(lhs.everyStep != rhs.everyStep)
+            return lhs.everyStep;
         if(lhs.takenBySites != rhs.takenBySites)
             return !lhs.takenBySites;
         return lhs.unitCost < rhs.unitCost;
@@ -4101,10 +4116,10 @@ void EconomyPlanner::PlanDemand(const std::vector<GoodType>& waresIn, const doub
     const std::vector<Recipe>& recipes = civAI_.GetGraph().GetRecipes();
     const double value = GetDemandValue(wares);
     const std::vector<PlanOption> options = GetPlanOptions(wares);
-    // Vorrang vor der Amortisationszeit: kein fehlendes Baumaterial (der Kreis um Rope), Produkt vor Nebenprodukt, kein
-    // Baumaterial für einen anderen Zweck
+    // Vorrang vor der Amortisationszeit: kein fehlendes Baumaterial (der Kreis um Rope), eine Ware, die bei jedem
+    // Arbeitsschritt kommt, kein Baumaterial für einen anderen Zweck
     const auto rankOf = [](const PlanOption& option) {
-        return (option.way.lacksMaterial ? 4u : 0u) + (option.mainProduct ? 0u : 2u) + (option.takenBySites ? 1u : 0u);
+        return (option.way.lacksMaterial ? 4u : 0u) + (option.everyStep ? 0u : 2u) + (option.takenBySites ? 1u : 0u);
     };
     std::vector<const PlanOption*> usable;
     for(const PlanOption& option : options)
@@ -7556,7 +7571,7 @@ bool EconomyPlanner::CanMakeAt(const Recipe& recipe, const GoodType good, const 
         for(const civ::RecipeProduct& product : products->recipes.front().products)
         {
             const std::vector<unsigned>& own = isTrees ? product.trees : product.animals;
-            // Das Hauptprodukt ohne eigene Bäume ist Holz: Das bestimmen die Baumarten oben
+            // Die erste Ware ohne eigene Bäume ist Holz: Das bestimmen die Baumarten oben
             if(helpers::contains(product.GetWares(), good) && (!own.empty() || kinds.empty()))
             {
                 if(own.empty())
@@ -9257,6 +9272,7 @@ std::string EconomyPlanner::GetReport() const
                 case civ::WareDistState::Surplus: state = " Überschuss"; break;
                 case civ::WareDistState::Paused: state = " angehalten"; break;
                 case civ::WareDistState::SavesInputs: state = " wartet auf übrige Eingänge"; break;
+                case civ::WareDistState::MakesLoss: state = " Verlust"; break;
             }
             out << " " << wareName(good) << " "
                 << num(static_cast<double>(distribution.GetScarcity(good)) / civ::SCARCITY_UNIT) << " ("
@@ -9279,8 +9295,12 @@ std::string EconomyPlanner::GetReport() const
         writeValue("mittel", worths.GetPlace(civ::PlaceSize::Medium));
         writeValue("groß", worths.GetPlace(civ::PlaceSize::Large));
         writeValue("Mine", worths.GetPlace(civ::PlaceSize::Mine));
-        writeValue("Arbeiter", worths.GetWorker());
+        writeValue("Siedler", worths.GetWorker());
         writeValue("Soldat", worths.GetSoldier());
+        const civ::ProductionCosts& costs = worths.GetCosts();
+        out << " Lohn je Minute " << num(toMinutes(costs.GetWage())) << " (Lebenskosten "
+            << num(toMinutes(costs.GetLivingCosts())) << "); Ertrag der Gebäude "
+            << num(static_cast<double>(costs.GetYield()) / 10000.) << " % je Minute;";
         for(const auto good : helpers::enumRange<GoodType>())
         {
             if(good == GoodType::Nothing || worths.GetBase(good) == 0

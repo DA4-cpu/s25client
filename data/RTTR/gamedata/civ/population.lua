@@ -66,6 +66,10 @@
 --   bring       optional, nur mit drink: Soldaten dürfen ihr Gebäude nicht verlassen. Gibt es in den Lagern keine der Waren,
 --               bringt ihnen ein Siedler auf einem Gang so viele Einheiten vom Ufer (Standard: so viel wie drink)
 --   returns     optional: { ware = "WoodenBucket", amount = 0.9 }: So oft kommt je verbrauchtem Stück diese Ware zurück
+--   priceRise   optional: Wie steil der Preis dieser Waren steigt, wenn sie fehlen (0.5 bis 5 in halben Schritten, Standard 1).
+--               Der Preis wächst mit der Knappheit hoch priceRise. Beispiel: Es fehlt die Hälfte. Mit 1 kostet die Ware
+--               doppelt so viel, mit 2.5 kostet sie 5.7-mal so viel. 2.5 passt zu den Getreidepreisen, die Gregory King und
+--               Charles Davenant um 1700 für schlechte Ernten schätzten: 50 % weniger Getreide, 5.5-facher Preis
 --   deathText   Satz für die Meldung, wenn es jemanden tötet, z. B. "3 settlers died of hunger."
 --   effects     Name des Effekts und eine oder mehrere Kurven, ihre Ergebnisse werden malgenommen. Dazu optional
 --               strength: Kurven von 0 bis 1, wie stark er zählt. Bei 0 wirkt er nicht. Beispiel Wärme: Ganz ohne Wärme ist
@@ -114,6 +118,7 @@ rttr:AddNeed{
     wares = { "Food" }, -- Rohes (Fish, Meat, Früchte) füllt den Platz nur halb, Bread, Meal und Cheese ganz
     amount = 0.3,
     weight = 3,
+    priceRise = 2.5,
     deathText = "died of hunger",
     effects = {
         popgrowth = { fulfilment = { [0] = 0.75, [50] = 1, [100] = 1.25 } },
@@ -126,6 +131,7 @@ rttr:AddNeed{
     wares = { "Water" }, -- 1 Eimer reicht für 4 Siedler, der leere kommt zurück
     amount = 0.25,
     weight = 2,
+    priceRise = 2.5,
     drink = 0.25,
     bring = 1,
     returns = { ware = "WoodenBucket", amount = 0.9 },
@@ -143,6 +149,7 @@ rttr:AddNeed{
     wares = { "Warmth" }, -- Firewood und Felle
     amount = 0.1,
     weight = 1,
+    priceRise = 2.5,
     deathText = "froze to death",
     effects = {
         popgrowth = { fulfilment = { [0] = 0.5, [50] = 1 }, strength = { temperature = { [0] = 1, [33] = 0 } } },

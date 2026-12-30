@@ -77,15 +77,7 @@ enum
     ID_Category = 40
 };
 
-/// Worth in minutes of work with one decimal, e.g. "5.3" (two decimals below 1)
-std::string formatWorth(const civ::Worth worth)
-{
-    std::ostringstream out;
-    out.setf(std::ios::fixed);
-    out.precision(worth < civ::WORTH_UNIT ? 2 : 1);
-    out << static_cast<double>(worth) / civ::WORTH_UNIT;
-    return out.str();
-}
+using civ::formatWorth;
 } // namespace
 
 iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFactory& gcFactory)
@@ -139,7 +131,7 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
         gettext_noop("In the warehouses and on the way there, minus what is already requested. Negative: so many are "
                      "missing right now. Click: sort")},
        {gettext_noop("Worth"),
-        gettext_noop("What one piece is worth now, in minutes of work of one building. Click: sort")},
+        gettext_noop("What one piece is worth now, in minutes of work. Point at a ware to see why. Click: sort")},
        {gettext_noop("Needed"),
         gettext_noop("Needed compared to available in the next 10 minutes. x1: balanced, x4: four times as much is "
                      "needed, x0.10: nobody needs it. Click: sort")}}};
@@ -738,6 +730,11 @@ iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good
             result.stateText = _("stopped by itself, saves its inputs");
             result.stateColor = flat::TEXT_DIM;
             break;
+        case civ::WareDistState::MakesLoss:
+            result.state = _("A: no profit");
+            result.stateText = _("stopped by itself, costs more than it earns");
+            result.stateColor = flat::TEXT_DIM;
+            break;
         case civ::WareDistState::NoBuilding:
             result.state = _("no building");
             result.stateText = _("no building makes it");
@@ -905,7 +902,8 @@ void iwWareDistribution::DrawStateSign(const GoodType good, const Rect& area, co
     switch(distribution.GetState(good))
     {
         case civ::WareDistState::Surplus: flat::drawPause(area, flat::GOOD); break;
-        case civ::WareDistState::SavesInputs: flat::drawPause(area, flat::TEXT_DIM); break;
+        case civ::WareDistState::SavesInputs:
+        case civ::WareDistState::MakesLoss: flat::drawPause(area, flat::TEXT_DIM); break;
         case civ::WareDistState::NoBuilding:
         case civ::WareDistState::NotPossible:
             flat::drawText(area, "-", flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
@@ -963,6 +961,9 @@ std::string iwWareDistribution::GetStateTooltip(const GoodType good) const
     {
         case civ::WareDistState::SavesInputs:
             return _("Nobody needs this ware now, and its inputs are missing for other wares. Click: set by you");
+        case civ::WareDistState::MakesLoss:
+            return _("For the last 10 minutes it was worth less than the wares, the work and the way it costs. Click: "
+                     "set by you");
         case civ::WareDistState::NoBuilding: return _("None of your buildings makes it. Click: set by you");
         case civ::WareDistState::NotPossible:
             return _("You have a building for it, but none can make it at its place, for example because the deposit "
@@ -975,10 +976,10 @@ std::string iwWareDistribution::GetWareTooltip(const GoodType good) const
 {
     const RowTexts texts = GetRowTexts(good);
     return civ::getWareTitle(good) + "\n"
-           + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n" + _("Worth:") + " "
-           + texts.worth + "\n" + _("Production:") + " " + texts.stateText
-           + (texts.orders == "0" ? "" : "\n" + std::string(_("Ordered:")) + " " + texts.orders) + "\n"
-           + _("Click: order, stop and more");
+           + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n"
+           + civ::WareGuide::DescribePrice(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n" + _("Production:")
+           + " " + texts.stateText + (texts.orders == "0" ? "" : "\n" + std::string(_("Ordered:")) + " " + texts.orders)
+           + "\n" + _("Click: order, stop and more");
 }
 
 std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos)
@@ -1120,13 +1121,22 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
           "running. Knowledge media are needed as long as the current research lacks their points. Click or drag the "
           "bar to set the need yourself.\n\n"
           "Free: in the warehouses and on the way to them, minus what is already requested.\n\n"
-          "Worth: what one unit is worth now, in minutes of work of one building. It is the work in the ware (raw "
-          "material, own work, wear of the tools) times its need.\n\n"
+          "Worth: what one unit is worth now, in minutes of work. Its normal price is what it costs to make: the used "
+          "wares and tools, the wages of everybody in the building, a share of the building and its land, and the way "
+          "to the warehouse. If a ware or what it is made of is missing, it is worth more, with a surplus less. Food, "
+          "water and firewood get expensive fastest. If a building makes several wares at once, the ware that is "
+          "needed more bears more of the costs. If the wares of a building are worth less than the wares, the work and "
+          "the way they cost for 10 minutes, it stops until this changes. Ordered wares, tools and knowledge media are "
+          "made anyway.\n\n"
+          "Wages: as long as there are settlers without work, a minute of work costs what a settler needs to live. "
+          "When settlers are missing, wages rise. Cheap work makes buildings and machines expensive in comparison, "
+          "expensive work makes them cheap.\n\n"
           "Land and people have the same columns. Settlers: how many there are, how many are left after all open jobs, "
-          "and the jobs of the next 10 minutes compared to settlers without work and new settlers. They are worth the "
-          "food of a new settler and a bed. Living space: all beds, the free ones, and settlers without a bed and new "
+          "and the jobs of the next 10 minutes compared to settlers without work and new settlers. They are worth "
+          "what it takes to raise a new settler and a bed. Living space: all beds, the free ones, and settlers without "
+          "a bed and new "
           "settlers compared to free beds and beds being built. A bed is worth its part of the cheapest house. "
-          "Soldiers are worth the food of a settler and their weapons, building places their part of the military "
+          "Soldiers are worth a settler and their weapons, building places their part of the military "
           "building that gets new land.\n\n"
           "Tags: one row for all wares that can be used for the same thing, e.g. Fibers. Click it to see its "
           "wares.")));

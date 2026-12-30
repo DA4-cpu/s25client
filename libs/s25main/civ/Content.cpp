@@ -1104,6 +1104,7 @@ void Content::applyPopulation(const WorldDescription& desc)
             need.returns = *good;
             need.returnAmount = needDesc.returnAmount;
         }
+        need.priceRise = needDesc.priceRise;
         need.deathText = needDesc.deathText;
         need.effects = resolveEffects(needDesc.effects, context);
         // Effekte mit default gelten auch für Bedürfnisse, die sie nicht nennen

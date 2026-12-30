@@ -13,7 +13,7 @@ class nobUsual;
 class nofWoodcutter : public nofFarmhand
 {
 private:
-    /// Baumart, die er zuletzt gefällt hat (für das Holz der Art und die Nebenprodukte mit tree). 0xFF: keine
+    /// Baumart, die er zuletzt gefällt hat (für das Holz der Art und die Waren mit tree). 0xFF: keine
     uint8_t felledTree_ = 0xFF;
 
     /// Malt den Arbeiter beim Arbeiten

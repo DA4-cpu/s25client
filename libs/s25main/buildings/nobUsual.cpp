@@ -518,7 +518,7 @@ void nobUsual::HandleEvent(const unsigned id)
         RefreshWorkMode();
         // Ein Arbeiter, der auf Waren oder auf die Freigabe wartet, obwohl das Gebäude nicht angehalten ist, wird neu
         // angestoßen (er prüft selbst, ob er jetzt arbeiten kann). Grund: Die Gesamtverteilung kann ein Gebäude ohne
-        // Nachricht freigeben, z. B. wenn eine Forschung ein Nebenprodukt freischaltet, das noch gebraucht wird
+        // Nachricht freigeben, z. B. wenn eine Forschung eine Ware freischaltet, die noch gebraucht wird
         // (Bauernhof: WheatSeed und Thatch mit "agriculture"). Mit vollen Eingängen kam dann keine Ware mehr, die ihn
         // weckte, und er wartete für immer
         if(worker && worker->GetState() == nofBuildingWorker::State::WaitingForWaresOrProductionStopped
@@ -1746,10 +1746,8 @@ void nobUsual::OrderTools()
             continue;
         // Das nützlichste, das im Lager liegt (T90 „Werkzeuge nach Nutzen“)
         std::vector<GoodType> candidates = slotDescs[i].wares;
-        const auto numInStock = std::count_if(candidates.begin(), candidates.end(), [&owner](const GoodType good) {
-            return owner.GetInventory().goods[good] > 0;
-        });
-        if(numInStock > 1)
+        if(helpers::contains_if(candidates,
+                                [&owner](const GoodType good) { return owner.GetInventory().goods[good] > 0; }))
         {
             std::vector<GoodType> others;
             for(unsigned k = 0; k < toolSlots_.size(); ++k)

@@ -76,6 +76,8 @@ private:
     void AddLostTime();
     /// Warum die Gesamtverteilung das Gebäude angehalten hat, z. B. "Paused: enough Resin"
     void AddPauseReason();
+    /// Angehalten, weil seine Waren weniger wert sind, als sie kosten
+    bool IsPausedForLoss() const;
     void AddInputs();
     /// Saatgut einer Plantage: wie gut die Pflanze hier wächst (T9), z. B. "growth 25%", im Tooltip auch die Ernte
     void AddGrowth(Row& row, unsigned plant) const;

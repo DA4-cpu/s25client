@@ -68,6 +68,8 @@ std::string formatHundredths(int64_t hundredths);
 int64_t toWholePieces(Amount amount);
 /// Bedarf ÷ Angebot als Faktor: 4000 wird "x4.0", 130 "x0.13"
 std::string formatScarcity(unsigned scarcity);
+/// Ein Wert in Arbeitsminuten mit einer Stelle nach dem Komma, z. B. "5.3", unter 1 mit zwei
+std::string formatWorth(Worth worth);
 /// Alle Wörter der Suche kommen im Text vor, Groß- und Kleinschreibung egal. Eine leere Suche trifft alles
 bool matchesSearch(const std::string& text, const std::string& search);
 
@@ -205,6 +207,9 @@ struct WareNumbers
     Amount free = 0;
     /// Wert eines Stücks, bei einer Gruppe der wertvollsten Ware
     Worth worth = 0;
+    /// Nur bei einer einzelnen Ware: ihr normaler Preis und woraus er besteht
+    Worth normalWorth = 0;
+    PriceParts parts;
     /// Bedarf ÷ Angebot in Tausendsteln
     unsigned scarcity = MIN_SCARCITY;
     /// Verbrauch (mindestens so viel wie in den letzten 10 Minuten) und Herstellung der nächsten 10 Minuten in
@@ -261,6 +266,11 @@ public:
     ///   Needed: x2.6
     ///   Next 10 min: 30 used, 12 made
     static std::string DescribeNumbers(const WareNumbers& numbers);
+    /// Für Tooltips: was die Ware jetzt wert ist, was sie normal kostet und warum. Beispiel:
+    ///   Worth now: 2.4
+    ///   Normal price: 1.5
+    ///   Made of: wares 0.72, work 0.19, building 0.42, way 0.21
+    static std::string DescribePrice(const WareNumbers& numbers);
     /// Für Tooltips: was von jeder Ware im Lager liegt, die meisten zuerst, je Zeile eine
     std::string DescribeGroup(const GamePlayer& player, unsigned group) const;
 

@@ -399,8 +399,8 @@ public:
     /// not suffice yet), the rest stays saved for the product. harvestPercent: siehe TakeRecipeProducts
     unsigned TakeNumProducts(GoodType product, unsigned harvestPercent = 100);
     /// Gruppen (recipes): Der Arbeitsschritt der gewählten Gruppe ist fertig. Jedes ihrer Produkte (erforscht, bei
-    /// tree nur mit der gefällten Baumart) kommt einen Schritt weiter; zurück kommen die fertigen Waren, das
-    /// Hauptprodukt zuerst. mainWare: die Ware des Hauptprodukts (Holzfäller: das Holz der gefällten Art). Danach ist
+    /// tree nur mit der gefällten Baumart) kommt einen Schritt weiter; zurück kommen die fertigen Waren in der
+    /// Reihenfolge der Spieldaten. mainWare: die erste davon (Holzfäller: das Holz der gefällten Art). Danach ist
     /// keine Gruppe mehr gewählt
     /// huntedAnimal: Tierart, die der Jäger erlegt hat. Produkte mit animal gibt es nur bei ihren Arten, und ihr
     /// Ertrag (yield) vervielfacht alle Produkte ohne feste Menge

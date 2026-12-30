@@ -286,6 +286,17 @@ std::vector<iwPopulation::Row> iwPopulation::MakePeople() const
         line(_("Buildings and sites looking for somebody now:"), helpers::toString(balance.openJobs))
           + line(_("Jobs in buildings being built:"), helpers::toString(balance.siteJobs))
           + _("Soldiers to recruit now:") + " " + helpers::toString(balance.recruits));
+    const civ::ProductionCosts& costs = worths.GetCosts();
+    const civ::Worth goods = costs.GetGoodsPerSettler(), living = costs.GetLivingCosts();
+    add(_("Wage"), civ::formatWorth(costs.GetWage()),
+        line(_("What a minute of work costs:"), civ::formatWorth(costs.GetWage()))
+          + line(_("What a settler needs to live per minute:"), civ::formatWorth(living))
+          + line(_("- food, water and warmth:"), civ::formatWorth(goods))
+          + line(_("- his bed:"), civ::formatWorth(living - std::min(goods, living)))
+          + line(_("What buildings yield per minute:"),
+                 civ::formatHundredths(static_cast<unsigned>(costs.GetYield() / 100)) + "% " + _("of their worth"))
+          + _("With settlers without work the wage is what they need to live. When settlers are missing, it rises. "
+              "Expensive work makes tools and machines pay off"));
     if(const unsigned homeless = population.GetNumHomeless(); homeless > 0)
     {
         add(_("Without a home"), helpers::toString(homeless),

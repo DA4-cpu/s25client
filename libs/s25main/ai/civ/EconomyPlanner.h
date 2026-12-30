@@ -539,8 +539,8 @@ public:
     double GetAnimalsForHunter(MapPoint pt) const;
     /// Die Warenwerte, mit denen der Planer rechnet: die der Gesamtverteilung (civ::WareValues)
     const civ::WareValues& GetWorths() const;
-    /// Fixkosten eines weiteren Gebäudes in Arbeitsminuten: Baukosten, Bauplatz, Arbeiter und die Fläche, die es allein
-    /// nutzt (Wald eines dauerhaften Holzfällers mit seinem Anteil am Förster, Felder einer Plantage)
+    /// Fixkosten eines weiteren Gebäudes in Arbeitsminuten: Baukosten, Bauarbeit, Bauplatz und die Fläche, die es
+    /// allein nutzt (Wald eines dauerhaften Holzfällers mit seinem Anteil am Förster, Felder einer Plantage)
     double GetFixedCost(const PlanType& type) const;
     /// So viel mehr stellt ein Gebäude mit diesem Werkzeug je Minute her, als Anteil (0,56 = 56 % mehr): Tempo und
     /// Ausbeute multiplizieren sich. Arbeiter, die zu ihrer Quelle gehen, werden nur bei der Arbeit schneller, nicht
@@ -584,8 +584,8 @@ public:
     /// Forschung zuerst. Nur Technologien, die der Spieler jetzt erforschen kann. Leer: keine Forschung gebraucht
     std::vector<civ::TechIdx> GetResearchWanted() const;
     /// Herstellbar: Ein fertiges Gebäude, das die Ware herstellen kann, arbeitet, hat in der Bilanzlänge eine
-    /// hergestellt oder ist nur von der Gesamtverteilung angehalten. Ein Nebenprodukt, wenn sein Gebäude so Waren
-    /// herstellen kann
+    /// hergestellt oder ist nur von der Gesamtverteilung angehalten. Eine Ware, die mit einer anderen zusammen
+    /// entsteht, wenn ihr Gebäude so Waren herstellen kann
     bool IsProducible(GoodType good) const { return producible_[good]; }
     /// F-256 „KI-Regeln gegen Gebäude ohne Eingänge“ (Nutzer 2026-12-29), Regel 3: Ein Erzeuger ist im Bau, der die
     /// Ware kurz nach seiner Fertigstellung liefert. Dafür liegen seine eigenen Eingänge schon bereit, an seinem Platz
@@ -748,9 +748,9 @@ private:
         GoodType good = GoodType::Nothing;
         /// Die Waren des Bedarfs
         std::vector<GoodType> wares;
-        /// Die Ware ist ein Produkt des Gebäudes. Ein Nebenprodukt hängt von Umständen ab (der Holzfäller bringt
-        /// LindenBast nur von Linden): Ein Gebäude, das die Ware als Produkt herstellt, geht vor
-        bool mainProduct = true;
+        /// Die Ware kommt bei jedem Arbeitsschritt. Sonst hängt sie von Umständen ab (der Holzfäller bringt LindenBast
+        /// nur von Linden): Ein Gebäude, das sie immer herstellt, geht vor
+        bool everyStep = true;
         /// Die Ware ist auch Baumaterial: Baustellen nehmen sie weg (Reed ist Faser und Dachmaterial). Für einen
         /// anderen Zweck geht eine Ware vor, die kein Baumaterial ist
         bool takenBySites = false;
@@ -759,7 +759,7 @@ private:
         double ownUse = 0;
         /// Arbeitsschritte je Ware und so viele Waren gibt ein Gebäude dem Bedarf je Minute
         double steps = 1, output = 0.01;
-        /// Wert der Eingänge und des Verschleißes je Ware, ohne den Wert der Nebenprodukte
+        /// Wert der Eingänge und des Verschleißes je Ware, ohne den Wert der anderen Waren desselben Schritts
         double unitCost = 0;
     };
     /// Eine Möglichkeit je Gebäudetyp, der eine der Waren herstellen kann (auch gesperrte Wege:
@@ -788,6 +788,9 @@ private:
     double GetInputPrice(const std::vector<GoodType>& wares) const;
     /// Verschleiß der Werkzeuge je Arbeitsschritt (Mittel der vorhandenen Gebäude des Typs)
     double GetWearPerStep(BuildingType bld) const;
+    /// Lohn aller Leute des Gebäudes für einen Arbeitsschritt in Arbeitsminuten (civ::ProductionCosts). Ist Arbeit
+    /// knapp und teuer, lohnen sich zuerst Gebäude, die wenig davon brauchen
+    double GetLabourPerStep(const Recipe& recipe) const;
     /// Fixkosten der Gebäude, die fehlen, damit es `rate` Waren je Minute mehr gibt (mit deren Zulieferern). 0: Die
     /// vorhandenen haben so viel frei, oder die Ware ist Überschuss
     double GetChainCost(const std::vector<GoodType>& wares, double rate);
@@ -874,8 +877,8 @@ private:
     /// Arbeitsschritte je Minute, die ein Gebäude des Rezepts im Mittel schafft (Arbeitszeit aus den Spieldaten mal
     /// Wirkungsgrad: Sammler und Plantagen laufen weit, Werkstätten warten auf Träger)
     static double PlanStepsPerBuilding(const Recipe& recipe);
-    /// Stück je Arbeitsschritt nach den Spieldaten (ohne Werkzeuge): outputRatio ÷ steps, die weiteren Produkte einer
-    /// Gruppe nach ihrer Menge je Hauptprodukt
+    /// Stück je Arbeitsschritt nach den Spieldaten (ohne Werkzeuge): outputRatio ÷ steps, die anderen Waren einer
+    /// Gruppe nach ihrer Menge je Stück der ersten
     static double GetPiecesPerStep(const Recipe& recipe, GoodType good);
     /// So viel von den Waren stellt ein Gebäude des Rezepts je Minute her, wenn es Eingänge hat und nicht pausiert (für
     /// die Zahl der Gebäude im Plan): hergestellt ÷ (Soll-Arbeitszeit − Wartezeit auf Eingänge) aller Gebäude des Typs,
@@ -1039,7 +1042,7 @@ private:
     /// Die meisten Einheiten, die ein Umkreis des Sammlers umfassen kann (obere Grenze aus den Einheiten je Region)
     double GetBestUnitsInReach(const Recipe& recipe, const std::map<unsigned, double>& unitsOfRegion) const;
     /// F-122 (Nutzer, 2026-12-22): So viele Einheiten seiner Quelle muss ein neuer Sammler bekommen, damit sie
-    /// mindestens so viel wert sind wie seine Fixkosten (GetFixedCost: Baumaterial, Bauplatz, Arbeiter). Beispiel
+    /// mindestens so viel wert sind wie seine Fixkosten (GetFixedCost: Baumaterial, Bauarbeit, Bauplatz). Beispiel
     /// DiggingPit: 24 Arbeitsminuten, 1 Loam bringt 1,2: 20 Loam. 0 (1 Einheit reicht) für den ersten Erzeuger einer
     /// Ware, die sonst niemand herstellt, und für Quellen, die nachwachsen (Bäume mit Förster, Gäste wie Harz)
     double GetUnitsToPayOff(const Recipe& recipe) const;

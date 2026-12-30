@@ -117,9 +117,9 @@ struct Recipe
     /// wie auf einen Eingang. Die KI baut ein solches Gebäude nur, um Überschuss zu verwerten (EconomyPlanner, Ziel
     /// „Überschuss verwerten“)
     std::vector<GoodType> surplusInputs;
-    /// Products. Several: the building chooses one per product (e.g. the metalworks). Bei einer Gruppe das
-    /// Hauptprodukt (ihr erstes Produkt); mehrere nur bei Wissensmedien, von denen es eins wählt, oder wenn der
-    /// Holzfäller das Holz der gefällten Art bringt
+    /// Products. Several: the building chooses one per product (e.g. the metalworks). Bei einer Gruppe ihre
+    /// erste Ware; mehrere nur bei Wissensmedien, von denen es eins wählt, oder wenn der Holzfäller das Holz der
+    /// gefällten Art bringt
     std::vector<GoodType> outputs;
     /// Work steps each product costs in hundredths (same order as outputs, 100 = 1 step)
     std::vector<unsigned> outputSteps;
@@ -127,18 +127,19 @@ struct Recipe
     std::vector<int> outputTechs;
     /// Output ratio of the building without tools in hundredths (work steps saved per work step)
     unsigned outputRatio = 100;
-    /// Die weiteren Produkte der Gruppe (Nebenprodukte): Sie entstehen mit dem Hauptprodukt. The technology each needs
-    /// (-1: none)
+    /// Die anderen Waren desselben Arbeitsschritts, gleichberechtigt mit der ersten (Nutzer 2026-12-30: „Gebäude mit
+    /// mehreren Waren haben einfach mehrere Waren“). Die erste dient nur als Maß für die Mengen. The technology each
+    /// needs (-1: none)
     std::vector<GoodType> byproducts;
-    /// So viele je Stück des Hauptprodukts in Hundertsteln (100 = 1, 90 = 9 von 10), nach steps, amount und outputRatio
+    /// So viele je Stück der ersten Ware in Hundertsteln (100 = 1, 90 = 9 von 10), nach steps, amount und outputRatio
     /// der Spieldaten (ohne Werkzeuge)
     std::vector<unsigned> byproductAmounts;
     std::vector<int> byproductTechs;
-    /// Anteil der Arbeitsschritte in Prozent, bei denen das Nebenprodukt entsteht: 100, außer es gibt es nur bei
+    /// Anteil der Arbeitsschritte in Prozent, bei denen die Ware entsteht: 100, außer es gibt sie nur bei
     /// einzelnen Baumarten (tree) oder Tierarten (animal). Dann der Anteil dieser Arten an allen, grob geschätzt.
-    /// Beispiel: LindenBast bei 20 fällbaren Arten 5. byproductAmounts gilt für einen Schritt, bei dem es entsteht
+    /// Beispiel: LindenBast bei 20 fällbaren Arten 5. byproductAmounts gilt für einen Schritt, bei dem sie entsteht
     std::vector<unsigned> byproductShares;
-    /// Die Nebenprodukte mit fester Menge je Arbeitsschritt (amount in Lua)
+    /// Davon die mit fester Menge je Arbeitsschritt (amount in Lua)
     std::vector<GoodType> fixedByproducts;
     /// Davon die, die nur zurückkommen (F-131, Nutzer 2026-12-22): Sie stecken schon in einem Eingang der Gruppe, der
     /// aus ihnen gemacht wird. Beispiel Kitchen: Water wird im Well mit einem WoodenBucket gemacht, der Eimer kommt zu
@@ -163,11 +164,11 @@ struct Recipe
     double nominalStepsPerMinute = 0;
 };
 
-/// Selbstversorger: Die Plantage stellt die Eingangsware selbst her (als Produkt oder als Nebenprodukt) und kann ohne
-/// sie anfangen, weil sie die Pflanzen ihrer Art, die auf der Karte stehen (wild oder gepflanzt), ohne Eingang erntet.
-/// Beispiel: Die Papyrusfarm sät PapyrusSeed und bekommt mit jeder geernteten Papyruspflanze ein PapyrusSeed zurück.
-/// Nur Plantagen: Eine Werkstatt mit ihrem eigenen Produkt als Eingang kann ohne diese Ware nicht anfangen.
-/// isResearched(tech): ob die Technologie eines Nebenprodukts erforscht ist (ohne Technologie wird nicht gefragt)
+/// Selbstversorger: Die Plantage stellt die Eingangsware selbst her (allein oder mit anderen Waren zusammen) und kann
+/// ohne sie anfangen, weil sie die Pflanzen ihrer Art, die auf der Karte stehen (wild oder gepflanzt), ohne Eingang
+/// erntet. Beispiel: Die Papyrusfarm sät PapyrusSeed und bekommt mit jeder geernteten Papyruspflanze ein PapyrusSeed
+/// zurück. Nur Plantagen: Eine Werkstatt mit ihrem eigenen Produkt als Eingang kann ohne diese Ware nicht anfangen.
+/// isResearched(tech): ob die Technologie einer Ware erforscht ist (ohne Technologie wird nicht gefragt)
 bool makesOwnInput(const Recipe& recipe, GoodType good, const std::function<bool(unsigned)>& isResearched);
 
 /// Building which makes a source on the map grow again (e.g. the forester plants trees) and makes no wares

@@ -574,7 +574,11 @@ void nofPorter::ArrivedAtStop()
 
 void nofPorter::TripDone()
 {
-    AddBusyTime(GetEvMgr().GetCurrentGF() - tripStart_);
+    const unsigned now = GetEvMgr().GetCurrentGF();
+    AddBusyTime(now - tripStart_);
+    // Was die Wege der Lagerträger kosten, steckt im Preis der Waren (civ::ProductionCosts)
+    if(!isCraftsman_ && workplace_ && nobBaseWarehouse::isStorehouseGOT(workplace_->GetGOT()))
+        world->GetPlayer(player).CountPorterGFs(now - tripStart_);
     state_ = State::Inside;
     replan_ = false;
     cur_rs = nullptr;

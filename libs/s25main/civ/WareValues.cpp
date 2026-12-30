@@ -37,6 +37,16 @@ namespace civ {
 
 namespace {
     constexpr Worth UNKNOWN = -1;
+    /// Beim ersten Mal hängt alles voneinander ab: Preise von Lohn und Gebäudewert, der Gebäudewert von den Preisen. So
+    /// viele Runden, bis es zusammenpasst. Danach genügt eine, denn sie beginnt mit den Werten der letzten
+    constexpr unsigned FIRST_ROUNDS = 4;
+    /// Höchstens so viele Durchgänge für die Preise jetzt. Fertig, wenn sich keiner mehr um 1/PRICE_ACCURACY ändert
+    constexpr unsigned MAX_PRICE_PASSES = 20;
+    constexpr Worth PRICE_ACCURACY = 200;
+    /// Ein Eingang ist höchstens so viel wert, wie sein bester Käufer daraus macht: So viele Stufen der Kette zurück
+    constexpr unsigned BUYER_PASSES = 4;
+    /// Die Anteile der Waren eines Arbeitsschritts an seinen Kosten sind ein Mittel über 60 Rechnungen (10 Minuten)
+    constexpr int COST_SHARE_STEPS = 60;
     /// So lange müssen die Gebäude eines Typs zusammen gearbeitet haben, damit die Messung gilt (Spielminuten)
     constexpr unsigned MIN_MEASURED_MINUTES = 3;
     /// Die Werte hängen voneinander ab (ein Werkzeug steckt in der Ware, aus der es gemacht wird). Sie sinken mit jedem
@@ -52,7 +62,31 @@ namespace {
     {
         return getPlaceSize(BUILDING_SIZE[bld]);
     }
+
+    /// Ganze Wurzel, auf jedem Rechner gleich
+    uint64_t calcRoot(const uint64_t value)
+    {
+        uint64_t result = 0;
+        for(uint64_t bit = uint64_t(1) << 31u; bit > 0; bit >>= 1u)
+        {
+            if((result + bit) * (result + bit) <= value)
+                result += bit;
+        }
+        return result;
+    }
 } // namespace
+
+unsigned calcPriceRise(const unsigned scarcity, const unsigned halfSteps)
+{
+    if(scarcity <= SCARCITY_UNIT)
+        return scarcity;
+    uint64_t result = SCARCITY_UNIT;
+    for(unsigned i = 0; i < halfSteps / 2u && result < MAX_SCARCITY; ++i)
+        result = result * scarcity / SCARCITY_UNIT;
+    if(halfSteps % 2u != 0 && result < MAX_SCARCITY)
+        result = result * calcRoot(uint64_t(scarcity) * SCARCITY_UNIT) / SCARCITY_UNIT;
+    return static_cast<unsigned>(std::min<uint64_t>(result, MAX_SCARCITY));
+}
 
 PlaceSize getPlaceSize(const BuildingQuality quality)
 {
@@ -115,7 +149,7 @@ void ScarcityMean::Deserialize(SerializedGameData& sgd)
 template<class T_GetValue>
 Worth WareValues::GetCheapestOf(const std::vector<GoodType>& wares, const T_GetValue& getValue) const
 {
-    // Zuerst Waren, die der Spieler gezielt herstellen kann, dann die er nur nebenbei bekommt, dann alle
+    // Zuerst Waren, die der Spieler gezielt herstellen kann, dann die nur mit anderen zusammen kommen, dann alle
     std::array<Worth, 3> best;
     best.fill(UNKNOWN);
     for(const GoodType good : wares)
@@ -123,7 +157,7 @@ Worth WareValues::GetCheapestOf(const std::vector<GoodType>& wares, const T_GetV
         if(good == GoodType::Nothing || wares_[good].base <= 0)
             continue;
         const Worth value = getValue(good);
-        const unsigned first = !obtainable_[good] ? 2u : !isMainProduct_[good] ? 1u : 0u;
+        const unsigned first = !obtainable_[good] ? 2u : !canBeOrdered_[good] ? 1u : 0u;
         for(unsigned i = first; i < best.size(); ++i)
         {
             if(best[i] == UNKNOWN || value < best[i])
@@ -154,6 +188,25 @@ Worth WareValues::GetCostWorth(const BuildingType bld) const
     for(const CostEntry& entry : BUILDING_COSTS[bld])
         result += static_cast<Worth>(entry.amount) * GetGroupWorth(entry.wares);
     return result;
+}
+
+Worth WareValues::GetConstructionWorth(const BuildingType bld, const bool atNormalPrices) const
+{
+    Worth result = 0;
+    std::vector<std::pair<GoodType, unsigned>> wares;
+    for(const CostEntry& entry : BUILDING_COSTS[bld])
+    {
+        result +=
+          static_cast<Worth>(entry.amount) * (atNormalPrices ? GetGroupBase(entry.wares) : GetGroupWorth(entry.wares));
+        if(!entry.wares.empty())
+            wares.emplace_back(entry.wares.front(), entry.amount);
+    }
+    return result + costs_.GetBuildingWork(wares);
+}
+
+Worth WareValues::GetBuildingWorth(const BuildingType bld, const bool atNormalPrices) const
+{
+    return GetConstructionWorth(bld, atNormalPrices) + places_[getPlaceSizeOf(bld)].GetWorth();
 }
 
 unsigned WareValues::GetPlaceDensity() const
@@ -208,37 +261,31 @@ void WareValues::SetPlaces(const GamePlayer& player, const PlaceNodes& own, cons
     placesCounted_ = true;
 }
 
-void WareValues::Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
-                        const unsigned gf)
+/// Normale Preise und Preise jetzt (WareValues.h). Alle Rezepte des Spiels, für einen Spieler und eine Rechnung
+class WareValues::PriceCalculation
 {
-    UpdateBases(player, forecast, snapshot, gf);
-    UpdateScarcities(player, forecast, snapshot);
-    UpdatePlacesAndPeople(player, snapshot, gf);
-    computed_ = true;
-}
+public:
+    PriceCalculation(WareValues& values, const GamePlayer& player, const EconomyForecast& forecast, unsigned gf);
 
-void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
-                             const unsigned gf)
-{
-    const std::vector<civai::Recipe>& recipes = forecast.GetGraph().GetRecipes();
-    const Content& content = getActiveContent();
-    const EconomyStatistics& stats = player.GetEconomyStatistics();
-    const BuildingRegister& buildings = player.GetBuildingRegister();
-    const Worth gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    /// Normale Preise: was es kostet, 1 Stück herzustellen und ins Lager zu bringen
+    void CalcNormalPrices();
+    /// Preise jetzt, nach der Knappheit
+    void CalcPricesNow();
 
-    // Was sich in den Durchgängen nicht ändert, je Rezept
+private:
+    using Prices = helpers::EnumArray<Worth, GoodType>;
+
+    /// Was sich in den Durchgängen nicht ändert, je Rezept
     struct RecipeInfo
     {
-        /// Der Spieler darf das Gebäude bauen, und das Rezept kann er in seinem Land nutzen (isReachable)
+        /// Der Spieler darf das Gebäude bauen, und das Rezept kann er in seinem Land nutzen (IsReachable)
         bool allowed = false;
-        /// Je Produkt: Arbeitszeit für 1 Stück und Arbeitsschritte für 1 Stück (in Hundertsteln)
+        /// Je Ware, die es als erste herstellt: Arbeitszeit für 1 Stück und Arbeitsschritte für 1 Stück (Hundertstel)
         std::vector<Worth> workTime, steps;
-        /// Alle Stücke, die mit 1 Stück des Hauptprodukts entstehen, auch dieses (Hundertstel): mit den erforschten
-        /// Nebenprodukten und mit allen
-        Worth pieces = 100, allPieces = 100;
-        /// Nebenprodukte, die einen Teil der Kosten tragen (Nummern in Recipe::byproducts)
-        std::vector<unsigned> products;
-        /// Nebenprodukte, die nur zurückkommen (der WoodenBucket des Wassers): Ihr Wert senkt die Kosten der Eingänge
+        /// Die weiteren Waren desselben Arbeitsschritts (Nummern in Recipe::byproducts) und wie viele davon mit
+        /// 1 Stück der ersten entstehen (Hundertstel)
+        std::vector<std::pair<unsigned, Worth>> others;
+        /// Waren, die nur zurückkommen (der WoodenBucket des Wassers): Ihr Wert senkt die Kosten der Eingänge
         std::vector<unsigned> returned;
         /// Je Eingang die Waren, die der Gebäudetyp in der Bilanzlänge davon verbraucht hat (Stück)
         std::vector<std::vector<std::pair<GoodType, Worth>>> used;
@@ -246,241 +293,399 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
         std::vector<std::pair<GoodType, unsigned>> tools;
         unsigned numBuildings = 0;
     };
-    // W2 (Nutzer 2026-12-24): Ein Rezept mit eigener Pflanze, eigenem Vorkommen oder Erz zählt nur, wenn der Spieler es
-    // nutzen kann. Beispiel: Yarn ist in Europa nicht so billig, wie es mit Baumwolle wäre
-    const auto isReachable = [&](const civai::Recipe& recipe) {
-        if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
-           && recipe.source.kind != civai::SourceKind::Ore)
-            return true;
-        const auto isInOwnLand = [&](const civai::Source& source) {
-            return std::binary_search(own_.sources.begin(), own_.sources.end(), makeSourceCode(source));
-        };
-        if(!placesCounted_)
-            return true;
-        // Eine Pflanze braucht mehr als einen Platz, an dem sie wachsen kann: Saatgut, das der Spieler besitzt, oder
-        // ein wildes Vorkommen in seinem Land (F-203). Sonst zählte OldWorldCotton für den Wert von Cotton, obwohl er
-        // nie welche anbauen kann
-        const std::vector<GoodType>& seeds =
-          player.GetGameWorld().GetDistributionData().products[recipe.building].GetOwnSeeds(recipe.group);
-        const bool hasStart =
-          recipe.source.kind != civai::SourceKind::Plantable || seeds.empty()
-          || isInOwnLand({civai::SourceKind::MapObject, recipe.source.index})
-          || helpers::contains_if(seeds, [&](const GoodType seed) { return player.GetInventory()[seed] > 0; });
-        if(hasStart && isInOwnLand(recipe.source))
-            return true;
-        if(helpers::contains_if(recipe.outputs, [&](const GoodType good) {
-               return stats.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf) > 0;
-           }))
-            return true;
-        return BuildingProperties::IsUsual(recipe.building)
-               && helpers::contains_if(buildings.GetBuildings(recipe.building), [&](const nobUsual* building) {
-                      return building->HasSourceForRecipe(recipe.group);
-                  });
-    };
-    // Saatgut und Setzlinge dienen nur dazu, dieselbe Pflanze wieder zu bekommen: Sie tragen keine Kosten
-    const auto isRenewing = [&](const civai::Recipe& recipe, const GoodType good) {
-        return helpers::contains(recipe.inputWares, good) || content.GetTreeOfSapling(good);
-    };
-    std::vector<RecipeInfo> infos(recipes.size());
-    isMainProduct_ = {};
-    for(unsigned i = 0; i < recipes.size(); ++i)
+    /// Ein Weg zu einer Ware: Rezept, welche seiner ersten Waren, und die Ware selbst (Nummer in others, -1: die erste)
+    struct Way
     {
-        const civai::Recipe& recipe = recipes[i];
-        RecipeInfo& info = infos[i];
-        info.allowed = player.IsBuildingEnabled(recipe.building) && isReachable(recipe);
-        for(const GoodType good : recipe.outputs)
-            isMainProduct_[good] = true;
-        for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
+        unsigned recipe = 0, output = 0;
+        int other = -1;
+    };
+    /// Was die Ware auf einem Weg kostet
+    struct Offer
+    {
+        BuildingType building;
+        Worth cost;
+        Way way;
+    };
+
+    bool IsReachable(const civai::Recipe& recipe) const;
+    void InitInfo(unsigned i);
+    /// Kosten eines Eingangs je Arbeitsschritt in Hundertsteln des Werts, UNKNOWN: keine Ware hat einen Wert.
+    /// withMixture (W3): das Mittel der Waren, die der Gebäudetyp wirklich verbraucht hat, sonst die billigste
+    Worth CalcInputCost(const Prices& prices, unsigned i, unsigned inputIdx, bool withMixture) const;
+    /// Verschleiß der Werkzeuge je Arbeitsschritt in Hundertsteln des Werts
+    Worth CalcWear(const Prices& prices, unsigned i) const;
+    /// Aufwand für 1 Stück der ersten Ware mit allen weiteren. Nichts: Ein Eingang hat noch keinen Wert
+    std::optional<PriceParts> CalcStep(const Prices& prices, unsigned i, unsigned output, bool withMixture) const;
+    GoodType GetGood(const Way& way) const;
+    /// Der Anteil einer Ware an diesem Aufwand und ihr Weg ins Lager
+    PriceParts GetShare(const PriceParts& step, const Way& way, bool withLocked) const;
+    std::optional<PriceParts> CalcParts(const Prices& prices, const Way& way) const;
+    /// Ruft use(Ware, Kosten, Weg) für jede Ware des Rezepts auf, die es für den Spieler gibt
+    template<class T_Use>
+    void ForEachWare(const Prices& prices, unsigned i, bool withLocked, bool withMixture, const T_Use& use) const;
+    /// Der teuerste Weg, der für den Bedarf noch gebraucht wird. offers wird dabei sortiert
+    const Offer& ChooseOffer(GoodType good, std::vector<Offer>& offers) const;
+    /// Ein Eingang ist höchstens so viel wert, wie sein bester Käufer daraus macht
+    void LimitToBestBuyer(Prices& prices) const;
+    /// Verlust: Was die Waren eines Arbeitsschritts wert sind, minus verbrauchte Waren, Arbeit und Weg. Das beste
+    /// Produkt, wenn das Gebäude wählt
+    bool IsLoss(const Prices& prices, unsigned i) const;
+
+    static Worth GetSum(const PriceParts& parts) { return parts.wares + parts.work + parts.building + parts.transport; }
+
+    WareValues& values_;
+    const GamePlayer& player_;
+    const EconomyForecast& forecast_;
+    const EconomyStatistics& stats_;
+    const Content& content_;
+    const std::vector<civai::Recipe>& recipes_;
+    const unsigned gf_;
+    std::vector<RecipeInfo> infos_;
+    /// Je Ware, wie viele jeder Gebäudetyp davon in der Bilanzlänge hergestellt hat
+    helpers::EnumArray<std::vector<std::pair<BuildingType, Worth>>, GoodType> made_;
+    /// Der Weg, nach dem sich der normale Preis richtet
+    helpers::EnumArray<std::optional<Way>, GoodType> ways_;
+};
+
+WareValues::PriceCalculation::PriceCalculation(WareValues& values, const GamePlayer& player,
+                                               const EconomyForecast& forecast, const unsigned gf)
+    : values_(values), player_(player), forecast_(forecast), stats_(player.GetEconomyStatistics()),
+      content_(getActiveContent()), recipes_(forecast.GetGraph().GetRecipes()), gf_(gf)
+{
+    infos_.resize(recipes_.size());
+    values_.canBeOrdered_ = {};
+    for(unsigned i = 0; i < recipes_.size(); ++i)
+        InitInfo(i);
+}
+
+/// W2 (Nutzer 2026-12-24): Ein Rezept mit eigener Pflanze, eigenem Vorkommen oder Erz zählt nur, wenn der Spieler es
+/// nutzen kann. Beispiel: Yarn ist in Europa nicht so billig, wie es mit Baumwolle wäre
+bool WareValues::PriceCalculation::IsReachable(const civai::Recipe& recipe) const
+{
+    if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
+       && recipe.source.kind != civai::SourceKind::Ore)
+        return true;
+    const std::vector<uint32_t>& sources = values_.own_.sources;
+    const auto isInOwnLand = [&sources](const civai::Source& source) {
+        return std::binary_search(sources.begin(), sources.end(), makeSourceCode(source));
+    };
+    if(!values_.placesCounted_)
+        return true;
+    // Eine Pflanze braucht mehr als einen Platz, an dem sie wachsen kann: Saatgut, das der Spieler besitzt, oder ein
+    // wildes Vorkommen in seinem Land (F-203). Sonst zählte OldWorldCotton für den Wert von Cotton, obwohl er nie
+    // welche anbauen kann
+    const std::vector<GoodType>& seeds =
+      player_.GetGameWorld().GetDistributionData().products[recipe.building].GetOwnSeeds(recipe.group);
+    const bool hasStart =
+      recipe.source.kind != civai::SourceKind::Plantable || seeds.empty()
+      || isInOwnLand({civai::SourceKind::MapObject, recipe.source.index})
+      || helpers::contains_if(seeds, [&](const GoodType seed) { return player_.GetInventory()[seed] > 0; });
+    if(hasStart && isInOwnLand(recipe.source))
+        return true;
+    if(helpers::contains_if(recipe.outputs, [&](const GoodType good) {
+           return stats_.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf_) > 0;
+       }))
+        return true;
+    return BuildingProperties::IsUsual(recipe.building)
+           && helpers::contains_if(
+             player_.GetBuildingRegister().GetBuildings(recipe.building),
+             [&](const nobUsual* building) { return building->HasSourceForRecipe(recipe.group); });
+}
+
+void WareValues::PriceCalculation::InitInfo(const unsigned i)
+{
+    const civai::Recipe& recipe = recipes_[i];
+    RecipeInfo& info = infos_[i];
+    info.allowed = player_.IsBuildingEnabled(recipe.building) && IsReachable(recipe);
+    const auto addMade = [&](const GoodType good) {
+        std::vector<std::pair<BuildingType, Worth>>& made = made_[good];
+        if(helpers::contains_if(made, [&](const auto& entry) { return entry.first == recipe.building; }))
+            return;
+        if(const unsigned num = stats_.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf_))
+            made.emplace_back(recipe.building, num);
+    };
+    for(const GoodType good : recipe.outputs)
+    {
+        values_.canBeOrdered_[good] = true;
+        addMade(good);
+    }
+    for(unsigned j = 0; j < recipe.byproducts.size(); ++j)
+    {
+        const GoodType good = recipe.byproducts[j];
+        if(helpers::contains(recipe.returned, good))
+            info.returned.push_back(j);
+        // Saatgut und Setzlinge dienen nur dazu, dieselbe Pflanze wieder zu bekommen: Sie tragen keine Kosten
+        else if(!helpers::contains(recipe.inputWares, good) && !content_.GetTreeOfSapling(good))
         {
-            const GoodType good = recipe.byproducts[j];
-            if(helpers::contains(recipe.returned, good))
-            {
-                info.returned.push_back(j);
-                continue;
-            }
-            if(isRenewing(recipe, good))
-                continue;
-            const Worth pieces = static_cast<Worth>(recipe.byproductAmounts[j]) * recipe.byproductShares[j] / 100;
-            info.products.push_back(j);
-            info.allPieces += pieces;
-            if(isProductUnlocked(player, recipe.byproductTechs[j]))
-                info.pieces += pieces;
-        }
-        for(const civai::RecipeInput& input : recipe.inputs)
-        {
-            info.used.emplace_back();
-            for(const GoodType good : input.wares)
-            {
-                const Worth used = stats.GetUsedBy(recipe.building, good, BALANCE_MINUTES, gf);
-                if(used > 0)
-                    info.used.back().emplace_back(good, used);
-            }
-        }
-        // Waren je Arbeitsschritt mit den Werkzeugen, die gerade in den Gebäuden sind (Mittel der Gebäude)
-        Worth ratioSum = 0;
-        if(BuildingProperties::IsUsual(recipe.building))
-        {
-            for(const nobUsual* building : buildings.GetBuildings(recipe.building))
-            {
-                ++info.numBuildings;
-                ratioSum += building->GetOutputRatio(std::nullopt);
-                for(const nobUsual::ToolSlot& slot : building->GetToolSlots())
-                {
-                    if(slot.tool == GoodType::Nothing)
-                        continue;
-                    const auto it = std::find_if(info.tools.begin(), info.tools.end(),
-                                                 [&](const auto& entry) { return entry.first == slot.tool; });
-                    if(it == info.tools.end())
-                        info.tools.emplace_back(slot.tool, 1u);
-                    else
-                        ++it->second;
-                }
-            }
-        }
-        const Worth ratio =
-          std::max<Worth>(1, info.numBuildings > 0 ? ratioSum / info.numBuildings : Worth(recipe.outputRatio));
-        const Worth nominalSteps = std::max<Amount>(1, forecast.GetNominalSteps(recipe.building));
-        const Worth walk = walksToSource(recipe) ? WALK_FACTOR : 1;
-        // Gemessen: Ist-Arbeitszeit ÷ Arbeitsschritte, die in den hergestellten Waren stecken, also mit Wegen und
-        // Werkzeugen. Auch Gebäude mit mehreren Gruppen oder Produkten (Fehler bis 2026-12-24: Seit die Farmen, Sammler
-        // und Minen zusammengelegt sind, galt für alle ihre Waren die Zeit der Spieldaten. Eine Faser zählte so 3- bis
-        // 4-mal so viel Arbeit, wie wirklich in ihr steckte)
-        Worth measuredStep = UNKNOWN;
-        {
-            const Amount madeSteps = forecast.GetMadeSteps(recipe.building, ratio);
-            Amount made = 0;
-            for(const unsigned other : forecast.GetGraph().GetRecipesOf(recipe.building))
-            {
-                for(const GoodType good : recipes[other].outputs)
-                    made += stats.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf);
-            }
-            const auto worked = static_cast<Worth>(forecast.GetMeasure(recipe.building).workedGFs);
-            if(made >= 3 && madeSteps > 0 && worked >= gfsPerMinute * MIN_MEASURED_MINUTES)
-                measuredStep = worked * WORTH_UNIT * 100 / (gfsPerMinute * madeSteps);
-        }
-        for(unsigned k = 0; k < recipe.outputs.size(); ++k)
-        {
-            const Worth outputSteps = std::max(1u, recipe.outputSteps[k]);
-            // Schritte je Stück in Hundertsteln, Zeit je Stück = Schritte ÷ Schritte je Minute
-            const Worth steps = std::max<Worth>(1, outputSteps * 100 / ratio);
-            const Worth nominal = std::max<Worth>(1, steps * WORTH_UNIT / nominalSteps);
-            info.steps.push_back(steps);
-            info.workTime.push_back(
-              measuredStep == UNKNOWN ?
-                nominal * walk :
-                std::clamp(measuredStep * steps / 100, std::max<Worth>(1, nominal / MAX_FASTER), nominal * MAX_SLOWER));
+            info.others.emplace_back(j,
+                                     static_cast<Worth>(recipe.byproductAmounts[j]) * recipe.byproductShares[j] / 100);
+            addMade(good);
         }
     }
-
-    using Bases = helpers::EnumArray<Worth, GoodType>;
-    // Kosten eines Eingangs je Arbeitsschritt in Hundertsteln des Werts, UNKNOWN: keine Ware hat einen Wert.
-    // withMixture (W3): das Mittel der Waren, die der Gebäudetyp wirklich verbraucht hat, sonst die billigste
-    const auto calcInputCost = [&](const Bases& base, const unsigned i, const unsigned inputIdx,
-                                   const bool withMixture) -> Worth {
-        const civai::Recipe& recipe = recipes[i];
-        const civai::RecipeInput& input = recipe.inputs[inputIdx];
-        // Was das Gebäude selbst herstellt (Saatgut der Plantagen), kostet nichts
-        const auto getBase = [&](const GoodType good) {
-            return helpers::contains(recipe.byproducts, good) || helpers::contains(recipe.outputs, good) ? 0 :
-                                                                                                           base[good];
-        };
-        if(withMixture)
-        {
-            Worth worth = 0, steps = 0;
-            for(const auto& [good, used] : infos[i].used[inputIdx])
-            {
-                if(getBase(good) == UNKNOWN)
-                    continue;
-                worth += used * getBase(good);
-                steps += used * 10000 / static_cast<Worth>(std::max(1u, input.AmountOf(good)));
-            }
-            if(steps > 0)
-                return worth * 10000 / steps;
-        }
-        Worth cheapest = UNKNOWN;
+    for(const civai::RecipeInput& input : recipe.inputs)
+    {
+        info.used.emplace_back();
         for(const GoodType good : input.wares)
         {
-            if(getBase(good) == UNKNOWN)
-                continue;
-            const Worth cost = getBase(good) * static_cast<Worth>(input.AmountOf(good));
-            if(cheapest == UNKNOWN || cost < cheapest)
-                cheapest = cost;
+            const Worth used = stats_.GetUsedBy(recipe.building, good, BALANCE_MINUTES, gf_);
+            if(used > 0)
+                info.used.back().emplace_back(good, used);
         }
-        return cheapest;
-    };
-    // Aufwand für 1 Stück des k-ten Produkts und jedes seiner Nebenprodukte, UNKNOWN: ein Eingang hat noch keinen Wert
-    const auto calcCost = [&](const Bases& base, const unsigned i, const unsigned k, const bool withLocked,
-                              const bool withMixture) -> Worth {
-        const civai::Recipe& recipe = recipes[i];
-        const RecipeInfo& info = infos[i];
-        // Eingänge und Verschleiß je Arbeitsschritt, in Hundertsteln des Werts
-        Worth perStep = 0;
-        for(unsigned inputIdx = 0; inputIdx < recipe.inputs.size(); ++inputIdx)
+    }
+    // Waren je Arbeitsschritt mit den Werkzeugen, die gerade in den Gebäuden sind (Mittel der Gebäude)
+    Worth ratioSum = 0;
+    if(BuildingProperties::IsUsual(recipe.building))
+    {
+        for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
         {
-            const Worth cost = calcInputCost(base, i, inputIdx, withMixture);
-            if(cost == UNKNOWN)
-                return UNKNOWN;
-            perStep += cost;
-        }
-        for(const auto& [tool, count] : info.tools)
-        {
-            const ToolInfo* desc = content.GetTool(tool);
-            if(desc && desc->durability > 0 && base[tool] > 0)
-                perStep += base[tool] * 100 * static_cast<Worth>(count)
-                           / (static_cast<Worth>(desc->durability) * info.numBuildings);
-        }
-        Worth credit = 0;
-        for(const unsigned j : info.returned)
-        {
-            const GoodType good = recipe.byproducts[j];
-            if(base[good] > 0 && isProductUnlocked(player, recipe.byproductTechs[j]))
-                credit +=
-                  base[good] * static_cast<Worth>(recipe.byproductAmounts[j] * recipe.byproductShares[j]) / 10000;
-        }
-        const Worth materials = perStep * info.steps[k] / 10000;
-        // W1 (F-176): Die Kosten verteilen sich gleich auf alle Stücke, die dabei entstehen
-        return std::max<Worth>(1, (info.workTime[k] + std::max<Worth>(0, materials - credit)) * 100
-                                    / (withLocked ? info.allPieces : info.pieces));
-    };
-    // Ruft use(Ware, Kosten) für jedes Produkt des Rezepts auf, das es für den Spieler gibt
-    const auto forEachProduct = [&](const Bases& base, const unsigned i, const bool withLocked, const bool withMixture,
-                                    const auto& use) {
-        const civai::Recipe& recipe = recipes[i];
-        for(unsigned k = 0; k < recipe.outputs.size(); ++k)
-        {
-            if(!withLocked && !isProductUnlocked(player, recipe.outputTechs[k]))
-                continue;
-            const Worth cost = calcCost(base, i, k, withLocked, withMixture);
-            if(cost == UNKNOWN)
-                continue;
-            use(recipe.outputs[k], cost);
-            for(const unsigned j : infos[i].products)
+            ++info.numBuildings;
+            ratioSum += building->GetOutputRatio(std::nullopt);
+            for(const nobUsual::ToolSlot& slot : building->GetToolSlots())
             {
-                if(withLocked || isProductUnlocked(player, recipe.byproductTechs[j]))
-                    use(recipe.byproducts[j], cost);
+                if(slot.tool == GoodType::Nothing)
+                    continue;
+                const auto it = std::find_if(info.tools.begin(), info.tools.end(),
+                                             [&](const auto& entry) { return entry.first == slot.tool; });
+                if(it == info.tools.end())
+                    info.tools.emplace_back(slot.tool, 1u);
+                else
+                    ++it->second;
             }
         }
-    };
+    }
+    const Worth gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    const Worth ratio =
+      std::max<Worth>(1, info.numBuildings > 0 ? ratioSum / info.numBuildings : Worth(recipe.outputRatio));
+    const Worth nominalSteps = std::max<Amount>(1, forecast_.GetNominalSteps(recipe.building));
+    const Worth walk = walksToSource(recipe) ? WALK_FACTOR : 1;
+    // Gemessen: Ist-Arbeitszeit ÷ Arbeitsschritte, die in den hergestellten Waren stecken, also mit Wegen und
+    // Werkzeugen. Auch Gebäude mit mehreren Gruppen oder Waren (Fehler bis 2026-12-24: Seit die Farmen, Sammler und
+    // Minen zusammengelegt sind, galt für alle ihre Waren die Zeit der Spieldaten. Eine Faser zählte so 3- bis 4-mal so
+    // viel Arbeit, wie wirklich in ihr steckte)
+    Worth measuredStep = UNKNOWN;
+    {
+        const Amount madeSteps = forecast_.GetMadeSteps(recipe.building, ratio);
+        Amount made = 0;
+        for(const unsigned other : forecast_.GetGraph().GetRecipesOf(recipe.building))
+        {
+            for(const GoodType good : recipes_[other].outputs)
+                made += stats_.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf_);
+        }
+        const auto worked = static_cast<Worth>(forecast_.GetMeasure(recipe.building).workedGFs);
+        if(made >= 3 && madeSteps > 0 && worked >= gfsPerMinute * MIN_MEASURED_MINUTES)
+            measuredStep = worked * WORTH_UNIT * 100 / (gfsPerMinute * madeSteps);
+    }
+    for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+    {
+        const Worth outputSteps = std::max(1u, recipe.outputSteps[k]);
+        // Schritte je Stück in Hundertsteln, Zeit je Stück = Schritte ÷ Schritte je Minute
+        const Worth steps = std::max<Worth>(1, outputSteps * 100 / ratio);
+        const Worth nominal = std::max<Worth>(1, steps * WORTH_UNIT / nominalSteps);
+        info.steps.push_back(steps);
+        info.workTime.push_back(
+          measuredStep == UNKNOWN ?
+            nominal * walk :
+            std::clamp(measuredStep * steps / 100, std::max<Worth>(1, nominal / MAX_FASTER), nominal * MAX_SLOWER));
+    }
+}
 
-    // 1. Der billigste Weg. Durchgänge, bis sich nichts mehr ändert: Der Grundwert ist der kleinste über alle Rezepte.
-    // Zuerst nur Rezepte, die der Spieler nutzen kann; Waren, die er noch nicht herstellen kann, danach über die
-    // anderen
-    Bases base;
-    std::fill(base.begin(), base.end(), UNKNOWN);
+Worth WareValues::PriceCalculation::CalcInputCost(const Prices& prices, const unsigned i, const unsigned inputIdx,
+                                                  const bool withMixture) const
+{
+    const civai::Recipe& recipe = recipes_[i];
+    const civai::RecipeInput& input = recipe.inputs[inputIdx];
+    // Was das Gebäude selbst herstellt (Saatgut der Plantagen), kostet nichts
+    const auto getPrice = [&](const GoodType good) {
+        return helpers::contains(recipe.byproducts, good) || helpers::contains(recipe.outputs, good) ? 0 : prices[good];
+    };
+    if(withMixture)
+    {
+        Worth worth = 0, steps = 0;
+        for(const auto& [good, used] : infos_[i].used[inputIdx])
+        {
+            if(getPrice(good) == UNKNOWN)
+                continue;
+            worth += used * getPrice(good);
+            steps += used * 10000 / static_cast<Worth>(std::max(1u, input.AmountOf(good)));
+        }
+        if(steps > 0)
+            return worth * 10000 / steps;
+    }
+    // Zuerst Waren, die der Spieler bekommen kann. Im ersten Durchgang (withMixture = false) haben die anderen noch
+    // keinen Preis
+    Worth cheapest = UNKNOWN, cheapestOfAll = UNKNOWN;
+    for(const GoodType good : input.wares)
+    {
+        if(getPrice(good) == UNKNOWN)
+            continue;
+        const Worth cost = getPrice(good) * static_cast<Worth>(input.AmountOf(good));
+        if(cheapestOfAll == UNKNOWN || cost < cheapestOfAll)
+            cheapestOfAll = cost;
+        if(values_.obtainable_[good] && (cheapest == UNKNOWN || cost < cheapest))
+            cheapest = cost;
+    }
+    return withMixture && cheapest != UNKNOWN ? cheapest : cheapestOfAll;
+}
+
+Worth WareValues::PriceCalculation::CalcWear(const Prices& prices, const unsigned i) const
+{
+    const RecipeInfo& info = infos_[i];
+    Worth result = 0;
+    for(const auto& [tool, count] : info.tools)
+    {
+        const ToolInfo* desc = content_.GetTool(tool);
+        if(desc && desc->durability > 0 && prices[tool] > 0)
+            result += prices[tool] * 100 * static_cast<Worth>(count)
+                      / (static_cast<Worth>(desc->durability) * info.numBuildings);
+    }
+    return result;
+}
+
+std::optional<PriceParts> WareValues::PriceCalculation::CalcStep(const Prices& prices, const unsigned i,
+                                                                 const unsigned output, const bool withMixture) const
+{
+    const civai::Recipe& recipe = recipes_[i];
+    const RecipeInfo& info = infos_[i];
+    // Eingänge und Verschleiß je Arbeitsschritt, in Hundertsteln des Werts
+    Worth perStep = CalcWear(prices, i);
+    for(unsigned inputIdx = 0; inputIdx < recipe.inputs.size(); ++inputIdx)
+    {
+        const Worth cost = CalcInputCost(prices, i, inputIdx, withMixture);
+        if(cost == UNKNOWN)
+            return std::nullopt;
+        perStep += cost;
+    }
+    Worth credit = 0;
+    for(const unsigned j : info.returned)
+    {
+        const GoodType good = recipe.byproducts[j];
+        if(prices[good] > 0 && isProductUnlocked(player_, recipe.byproductTechs[j]))
+            credit += prices[good] * static_cast<Worth>(recipe.byproductAmounts[j] * recipe.byproductShares[j]) / 10000;
+    }
+    const ProductionCosts& costs = values_.costs_;
+    PriceParts result;
+    result.wares = std::max<Worth>(0, perStep * info.steps[output] / 10000 - credit);
+    const Worth minuteWage = std::min(costs.GetMinuteWage(recipe.building), costs.GetMinuteCost(i));
+    result.work = info.workTime[output] * minuteWage / WORTH_UNIT;
+    result.building = info.workTime[output] * (costs.GetMinuteCost(i) - minuteWage) / WORTH_UNIT;
+    return result;
+}
+
+GoodType WareValues::PriceCalculation::GetGood(const Way& way) const
+{
+    const civai::Recipe& recipe = recipes_[way.recipe];
+    return way.other < 0 ? recipe.outputs[way.output] :
+                           recipe.byproducts[infos_[way.recipe].others[static_cast<unsigned>(way.other)].first];
+}
+
+PriceParts WareValues::PriceCalculation::GetShare(const PriceParts& step, const Way& way, const bool withLocked) const
+{
+    const civai::Recipe& recipe = recipes_[way.recipe];
+    // Die Kosten verteilen sich nach Menge mal Bedarf. Ohne Bedarf trägt eine Ware fast nichts
+    const GoodType good = GetGood(way);
+    const auto getNeed = [this](const GoodType ware) {
+        return static_cast<Worth>(std::max<uint16_t>(1, values_.costShares_[ware]));
+    };
+    Worth all = 100 * getNeed(recipe.outputs[way.output]);
+    for(const auto& [j, pieces] : infos_[way.recipe].others)
+    {
+        if(withLocked || isProductUnlocked(player_, recipe.byproductTechs[j]))
+            all += pieces * getNeed(recipe.byproducts[j]);
+    }
+    const Worth need = getNeed(good) * 100;
+    PriceParts result;
+    result.wares = step.wares * need / all;
+    result.work = step.work * need / all;
+    result.building = step.building * need / all;
+    result.transport = values_.costs_.GetTransportCost(good, recipe.building);
+    if(GetSum(result) <= 0)
+        result.work = 1;
+    return result;
+}
+
+std::optional<PriceParts> WareValues::PriceCalculation::CalcParts(const Prices& prices, const Way& way) const
+{
+    const std::optional<PriceParts> step = CalcStep(prices, way.recipe, way.output, true);
+    return step ? std::make_optional(GetShare(*step, way, false)) : std::nullopt;
+}
+
+template<class T_Use>
+void WareValues::PriceCalculation::ForEachWare(const Prices& prices, const unsigned i, const bool withLocked,
+                                               const bool withMixture, const T_Use& use) const
+{
+    const civai::Recipe& recipe = recipes_[i];
+    for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+    {
+        if(!withLocked && !isProductUnlocked(player_, recipe.outputTechs[k]))
+            continue;
+        const std::optional<PriceParts> step = CalcStep(prices, i, k, withMixture);
+        if(!step)
+            continue;
+        use(recipe.outputs[k], GetSum(GetShare(*step, {i, k, -1}, withLocked)), Way{i, k, -1});
+        for(unsigned other = 0; other < infos_[i].others.size(); ++other)
+        {
+            const unsigned j = infos_[i].others[other].first;
+            if(!withLocked && !isProductUnlocked(player_, recipe.byproductTechs[j]))
+                continue;
+            const Way way{i, k, static_cast<int>(other)};
+            use(recipe.byproducts[j], GetSum(GetShare(*step, way, withLocked)), way);
+        }
+    }
+}
+
+const WareValues::PriceCalculation::Offer& WareValues::PriceCalculation::ChooseOffer(const GoodType good,
+                                                                                     std::vector<Offer>& offers) const
+{
+    std::stable_sort(offers.begin(), offers.end(),
+                     [](const Offer& lhs, const Offer& rhs) { return lhs.cost < rhs.cost; });
+    // Gebraucht wird, was hergestellt wurde. Gibt es zu viel, nur der Teil, für den es Bedarf gibt: Dann fallen zuerst
+    // die teuren Wege weg. Beispiel: 10 Meat vom Hunter für 1,5 und 10 vom Slaughterhouse für 4. Bei x1.0 zählt das
+    // Slaughterhouse, denn ohne es fehlte die Hälfte. Bei x0.5 reicht der Hunter
+    Worth needed = 0;
+    for(const auto& entry : made_[good])
+        needed += entry.second;
+    needed = needed * std::min(SCARCITY_UNIT, values_.wares_[good].scarcity.Get()) / SCARCITY_UNIT;
+    if(needed <= 0)
+        return offers.front();
+    std::vector<BuildingType> counted;
+    for(const Offer& offer : offers)
+    {
+        if(helpers::contains(counted, offer.building))
+            continue;
+        counted.push_back(offer.building);
+        const auto it = helpers::find_if(made_[good], [&](const auto& entry) { return entry.first == offer.building; });
+        if(it == made_[good].end())
+            continue;
+        needed -= it->second;
+        if(needed <= 0)
+            return offer;
+    }
+    return offers.front();
+}
+
+void WareValues::PriceCalculation::CalcNormalPrices()
+{
+    // 1. Der billigste Weg. Durchgänge, bis sich nichts mehr ändert. Zuerst nur Rezepte, die der Spieler nutzen kann;
+    // Waren, die er noch nicht herstellen kann, danach über die anderen
+    Prices prices;
+    std::fill(prices.begin(), prices.end(), UNKNOWN);
     helpers::EnumArray<bool, GoodType> fixed{};
+    ways_ = {};
     for(const bool withLocked : {false, true})
     {
         for(unsigned pass = 0; pass < MAX_PASSES; ++pass)
         {
             bool changed = false;
-            for(unsigned i = 0; i < recipes.size(); ++i)
+            for(unsigned i = 0; i < recipes_.size(); ++i)
             {
-                if(!infos[i].allowed && !withLocked)
+                if(!infos_[i].allowed && !withLocked)
                     continue;
-                forEachProduct(base, i, withLocked, false, [&](const GoodType good, const Worth cost) {
-                    if(!fixed[good] && (base[good] == UNKNOWN || cost < base[good]))
+                ForEachWare(prices, i, withLocked, false, [&](const GoodType good, const Worth cost, const Way& way) {
+                    if(!fixed[good] && (prices[good] == UNKNOWN || cost < prices[good]))
                     {
-                        base[good] = cost;
+                        prices[good] = cost;
+                        if(!withLocked)
+                            ways_[good] = way;
                         changed = true;
                     }
                 });
@@ -489,45 +694,258 @@ void WareValues::UpdateBases(const GamePlayer& player, const EconomyForecast& fo
                 break;
         }
         for(const auto good : helpers::enumRange<GoodType>())
-            fixed[good] = base[good] != UNKNOWN;
+            fixed[good] = prices[good] != UNKNOWN;
         if(!withLocked)
-            obtainable_ = fixed;
+            values_.obtainable_ = fixed;
     }
-    // 2. Mit den Waren, die wirklich verbraucht werden (W3). Beispiel: Die SpinningMill bekommt 6 Reed und 1 SheepWool:
-    // Yarn kostet das Mittel davon, nicht nur die billigste Faser. Die Werte steigen vom billigsten Weg aus, höchstens
-    // auf das MAX_MIXTURE_FACTOR-Fache
-    const Bases cheapest = base;
+    // 2. Mit den Waren, die wirklich verbraucht werden (W3), und dem teuersten Weg, der noch gebraucht wird. Beispiel:
+    // Die SpinningMill bekommt 6 Reed und 1 SheepWool: Yarn kostet das Mittel davon, nicht nur die billigste Faser. Die
+    // Werte steigen vom billigsten Weg aus, höchstens auf das MAX_MIXTURE_FACTOR-Fache
+    const Prices cheapest = prices;
+    helpers::EnumArray<std::vector<Offer>, GoodType> offers;
     for(unsigned pass = 0; pass < MAX_PASSES; ++pass)
     {
-        Bases next;
-        std::fill(next.begin(), next.end(), UNKNOWN);
-        for(unsigned i = 0; i < recipes.size(); ++i)
+        for(std::vector<Offer>& entries : offers)
+            entries.clear();
+        for(unsigned i = 0; i < recipes_.size(); ++i)
         {
-            if(!infos[i].allowed)
+            if(!infos_[i].allowed)
                 continue;
-            forEachProduct(base, i, false, true, [&](const GoodType good, const Worth cost) {
-                if(next[good] == UNKNOWN || cost < next[good])
-                    next[good] = cost;
+            ForEachWare(prices, i, false, true, [&](const GoodType good, const Worth cost, const Way& way) {
+                offers[good].push_back({recipes_[i].building, cost, way});
             });
         }
         bool changed = false;
         for(const auto good : helpers::enumRange<GoodType>())
         {
-            if(next[good] == UNKNOWN || !obtainable_[good])
+            if(offers[good].empty() || !values_.obtainable_[good])
                 continue;
-            const Worth value = std::clamp(next[good], cheapest[good], cheapest[good] * MAX_MIXTURE_FACTOR);
-            changed |= value != base[good];
-            base[good] = value;
+            const Offer& offer = ChooseOffer(good, offers[good]);
+            const Worth value = std::clamp(offer.cost, cheapest[good], cheapest[good] * MAX_MIXTURE_FACTOR);
+            changed |= std::abs(value - prices[good]) > prices[good] / PRICE_ACCURACY;
+            prices[good] = value;
+            ways_[good] = offer.way;
         }
         if(!changed)
             break;
     }
     for(const auto good : helpers::enumRange<GoodType>())
     {
-        wares_[good].base = std::max<Worth>(0, base[good]);
-        if(snapshot.inWarehouses[good] > 0)
-            obtainable_[good] = true;
+        const Worth price = std::max<Worth>(0, prices[good]);
+        values_.wares_[good].base = price;
+        // Woraus er besteht. Ist er begrenzt (oben), jeder Teil im selben Verhältnis
+        PriceParts parts;
+        if(price > 0 && ways_[good])
+        {
+            if(const std::optional<PriceParts> own = CalcParts(prices, *ways_[good]))
+            {
+                const Worth sum = std::max<Worth>(1, GetSum(*own));
+                parts = {own->wares * price / sum, own->work * price / sum, own->building * price / sum,
+                         own->transport * price / sum};
+            }
+        }
+        values_.parts_[good] = parts;
     }
+}
+
+void WareValues::PriceCalculation::LimitToBestBuyer(Prices& prices) const
+{
+    const DistributionData& data = player_.GetGameWorld().GetDistributionData();
+    const ProductionCosts& costs = values_.costs_;
+    for(unsigned pass = 0; pass < BUYER_PASSES; ++pass)
+    {
+        // Was der beste Käufer für 1 Stück geben kann, UNKNOWN: Kein Gebäude des Spielers nimmt die Ware
+        Prices best;
+        std::fill(best.begin(), best.end(), UNKNOWN);
+        for(unsigned i = 0; i < recipes_.size(); ++i)
+        {
+            const civai::Recipe& recipe = recipes_[i];
+            const RecipeInfo& info = infos_[i];
+            if(info.numBuildings == 0 || recipe.inputs.empty())
+                continue;
+            // Ertrag eines Arbeitsschritts ohne den Lohn, in Hundertsteln des Werts. Wählt das Gebäude: die beste Ware
+            Worth income = UNKNOWN;
+            for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+            {
+                if(!isProductUnlocked(player_, recipe.outputTechs[k]) || prices[recipe.outputs[k]] == UNKNOWN)
+                    continue;
+                Worth perPiece = prices[recipe.outputs[k]];
+                for(const auto& [j, pieces] : info.others)
+                {
+                    if(isProductUnlocked(player_, recipe.byproductTechs[j]) && prices[recipe.byproducts[j]] > 0)
+                        perPiece += pieces * prices[recipe.byproducts[j]] / 100;
+                }
+                perPiece -= info.workTime[k] * costs.GetMinuteWage(recipe.building) / WORTH_UNIT;
+                income = std::max(income, std::max<Worth>(0, perPiece) * 10000 / info.steps[k]);
+            }
+            if(income == UNKNOWN)
+                continue;
+            income -= CalcWear(prices, i);
+            std::vector<Worth> inputs;
+            Worth sum = 0;
+            for(unsigned inputIdx = 0; inputIdx < recipe.inputs.size(); ++inputIdx)
+            {
+                inputs.push_back(std::max<Worth>(0, CalcInputCost(prices, i, inputIdx, true)));
+                sum += inputs.back();
+            }
+            for(unsigned inputIdx = 0; inputIdx < recipe.inputs.size(); ++inputIdx)
+            {
+                const Worth left = std::max<Worth>(0, income - (sum - inputs[inputIdx]));
+                for(const GoodType good : recipe.inputs[inputIdx].wares)
+                {
+                    const auto amount = static_cast<Worth>(std::max(1u, recipe.inputs[inputIdx].AmountOf(good)));
+                    best[good] = std::max(best[good], left / amount);
+                }
+            }
+        }
+        for(const auto good : helpers::enumRange<GoodType>())
+        {
+            // Wer sie sonst noch nimmt (Baustellen, Haushalte, Soldaten, Forschung, Werkzeugplätze), rechnet nicht so
+            if(best[good] == UNKNOWN || prices[good] <= 0 || data.isUsedOutsideInputs[good]
+               || content_.IsEquipment(good) || content_.IsKnowledgeMedium(good))
+                continue;
+            const Worth lowest = std::max<Worth>(1, values_.wares_[good].base * MIN_SCARCITY / SCARCITY_UNIT);
+            prices[good] = std::min(prices[good], std::max(best[good], lowest));
+        }
+    }
+}
+
+bool WareValues::PriceCalculation::IsLoss(const Prices& prices, const unsigned i) const
+{
+    const civai::Recipe& recipe = recipes_[i];
+    const RecipeInfo& info = infos_[i];
+    if(info.numBuildings == 0)
+        return false;
+    // Was fehlt und sonst niemand herstellt, wird immer hergestellt. Werkzeuge, Transportmittel und Wissensmedien
+    // entstehen auch als Vorrat, wenn die Eingänge übrig sind (F-96, F-152, F-210): Der ist zuerst wenig wert
+    const auto isNeededFromHere = [&](const GoodType good) {
+        if(content_.IsEquipment(good) || content_.IsKnowledgeMedium(good))
+            return true;
+        return values_.wares_[good].scarcity.Get() >= SCARCITY_UNIT
+               && std::none_of(made_[good].begin(), made_[good].end(),
+                               [&](const auto& entry) { return entry.first != recipe.building; });
+    };
+    const bool hasWages = usesPopulation(player_.GetGameWorld());
+    bool isLoss = false;
+    for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+    {
+        const GoodType first = recipe.outputs[k];
+        if(!isProductUnlocked(player_, recipe.outputTechs[k]) || prices[first] == UNKNOWN)
+            continue;
+        const std::optional<PriceParts> step = CalcStep(prices, i, k, true);
+        if(!step || isNeededFromHere(first))
+            return false;
+        // Ohne Bevölkerung kosten Arbeiter und Träger nichts, dann zählen nur die Waren
+        const auto getIncome = [&](const GoodType good) {
+            return prices[good] - (hasWages ? values_.costs_.GetTransportCost(good, recipe.building) : 0);
+        };
+        Worth income = getIncome(first);
+        for(const auto& [j, pieces] : info.others)
+        {
+            const GoodType good = recipe.byproducts[j];
+            if(!isProductUnlocked(player_, recipe.byproductTechs[j]) || prices[good] == UNKNOWN)
+                continue;
+            if(isNeededFromHere(good))
+                return false;
+            income += pieces * getIncome(good) / 100;
+        }
+        if(income >= step->wares + (hasWages ? step->work : 0))
+            return false;
+        isLoss = true;
+    }
+    return isLoss;
+}
+
+void WareValues::PriceCalculation::CalcPricesNow()
+{
+    // Beginn: jede Ware für sich
+    Prices prices;
+    for(const auto good : helpers::enumRange<GoodType>())
+    {
+        const Worth base = values_.wares_[good].base;
+        prices[good] = base > 0 ? std::max<Worth>(1, base * values_.urgencies_[good].Get() / SCARCITY_UNIT) : UNKNOWN;
+    }
+    // Kosten mit den Preisen jetzt im Vergleich zu denen mit normalen Preisen
+    Prices normal;
+    for(const auto good : helpers::enumRange<GoodType>())
+        normal[good] = values_.wares_[good].base > 0 ? values_.wares_[good].base : UNKNOWN;
+    Prices normalCosts;
+    std::fill(normalCosts.begin(), normalCosts.end(), UNKNOWN);
+    for(const auto good : helpers::enumRange<GoodType>())
+    {
+        if(normal[good] != UNKNOWN && ways_[good])
+        {
+            if(const std::optional<PriceParts> parts = CalcParts(normal, *ways_[good]))
+                normalCosts[good] = GetSum(*parts);
+        }
+    }
+    for(unsigned pass = 0; pass < MAX_PRICE_PASSES; ++pass)
+    {
+        bool changed = false;
+        for(const auto good : helpers::enumRange<GoodType>())
+        {
+            if(normalCosts[good] <= 0)
+                continue;
+            const std::optional<PriceParts> parts = CalcParts(prices, *ways_[good]);
+            if(!parts)
+                continue;
+            const Worth base = normal[good];
+            const Worth costNow = base * GetSum(*parts) / normalCosts[good];
+            const unsigned scarcity = values_.wares_[good].scarcity.Get();
+            Worth price = scarcity < SCARCITY_UNIT ?
+                            costNow * scarcity / SCARCITY_UNIT :
+                            std::max(costNow, base * values_.urgencies_[good].Get() / SCARCITY_UNIT);
+            price = std::clamp(price, std::max<Worth>(1, base * MIN_SCARCITY / SCARCITY_UNIT),
+                               std::max<Worth>(1, base * MAX_SCARCITY / SCARCITY_UNIT));
+            changed |= std::abs(price - prices[good]) > prices[good] / PRICE_ACCURACY;
+            prices[good] = price;
+        }
+        if(!changed)
+            break;
+    }
+    LimitToBestBuyer(prices);
+    if(!values_.computed_)
+        values_.lossRounds_.clear();
+    values_.lossRounds_.resize(recipes_.size());
+    for(unsigned i = 0; i < recipes_.size(); ++i)
+    {
+        uint8_t& rounds = values_.lossRounds_[i];
+        rounds = IsLoss(prices, i) ? static_cast<uint8_t>(std::min<unsigned>(rounds + 1u, LOSS_ROUNDS)) : uint8_t(0);
+    }
+    for(const auto good : helpers::enumRange<GoodType>())
+        values_.prices_[good] = std::max<Worth>(0, prices[good]);
+    for(const auto good : helpers::enumRange<GoodType>())
+    {
+        // Der Abnehmer, dem sie am meisten fehlt, nimmt auch andere Waren
+        const std::vector<GoodType>& group = values_.neediestGroup_[good];
+        const Worth groupPrice = group.size() > 1u ? values_.GetGroupWorth(group) : 0;
+        values_.usePrices_[good] = groupPrice > 0 ? std::min(values_.prices_[good], groupPrice) : values_.prices_[good];
+    }
+}
+
+void WareValues::Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
+                        const unsigned gf)
+{
+    PriceCalculation prices(*this, player, forecast, gf);
+    const unsigned firstRound = computed_ ? FIRST_ROUNDS : 0u;
+    // Beim ersten Mal zweimal: Erst danach haben Bauplatz und Bett einen Wert, und beide gehören zu den Kosten
+    for(unsigned pass = computed_ ? 1u : 0u; pass < 2u; ++pass)
+    {
+        for(unsigned round = firstRound; round <= FIRST_ROUNDS; ++round)
+        {
+            costs_.Update(player, forecast, snapshot, *this, distances_, gf, round, FIRST_ROUNDS);
+            prices.CalcNormalPrices();
+        }
+        for(const auto good : helpers::enumRange<GoodType>())
+        {
+            if(snapshot.inWarehouses[good] > 0)
+                obtainable_[good] = true;
+        }
+        UpdateScarcities(player, forecast, snapshot);
+        prices.CalcPricesNow();
+        UpdatePlacesAndPeople(player, snapshot, gf);
+    }
+    computed_ = true;
 }
 
 helpers::EnumArray<unsigned, KnowledgeType>
@@ -656,7 +1074,7 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
     helpers::EnumArray<unsigned, GoodType> scarcities{};
     for(const auto good : getActiveContent().GetGoods())
     {
-        useBase_[good] = wares_[good].base;
+        neediestGroup_[good].clear();
         if(good != GoodType::Nothing)
             scarcities[good] = MIN_SCARCITY;
     }
@@ -668,12 +1086,11 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         const unsigned scarcity = group.GetScarcity();
         if(const std::optional<unsigned> idx = data.FindGroup(group.wares))
             groupScarcities[*idx] = std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), scarcity);
-        const Worth groupBase = group.wares.size() > 1u ? GetGroupBase(group.wares) : 0;
         for(const GoodType good : group.wares)
         {
-            // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseBase)
-            if(scarcity > scarcities[good] && groupBase > 0 && !getActiveContent().IsEquipment(good))
-                useBase_[good] = std::min(wares_[good].base, groupBase);
+            // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseWorth)
+            if(scarcity > scarcities[good] && !getActiveContent().IsEquipment(good))
+                neediestGroup_[good] = group.wares;
             scarcities[good] = std::max(scarcities[good], scarcity);
         }
     }
@@ -686,6 +1103,17 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
             groupScarcities[*idx] =
               std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), calcScarcity(entry.demand, entry.usable));
         }
+    }
+    // Fehlt, was die Siedler zum Leben brauchen, steigt sein Preis steiler (Need::priceRise)
+    helpers::EnumArray<unsigned, GoodType> urgencies = scarcities;
+    for(const Need& need : getActiveContent().GetNeeds())
+    {
+        const std::optional<unsigned> idx = data.FindGroup(need.wares);
+        const unsigned scarcity = need.wares.size() == 1u      ? scarcities[need.wares.front()] :
+                                  idx && groupScarcities[*idx] ? *groupScarcities[*idx] :
+                                                                 MIN_SCARCITY;
+        for(const GoodType good : need.wares)
+            urgencies[good] = std::max(urgencies[good], calcPriceRise(scarcity, need.priceRise));
     }
     // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
@@ -700,12 +1128,22 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
                 if(points[type] > 0)
                     scarcities[medium] = std::max(scarcities[medium], knowledgeScarcities[type]);
             }
+            urgencies[medium] = std::max(urgencies[medium], scarcities[medium]);
         }
     }
     for(const auto good : getActiveContent().GetGoods())
     {
-        if(good != GoodType::Nothing)
-            wares_[good].scarcity.Add(scarcities[good]);
+        if(good == GoodType::Nothing)
+            continue;
+        wares_[good].scarcity.Add(scarcities[good]);
+        urgencies_[good].Add(urgencies[good]);
+        // Beim ersten Mal tragen alle Waren eines Arbeitsschritts gleich viel
+        if(!computed_)
+            costShares_[good] = SCARCITY_UNIT;
+        const int difference = static_cast<int>(scarcities[good]) - static_cast<int>(costShares_[good]);
+        const int step = std::abs(difference) >= COST_SHARE_STEPS ? difference / COST_SHARE_STEPS :
+                                                                    (difference > 0) - (difference < 0);
+        costShares_[good] = static_cast<uint16_t>(static_cast<int>(costShares_[good]) + step);
     }
     groups_.resize(data.groups.size());
     for(unsigned i = 0; i < data.groups.size(); ++i)
@@ -726,22 +1164,21 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     // es noch gesperrt ist)
     worker_.base = std::max<Worth>(1, GetCostWorth(BuildingType::Storehouse) / HELPERS_PER_WAREHOUSE);
     const bool hasPopulation = usesPopulation(player.GetGameWorld());
-    // Bevölkerung: die Nahrung, die ein neuer Siedler kostet. Beispiel: Aus 4 Bewohnern werden in 10 Minuten 5 (Faktor
-    // 1,25), sie essen in dieser Zeit je 0,2 Nahrung: 0,8 Nahrung
-    if(content.GetPopulation())
+    // Bevölkerung: was seine Eltern verbrauchen, bis ein neuer Siedler da ist. Beispiel: Aus 4 Bewohnern werden in 10
+    // Minuten 5 (Faktor 1,25). Jeder verbraucht in dieser Zeit Nahrung, Wasser und Brennholz für 1,2, zusammen 4,8
+    if(content.GetPopulation() && hasPopulation)
     {
-        Worth food = 0, factor = Curve::ONE;
+        Worth factor = Curve::ONE;
         for(const Need& need : content.GetNeeds())
         {
-            if(!need.MakesGrowth())
-                continue;
-            const auto gives = static_cast<Worth>(getMeanGives(need, [](GoodType) { return 0; }));
-            food += GetGroupBase(need.wares) * 100 / gives * static_cast<Worth>(need.amount);
-            factor = factor * need.GetPopulationFactor(100) / Curve::ONE;
+            if(need.MakesGrowth())
+                factor = factor * need.GetPopulationFactor(100) / Curve::ONE;
         }
-        // Hundertstel ÷ Tausendstel
         if(factor > Curve::ONE)
-            worker_.base = std::max<Worth>(1, food * 10 / (factor - Curve::ONE));
+        {
+            worker_.base = std::max<Worth>(1, costs_.GetGoodsPerSettler() * static_cast<Worth>(BALANCE_MINUTES)
+                                                * Curve::ONE / (factor - Curve::ONE));
+        }
     }
     // Bedarf ÷ Angebot der nächsten 10 Minuten, bei Siedlern und Betten wie bei den Waren
     if(hasPopulation)
@@ -775,7 +1212,7 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     if(military)
     {
         const MilitaryValues values = content.GetMilitaryValues(*military);
-        expansion = GetCostWorth(*military) + static_cast<Worth>(values.soldiers) * soldier_.GetWorth();
+        expansion = GetConstructionWorth(*military, false) + static_cast<Worth>(values.soldiers) * soldier_.GetWorth();
         // Ohne Messung: die Hälfte der Fläche seines Radius (es steht an der Grenze)
         if(newLandSamples_.empty())
             newLand_ = (3u * values.radius * (values.radius + 1u) + 1u) / 2u;
@@ -793,16 +1230,12 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     };
     for(const noBuildingSite* site : buildings.GetBuildingSites())
         addNeeded(site->GetBuildingType());
-    const unsigned window = BALANCE_MINUTES * EconomyStatistics::GetGFsPerMinute();
+    const EconomyStatistics& stats = player.GetEconomyStatistics();
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
-        if(!BuildingProperties::IsUsual(bld))
-            continue;
-        for(const nobUsual* building : buildings.GetBuildings(bld))
-        {
-            if(gf < building->GetFinishedGF() + window && building->GetFinishedGF() > 0)
-                addNeeded(bld);
-        }
+        // Auch Wohnhäuser, Lagerhäuser und Militärgebäude belegen Bauplätze (Fehler bis 2026-12-30: Sie fehlten)
+        for(unsigned i = stats.GetBuilt(bld, BALANCE_MINUTES, gf); i > 0; --i)
+            addNeeded(bld);
     }
     // Anteil des Landes, auf dem gebaut werden kann: im Land ohne Besitzer (dorthin geht die Ausdehnung), sonst im
     // eigenen
@@ -834,8 +1267,7 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
         const auto& dwelling = content.GetDwelling(bld);
         if(!BuildingProperties::IsHouse(bld) || !dwelling || dwelling->beds == 0 || !player.IsBuildingEnabled(bld))
             continue;
-        const Worth perBed =
-          std::max<Worth>(1, (GetCostWorth(bld) + places_[getPlaceSizeOf(bld)].GetWorth()) / dwelling->beds);
+        const Worth perBed = std::max<Worth>(1, GetBuildingWorth(bld, true) / static_cast<Worth>(dwelling->beds));
         if(bed_.base == 0 || perBed < bed_.base)
             bed_.base = perBed;
     }
@@ -844,17 +1276,29 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
 
 void WareValues::Serialize(SerializedGameData& sgd) const
 {
-    const auto pushEntry = [&sgd](const ValueEntry& entry) {
-        sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(entry.base, 0, UINT32_MAX)));
+    const auto pushWorth = [&sgd](const Worth worth) {
+        sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(worth, 0, UINT32_MAX)));
+    };
+    const auto pushEntry = [&](const ValueEntry& entry) {
+        pushWorth(entry.base);
         entry.scarcity.Serialize(sgd);
     };
+    costs_.Serialize(sgd);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         pushEntry(wares_[good]);
-        sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(useBase_[good], 0, UINT32_MAX)));
+        pushWorth(prices_[good]);
+        pushWorth(usePrices_[good]);
+        pushWorth(parts_[good].wares);
+        pushWorth(parts_[good].work);
+        pushWorth(parts_[good].building);
+        pushWorth(parts_[good].transport);
+        urgencies_[good].Serialize(sgd);
+        sgd.PushUnsignedShort(costShares_[good]);
         sgd.PushBool(obtainable_[good]);
-        sgd.PushBool(isMainProduct_[good]);
+        sgd.PushBool(canBeOrdered_[good]);
     }
+    helpers::pushContainer(sgd, lossRounds_);
     for(const auto size : helpers::enumRange<PlaceSize>())
         pushEntry(places_[size]);
     pushEntry(worker_);
@@ -887,13 +1331,22 @@ void WareValues::Deserialize(SerializedGameData& sgd)
         entry.base = sgd.PopUnsignedInt();
         entry.scarcity.Deserialize(sgd);
     };
+    costs_.Deserialize(sgd);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         popEntry(wares_[good]);
-        useBase_[good] = sgd.PopUnsignedInt();
+        prices_[good] = sgd.PopUnsignedInt();
+        usePrices_[good] = sgd.PopUnsignedInt();
+        parts_[good].wares = sgd.PopUnsignedInt();
+        parts_[good].work = sgd.PopUnsignedInt();
+        parts_[good].building = sgd.PopUnsignedInt();
+        parts_[good].transport = sgd.PopUnsignedInt();
+        urgencies_[good].Deserialize(sgd);
+        costShares_[good] = sgd.PopUnsignedShort();
         obtainable_[good] = sgd.PopBool();
-        isMainProduct_[good] = sgd.PopBool();
+        canBeOrdered_[good] = sgd.PopBool();
     }
+    helpers::popContainer(sgd, lossRounds_);
     for(const auto size : helpers::enumRange<PlaceSize>())
         popEntry(places_[size]);
     popEntry(worker_);

@@ -206,6 +206,15 @@ int64_t toWholePieces(const Amount amount)
     return amount >= 0 ? amount / AMOUNT_UNIT : -((-amount + AMOUNT_UNIT - 1) / AMOUNT_UNIT);
 }
 
+std::string formatWorth(const Worth worth)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(worth < WORTH_UNIT ? 2 : 1);
+    out << static_cast<double>(worth) / WORTH_UNIT;
+    return out.str();
+}
+
 std::string formatScarcity(const unsigned scarcity)
 {
     std::ostringstream out;
@@ -866,6 +875,8 @@ WareNumbers WareGuide::CalcValues(const GamePlayer& player, const GoodType good)
     result.free = distribution.GetNumber(good);
     limitToStock(result);
     result.worth = distribution.GetWorths().GetWorth(good);
+    result.normalWorth = distribution.GetWorths().GetBase(good);
+    result.parts = distribution.GetWorths().GetPriceParts(good);
     result.scarcity = distribution.GetScarcity(good);
     result.consumption = getConsumption(status);
     result.production = status.production;
@@ -914,6 +925,24 @@ std::string WareGuide::DescribeNumbers(const WareNumbers& numbers)
     result += "\n" + std::string(_("Next 10 min:")) + " " + toPieces(numbers.consumption) + " " + _("used") + ", "
               + toPieces(numbers.production) + " " + _("made");
     return result;
+}
+
+std::string WareGuide::DescribePrice(const WareNumbers& numbers)
+{
+    std::string result = std::string(_("Worth now:")) + " " + formatWorth(numbers.worth);
+    if(numbers.normalWorth <= 0)
+        return result;
+    result += "\n" + std::string(_("Normal price:")) + " " + formatWorth(numbers.normalWorth);
+    std::string parts;
+    const auto add = [&parts](const char* name, const Worth worth) {
+        if(worth > 0)
+            parts += (parts.empty() ? "" : ", ") + std::string(name) + " " + formatWorth(worth);
+    };
+    add(_("used wares"), numbers.parts.wares);
+    add(_("work"), numbers.parts.work);
+    add(_("building and land"), numbers.parts.building);
+    add(_("way to the warehouse"), numbers.parts.transport);
+    return parts.empty() ? result : result + "\n" + _("Made of:") + " " + parts;
 }
 
 std::vector<WareNeed> WareGuide::FindDemands(const GamePlayer& player) const

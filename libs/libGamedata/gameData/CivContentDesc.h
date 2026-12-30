@@ -448,6 +448,9 @@ struct NeedDesc
     /// Diese Ware kommt je verbrauchtem Stück so oft zurück (Hundertstel), z. B. der leere Eimer. Leer: keine
     std::string returns;
     unsigned returnAmount = 0;
+    /// Wie steil der Preis dieser Waren bei Mangel steigt: Hochzahl der Knappheit in halben Schritten. 2: doppelt so
+    /// knapp, doppelt so teuer. 5 (hoch 2,5): doppelt so knapp, 5,7-mal so teuer
+    unsigned priceRise = 2;
     /// Satz für die Meldung, wenn dieses Bedürfnis jemanden tötet, z. B. "died of hunger"
     std::string deathText;
     /// Was es bewirkt (Effekte aus rttr:AddEffect)

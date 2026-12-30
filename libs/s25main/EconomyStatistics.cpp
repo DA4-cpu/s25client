@@ -115,6 +115,16 @@ void EconomyStatistics::AddStoppedBy(const BuildingType bld, const unsigned gfs,
         addSaturated(Current(gf).stoppedBy[bld], gfs);
 }
 
+void EconomyStatistics::AddBuilt(const BuildingType bld, const unsigned gf)
+{
+    addSaturated(Current(gf).built[bld], 1u);
+}
+
+void EconomyStatistics::AddPorterGFs(const unsigned gfs, const unsigned gf)
+{
+    addSaturated(Current(gf).porterGFs, gfs);
+}
+
 const EconomyMinute* EconomyStatistics::GetMinute(const unsigned minutesAgo, const unsigned gf) const
 {
     const unsigned queryMinute = gf / GetGFsPerMinute();
@@ -241,6 +251,19 @@ unsigned EconomyStatistics::GetStoppedBy(const BuildingType bld, const unsigned 
     });
 }
 
+unsigned EconomyStatistics::GetBuilt(const BuildingType bld, const unsigned minutes, const unsigned gf) const
+{
+    return Sum(minutes, gf, [&](const EconomyMinute& minute) {
+        const auto it = minute.built.find(bld);
+        return it == minute.built.end() ? 0u : static_cast<unsigned>(it->second);
+    });
+}
+
+unsigned EconomyStatistics::GetPorterGFs(const unsigned minutes, const unsigned gf) const
+{
+    return Sum(minutes, gf, [](const EconomyMinute& minute) { return minute.porterGFs; });
+}
+
 void EconomyStatistics::Serialize(SerializedGameData& sgd) const
 {
     const auto pushByBuilding = [&sgd](const std::map<std::pair<BuildingType, GoodType>, uint16_t>& counts) {
@@ -305,6 +328,13 @@ void EconomyStatistics::Serialize(SerializedGameData& sgd) const
             sgd.PushEnum<uint8_t>(bld);
             sgd.PushUnsignedInt(gfs);
         }
+        sgd.PushVarSize(static_cast<unsigned>(minute.built.size()));
+        for(const auto& [bld, num] : minute.built)
+        {
+            sgd.PushEnum<uint8_t>(bld);
+            sgd.PushUnsignedShort(num);
+        }
+        sgd.PushUnsignedInt(minute.porterGFs);
     }
     pushEntries(totalGained_, totalUsed_, [&sgd](const uint32_t value) { sgd.PushUnsignedInt(value); });
 }
@@ -368,6 +398,13 @@ void EconomyStatistics::Deserialize(SerializedGameData& sgd)
                 const auto bld = sgd.Pop<BuildingType>();
                 minute.stoppedBy[bld] = sgd.PopUnsignedInt();
             }
+            const unsigned numBuilt = sgd.PopVarSize();
+            for(unsigned j = 0; j < numBuilt; ++j)
+            {
+                const auto bld = sgd.Pop<BuildingType>();
+                minute.built[bld] = sgd.PopUnsignedShort();
+            }
+            minute.porterGFs = sgd.PopUnsignedInt();
         }
     }
     popEntries(totalGained_, totalUsed_, [&sgd]() { return sgd.PopUnsignedInt(); });

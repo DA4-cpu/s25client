@@ -387,7 +387,7 @@ BOOST_FIXTURE_TEST_CASE(WoodcutterBringsTheWoodOfTheFelledSpecies, TreeWorldFixt
     placeConnectedBuilding(BuildingType::Woodcutter, Position(6, 2));
     const auto& woodcutter = *world.GetSpecObj<nobUsual>(bldPos);
     RTTR_EXEC_TILL(30000, countInHQ(BIRCH_LOG) == 1u);
-    // Mit dem Holz der Birke kommen ihr Setzling und ihre Rinde, nicht die Nebenprodukte der Linde
+    // Mit dem Holz der Birke kommen ihr Setzling und ihre Rinde, nicht die Waren der Linde
     RTTR_EXEC_TILL(3000, countInHQ(BIRCH_SAPLING) == 1u && countInHQ(BIRCH_BARK) == 1u);
     BOOST_TEST(countInHQ(GoodType::Wood) == numWood);
     BOOST_TEST(countInHQ(LINDEN_SAPLING) == 0u);

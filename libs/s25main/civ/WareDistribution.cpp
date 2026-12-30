@@ -29,6 +29,7 @@
 #include "postSystem/PostMsg.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noFlag.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/JobConsts.h"
@@ -644,6 +645,20 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     }
     // Vorrat an Werkzeugen und Wissensmedien nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
     const helpers::EnumArray<bool, GoodType> waiting = GetWaresWaitingForInputs(world, playerId, forecast);
+    // Waren, die ein Gebäude ohne Verlust herstellt (T109, Regel 9)
+    helpers::EnumArray<bool, GoodType> paysOff{};
+    for(const civai::Recipe& recipe : data.graph.GetRecipes())
+    {
+        if(!BuildingProperties::IsUsual(recipe.building)
+           || player.GetBuildingRegister().GetBuildings(recipe.building).empty()
+           || isMakingLoss(world, playerId, recipe.building, recipe.group))
+            continue;
+        for(const std::vector<GoodType>* wares : {&recipe.outputs, &recipe.byproducts})
+        {
+            for(const GoodType good : *wares)
+                paysOff[good] = true;
+        }
+    }
     for(const auto good : helpers::enumRange<GoodType>())
     {
         numbers_[good] = numbers[good];
@@ -661,7 +676,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
                             surplus[good]      ? WareDistState::Surplus :
                                                  WareDistState::SavesInputs;
         } else
-            states_[good] = WareDistState::Valued;
+            states_[good] = paysOff[good] ? WareDistState::Valued : WareDistState::MakesLoss;
     }
 }
 
@@ -853,9 +868,15 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
         if(slot.surplusOnly)
             return false;
     }
-    // Holzfäller und Förster des Originals: Es zählt, ob es eine Baumart gibt, die gefällt oder gepflanzt werden soll
     const Content& content = getActiveContent();
     const BuildingType bld = building.GetBuildingType();
+    // Es kostet mehr, als es einbringt (T109, Regel 9). Mehrere Gruppen: areRecipeProductsWanted. Ein rodender
+    // Holzfäller macht Land frei, dafür arbeitet er auch mit Verlust
+    if(building.GetNumRecipes() == 1u && isMakingLoss(world, building.GetPlayer(), bld, 0)
+       && !(bld == BuildingType::Woodcutter
+            && world.GetPlayer(building.GetPlayer()).IsClearingWoodcutter(building.GetPos())))
+        return true;
+    // Holzfäller und Förster des Originals: Es zählt, ob es eine Baumart gibt, die gefällt oder gepflanzt werden soll
     if((bld == BuildingType::Woodcutter || bld == BuildingType::Forester) && !content.GetLuaWork(bld))
     {
         // Ein rodender Holzfäller macht Land frei: Er hält nie an, auch wenn das Holz Überschuss ist (F-205)
@@ -924,11 +945,23 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
     // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen
     // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut zählt auch nicht (F-203)
-    for(unsigned i = 0; i < products.products.size(); ++i)
+    bool isWanted = false;
+    for(unsigned i = 0; i < products.products.size() && !isWanted; ++i)
     {
         const GoodType good = products.products[i];
-        if(products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
-           && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)) || distribution.GetOrders(good) > 0))
+        isWanted =
+          products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
+          && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)) || distribution.GetOrders(good) > 0);
+    }
+    if(!isWanted)
+        return true;
+    // Mehrere Gruppen: Mindestens eine muss sich lohnen
+    const unsigned numRecipes = building.GetNumRecipes();
+    if(numRecipes == 1u)
+        return false;
+    for(unsigned recipe = 0; recipe < numRecipes; ++recipe)
+    {
+        if(areRecipeProductsWanted(world, building.GetPlayer(), bld, recipe))
             return false;
     }
     return true;
@@ -972,6 +1005,32 @@ namespace {
     }
 } // namespace
 
+/// Mittlerer Weg der Gebäude eines Typs über Straßen zum nächsten Lager: Je weiter, desto teurer sind ihre Waren
+static WarehouseDistances calcWarehouseDistances(GameWorld& world, const unsigned playerId)
+{
+    WarehouseDistances result{};
+    if(!usesPorters(world))
+        return result;
+    GamePlayer& player = world.GetPlayer(playerId);
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        unsigned sum = 0, num = 0;
+        for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
+        {
+            if(const auto distance = player.GetHaulage().GetWarehouseDistance(player, *building->GetFlag()))
+            {
+                sum += *distance;
+                ++num;
+            }
+        }
+        if(num > 0)
+            result[bld] = static_cast<uint16_t>(std::clamp(sum / num, 1u, 0xFFFFu));
+    }
+    return result;
+}
+
 void updateDistribution(GameWorld& world, const unsigned playerId, const bool planInputs)
 {
     // Beim ersten Mal: die Bauplätze zählen (Warenwerte), danach alle PLACES_INTERVAL GFs (runDistributions)
@@ -994,6 +1053,7 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
         }
     }
     updatePlantShares(world.GetPlayer(playerId));
+    world.GetPlayer(playerId).GetWareDistribution().SetDistances(calcWarehouseDistances(world, playerId));
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
                                                            planInputs);
     notifyChanged(before);

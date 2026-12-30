@@ -175,6 +175,7 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
                 // Baustelle abmelden
                 GamePlayer& owner = world->GetPlayer(player);
                 owner.RemoveBuildingSite(building_site);
+                owner.CountBuilt(building_type);
                 if(world->IsHarborBuildingSiteFromSea(building_site))
                     world->RemoveHarborBuildingSiteFromSea(building_site);
                 else

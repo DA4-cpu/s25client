@@ -636,7 +636,7 @@ void nofBuildingWorker::StartRecipe(const civ::Products& products, const unsigne
            || !product.AppliesTo(GetFelledTree(), GetHuntedAnimal()))
             continue;
         GoodType made = product.ware;
-        // Holzfäller: Das Hauptprodukt ist das Holz der gefällten Art. Eine Bestellung von OakLog erfüllt eine Eiche
+        // Holzfäller: Die erste Ware ist das Holz der gefällten Art. Eine Bestellung von OakLog erfüllt eine Eiche
         if(&product == &products.recipes[recipe].products.front() && GetFelledTree())
         {
             const civ::TreeSpecies* tree = civ::getActiveContent().GetTreeSpecies(*GetFelledTree());
@@ -746,7 +746,7 @@ helpers::OptionalEnum<GoodType> nofBuildingWorker::TakeStepProduct(const helpers
         return std::nullopt;
     if(!products->recipes.empty())
     {
-        // Das Hauptprodukt der Gruppe. Was der Schritt wirklich bringt, bestimmt ProducedWare
+        // Die erste Ware der Gruppe. Was der Schritt wirklich bringt, bestimmt ProducedWare
         if(!workplace->GetChosenRecipe())
             ChooseRecipe(*products, false);
         const civ::RecipeProduct& main = products->recipes[*workplace->GetChosenRecipe()].products.front();

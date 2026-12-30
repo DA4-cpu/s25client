@@ -221,6 +221,10 @@ public:
     /// The buildings of the type stood stopped for `gfs` GFs (summed over the buildings; economy statistic)
     void CountStoppedBy(BuildingType bld, unsigned gfs);
     void CountUsedBy(BuildingType bld, GoodType ware);
+    /// Ein Gebäude ist fertig
+    void CountBuilt(BuildingType bld);
+    /// Ein Lagerträger war so viele GFs auf einem Gang unterwegs
+    void CountPorterGFs(unsigned gfs);
     /// Soldiers recruited in a warehouse / sent from a warehouse to a military building (economy statistic)
     void CountSoldiersCreated(unsigned count);
     void CountSoldiersUsed(unsigned count);

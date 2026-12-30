@@ -60,6 +60,8 @@ bool areRecipeProductsWanted(const GameWorldBase& world, const unsigned playerId
     const GamePlayer& owner = world.GetPlayer(playerId);
     const WareDistribution& distribution = owner.GetWareDistribution();
     const BuildingProducts& all = getBuildingProducts(world, bld);
+    if(isMakingLoss(world, playerId, bld, recipe))
+        return false;
     return helpers::contains_if(products->recipes[recipe].products, [&](const RecipeProduct& product) {
         return isProductUnlocked(owner, product.technology) && !all.IsReturned(recipe, product.ware)
                && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
@@ -78,11 +80,25 @@ Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)
     return worths.GetBase(good) * static_cast<Worth>(setting.manualScarcity) / SCARCITY_UNIT;
 }
 
-Worth getInputPrice(const WareDistribution& distribution, const GoodType good)
+bool isMakingLoss(const GameWorldBase& world, const unsigned playerId, const BuildingType bld, const unsigned recipe)
 {
-    if(const std::optional<Worth> cost = distribution.GetInputs().GetCost(good))
-        return *cost;
-    return std::min(distribution.GetWorths().GetBase(good), getChoiceWorth(distribution, good));
+    if(!isDistributionActive(world))
+        return false;
+    const WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
+    const civai::EconomyGraph& graph = world.GetDistributionData().graph;
+    for(const unsigned i : graph.GetRecipesOf(bld))
+    {
+        const civai::Recipe& entry = graph.GetRecipes()[i];
+        if(entry.group != recipe || !distribution.GetWorths().IsMakingLoss(i))
+            continue;
+        const auto isWantedByPlayer = [&](const GoodType good) {
+            const WareSetting& setting = distribution.GetSetting(good);
+            return distribution.GetOrders(good) > 0 || !setting.autoValue || !setting.autoPause;
+        };
+        return !helpers::contains_if(entry.outputs, isWantedByPlayer)
+               && !helpers::contains_if(entry.byproducts, isWantedByPlayer);
+    }
+    return false;
 }
 
 std::vector<unsigned> getMediaWeights(const GameWorldBase& world, const unsigned playerId,
@@ -142,7 +158,7 @@ Worth calcInputsWorth(const GameWorldBase& world, const nobUsual& building, cons
         for(unsigned w = 0; w < slot.wares.size(); ++w)
         {
             const Worth worth = static_cast<Worth>(building.CalcWareAmount(i, w, tools, recipe))
-                                * getInputPrice(distribution, slot.wares[w]);
+                                * getChoiceWorth(distribution, slot.wares[w]);
             if(!cheapestOfAll || worth < *cheapestOfAll)
                 cheapestOfAll = worth;
             if(distribution.GetWorths().IsObtainable(slot.wares[w]) && (!cheapest || worth < *cheapest))

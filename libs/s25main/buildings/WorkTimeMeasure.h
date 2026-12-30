@@ -72,7 +72,7 @@ public:
     {
         /// Eingänge, Dünger, Futter und Treibstoff (beim Einlagern) und Werkzeuge und Transportmittel, die kaputtgingen
         Used,
-        /// An die Fahne gelegt: Produkte und Nebenprodukte, wie die Wirtschaftsstatistik zählt
+        /// An die Fahne gelegt: alle Waren, wie die Wirtschaftsstatistik zählt
         Made,
         /// Was die Bewohner des Gebäudes für ihre Bedürfnisse nach Hause geholt haben (T18 „Wohnhäuser“)
         Residents

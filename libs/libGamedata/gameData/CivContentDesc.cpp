@@ -1021,6 +1021,12 @@ NeedDesc::NeedDesc(const kaguya::LuaTable& luaTable)
           parseHundredths(returnsData.getOrThrow<double>("amount"), 0.01, 1, context + ", returns: amount");
         returnsData.checkUnused();
     }
+    if(const auto value = luaData.getOptional<double>("priceRise"))
+    {
+        priceRise = parseHundredths(*value, 0.5, 5, context + ": priceRise") / 50u;
+        if(std::abs(*value * 2 - priceRise) > 0.001)
+            throw GameDataError(context + ": priceRise must be a multiple of 0.5 (e.g. 1, 1.5 or 2.5)");
+    }
     deathText = luaData.getOrDefault("deathText", "died without " + title);
     for(const char* old : {"growthFrom", "cold", "deadly"})
     {

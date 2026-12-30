@@ -104,8 +104,8 @@ namespace {
         }
     }
 
-    /// Produkte einer Gruppe: das erste ist das Hauptprodukt (outputs), die anderen sind Nebenprodukte (byproducts) mit
-    /// ihrer Menge je Stück des Hauptprodukts
+    /// Produkte einer Gruppe: die erste Ware (outputs), die anderen desselben Arbeitsschritts (byproducts) mit ihrer
+    /// Menge je Stück der ersten
     void setGroupProducts(const civ::Content& content, Recipe& recipe, const civ::ProductionRecipe& group,
                           const unsigned outputRatio)
     {
@@ -126,7 +126,7 @@ namespace {
         };
         const unsigned ratio = std::max(1u, outputRatio);
         const civ::RecipeProduct& main = group.products.front();
-        // Eine feste Menge des Hauptprodukts als Arbeitsschritte: Mit outputRatio 1 und amount 0.5 kostet es 2 Schritte
+        // Eine feste Menge der ersten Ware als Arbeitsschritte: Mit outputRatio 1 und amount 0.5 kostet es 2 Schritte
         const unsigned mainSteps = std::max(1u, main.fixedAmount > 0 ? ratio * 100u / main.fixedAmount : main.steps);
         for(const GoodType good : main.GetWares())
         {
@@ -195,8 +195,8 @@ namespace {
                 input.wareAmounts.push_back(std::max(1u, static_cast<unsigned>(std::lround(sum))));
             input.amount = *std::max_element(input.wareAmounts.begin(), input.wareAmounts.end());
         }
-        // Produkte: Stück je Arbeitsschritt im Mittel. Die Hauptprodukte aller Gruppen bleiben outputs, die Steps so,
-        // dass ein gleicher Teil der Schritte für jedes Hauptprodukt genau dieses Mittel ergibt
+        // Produkte: Stück je Arbeitsschritt im Mittel. Die ersten Waren aller Gruppen bleiben outputs, die Steps so,
+        // dass ein gleicher Teil der Schritte für jede davon genau dieses Mittel ergibt
         std::vector<std::pair<GoodType, double>> perStep;
         std::vector<int> techs;
         const auto add = [&](const GoodType good, const double pieces, const int tech) {

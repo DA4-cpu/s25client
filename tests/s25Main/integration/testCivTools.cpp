@@ -482,10 +482,27 @@ WorldDescription makeSawsDesc()
     addSaw("RichSaw", 25, 100, 10);
     addSaw("LastingSaw", 100, 0, 50);
     addSaw("WeakSaw", 10, 10, 200);
+    // Zwei Sägen, in denen viel Arbeit steckt. Die eine hält 10 Schritte, die andere 5000
+    addSaw("DearSaw", 100, 0, 10);
+    addSaw("DearLastingSaw", 100, 0, 5000);
+    for(const char* name : {"DearSaw", "DearLastingSaw"})
+    {
+        WorkshopDesc maker;
+        maker.name = std::string(name) + "Maker";
+        maker.title = maker.name;
+        maker.size = "small";
+        maker.cost = {{{"Boards"}, 2}};
+        maker.look = "Quarry";
+        maker.worker.title = maker.name + "Worker";
+        maker.worker.look = "Stonemason";
+        maker.outputs = {{std::string(name)}};
+        maker.workTime = 12000;
+        desc.workshops.push_back(maker);
+    }
     return desc;
 }
 const GoodType FAST_SAW = getCustomGood(2), RICH_SAW = getCustomGood(3), LASTING_SAW = getCustomGood(4),
-               WEAK_SAW = getCustomGood(5);
+               WEAK_SAW = getCustomGood(5), DEAR_SAW = getCustomGood(6), DEAR_LASTING_SAW = getCustomGood(7);
 struct SawsFixture : public ToolWorldFixture
 {
     SawsFixture() : ToolWorldFixture(makeSawsDesc()) {}
@@ -524,7 +541,30 @@ BOOST_FIXTURE_TEST_CASE(ToolBenefitIsTheWorthPerMinute, SawsFixture)
     const civ::Worth log = civ::calcInputsWorth(world, sawmill, 0, {}) / 100;
     BOOST_TEST_REQUIRE(board > log);
     BOOST_TEST(getWorth({RICH_SAW}) == 2 * 50 * (200 * board - 100 * log));
-    BOOST_TEST(getWorth({FAST_SAW}) == 2 * 125 * (100 * board - 100 * log));
+    // Ein Schritt ist aber mindestens so viel wert wie die Arbeit, die er kostet: So viel spart, wer ihn schneller
+    // schafft (T109)
+    BOOST_TEST(getWorth({FAST_SAW}) >= 2 * 125 * (100 * board - 100 * log));
+    BOOST_TEST(getWorth({FAST_SAW}) == 5 * getWorth({}));
+}
+
+BOOST_FIXTURE_TEST_CASE(AToolMustSaveMoreThanItCosts, SawsFixture)
+{
+    // T109 „Worth neu aufbauen“: Der Verschleiß zählt. Beide Sägen machen das Sägewerk 5-mal so schnell und kosten
+    // gleich viel. Die eine ist nach 10 Schritten verbraucht und kostet je Schritt mehr als die Arbeit, die sie spart
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    std::vector<civ::PlannedDemand> planned(2);
+    planned[0].wares = {DEAR_SAW};
+    planned[1].wares = {DEAR_LASTING_SAW};
+    planned[0].amount = planned[1].amount = 5;
+    this->SetPlannedDemand(planned);
+    for(unsigned i = 0; i < 20; i++)
+        civ::updateDistribution(world, 0);
+    const civ::WareValues& worths = world.GetPlayer(0).GetWareDistribution().GetWorths();
+    BOOST_TEST(worths.GetWorth(DEAR_SAW) == worths.GetWorth(DEAR_LASTING_SAW));
+    BOOST_TEST(worths.GetWorth(DEAR_SAW) >= 10 * civ::WORTH_UNIT);
+    const std::vector<GoodType> saws = civ::sortToolsByBenefit(world, sawmill, {}, {DEAR_SAW, DEAR_LASTING_SAW});
+    BOOST_TEST((saws == std::vector<GoodType>{DEAR_LASTING_SAW}));
+    BOOST_TEST(civ::sortToolsByBenefit(world, sawmill, {}, {DEAR_SAW}).empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(BetterToolsMakeWorseOnesSurplus, ToolWorldFixture)

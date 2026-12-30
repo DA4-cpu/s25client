@@ -65,7 +65,7 @@ const GoodType SABER = getCustomGood(2);
 constexpr BuildingType SHOP = BuildingType::Custom0;
 
 /// Raw (ware 0, kind "Metal") -> Pike (ware 1, kind "Weapon") and Saber (ware 2, kind "Weapon") with their work steps
-/// (0: only the pike). Optionally the tongs as tool (speed 0, work speed of the shop 100)
+/// (0: only the pike). Optionally the tongs as tool (needed to work, normal speed with them)
 WorldDescription makeDesc(unsigned outputRatio, unsigned pikeSteps, unsigned saberSteps,
                           std::optional<ToolDesc> tongs = std::nullopt)
 {
@@ -100,10 +100,11 @@ WorldDescription makeDesc(unsigned outputRatio, unsigned pikeSteps, unsigned sab
         tongs->ware = "Tongs";
         tongs->material = "Iron";
         tongs->durability = 1000;
-        tongs->speed = 0;
+        // Ohne sie arbeitet die Werkstatt nicht: Sonst bliebe eine Zange, die nichts bringt, im Lager
+        tongs->speed = 100;
         desc.tools = {*tongs};
         BuildingToolsDesc shopTools;
-        shopTools.baseSpeed = 100;
+        shopTools.baseSpeed = 0;
         shopTools.tools = {{"Tongs"}};
         shop.tools = shopTools;
     }

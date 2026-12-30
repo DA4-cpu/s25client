@@ -226,6 +226,8 @@ struct Need
     /// Ware, die je verbrauchtem Stück so oft zurückkommt (Hundertstel)
     GoodType returns = GoodType::Nothing;
     unsigned returnAmount = 0;
+    /// Wie steil der Preis dieser Waren bei Mangel steigt (calcPriceRise)
+    unsigned priceRise = 2;
     std::string deathText;
     std::vector<Effect> effects;
 
@@ -382,7 +384,7 @@ struct RecipeProduct
 };
 
 /// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22). Ihre Eingänge stehen im Gebäude
-/// (InputSlot::recipeAmounts). Das erste Produkt ist das Hauptprodukt
+/// (InputSlot::recipeAmounts). Alle Produkte sind gleichberechtigt; das erste ist das Maß für die Mengen
 struct ProductionRecipe
 {
     std::vector<RecipeProduct> products;
@@ -406,7 +408,7 @@ struct Products
 
     /// Gruppen aus Eingängen und Produkten (recipes). Leer: Das Gebäude hat die Produkte darunter, je Arbeitsschritt
     /// eins. Mit Gruppen wählt es je Arbeitsschritt eine Gruppe und macht alle ihre Produkte; product ist dann das
-    /// Hauptprodukt der ersten Gruppe
+    /// erste Produkt der ersten Gruppe
     std::vector<ProductionRecipe> recipes;
     /// Produkte aus outputs, die es erst nach einer Technologie gibt
     std::vector<std::pair<GoodType, int>> productTechs;
