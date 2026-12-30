@@ -452,9 +452,9 @@ private:
     /// sein darf. Zuerst, was die fehlenden Plätze am besten füllt: möglichst alle, möglichst keine überzähligen
     GoodType FindWareFor(const Dwelling& dwelling, unsigned needIdx, const noRoadNode& source, unsigned maxVolume);
     /// Bei Mangel bekommen alle etwa gleich viel (Testpartie 2026-12-30: 77 Häuser hatten 100 % Nahrung und das
-    /// Hauptquartier 7 %): Ein Haushalt holt nichts, wenn das Bedürfnis bei ihm um mehr als 15 Prozentpunkte besser
+    /// Hauptquartier 7 %): Ein Haushalt holt nichts, wenn das Bedürfnis bei ihm um mehr als 20 Prozentpunkte besser
     /// erfüllt ist als im Mittel aller. Wer gar nichts bekommt (unter 10 %), zählt im Mittel nicht mit: Von ihm käme
-    /// die Ware auch so nicht an. Beispiel: Im Mittel 60 %: Ab 75 % lässt er das Brot für die anderen liegen
+    /// die Ware auch so nicht an. Beispiel: Im Mittel 60 %: Über 80 % lässt er das Brot für die anderen liegen
     bool HasMoreThanOthers(const Dwelling& dwelling, unsigned needIdx) const;
     /// Rechnet das Mittel je Bedürfnis neu aus
     void UpdateFairLimits();

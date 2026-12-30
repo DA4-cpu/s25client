@@ -1373,7 +1373,7 @@ BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
         need.needed.fill(100000);
         need.used.fill(percent * 1000);
     };
-    // Im Mittel 60 %: Ab 75 % holt niemand mehr
+    // Im Mittel 60 %: Über 80 % holt niemand mehr
     setFulfilment(hq(), 35);
     setFulfilment(hut, 85);
     noFlag& flag = *hq().GetFlag();
@@ -1384,6 +1384,14 @@ BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
     step();
     BOOST_TEST(home(hut).needs[FOOD].GetIncoming() == 0u);
     RTTR_EXEC_TILL(1000, home(hq()).needs[FOOD].GetStock() > 0u);
+
+    // Bis 20 Prozentpunkte über dem Mittel holt jeder
+    setFulfilment(hq(), 62);
+    setFulfilment(hut, 98);
+    addWares(GoodType::Bread, 40);
+    step();
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() > 0u);
+    RTTR_EXEC_TILL(1000, home(hut).fetchers.empty());
 
     // Sind beide etwa gleich hungrig, holt jeder
     setFulfilment(hq(), 45);

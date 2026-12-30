@@ -1811,7 +1811,7 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    1. **Wann:** Nach 10 Minuten Arbeit (`workMinutes`) beendet jeder, was er gerade tut: der Facharbeiter seinen Arbeitsschritt,
       der Träger seinen Gang, der Bauarbeiter das Material in seiner Hand. Wer gerade wartet, geht sofort. Führt keine Straße
       nach Hause, versucht er es nach 1 Minute wieder.
-   2. **Was:** Er geht auf der Straße nach Hause, ruht 60 Sekunden (`restTime`), geht höchstens 3-mal (`maxErrands`) für den
+   2. **Was:** Er geht auf der Straße nach Hause, ruht 60 Sekunden (`restTime`), geht höchstens 4-mal (`maxErrands`) für den
       Haushalt los und dann zurück. Wer an seinem Arbeitsplatz wohnt, spart nur den Weg. *Beispiel:* Haus 15 Knoten entfernt,
       ein Gang zum Lager 10 Knoten daneben: 15 + 60 + 20 + 15 Sekunden = 1:50 Minuten.
    3. **Wer holt:** Bewohner ohne Arbeit, höchstens die Hälfte von ihnen zugleich, damit jemand da ist, wenn es Arbeit gibt.
@@ -1831,8 +1831,8 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
       gleichzeitig, und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“).
    8. **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
       schlechtesten Erfüllung. **Bei Mangel gleich viel für alle** (`Population::HasMoreThanOthers`): Ein Haushalt holt nichts,
-      wenn das Bedürfnis bei ihm um mehr als 15 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Ab
-      75 % lässt er das Brot für die anderen liegen. Wer unter 10 % hat, zählt im Mittel nicht mit, denn bei ihm käme die Ware
+      wenn das Bedürfnis bei ihm um mehr als 20 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Über
+      80 % lässt er das Brot für die anderen liegen. Wer unter 10 % hat, zählt im Mittel nicht mit, denn bei ihm käme die Ware
       offenbar auch so nicht an. In einer Testpartie hatten vorher 77 Häuser 100 % Nahrung und das Hauptquartier mit 63
       Bewohnern 7 %.
       **Not geht vor** (`Population::IsKeptForOthers`): Häuser, in denen alle Arbeit haben, holen nur in ihrer Pause. Liegt bei
@@ -1855,7 +1855,7 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
     ein freier Siedler, der in das Lager mit den Waffen läuft.
     *Beispiel:* 46 Soldaten im Hauptquartier, 2 ziehen in eine neue Barracks: 48 Plätze, 46 Soldaten, 2 neue sind möglich.
 13. **Soldaten** (`Population::GetGarrisons`) haben in ihrem Militärgebäude die Bedürfnisse des Standes `soldiers` und brauchen
-    halb so viel wie ein Siedler (`soldierShare = 0.5`), denn sie arbeiten nicht. Lagerträger bringen ihnen die Waren. Hat kein
+    genauso viel wie ein Siedler (`soldierShare = 1`, Nutzer 2026-12-30). Lagerträger bringen ihnen die Waren. Hat kein
     Lager Water, bringt ihnen ein Siedler auf einem Gang 1 Einheit vom Ufer (`bring`): vom Haus zum Ufer und zurück, dann auf der
     Straße zu ihnen. Sie vermehren sich nicht. Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, aber **nie der letzte
     eines Gebäudes,** sonst fiele sein Land weg. Soldaten im Hauptquartier brauchen nichts: Mit vielen Startwaren sind es zu

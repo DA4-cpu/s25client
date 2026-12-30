@@ -1891,7 +1891,7 @@ GoodType Population::FindWareFor(const Dwelling& dwelling, const unsigned needId
 void Population::UpdateFairLimits()
 {
     /// So viel darf ein Haushalt über dem Mittel liegen
-    constexpr unsigned MAX_DIFFERENCE = 15;
+    constexpr unsigned MAX_DIFFERENCE = 20;
     /// Wer weniger hat, bekommt offenbar nichts
     constexpr unsigned MIN_FULFILMENT = 10;
     std::vector<uint64_t> needed(fairLimit_.size()), used(fairLimit_.size());
