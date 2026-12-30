@@ -715,10 +715,10 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 
 
 **Regeln**
 
-1. **Wachstumswert:** das Produkt der Faktoren in `weights` der Regel dieser Pflanze in `world/mapgen.lua`, für Temperatur,
+1. **Wachstumswert:** das Produkt der Kurven in `factor` der Regel dieser Pflanze in `world/mapgen.lua`, für Temperatur,
    Feuchtigkeit und Höhe des Knotens. Außerhalb der Grenzen der Regel wächst sie nicht. Beispiel Corn: Temperatur 50 (Faktor
    0,67) und Feuchtigkeit 50 (Faktor 1) sind 67 %. Temperatur 30 (0,33) und Feuchtigkeit 70 (0,75) sind 25 %.
-   - Alle 33 Feldpflanzen haben `weights` (F-242), siehe „Klimawerte der 33 Feldpflanzen“.
+   - Alle 33 Feldpflanzen haben `factor` (F-242), siehe „Klimawerte der 33 Feldpflanzen“.
    - Karten ohne Klima (nicht mit dem Kartengenerator erzeugt): überall 100 %.
 2. **Zeit:** `growTime` ÷ Wachstumswert. Beispiel Corn: 100 Sekunden bei 100 %, 400 Sekunden bei 25 %. Wilde Pflanzen wachsen nach
    derselben Regel nach (`regrow` ÷ Wachstumswert).
@@ -802,7 +802,9 @@ die Pflanzen an.“ Dazu seine Notiz in `mapgen.lua`: „Grenzen sind doof, lieb
 
 **Regeln**
 
-1. Jede Pflanze hat für Temperatur und Feuchtigkeit je fünf Stufen. Beide Faktoren werden malgenommen. Beispiel Wheat bei Temperatur
+1. Jede Pflanze hat für Temperatur und Feuchtigkeit eine Kurve mit Punkten bei 10, 30, 50, 70 und 90 (bis T94 waren es fünf
+   Stufen, jeder Faktor steht jetzt in der Mitte seiner Stufe). Dazwischen wird linear gerechnet, beide Ergebnisse werden
+   malgenommen. Beispiel Wheat bei Temperatur
    70 (0,75) und Feuchtigkeit 50 (1): 75 %.
 2. Feste Grenzen für Temperatur und Feuchtigkeit gibt es nicht mehr. 0 heißt: Dort wächst sie nicht.
 3. Die Stufen bedeuten:
@@ -1157,7 +1159,7 @@ Kartenauswahlmenü).
    (wiederholt sich an den Kartenrändern, Zeilen halb so hoch wie Spalten wie im Spiel) wird nach Rang geschnitten:
    die untersten `Wasser %` werden Wasser, die obersten `Gebirge %` des Landes Gebirge. Landmasse bestimmt die Größe
    der Formen (Inseln klein, Kontinente groß), Oberfläche die Feinheit der Küsten und Bergränder.
-   `mountainWeights` (Faktor je Temperatur-/Feuchtebereich, `GetMountainFactors`) verringert den Gebirgsanteil dort,
+   `mountainFactor` und `mountainExceptions` (Faktor je Temperatur und Feuchtigkeit, `GetMountainFactors`) verringert den Gebirgsanteil dort,
    z. B. halb so viel Gebirge im feucht-warmen Gebiet (Konzept: Minenplätze von Vegetation verdeckt). Der Faktor wird
    über ein paar Knoten geglättet, Bergketten werden also dünner statt an einer Linie abzubrechen. Er nimmt nur
    Gebirge weg; Wasser und das übrige Land bleiben unverändert, der Regler gilt dort also nur verringert. Mit dem
@@ -1222,7 +1224,7 @@ Ausführliche Anleitung steht in der Datei. Kurz:
 rttr:SetMapClimate{ heightCooling = 30, temperatureSpread = 20, humiditySpread = 20, nearWaterDistance = 5,
                     lakeMaxSize = 50, waterHumidity = 50, waterHumidityFalloff = 10, waterHumidityStep = 1,
                     riverMinHeight = 30, riverMinLength = 15, mountainBuildSpacing = 6, previewImages = true,
-                    mountainWeights = { { temperature = {60, 100}, humidity = {60, 100}, factor = 0.5 } } }
+                    mountainExceptions = { { temperature = {60, 100}, humidity = {60, 100}, factor = 0.5 } } }
 rttr:AddMapZone{ name = "Afrika", title = "Afrika", color = 0xE08030, packages = {
     { name = "regenwald", temperature = {65, 100}, humidity = {55, 100}, height = {0, 40},
       trees = { Palm1 = 2, Pineapple = 1 }, animals = { Deer = 2, Duck = 1 } },
@@ -1230,7 +1232,7 @@ rttr:AddMapZone{ name = "Afrika", title = "Afrika", color = 0xE08030, packages =
 } }
 rttr:AddMapResource{ name = "Steinhaufen", object = "stones", amount = "stonePiles",
     terrain = { "land", "mountain" }, cluster = 8, density = 80,
-    weights = { { temperature = {60, 100}, humidity = {60, 100}, factor = 0.3 } } }
+    factor = { temperature = { [50] = 1, [90] = 0.3 } } }
 ```
 
 - Objekte: `trees`, `stones`, `animals`, `decoration`, `fish`, `groundwater`, `coal`, `iron`, `gold`, `granite`,
@@ -1239,8 +1241,8 @@ rttr:AddMapResource{ name = "Steinhaufen", object = "stones", amount = "stonePil
 - Terrain: `land`, `mountain`, `freshwater`, `saltwater`, `river`, `shore_fresh`, `shore_salt`, `shore_river`,
   `near_fresh`, `near_salt`, `near_river` (mehrere = eines muss passen).
 - Menge: `amount` = Prozent der passenden Knoten (Mittel), oder ein Regler: `"forest"`, `"stonePiles"`, `"coal"`,
-  `"iron"`, `"gold"`, `"granite"`. Alles mal Regler „Ressourcen (in %)“. `weights` ändern die Menge je Klima
-  (multipliziert nach Gruppen, siehe „Faktoren multiplizieren und Tooltip am Mauszeiger“).
+  `"iron"`, `"gold"`, `"granite"`. Alles mal Regler „Ressourcen (in %)“. `factor` ändert die Menge je Klima
+  (siehe „Kurven im Kartengenerator“).
 - Klumpen: `cluster` = Größe in Knoten (glattes Rauschen unter einer Schwelle), `density` = belegter Anteil darin.
   Bodenschätze werden gemeinsam in Klumpen verteilt (Anteile nach ihren Mengen, in der Mitte reich).
 - Optional: `temperature`/`humidity`/`height` (harte Grenzen), `zones`, `hqDistance = {min, max}`.
@@ -1724,7 +1726,7 @@ Bedürfnisse, Stände der Kulturen, Staats- und Wirtschaftsformen, Märkte) steh
 
 Begriffe: *Siedler* = jede Person außer Soldaten. *Behausung* = Gebäude mit Betten: Hauptquartier, Wohnhaus (Hut),
 Arbeitsgebäude mit Betten. *Haushalt* = alle Bewohner einer Behausung. *Stand* = gesellschaftliche Gruppe, im Spiel
-„Estate“. *Bedürfnis* = etwas, das ein Haushalt regelmäßig braucht. *Erfüllung* = verbraucht ÷ gebraucht in den letzten
+„Estate“. *Bedürfnis* = etwas, das ein Haushalt regelmäßig braucht. *Erfüllung* = gedeckt ÷ gebraucht in den letzten
 10 Minuten. *Abholer* = Figur, die für ihren Haushalt Waren oder Wasser holt.
 
 ### Entscheidungen
@@ -1735,6 +1737,9 @@ Arbeitsgebäude mit Betten. *Haushalt* = alle Bewohner einer Behausung. *Stand* 
 | 2026-12-25 | **Das Haus bestimmt den Stand, der Stand Bedürfnisse, erlaubte Berufe und Anteil bei der Verteilung.** Bedürfnisse haben Gewichte. Neue Siedler kommen ab 90 % Nahrung. Das erste Haus braucht Nahrung, Wasser und Feuer, Flüsse und Seen zählen als Wasser. |
 | 2026-12-25 | **In Ära 0 sind alle gleich** und dürfen jeden Beruf ausüben (F-228 „Berufe in Ära 0“). |
 | 2026-12-26 | **Jedes Bedürfnis wirkt anders:** Nahrung lässt die Bevölkerung wachsen. Wer zu lange nichts isst oder trinkt oder in der Kälte keine Wärme hat, stirbt. Hygiene mit Krankheiten kommt später, Luxus bringt später extra viel Zufriedenheit. Die ältere Regel „Hunger tötet nicht“ entfällt. |
+| 2026-12-27 | **Kurven und Effekte** (T94): Bedürfnisse nennen Effekte, Effekte sagen nur, was sie machen. Wie viel eine Ware bringt und wie viele Plätze sie füllt, steht an der Ware in `wares.lua`. |
+| 2026-12-30 | **Wachstum ist ein Faktor,** die Faktoren aller Bedürfnisse werden malgenommen: „Bei Nahrung mit Faktor 1.2 und Wärme 0.5 wäre dann halt Wachstum auf 0.6. Über 1 heißt Wachstum und unter 1 heißt Tote.“ (F-253 „Mehrere Bedürfnisse zugleich“) |
+| 2026-12-30 | **„Kein Wohnraum“ und „Arbeitslose“ bremsen nur das Wachstum** um je höchstens 20 %, beide zählen immer: 1,25 → 1,2 → 1,16 (F-265). **Luxus** bringt nur Zufriedenheit dazu (F-248). |
 | 2026-12-26 | **Waren für mehrere Bedürfnisse** (Frage des Nutzers zu Feuerholz und Wintermantel, Lösung von Claude): 1 Stück zählt für alle seine Bedürfnisse zugleich, je Bedürfnis mit einer eigenen Menge (`gives`). |
 
 ### Regeln
@@ -1749,38 +1754,47 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    nötiges Werkzeug kommt aus einem Lager. Gibt es keinen von beiden, legt jemand mit einem anderen Beruf, der gerade
    nichts zu tun hat, sein Werkzeug weg (3 Bauarbeiter und 1 Planierer bleiben, was sie sind). Wer seine Arbeit verliert,
    geht nach Hause.
-3. **Bedürfnisse** (je Siedler in 10 Minuten):
+3. **Bedürfnisse** (je Siedler in 10 Minuten, Startwerte):
 
    | Bedürfnis | Womit | Menge | Gewicht | Besonderheit |
    |---|---|---|---|---|
-   | Food | jede Ware mit dem Tag `Food`, seit T18 auch Meat | 0,2 | 3 | ab 90 % kommen neue Siedler |
-   | Water | Water oder Trinken am Ufer | 0,25 | 2 | von 10 Eimern kommen 9 leer zurück |
-   | Warmth | Firewood | 0,1 | 1 | unter Temperatur 30 mehr, bei 0 dreimal so viel |
+   | Food | Tag `Food`: Bread, Meal, Cheese füllen den Platz ganz, 16 rohe Waren (Fish, Meat, Früchte) halb | 0,3 | 3 | bringt neue Siedler |
+   | Water | Water oder Trinken am Ufer | 0,25 | 2 | von 10 Eimern kommen 9 leer zurück. In heißen und trockenen Gebieten bis dreimal so viel |
+   | Warmth | Tag `Warmth`: Firewood, 13 Felle (1 Fell bringt 5) | 0,1 | 1 | bei Temperatur 0 dreimal, ab 80 ein Viertel so viel. Bis Temperatur 20 zwei Plätze |
 
+   **Plätze:** Jede Ware füllt nur ihre eigenen Plätze (`slots` in `wares.lua`), egal wie viel davon da ist. Der Bedarf verteilt
+   sich gleichmäßig auf die nötigen Plätze. *Beispiele, 8 Bewohner mit 1,6 Einheiten Nahrung in 10 Minuten:* nur Fish
+   (`gives` und `slots` 0,5): 1,6 Fish, Erfüllung 50 %. Fish und Meat: je 1,6, Erfüllung 100 %. Nur Bread: 1,6, Erfüllung
+   100 %. Der Haushalt nimmt die Auswahl mit den wenigsten überzähligen Plätzen (`chooseSlotWares`) und holt keine Ware, die
+   ihm keinen weiteren Platz füllt.
 4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner, minus die Punkte
-   für Arbeitslose (siehe unten).
+   für Arbeitslose (siehe unten), plus Zuschläge anderer Effekte (Luxus).
    *Beispiel:* Nahrung 100 %, Wasser 50 %, Wärme 100 %: (3 × 100 + 2 × 50 + 1 × 100) ÷ 6 = 83 %.
-   **Arbeitslose** (Nutzer 2026-12-27, `unemployment` in `population.lua`): Es zählt der Anteil der Siedler ohne Arbeit im
+   **Arbeitslose** (Nutzer 2026-12-27, Effekt `discontent` in `population.lua`): Es zählt der Anteil der Siedler ohne Arbeit im
    ganzen Land, Mittel der letzten 10 Minuten. Bis 10 % stört es niemanden, jedes Prozent darüber kostet jede Behausung 0,5
-   Prozentpunkte. *Beispiel:* 40 % ohne Arbeit sind 30 zu viel: 15 Punkte weniger, aus 83 % werden 68 %. Die Minuten vor
+   Prozentpunkte (Kurve `unemployed = { [10] = 0, [100] = -0.45 }`). *Beispiel:* 40 % ohne Arbeit sind 30 zu viel: 15 Punkte weniger, aus 83 % werden 68 %. Die Minuten vor
    dem Spiel zählen mit 0 %, sonst wären zu Beginn alle unzufrieden, bevor es Arbeit gibt.
 5. **Arbeitstempo** = 75 % + Zufriedenheit × 50, im Beispiel 117 %. Es wird mit dem Tempo der Werkzeuge malgenommen.
    Träger tragen immer gleich schnell.
-6. **Neue Siedler:** 1 je 4 Bewohner in 10 Minuten, nur wo die Nahrung zu mindestens 90 % erfüllt ist. Ist das Haus voll,
-   zieht der neue Siedler in das nächste freie Bett. Ist nirgends eins frei, bleibt er, und das Haus ist überbelegt: Zu
-   wenige Betten halten das Wachstum nicht auf, sie machen die Bewohner langsamer.
-7. **Sterben:**
+6. **Neue Siedler und Tote:** Jede Behausung hat einen Faktor: Aus N Bewohnern werden in 10 Minuten N × Faktor. Über 1 kommen neue
+   Siedler, unter 1 sterben welche. *Beispiel:* 8 Bewohner, Faktor 1,25: 2 neue. Faktor 0,6: 3 Tote. Die Faktoren aller
+   Bedürfnisse werden malgenommen:
 
-   | Mangel | Zeit, wenn es gar nichts gibt | Bedingung |
-   |---|---|---|
-   | Nahrung | 20 Minuten | überall |
-   | Wasser | 10 Minuten | überall |
-   | Wärme | 10 Minuten | nur unter Temperatur 20 (von 100) |
+   | Erfüllung | 0 % | 25 % | 50 % | 75 % | 100 % |
+   |---|---|---|---|---|---|
+   | Food | 0,75 | 0,875 | 1 | 1,125 | 1,25 |
+   | Water | 0,5 | 0,75 | 1 | 1 | 1 |
+   | Warmth bei Temperatur 0 | 0,5 | 0,75 | 1 | 1 | 1 |
+   | Warmth bei Temperatur 16,5 | 0,75 | 0,875 | 1 | 1 | 1 |
+   | Warmth ab Temperatur 33 | 1 | 1 | 1 | 1 | 1 |
 
-   Bekommt der Haushalt einen Teil, dauert es länger: mit einem Viertel des Bedarfs doppelt so lange (Nahrung 40 Minuten),
-   ab der Hälfte stirbt niemand. Ist wieder mehr als die Hälfte da, läuft die Zeit im selben Maß zurück. Ist sie
-   abgelaufen, stirbt sofort 1 Bewohner, danach 1 je 4 Bewohner in 10 Minuten: zuerst Siedler ohne Arbeit, dann Träger,
-   zuletzt Facharbeiter. Der Spieler bekommt höchstens alle 5 Minuten eine Meldung, z. B. „3 settlers died of hunger.“
+   *Beispiel:* Nahrung 1,2 und Wärme 0,5 ergeben 0,6. Danach bremsen „Unemployment“ (Siedler ohne Arbeit in Prozent aller
+   Siedler) und „No housing“ (Siedler ohne Bett in Prozent) den Teil über 1, je um höchstens 20 %: 1,25 → 1,2 → 1,16. Sie
+   töten nie. Jede Behausung spart die Bruchteile in einem Zähler an (`Dwelling::change`).
+   Ist das Haus voll, zieht der neue Siedler in das nächste freie Bett. Ist nirgends eins frei, bleibt er.
+7. **Wer stirbt:** zuerst Siedler ohne Arbeit, dann Träger, zuletzt Facharbeiter. Die Erfüllung zählt die letzten 10 Minuten und
+   sinkt deshalb nach dem Ende des Vorrats langsam: Nach 5 Minuten liegt sie bei 50 %, dann erst sinkt der Faktor unter 1. Die
+   Meldung nennt das Bedürfnis mit dem kleinsten Faktor, höchstens alle 5 Minuten („3 settlers died of hunger.“).
 8. **Holen:** 1 Abholer je angefangene 4 Bewohner. Er gehört zur Familie, zählt nicht als eigener Siedler und fehlt nicht
    bei der Arbeit. Er geht zum nächsten Lager, das etwas Passendes hat, und trägt so viel wie jeder andere (2 Volumen).
    **Hin und zurück geht er nur auf Straßen** (Nutzer, 2026-12-29: „Wenn er etwas von Gebäuden holt, dann läuft er immer auf
@@ -1811,19 +1825,40 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
     ein freier Siedler, der in das Lager mit den Waffen läuft.
     *Beispiel:* 46 Soldaten im Hauptquartier, 2 ziehen in eine neue Barracks: 48 Plätze, 46 Soldaten, 2 neue sind möglich.
 
+### Kurven und Effekte (T94, umgesetzt 2026-12-30)
+
+Alles ist in `population.lua` einstellbar und dort erklärt. Konzept: `claude/konzept-2026-12-27-kurven-beduerfnisse-effekte.md`.
+
+- **Kurve** (`gameData/Curve.*`): `{ [20] = 0, [70] = 1, [100] = 0.5 }`, links der Messwert, rechts das Ergebnis, dazwischen
+  linear, außerhalb der Wert des Randpunkts. Eine Zahl gilt überall. Gerechnet wird in ganzen Tausendsteln, damit alle Rechner im
+  Mehrspieler dasselbe Ergebnis haben.
+- **Messwerte:** `fulfilment` (Erfüllung dieses Bedürfnisses), `temperature`, `humidity`, `height`, `satisfaction`, `crowding`
+  (Bewohner ÷ Betten), `unemployed`, `homeless`. Karten ohne Klima rechnen mit 50, 50 und 0.
+- **Effekt** (`rttr:AddEffect`, `gameData/EffectDesc.*`): sagt nur, was er macht. Arten: `population` (Faktor für die
+  Bewohner), `consumption` (Faktor für den Verbrauch), `slots` (nötige Plätze), `satisfaction` (Zuschlag, mal `bonus`
+  Prozentpunkte), `workSpeed` (Faktor), `growthBrake` (Faktor nur für das Wachstum über 1).
+- **Wer ihn nutzt, nennt die Kurven:** ein Bedürfnis (`effects` in `rttr:AddNeed`) oder alle Behausungen (`effects` in
+  `rttr:SetPopulation`). Mehrere Kurven werden malgenommen. `strength` sagt, wie stark er zählt: 1 + (Faktor − 1) × Stärke.
+  *Beispiel Wärme:* ganz ohne 0,5, bei Temperatur 16,5 Stärke 0,5, also 0,75.
+- **Luxus** (F-248): Bedürfnis mit `weight = 0` und einem Effekt `satisfaction`. Es bringt Zufriedenheit dazu, sein Fehlen kostet
+  nichts.
+- **Neues Bedürfnis:** ein Tag an den Waren, ein `rttr:AddNeed`, sein Name im Stand. Unbekannte Namen, Messwerte und Tags sowie
+  die Felder von früher (`growthFrom`, `cold`, `deadly`, `growth`, `dying`, `minSpeed`, `maxSpeed`, `unemployment`) sind
+  Ladefehler, die die neue Schreibweise nennen.
+
 ### Eine Ware für mehrere Bedürfnisse
 
 Dieselbe Ware darf bei mehreren Bedürfnissen stehen, jedes Mal mit einer eigenen Menge. 1 Stück füllt dann alle diese
 Vorräte zugleich. *Beispiel für später:*
 
 ```lua
-rttr:AddNeed{ name = "Light",    wares = { "Torch", { tags = "Firewood", gives = 0.5 } }, ... }
-rttr:AddNeed{ name = "Clothing", wares = { "Skins", "WinterCoat" }, ... }
-rttr:AddNeed{ name = "Warmth",   wares = { "Firewood", { tags = "WinterCoat", gives = 3 } }, ... }
+rttr:AddWare{ name = "WinterCoat", kind = { { "Clothing", gives = 1 }, { "Warmth", gives = 3 } }, ... }
+rttr:AddNeed{ name = "Clothing", wares = { "Clothing" }, ... }
+rttr:AddNeed{ name = "Warmth",   wares = { "Warmth" }, ... }
 ```
 
-Ein Haushalt holt 1 Firewood für seine Wärme und hat damit auch 0,5 Licht. Ein Wintermantel bringt 1 Kleidung und 3 Wärme.
-In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert als jede andere Kleidung.
+Ein Wintermantel bringt 1 Kleidung und 3 Wärme. In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert als
+jede andere Kleidung.
 
 ### Verteilung
 
@@ -1832,8 +1867,18 @@ In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert al
   Prozentpunkte Arbeitstempo, also 5 Minuten in 10 Minuten. Nahrung mit Gewicht 3 von 6 und 0,2 Stück je Siedler ist
   damit 5 × 3 ÷ 6 ÷ 0,2 = 12,5 Minuten je Stück wert, Wasser 6,7 und Wärme 8,3. Das gilt mal `share` des Standes, und
   mal `urgency` = 3 wie bei Baustellen: Bei Mangel kommen Haushalte vor den Werkstätten.
+  **Jede Ware ist ein eigener Abnehmer,** weil sie nur ihre Plätze füllt: Fish mit 0,5 Plätzen bekommt höchstens die Hälfte des
+  Bedarfs an Nahrung, alle zusammen höchstens den ganzen.
 - **Gesamtverteilung und Prognose:** Der Bedarf der Haushalte zählt mit, sonst gälte Nahrung als Überschuss und Höfe
-  hielten an, während Siedler hungern. Was am Ufer getrunken wird, zählt nicht als Bedarf an Water.
+  hielten an, während Siedler hungern. Was die Abholer am Ufer trinken können, zählt nicht als Bedarf an Water. Mindestens
+  zählt aber, was dort in den letzten 10 Minuten gefehlt hat. *Beispiel:* Ein Haus braucht 2 Water in 10 Minuten, der See ist
+  nah, aber die Abholer tragen fast nur Nahrung. Water ist zu 80 % erfüllt: 0,4 Water sollen Brunnen liefern
+  (`Population::GetDemand`).
+  Gibt es von einer Ware mehr, als ihre Plätze brauchen, ist nur sie Überschuss. *Beispiel:* 40 Nahrung nötig, 200 Meat da, Meat
+  füllt den halben Platz: Der Bedarf sind 20 Einheiten Meat und 20 Einheiten einer anderen Nahrung, die Fisheries arbeiten
+  weiter (`EconomyForecast::AddHouseholds`). Eine Ware der Haushalte wird erst angehalten, wenn von ihr selbst genug für ihre
+  Plätze daliegt oder die Waren zusammen, jede nur bis zu ihren Plätzen gerechnet, den ganzen Bedarf decken
+  (`EconomyForecast::DoHouseholdsHaveEnough`). Vorher hielt ein Berg Meat alle Fisheries an, und die Siedler blieben bei 50 %.
 - **Warenwerte:** Ein Arbeiter ist die Nahrung wert, die ein neuer Siedler kostet (0,2 ÷ 0,25 = 0,8 Stück), statt eines
   Teils des Lagerhauses.
 
@@ -1842,12 +1887,15 @@ In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert al
 - **Ziel „Versorgung“** steht vor allen anderen Zielen. Die KI plant Nahrung, Wasser und Wärme für alle, die arbeiten oder
   gebraucht werden, × 1,2 + 12, höchstens für das 1,5-Fache und mindestens für 80 % der heutigen Siedler. Der Vorrat im
   Lager zählt für 20 Minuten.
-- **Mehr Siedler, als gebraucht werden:** Die KI legt in der Inputverteilung fest, dass die Haushalte zusammen nur 60 %
-  ihrer Nahrung bekommen, solange noch neue Siedler kommen (Nahrung ab 90 % erfüllt), sonst 80 %. Ein Mensch kann das im
-  Fenster „Input distribution“ auch. Dann kommen kaum neue Siedler dazu, und niemand hungert. Der Rest der Nahrung bleibt
-  für Minen und andere Werkstätten. *Beispiel:* 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: Die Haushalte
-  bekommen 0,8 × 80 ÷ 160 = 40 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon
-  1582 ohne Arbeit, die ihr Nahrung, Brennholz und Baumaterial nahmen.
+- **Verschiedene Waren** (`EconomyPlanner::PlanNeed`): Jede Ware deckt höchstens ihre Plätze. Zuerst zählt, was es gibt, dann
+  plant die KI die Ware, die je Einheit am wenigsten kostet, bis der Bedarf gedeckt ist. *Beispiel:* Sie hat nur Fish, das
+  deckt 50 %. Für den Rest plant sie Jäger oder eine Bäckerei.
+- **Mehr Siedler, als gebraucht werden:** Die KI legt in der Inputverteilung fest, dass die Haushalte nur so viel Nahrung
+  bekommen, dass kaum neue Siedler kommen und niemand stirbt: 10 Prozentpunkte mehr als die Erfüllung, bei der die Kurve der
+  Nahrung 1 erreicht, also 60 %. Haben sie noch mehr als 65 %, bekommen sie nur 50 %. Ein Mensch kann das im Fenster „Input
+  distribution“ auch. *Beispiel:* 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: Die Haushalte bekommen
+  0,6 × 80 ÷ 160 = 30 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon 1582 ohne
+  Arbeit, die ihr Nahrung, Brennholz und Baumaterial nahmen.
 - **Betten:** für das 1,1-Fache der heutigen Siedler, höchstens 2 Aufträge für Wohnhäuser gleichzeitig, das Haus mit den
   kleinsten Baukosten je Bett.
 - 3 freie Siedler bleiben für Gebäude der Versorgung übrig. Der alte Teil der KI baut keine Wohnhäuser.
@@ -1863,12 +1911,15 @@ In warmen Gebieten braucht niemand so viel Wärme, dort ist er kaum mehr wert al
   Tote, Soldaten, Zufriedenheit), je Stand die Bedürfnisse mit Bestand, Verbrauch, Herstellung und Erfüllung, alle
   Behausungen. Die Zahl eines Bedürfnisses ist derselbe Bestand wie in der Warenleiste. Sein Tooltip nennt dazu den Verbrauch der Behausungen und wie lange der Vorrat reicht. Ein
   Klick auf ein Bedürfnis öffnet die Warengruppe dazu, ein Klick auf eine Behausung springt dorthin.
+- **Klima am Bauplatz:** Der Tooltip im Baumenü (Gebäude mit Betten) und der Tooltip am Mauszeiger (Taste O) nennen, was
+  Bewohner hier anders brauchen, z. B. „Living here: Warmth x2.5 (2 slots, deadly without), Water x1.2“.
+- Die Zeile „Next new settler in“ oder „Next settler dies in“ zeigt im Tooltip den Faktor jedes Bedürfnisses und jeder Bremse.
 - Gebäudefenster, Hauptquartier, Baumenü, Inputverteilung und Nachschlagefenster (Taste G) zeigen Betten, Bewohner und
   Bedürfnisse mit.
 
 ### In Lua
 
-`rttr:AddNeed`, `rttr:AddEstate` und `rttr:SetPopulation` (alle Felder erklärt in `population.lua`), dazu in
+`rttr:AddEffect`, `rttr:AddNeed`, `rttr:AddEstate` und `rttr:SetPopulation` (alle Felder erklärt in `population.lua`), dazu in
 `workshops.lua` je Gebäude `dwelling = { beds = 2, estate = "Tribesfolk" }` und `jobGroup` (`Land`, `Labour`, `Craft`,
 `Metal`, `Learning`, `Arms`). Ein `rttr:AddWorkshop` ohne `worker`, aber mit `dwelling`, ist ein Wohnhaus. Weitere Stände und
 Häuser sind nur noch Lua-Daten.
@@ -3962,6 +4013,23 @@ Prüfungen) und `perf`:
 
 Die KI plant weiter alle 20 GF (Stufe „schwer“).
 
+#### Nur bauen, wohin ein Lagerträger kommt (2026-12-30)
+
+Ein Lagerträger geht höchstens `maxDistance` = 40 Knoten vom Lager weg (`transport.lua`). Eine Baustelle dahinter bekommt nie
+Material. *Beispiel aus einer Testpartie:* Eine KI hatte nur das Hauptquartier. Alle 14 Baustellen lagen 41 bis 55 Knoten
+weit weg, das Hauptquartier war voll, und die Technologie „Storage“ für das Storehouse fehlte noch. Es bewegte sich nichts
+mehr, 30 Lagerträger hatten keine Arbeit, und die Siedler verhungerten.
+
+1. **Plätze:** Die KI baut nur, wo der Weg vom nächsten Lager höchstens 40 Knoten beträgt. Gerechnet wird der Weg auf den Straßen
+   bis zu einer Fahne und von dort die Luftlinie (`IsTooFarForPorters`).
+2. **Storehouse:** Liegt der einzige gute Platz weiter weg, baut sie ein Storehouse in seine Richtung, höchstens 32 Knoten vom
+   nächsten Lager entfernt (`HasFarPlace`, `FindPlaceTowardsFarPlace`).
+3. **Forschung:** Darf sie noch kein Storehouse bauen, erforscht sie „Storage“ zuerst, sobald die Lager zu 70 % voll sind, die
+   Lagerträger nicht nachkommen oder ein guter Platz zu weit weg liegt.
+4. **Abriss:** Eine Baustelle, die 3 Minuten lang kein Lagerträger erreicht (die Straße wurde länger als gedacht), reißt sie ab,
+   sperrt den Platz 10 Minuten und will dort ein Storehouse (`RemoveSitesOutOfReach`). Nicht, wenn in der Nähe schon eins
+   gebaut wird.
+
 #### Baustelle ohne Anschluss an das Straßennetz
 
 Fehler (bestand schon vor dieser Änderung): Findet eine Baustelle des Planers keinen Anschluss an das Straßennetz
@@ -4681,7 +4749,7 @@ Regeln:
   (`civ::getHostGuests`). Gespeichert in `civ::GuestList` am Baum (`noTree`) bzw. am Kartenobjekt (`noDeposit`):
   je Gast Objekt, Menge und der GF, ab dem er wieder voll ist.
 - Verteilen: `rttr:AddMapResource{ name, object = <Gast>, host = { Baumarten, Kartenobjekte }, amount = Prozent,
-  terrain (optional, Standard alles), temperature, humidity, height, weights, zones }`. `cluster`, `density`,
+  terrain (optional, Standard alles), temperature, humidity, height, factor, exceptions, zones }`. `cluster`, `density`,
   `hqDistance` und ein Regler als `amount` sind mit `host` ein Ladefehler. `zones` (seit 2026-12-24): Der Gast kommt nur in
   diesen Zonen vor, auch auf Wirten, die später entstehen; auf Karten ohne Zonen (nicht erzeugt) zählt die Angabe nicht.
   Das Spiel verteilt (`civ::addGuests`), nicht
@@ -4728,23 +4796,24 @@ Aufgabenliste: Projektdokument `claude/aufgaben.md` (T1, T2a). Entscheidung F-30
 bei allen Regeln, mit Höhe. Die Vorschläge von Claude zu F-42 bis F-46 hat der Nutzer mit „Setze den Tooltip und das
 Multiplizieren um“ übernommen.
 
-### Faktoren in `weights` (T2a, F-30, F-46)
+### Kurven im Kartengenerator (T94, Stand 2026-12-30, ersetzt `weights`)
 
-- Jeder Eintrag von `weights` (Ressourcenregeln) und `mountainWeights` (`rttr:SetMapClimate`) nennt Klimawerte:
-  `temperature`, `humidity`, `height` einzeln oder zusammen. Welche er nennt, merkt sich `MapResourceWeight::values`
-  (Bits `MAPGEN_TEMPERATURE`, `MAPGEN_HUMIDITY`, `MAPGEN_HEIGHT`, gelesen in `readWeightList`).
-- Einträge mit denselben Werten bilden eine Gruppe. Je Gruppe zählt der erste passende Eintrag (Reihenfolge der
-  Liste), passt keiner, zählt die Gruppe 1. Das Ergebnis ist das Produkt der Gruppen (`getClimateFactor`, genutzt von
-  `MapResourceDesc::getWeight` und `MapClimateDesc::getMountainFactor`). Ein Eintrag ohne Klimawerte (nur `factor`)
-  ist eine eigene Gruppe und gilt überall.
-- Grenzen gehören zu beiden Bereichen: 80 passt zu `{60, 80}` und `{80, 100}`, es gilt der obere Eintrag der Liste.
-- Beispiel Schilf: Feuchtigkeit 70 (`{60, 80}` → 0,8), Temperatur 30 (`{20, 40}` → 0,6): 0,48. Vorher galt nur 0,8,
-  weil die Feuchtigkeitseinträge 0 bis 100 abdecken und vor den Temperatureinträgen stehen.
-- Wirkt überall, wo `getWeight` gilt: Verteilung im Generator, wo Plantagen pflanzen dürfen (Faktor > 0) und wie gut es dort
-  wächst (Abschnitt „Wachstum nach Klima“), Gäste.
-- Daten: In der Regel „Wald“ standen drei Höhen-Einträge in einer Lua-Tabelle (`{ height = {60, 100}, factor = 0,
-  height = {40, 60}, ... }`); Lua behält davon nur den letzten (`height = {0, 40}, factor = 1`). Jetzt drei Einträge.
-- Tests: `GameData/WeightsAreMultipliedByGroups`.
+**Auftrag des Nutzers (27.12.):** „mehrere Feste Werte festzulegen und alle Werte zwischen diesen Werten werden linear
+berechnet […] Beim Mapgenerators kann man die gleichen Dinge einstellen und somit "Weights" ablösen.“
+
+- `factor = { temperature = { [20] = 0, [70] = 1, [100] = 0.5 }, humidity = { … }, height = { … } }` in `rttr:AddMapResource`:
+  je Klimawert eine Kurve (Klasse `Curve`, siehe „Kurven und Effekte“), die Ergebnisse werden malgenommen. *Beispiel:*
+  Temperatur 45 (0,5) und Feuchtigkeit mit 0,75 ergeben 0,375. Fehlt ein Klimawert, zählt er 1. Eine Zahl gilt überall.
+- `exceptions = { { temperature = {80, 100}, humidity = {95, 100}, factor = 0 } }`: für zwei Bedingungen zugleich, das können
+  Kurven nicht. Der erste passende Eintrag ersetzt das Ergebnis der Kurven.
+- `mountainFactor` und `mountainExceptions` in `rttr:SetMapClimate`: dasselbe für den Anteil der Gebirge, ohne Höhe.
+- `weights` und `mountainWeights` sind ein Ladefehler, der die neue Schreibweise nennt.
+- Gilt überall, wo es vorher `weights` gab: Verteilung im Generator, wo Plantagen pflanzen dürfen (Faktor > 0), wie gut es dort
+  wächst (Abschnitt „Wachstum nach Klima“), Gäste. Im Code `MapClimateFactor` (`MapGenDesc.*`).
+- **Umrechnung der alten Werte:** Der Faktor jeder 20er-Stufe steht in ihrer Mitte. *Beispiel Corn:* Temperatur 59 war 0,67 und
+  ist 0,82, Temperatur 61 war 1 und ist 0,85. `amount` ist so angepasst, dass bei gemäßigtem Klima gleich viele Pflanzen auf der
+  Karte stehen (Corn 2,1 → 2,3).
+- Tests: `GameData/CurvesAreLinearBetweenTheirPoints`, `ClimateFactorsAreMultiplied`.
 
 ### Tooltip am Mauszeiger (T1, F-42 bis F-45)
 

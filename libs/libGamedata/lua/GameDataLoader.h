@@ -38,6 +38,7 @@ private:
     void SetTransport(const kaguya::LuaTable& data);
     void SetVolumes(const kaguya::LuaTable& data);
     void AddTransportGear(const kaguya::LuaTable& data);
+    void AddEffect(const kaguya::LuaTable& data);
     void AddNeed(const kaguya::LuaTable& data);
     void AddEstate(const kaguya::LuaTable& data);
     void SetPopulation(const kaguya::LuaTable& data);

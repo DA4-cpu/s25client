@@ -343,7 +343,7 @@ BOOST_AUTO_TEST_CASE(AllSlotsCanBeUsed)
 BOOST_AUTO_TEST_CASE(WaresGetSlotsAndTags)
 {
     WorldDescription desc = makeSimpleDesc();
-    desc.builtinWares["Boards"] = BuiltinWareDesc{"", {"Bretter"}, {"Nadel"}};
+    desc.builtinWares["Boards"] = BuiltinWareDesc{"", {"Bretter"}, {}, {"Nadel"}};
     const civ::Content content(desc);
     BOOST_TEST_REQUIRE(content.GetNumWares() == 2u);
     const civ::CustomWare* raw = content.GetWare(GoodType::Custom0);

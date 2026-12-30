@@ -437,7 +437,7 @@ private:
     double GetProbability(const MapResourceDesc& rule, double amount, const MapPoint& pt) const
     {
         return amount / 100. * globalFactor_
-               * rule.getWeight(map_.temperature[pt], map_.climate[pt], map_.heightPercent[pt]);
+               * rule.factor.get(map_.temperature[pt], map_.climate[pt], map_.heightPercent[pt]);
     }
 
     /// Try to place the object of the rule. Returns false if the node is not suitable

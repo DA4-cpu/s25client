@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Curve.h"
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -98,32 +99,26 @@ const std::vector<std::string>& getMapGenTreeNames();
 /// Names of the built-in animal species usable in zone packages (dazu die Arten aus rttr:AddAnimal)
 const std::vector<std::string>& getMapGenAnimalNames();
 
-/// Klimawerte, die ein Eintrag von weights nennt (Bits für MapResourceWeight::values)
-enum MapGenClimateValue : uint8_t
-{
-    MAPGEN_TEMPERATURE = 1 << 0,
-    MAPGEN_HUMIDITY = 1 << 1,
-    MAPGEN_HEIGHT = 1 << 2,
-};
-
-/// Factor for the amount of a resource in a part of the climate
-struct MapResourceWeight
+/// Ausnahme von den Kurven (exceptions): In diesem Teil des Klimas gilt dieser Faktor
+struct MapClimateException
 {
     MapGenClimate climate;
     double factor = 1.;
-    /// Welche Klimawerte der Eintrag nennt (Bits von MapGenClimateValue), z.B. nur humidity oder temperature und
-    /// humidity zusammen. Einträge, die dieselben Werte nennen, bilden eine Gruppe (siehe getClimateFactor)
-    uint8_t values = 0;
 };
 
-/// Faktor einer Liste von weights für ein Klima: Die Einträge bilden Gruppen nach den Klimawerten, die sie nennen
-/// (nur Temperatur, nur Feuchtigkeit, nur Höhe, Temperatur und Feuchtigkeit zusammen ...). In jeder Gruppe zählt der
-/// erste passende Eintrag (in der Reihenfolge der Liste); passt keiner, zählt die Gruppe 1. Das Ergebnis ist das
-/// Produkt der Gruppen.
-/// Beispiel: { humidity = {60, 80}, factor = 0.8 }, { temperature = {20, 40}, factor = 0.6 }: Feuchtigkeit 70,
-/// Temperatur 30 -> 0.8 * 0.6 = 0.48; Feuchtigkeit 70, Temperatur 50 -> 0.8
-double getClimateFactor(const std::vector<MapResourceWeight>& weights, unsigned temperature, unsigned humidity,
-                        unsigned height);
+/// Faktor je nach Klima (T94 „Kurven“, Nutzer 2026-12-27, ersetzt weights): je Klimawert eine Kurve, die Ergebnisse
+/// werden malgenommen. Beispiel: temperature = { [20] = 0, [70] = 1 }, humidity = { [30] = 0.5, [50] = 1 }: Temperatur
+/// 45 und Feuchtigkeit 40 ergeben 0,5 * 0,75 = 0,375. Zwei Bedingungen zugleich („heiß und feucht“) können Kurven nicht
+/// ausdrücken: Dafür gibt es exceptions, der erste passende Eintrag ersetzt das Ergebnis der Kurven
+struct MapClimateFactor
+{
+    Curve temperature, humidity, height;
+    std::vector<MapClimateException> exceptions;
+
+    double get(unsigned temperatureValue, unsigned humidityValue, unsigned heightValue) const;
+    /// Überall 1
+    bool isOne() const;
+};
 
 /// Rule for distributing a resource on generated maps as read from lua (rttr:AddMapResource)
 struct MapResourceDesc
@@ -147,8 +142,8 @@ struct MapResourceDesc
     unsigned cluster = 0;
     /// Percentage of the nodes inside a cluster that get the object
     unsigned density = 100;
-    /// Faktoren für Teile des Klimas, multipliziert nach Gruppen (siehe getClimateFactor)
-    std::vector<MapResourceWeight> weights;
+    /// Vervielfacht amount je nach Klima am Knoten (factor und exceptions)
+    MapClimateFactor factor;
     /// Allowed distance to the nearest headquarters in nodes [minimum, maximum]
     std::optional<std::pair<unsigned, unsigned>> hqDistance;
     /// Wirte (host): Baumarten (eingebaut oder rttr:AddTree) und Kartenobjekte, auf die das Spiel den Gast (object, ein
@@ -159,8 +154,6 @@ struct MapResourceDesc
 
     MapResourceDesc() = default;
     explicit MapResourceDesc(const kaguya::LuaTable& luaData);
-    /// Factor for the given climate according to weights (getClimateFactor)
-    double getWeight(unsigned temperature, unsigned humidity, unsigned height) const;
 };
 
 /// General climate settings as read from lua (rttr:SetMapClimate)
@@ -190,14 +183,12 @@ struct MapClimateDesc
     unsigned riverMinLength = 15;
     /// Distance in nodes between the small building sites in the mountains, 0 = none
     unsigned mountainBuildSpacing = 6;
-    /// Factors for the share of mountains in parts of the climate (temperature and humidity only), multiplied by groups
-    /// like weights of the resources (getClimateFactor). E.g. 0.5 = half as many mountains there
-    std::vector<MapResourceWeight> mountainWeights;
+    /// Faktor für den Anteil der Berge nach Temperatur und Feuchtigkeit (mountainFactor und mountainExceptions). 0,5:
+    /// halb so viele Berge
+    MapClimateFactor mountainFactor;
 
     MapClimateDesc() = default;
     explicit MapClimateDesc(const kaguya::LuaTable& luaData);
-    /// Factor for the share of mountains at the given climate according to mountainWeights (getClimateFactor)
-    double getMountainFactor(unsigned temperature, unsigned humidity) const;
 };
 
 struct MapGenDesc

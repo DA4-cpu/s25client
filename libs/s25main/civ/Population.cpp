@@ -62,9 +62,10 @@ namespace {
     constexpr unsigned DRINK_TIME_PERCENT = 75;
     /// Höchstens so viele Stück holt der Haushalt eines Hauptquartiers je Rechnung und Bedürfnis aus dem Lager
     constexpr unsigned MAX_FROM_OWN_STORE = 50;
-    /// Ab dieser Zufriedenheit und Temperatur ohne Klima wird gerechnet
-    constexpr unsigned DEFAULT_TEMPERATURE = 50;
-    constexpr unsigned MILLI = 1000;
+    /// Haben mehr Waren Vorrat, sucht chooseSlotWares nur unter so vielen die beste Auswahl
+    constexpr unsigned MAX_SLOT_CHOICES = 10;
+    /// Hundertstel einer Einheit
+    constexpr uint32_t PARTS_PER_HUNDREDTH = Population::UNIT / 100u;
 
     bool isSettler(const noFigure& figure)
     {
@@ -119,11 +120,83 @@ bool usesPopulation(const GameWorldBase& world)
     return isEnabled(world) && getActiveContent().GetPopulation();
 }
 
+MeasureValues getMeasuresAt(const GameWorldBase& world, const MapPoint pt)
+{
+    MeasureValues values = makeGoodMeasures();
+    const ClimateMap& climate = world.GetClimate();
+    if(climate.HasClimate())
+    {
+        values[Measure::Temperature] = static_cast<int>(climate.GetTemperature(pt));
+        values[Measure::Humidity] = static_cast<int>(climate.GetHumidity(pt));
+        values[Measure::Height] = static_cast<int>(climate.GetHeight(pt));
+    }
+    return values;
+}
+
 unsigned NeedState::GetFulfilment() const
 {
     const uint64_t sumNeeded = std::accumulate(needed.begin(), needed.end(), uint64_t(0));
     const uint64_t sumUsed = std::accumulate(used.begin(), used.end(), uint64_t(0));
     return sumNeeded == 0 ? 100u : static_cast<unsigned>(sumUsed * 100u / sumNeeded);
+}
+
+uint32_t NeedState::GetStock() const
+{
+    return std::accumulate(wares.begin(), wares.end(), uint32_t(0),
+                           [](const uint32_t sum, const WareStock& entry) { return sum + entry.stock; });
+}
+
+uint32_t NeedState::GetIncoming() const
+{
+    return std::accumulate(wares.begin(), wares.end(), uint32_t(0),
+                           [](const uint32_t sum, const WareStock& entry) { return sum + entry.incoming; });
+}
+
+NeedState::WareStock& NeedState::GetWare(const GoodType ware)
+{
+    const auto it = helpers::find_if(wares, [ware](const WareStock& entry) { return entry.ware == ware; });
+    if(it != wares.end())
+        return *it;
+    wares.push_back({ware, 0, 0});
+    return wares.back();
+}
+
+const NeedState::WareStock* NeedState::FindWare(const GoodType ware) const
+{
+    const auto it = helpers::find_if(wares, [ware](const WareStock& entry) { return entry.ware == ware; });
+    return it == wares.end() ? nullptr : &*it;
+}
+
+std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, const int neededSlots)
+{
+    std::vector<unsigned> all(filled.size());
+    std::iota(all.begin(), all.end(), 0u);
+    if(std::accumulate(filled.begin(), filled.end(), int64_t(0)) <= neededSlots)
+        return all;
+    const auto num = static_cast<unsigned>(std::min<std::size_t>(filled.size(), MAX_SLOT_CHOICES));
+    uint32_t best = 0;
+    int64_t bestSum = std::numeric_limits<int64_t>::max();
+    for(uint32_t choice = 1; choice < (uint32_t(1) << num); ++choice)
+    {
+        int64_t sum = 0;
+        for(unsigned i = 0; i < num; ++i)
+            sum += (choice >> i) & 1u ? filled[i] : 0;
+        if(sum >= neededSlots && sum < bestSum)
+        {
+            best = choice;
+            bestSum = sum;
+        }
+    }
+    // Die ersten Waren reichen allein nicht: alle nehmen
+    if(best == 0)
+        return all;
+    std::vector<unsigned> result;
+    for(unsigned i = 0; i < num; ++i)
+    {
+        if((best >> i) & 1u)
+            result.push_back(i);
+    }
+    return result;
 }
 
 nobBaseWarehouse* Dwelling::GetWarehouse() const
@@ -207,7 +280,8 @@ void Population::AddBuilding(noBaseBuilding& building)
     dwelling->needs.resize(content.GetEstates()[info->estate].needs.size());
     // Wer einzieht, bringt etwas mit: von jedem Bedürfnis 1 Einheit
     for(NeedState& need : dwelling->needs)
-        need.stock = UNIT;
+        need.wares.push_back({GoodType::Nothing, UNIT, 0});
+    UpdateNeeds(*dwelling);
     dwellings_.push_back(std::move(dwelling));
 }
 
@@ -808,9 +882,8 @@ unsigned Population::GetNumSoldiers() const
 
 unsigned Population::GetWorkSpeed(const noFigure& worker) const
 {
-    const PopulationRules& rules = *getActiveContent().GetPopulation();
     const Dwelling* home = worker.GetHome() ? FindDwelling(worker.GetHome()) : nullptr;
-    return rules.GetWorkSpeed(home ? home->satisfaction : 0u);
+    return home ? home->workSpeed : getActiveContent().GetPopulation()->GetWorkSpeed(0);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -818,13 +891,84 @@ unsigned Population::GetWorkSpeed(const noFigure& worker) const
 
 unsigned Population::GetTemperature(const noBaseBuilding& building) const
 {
-    const ClimateMap& climate = world_.GetClimate();
-    return climate.HasClimate() ? climate.GetTemperature(building.GetPos()) : DEFAULT_TEMPERATURE;
+    return static_cast<unsigned>(getMeasuresAt(world_, building.GetPos())[Measure::Temperature]);
+}
+
+MeasureValues Population::GetMeasures(const Dwelling& dwelling, const std::optional<unsigned> needIdx) const
+{
+    MeasureValues values = getMeasuresAt(world_, dwelling.building->GetPos());
+    if(needIdx)
+        values[Measure::Fulfilment] = static_cast<int>(dwelling.needs[*needIdx].GetFulfilment());
+    values[Measure::Satisfaction] = static_cast<int>(dwelling.satisfaction);
+    values[Measure::Crowding] = static_cast<int>(dwelling.GetNumResidents() * 100u / GetNumBeds(dwelling));
+    values[Measure::Unemployed] = static_cast<int>(unemployed_);
+    values[Measure::Homeless] = static_cast<int>(withoutBed_);
+    return values;
+}
+
+void Population::UpdateNeeds(Dwelling& dwelling)
+{
+    for(unsigned i = 0; i < dwelling.needs.size(); ++i)
+    {
+        const Need& need = getActiveContent().GetNeeds()[GetNeedsOf(dwelling)[i]];
+        const MeasureValues values = GetMeasures(dwelling, i);
+        dwelling.needs[i].amount = need.GetAmountAt(values);
+        dwelling.needs[i].slots = need.GetNeededSlots(values);
+    }
 }
 
 unsigned Population::GetAmountPerSettler(const Dwelling& dwelling, const unsigned needIdx) const
 {
-    return getActiveContent().GetNeeds()[GetNeedsOf(dwelling)[needIdx]].GetAmountAt(GetTemperature(*dwelling.building));
+    return dwelling.needs[needIdx].amount;
+}
+
+int Population::GetNeededSlots(const Dwelling& dwelling, const unsigned needIdx) const
+{
+    return dwelling.needs[needIdx].slots;
+}
+
+int Population::GetPopulationFactor(const Dwelling& dwelling) const
+{
+    const Content& content = getActiveContent();
+    const std::vector<Effect>& common = content.GetPopulation()->effects;
+    const MeasureValues land = GetMeasures(dwelling);
+    int64_t factor = combineEffects(common, EffectKind::Population, land);
+    int64_t brake = combineEffects(common, EffectKind::GrowthBrake, land);
+    for(unsigned i = 0; i < dwelling.needs.size(); ++i)
+    {
+        const Need& need = content.GetNeeds()[GetNeedsOf(dwelling)[i]];
+        const MeasureValues values = GetMeasures(dwelling, i);
+        factor = (factor * combineEffects(need.effects, EffectKind::Population, values) + Curve::ONE / 2) / Curve::ONE;
+        brake = (brake * combineEffects(need.effects, EffectKind::GrowthBrake, values) + Curve::ONE / 2) / Curve::ONE;
+    }
+    // Die Bremse nimmt nur vom Wachstum etwas weg. Beispiel: 1,25 mit 0,8 ist 1,2, noch einmal mit 0,8 ist 1,16
+    if(factor > Curve::ONE)
+        factor = Curve::ONE + ((factor - Curve::ONE) * brake + Curve::ONE / 2) / Curve::ONE;
+    return static_cast<int>(factor);
+}
+
+std::vector<Population::FactorPart> Population::GetFactorParts(const Dwelling& dwelling) const
+{
+    const Content& content = getActiveContent();
+    std::vector<FactorPart> result;
+    const auto add = [&result](const std::string& title, const int factor, const bool isBrake) {
+        if(factor != Curve::ONE)
+            result.push_back({title, factor, isBrake});
+    };
+    for(unsigned i = 0; i < dwelling.needs.size(); ++i)
+    {
+        const Need& need = content.GetNeeds()[GetNeedsOf(dwelling)[i]];
+        const MeasureValues values = GetMeasures(dwelling, i);
+        add(need.title, combineEffects(need.effects, EffectKind::Population, values), false);
+        add(need.title, combineEffects(need.effects, EffectKind::GrowthBrake, values), true);
+    }
+    const MeasureValues land = GetMeasures(dwelling);
+    for(const Effect& effect : content.GetPopulation()->effects)
+    {
+        if(effect.kind == EffectKind::Population || effect.kind == EffectKind::GrowthBrake)
+            add(effect.title, effect.Get(land), effect.kind == EffectKind::GrowthBrake);
+    }
+    return result;
 }
 
 void Population::StartGame(const unsigned startWares)
@@ -869,12 +1013,14 @@ void Population::Run(const unsigned gf)
     SendStrandedHome();
     Rehouse();
     CountUnemployed(isNewSlice);
+    unemployed_ = GetUnemployment();
+    withoutBed_ = GetHomelessPercent();
     for(const auto& dwelling : dwellings_)
     {
+        UpdateNeeds(*dwelling);
         Consume(*dwelling, isNewSlice);
         UpdateSatisfaction(*dwelling);
-        Starve(*dwelling);
-        Grow(*dwelling);
+        ChangePopulation(*dwelling);
     }
     ReportDeaths(gf);
     Supply();
@@ -905,9 +1051,30 @@ unsigned Population::GetUnemployment() const
     return static_cast<unsigned>((sum / idleSum_.size() + 50u) / 100u);
 }
 
-unsigned Population::GetUnemploymentPenalty() const
+unsigned Population::GetHomelessPercent() const
 {
-    return getActiveContent().GetPopulation()->GetUnemploymentPenalty(GetUnemployment());
+    unsigned withoutBed = GetNumHomeless(), settlers = GetNumHomeless();
+    for(const auto& dwelling : dwellings_)
+    {
+        const unsigned beds = GetNumBeds(*dwelling), residents = dwelling->GetNumResidents();
+        settlers += residents;
+        withoutBed += residents > beds ? residents - beds : 0u;
+    }
+    return settlers == 0 ? 0u : (withoutBed * 100u + settlers / 2u) / settlers;
+}
+
+MeasureValues Population::GetLandMeasures() const
+{
+    MeasureValues values = makeGoodMeasures();
+    values[Measure::Unemployed] = static_cast<int>(unemployed_);
+    values[Measure::Homeless] = static_cast<int>(withoutBed_);
+    return values;
+}
+
+unsigned Population::GetSatisfactionPenalty() const
+{
+    return static_cast<unsigned>(std::max(
+      0, -combineEffects(getActiveContent().GetPopulation()->effects, EffectKind::Satisfaction, GetLandMeasures())));
 }
 
 PopulationBalance Population::CalcBalance(const EconomySnapshot& snapshot) const
@@ -946,9 +1113,9 @@ PopulationBalance Population::CalcBalance(const EconomySnapshot& snapshot) const
         const unsigned residents = dwelling->GetNumResidents();
         result.freeBeds += GetNumFreeBeds(*dwelling);
         result.withoutBed += residents > beds ? residents - beds : 0u;
-        // Kommt es bei dieser Versorgung zu neuen Siedlern?
-        if(GetGFsToNextSettler(*dwelling))
-            result.births += residents * content.GetPopulation()->growth;
+        // Neue Siedler bei dieser Versorgung: 8 Bewohner mal 1,25 sind 2 mehr
+        result.births +=
+          residents * static_cast<unsigned>(std::max(0, GetPopulationFactor(*dwelling) - Curve::ONE)) / 10u;
     }
     return result;
 }
@@ -957,7 +1124,6 @@ void Population::Consume(Dwelling& dwelling, const bool isNewSlice)
 {
     const unsigned residents = dwelling.GetNumResidents();
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
-    const unsigned temperature = GetTemperature(*dwelling.building);
     for(unsigned i = 0; i < dwelling.needs.size(); ++i)
     {
         NeedState& state = dwelling.needs[i];
@@ -968,22 +1134,35 @@ void Population::Consume(Dwelling& dwelling, const bool isNewSlice)
             std::copy_backward(state.used.begin(), state.used.end() - 1, state.used.end());
             state.needed.front() = state.used.front() = 0;
         }
-        const uint32_t needed = residents * need.GetAmountAt(temperature);
-        const uint32_t used = std::min(needed, state.stock);
-        state.stock -= used;
-        state.needed.front() += needed;
-        state.used.front() += used;
-        // Zeit ohne: ganz ohne wächst sie mit der Zeit, mit der Hälfte bleibt sie gleich, sonst sinkt sie
-        if(need.deadlyGFs == 0 || temperature >= need.deadlyBelow || needed == 0)
-            state.shortage = 0;
-        else
+        const uint32_t needed = residents * GetAmountPerSettler(dwelling, i);
+        if(needed == 0)
+            continue;
+        // Der Bedarf verteilt sich gleichmäßig auf die nötigen Plätze. Jede Ware verbraucht so viel, wie ihre Plätze
+        // kosten. Reicht ihr Vorrat nur für die Hälfte, füllt sie nur die Hälfte ihrer Plätze
+        const int slots = GetNeededSlots(dwelling, i);
+        std::vector<uint32_t> parts(state.wares.size());
+        std::vector<int> filled(state.wares.size());
+        for(unsigned w = 0; w < state.wares.size(); ++w)
         {
-            const int64_t missing = static_cast<int64_t>(needed) - used;
-            const int64_t change =
-              static_cast<int64_t>(INTERVAL) * MILLI * (missing - static_cast<int64_t>(used)) / needed;
-            state.shortage = static_cast<uint32_t>(std::clamp<int64_t>(static_cast<int64_t>(state.shortage) + change, 0,
-                                                                       static_cast<int64_t>(need.deadlyGFs) * MILLI));
+            const NeedState::WareStock& entry = state.wares[w];
+            const int wareSlots = entry.ware == GoodType::Nothing ? slots : need.GetSlots(entry.ware);
+            const auto cost = static_cast<uint32_t>(std::max<uint64_t>(
+              1, static_cast<uint64_t>(needed) * static_cast<unsigned>(wareSlots) / static_cast<unsigned>(slots)));
+            parts[w] = std::min(cost, entry.stock);
+            filled[w] = static_cast<int>(static_cast<uint64_t>(wareSlots) * parts[w] / cost);
         }
+        int64_t sum = 0;
+        for(const unsigned w : chooseSlotWares(filled, slots))
+        {
+            state.wares[w].stock -= parts[w];
+            sum += filled[w];
+        }
+        helpers::erase_if(state.wares,
+                          [](const NeedState::WareStock& entry) { return entry.stock == 0 && entry.incoming == 0; });
+        state.needed.front() += needed;
+        state.used.front() +=
+          static_cast<uint32_t>(static_cast<uint64_t>(needed) * static_cast<uint64_t>(std::min<int64_t>(sum, slots))
+                                / static_cast<unsigned>(slots));
     }
 }
 
@@ -1002,82 +1181,104 @@ void Population::UpdateSatisfaction(Dwelling& dwelling)
     const unsigned residents = dwelling.GetNumResidents(), beds = GetNumBeds(dwelling);
     if(residents > beds)
         result = result * beds / residents;
-    // Arbeitslose im ganzen Land
-    const unsigned penalty = GetUnemploymentPenalty();
-    dwelling.satisfaction = result - std::min(result, penalty);
-}
-
-void Population::Grow(Dwelling& dwelling)
-{
-    const Content& content = getActiveContent();
+    // Zuschläge und Abzüge, zum Beispiel Luxus oder Arbeitslose im ganzen Land
+    const PopulationRules& rules = *getActiveContent().GetPopulation();
+    int points = combineEffects(rules.effects, EffectKind::Satisfaction, GetMeasures(dwelling));
+    for(unsigned i = 0; i < dwelling.needs.size(); ++i)
+        points +=
+          combineEffects(needs[GetNeedsOf(dwelling)[i]].effects, EffectKind::Satisfaction, GetMeasures(dwelling, i));
+    dwelling.satisfaction = static_cast<unsigned>(std::clamp(static_cast<int>(result) + points, 0, 100));
+    int64_t speed = combineEffects(rules.effects, EffectKind::WorkSpeed, GetMeasures(dwelling));
     for(unsigned i = 0; i < dwelling.needs.size(); ++i)
     {
-        const Need& need = content.GetNeeds()[GetNeedsOf(dwelling)[i]];
-        if(need.growthFrom > 0 && dwelling.needs[i].GetFulfilment() < need.growthFrom)
-            return;
+        speed =
+          speed
+          * combineEffects(needs[GetNeedsOf(dwelling)[i]].effects, EffectKind::WorkSpeed, GetMeasures(dwelling, i))
+          / Curve::ONE;
     }
-    dwelling.growth += dwelling.GetNumResidents() * content.GetPopulation()->growth;
-    while(dwelling.growth >= UNIT)
+    dwelling.workSpeed = static_cast<unsigned>((std::max<int64_t>(0, speed) + 5) / 10);
+}
+
+void Population::ChangePopulation(Dwelling& dwelling)
+{
+    static constexpr auto SETTLER = static_cast<int32_t>(UNIT);
+    const unsigned residents = dwelling.GetNumResidents();
+    if(residents == 0)
     {
-        dwelling.growth -= UNIT;
-        ++numBorn_;
-        GetPlayer().IncreaseInventoryJob(Job::Helper, 1);
-        GetPlayer().CountHelpersCreated(1);
-        AddIdle(dwelling, Job::Helper, 1);
-        // Ist hier kein Bett mehr frei, zieht er in das nächste freie. Gibt es keins, bleibt er
-        if(dwelling.GetNumResidents() + GetReservedBeds(dwelling) <= GetNumBeds(dwelling))
-            continue;
-        Dwelling* target = FindFreeBed(dwelling.building->GetPos(), dwelling.estate, &dwelling);
-        if(target && world_.GetRoadPathFinder().PathExists(*dwelling.building, *target->building, false))
-            MoveIdle(dwelling, Job::Helper, *target);
+        dwelling.change = 0;
+        return;
     }
+    // Aus N Bewohnern werden in 10 Minuten N mal Faktor: je Rechnung ein 120stel des Unterschieds
+    const int perSettler =
+      (GetPopulationFactor(dwelling) - Curve::ONE) * (SETTLER / Curve::ONE / static_cast<int>(STEPS_PER_10_MINUTES));
+    dwelling.change += static_cast<int32_t>(residents) * perSettler;
+    while(dwelling.change >= SETTLER)
+    {
+        dwelling.change -= SETTLER;
+        AddNewSettler(dwelling);
+    }
+    while(dwelling.change <= -SETTLER)
+    {
+        if(!KillOne(dwelling, GetDeadliestNeed(dwelling)))
+        {
+            // Beim nächsten Mal
+            dwelling.change = -SETTLER;
+            break;
+        }
+        dwelling.change += SETTLER;
+    }
+}
+
+void Population::AddNewSettler(Dwelling& dwelling)
+{
+    ++numBorn_;
+    GetPlayer().IncreaseInventoryJob(Job::Helper, 1);
+    GetPlayer().CountHelpersCreated(1);
+    AddIdle(dwelling, Job::Helper, 1);
+    // Ist hier kein Bett mehr frei, zieht er in das nächste freie. Gibt es keins, bleibt er
+    if(dwelling.GetNumResidents() + GetReservedBeds(dwelling) <= GetNumBeds(dwelling))
+        return;
+    Dwelling* target = FindFreeBed(dwelling.building->GetPos(), dwelling.estate, &dwelling);
+    if(target && world_.GetRoadPathFinder().PathExists(*dwelling.building, *target->building, false))
+        MoveIdle(dwelling, Job::Helper, *target);
+}
+
+unsigned Population::GetDeadliestNeed(const Dwelling& dwelling) const
+{
+    const std::vector<Need>& needs = getActiveContent().GetNeeds();
+    const std::vector<unsigned>& needIds = GetNeedsOf(dwelling);
+    unsigned result = needIds.front();
+    int lowest = std::numeric_limits<int>::max();
+    for(unsigned i = 0; i < needIds.size(); ++i)
+    {
+        const int factor = combineEffects(needs[needIds[i]].effects, EffectKind::Population, GetMeasures(dwelling, i));
+        if(factor < lowest)
+        {
+            lowest = factor;
+            result = needIds[i];
+        }
+    }
+    return result;
 }
 
 std::optional<unsigned> Population::GetGFsToNextSettler(const Dwelling& dwelling) const
 {
-    const Content& content = getActiveContent();
-    for(unsigned i = 0; i < dwelling.needs.size(); ++i)
-    {
-        const Need& need = content.GetNeeds()[GetNeedsOf(dwelling)[i]];
-        if(need.growthFrom > 0 && dwelling.needs[i].GetFulfilment() < need.growthFrom)
-            return std::nullopt;
-    }
-    const unsigned perStep = dwelling.GetNumResidents() * content.GetPopulation()->growth;
-    if(perStep == 0)
+    const int64_t perStep = static_cast<int64_t>(dwelling.GetNumResidents())
+                            * (GetPopulationFactor(dwelling) - Curve::ONE) * (UNIT / Curve::ONE / STEPS_PER_10_MINUTES);
+    if(perStep <= 0)
         return std::nullopt;
-    return (UNIT - std::min(UNIT, dwelling.growth) + perStep - 1u) / perStep * INTERVAL;
+    const int64_t missing = std::max<int64_t>(0, static_cast<int64_t>(UNIT) - dwelling.change);
+    return static_cast<unsigned>((missing + perStep - 1) / perStep) * INTERVAL;
 }
 
-void Population::Starve(Dwelling& dwelling)
+std::optional<unsigned> Population::GetGFsToNextDeath(const Dwelling& dwelling) const
 {
-    const Content& content = getActiveContent();
-    std::optional<unsigned> cause;
-    for(unsigned i = 0; i < dwelling.needs.size() && !cause; ++i)
-    {
-        const unsigned need = GetNeedsOf(dwelling)[i];
-        const unsigned deadlyGFs = content.GetNeeds()[need].deadlyGFs;
-        if(deadlyGFs > 0 && dwelling.needs[i].shortage >= deadlyGFs * MILLI)
-            cause = need;
-    }
-    if(!cause || dwelling.GetNumResidents() == 0)
-    {
-        dwelling.dying = 0;
-        return;
-    }
-    // Der erste stirbt sofort, danach einer nach dem anderen
-    if(dwelling.dying == 0)
-        dwelling.dying = UNIT;
-    else
-        dwelling.dying += dwelling.GetNumResidents() * content.GetPopulation()->dying;
-    while(dwelling.dying >= UNIT)
-    {
-        if(!KillOne(dwelling, *cause))
-        {
-            dwelling.dying = UNIT;
-            return;
-        }
-        dwelling.dying = std::max(1u, dwelling.dying - UNIT);
-    }
+    const int64_t perStep = static_cast<int64_t>(dwelling.GetNumResidents())
+                            * (Curve::ONE - GetPopulationFactor(dwelling)) * (UNIT / Curve::ONE / STEPS_PER_10_MINUTES);
+    if(perStep <= 0)
+        return std::nullopt;
+    const int64_t missing = std::max<int64_t>(0, static_cast<int64_t>(UNIT) + dwelling.change);
+    return static_cast<unsigned>((missing + perStep - 1) / perStep) * INTERVAL;
 }
 
 bool Population::KillOne(Dwelling& dwelling, const unsigned need)
@@ -1139,7 +1340,7 @@ void Population::ReportDeaths(const unsigned gf)
             continue;
         const unsigned num = newDead_[need];
         const std::string text = std::to_string(num) + (num == 1 ? " settler " : " settlers ")
-                                 + getActiveContent().GetNeeds()[need].deadlyText + ".";
+                                 + getActiveContent().GetNeeds()[need].deathText + ".";
         GetPlayer().SendPostMessage(std::make_unique<PostMsg>(gf, text, PostCategory::Economy, deathPlace_[need]));
         newDead_[need] = 0;
         lastReportGF_ = gf;
@@ -1174,13 +1375,43 @@ std::optional<unsigned> Population::GetStoreDistance(const Dwelling& dwelling) c
     return *distance + 1u;
 }
 
+uint32_t Population::GetPartsOf(const Need& need, const GoodType ware)
+{
+    return need.GetGives(ware) * PARTS_PER_HUNDREDTH;
+}
+
+bool Population::HasEnoughOf(const Dwelling& dwelling, const unsigned needIdx, const GoodType ware) const
+{
+    const NeedState::WareStock* entry = dwelling.needs[needIdx].FindWare(ware);
+    if(!entry)
+        return false;
+    const Need& need = getActiveContent().GetNeeds()[GetNeedsOf(dwelling)[needIdx]];
+    const uint64_t steps =
+      getActiveContent().GetPopulation()->homeMinutes * STEPS_PER_10_MINUTES / NeedState::NUM_SLICES;
+    const uint64_t needed =
+      static_cast<uint64_t>(dwelling.GetNumResidents()) * GetAmountPerSettler(dwelling, needIdx) * steps;
+    // So viel verbrauchen allein die Plätze dieser Ware
+    const auto slots = static_cast<unsigned>(GetNeededSlots(dwelling, needIdx));
+    const unsigned wareSlots = ware == GoodType::Nothing ? slots : static_cast<unsigned>(need.GetSlots(ware));
+    return static_cast<uint64_t>(entry->stock) + entry->incoming > needed * wareSlots / slots;
+}
+
+int Population::GetCoveredSlots(const Dwelling& dwelling, const unsigned needIdx) const
+{
+    const Need& need = getActiveContent().GetNeeds()[GetNeedsOf(dwelling)[needIdx]];
+    int result = 0;
+    for(const NeedState::WareStock& entry : dwelling.needs[needIdx].wares)
+    {
+        if(HasEnoughOf(dwelling, needIdx, entry.ware))
+            result += entry.ware == GoodType::Nothing ? GetNeededSlots(dwelling, needIdx) : need.GetSlots(entry.ware);
+    }
+    return result;
+}
+
 bool Population::NeedsMore(const Dwelling& dwelling, const unsigned needIdx) const
 {
-    const uint32_t perStep = dwelling.GetNumResidents() * GetAmountPerSettler(dwelling, needIdx);
-    const uint32_t steps =
-      getActiveContent().GetPopulation()->homeMinutes * STEPS_PER_10_MINUTES / NeedState::NUM_SLICES;
-    const NeedState& state = dwelling.needs[needIdx];
-    return perStep > 0 && state.stock + state.incoming <= perStep * steps;
+    return dwelling.GetNumResidents() > 0 && GetAmountPerSettler(dwelling, needIdx) > 0
+           && GetCoveredSlots(dwelling, needIdx) < GetNeededSlots(dwelling, needIdx);
 }
 
 bool Population::MayTake(const unsigned estate, const unsigned need, const GoodType ware, const bool take)
@@ -1192,7 +1423,10 @@ void Population::AddToStock(Dwelling& dwelling, const GoodType ware)
 {
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     for(unsigned i = 0; i < dwelling.needs.size(); ++i)
-        dwelling.needs[i].stock += needs[GetNeedsOf(dwelling)[i]].GetGives(ware) * (UNIT / 100u);
+    {
+        if(const uint32_t parts = GetPartsOf(needs[GetNeedsOf(dwelling)[i]], ware))
+            dwelling.needs[i].GetWare(ware).stock += parts;
+    }
 }
 
 void Population::ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBaseWarehouse* const warehouse)
@@ -1216,16 +1450,14 @@ void Population::SupplyFromOwnStore(Dwelling& dwelling, const unsigned needIdx)
     nobBaseWarehouse& wh = *dwelling.GetWarehouse();
     const unsigned needId = GetNeedsOf(dwelling)[needIdx];
     const Need& need = getActiveContent().GetNeeds()[needId];
-    for(unsigned i = 0; i < MAX_FROM_OWN_STORE && NeedsMore(dwelling, needIdx); ++i)
+    for(unsigned i = 0; i < MAX_FROM_OWN_STORE; ++i)
     {
-        const auto it = helpers::find_if(need.satisfiers, [&](const Need::Satisfier& entry) {
-            return wh.GetNumRealWares(entry.ware) > 0 && MayTake(dwelling.estate, needId, entry.ware, false);
-        });
-        if(it == need.satisfiers.end())
+        const GoodType ware = FindWareFor(dwelling, needIdx, wh, std::numeric_limits<unsigned>::max());
+        if(ware == GoodType::Nothing)
             return;
-        MayTake(dwelling.estate, needId, it->ware, true);
-        wh.TakeWares(it->ware, 1, WareUse::Household);
-        AddToStock(dwelling, it->ware);
+        MayTake(dwelling.estate, needId, ware, true);
+        wh.TakeWares(ware, 1, WareUse::Household);
+        AddToStock(dwelling, ware);
         ReturnEmpties(dwelling, need, &wh);
     }
 }
@@ -1239,7 +1471,8 @@ bool Population::KeepOwnProduct(const noBaseBuilding& building, const GoodType g
     for(unsigned i = 0; i < needIds.size(); ++i)
     {
         const Need& need = getActiveContent().GetNeeds()[needIds[i]];
-        if(need.GetGives(good) == 0 || !NeedsMore(*dwelling, i) || !MayTake(dwelling->estate, needIds[i], good, false))
+        if(need.GetGives(good) == 0 || !NeedsMore(*dwelling, i) || HasEnoughOf(*dwelling, i, good)
+           || !MayTake(dwelling->estate, needIds[i], good, false))
             continue;
         MayTake(dwelling->estate, needIds[i], good, true);
         AddToStock(*dwelling, good);
@@ -1256,13 +1489,21 @@ GoodType Population::FindWareFor(const Dwelling& dwelling, const unsigned needId
         return GoodType::Nothing;
     const Content& content = getActiveContent();
     const unsigned need = GetNeedsOf(dwelling)[needIdx];
+    const int missing = GetNeededSlots(dwelling, needIdx) - GetCoveredSlots(dwelling, needIdx);
+    GoodType best = GoodType::Nothing;
+    std::pair<int, int> bestRank;
     for(const Need::Satisfier& entry : content.GetNeeds()[need].satisfiers)
     {
-        if(content.GetVolume(entry.ware) <= maxVolume && warehouse.GetNumRealWares(entry.ware) > 0
-           && MayTake(dwelling.estate, need, entry.ware, false))
-            return entry.ware;
+        // Zuerst, was die fehlenden Plätze ganz füllt, dann mit den wenigsten überzähligen
+        const std::pair<int, int> rank(std::max(0, missing - entry.slots), std::max(0, entry.slots - missing));
+        if((best != GoodType::Nothing && rank >= bestRank) || warehouse.GetNumRealWares(entry.ware) == 0
+           || content.GetVolume(entry.ware) > maxVolume || HasEnoughOf(dwelling, needIdx, entry.ware)
+           || !MayTake(dwelling.estate, need, entry.ware, false))
+            continue;
+        best = entry.ware;
+        bestRank = rank;
     }
-    return GoodType::Nothing;
+    return best;
 }
 
 std::pair<nobBaseWarehouse*, unsigned> Population::FindSource(const Dwelling& dwelling, const unsigned needIdx)
@@ -1317,7 +1558,10 @@ bool Population::SendForWares(Dwelling& dwelling, const unsigned needIdx)
             volume += content.GetVolume(ware);
             wares.push_back(ware);
             for(unsigned i = 0; i < dwelling.needs.size(); ++i)
-                dwelling.needs[i].incoming += content.GetNeeds()[needIds[i]].GetGives(ware) * (UNIT / 100u);
+            {
+                if(const uint32_t parts = GetPartsOf(content.GetNeeds()[needIds[i]], ware))
+                    dwelling.needs[i].GetWare(ware).incoming += parts;
+            }
         }
     }
     RTTR_Assert(!wares.empty());
@@ -1338,7 +1582,7 @@ void Population::OrderFromFar(const Dwelling& dwelling, const unsigned needIdx)
     std::vector<GoodType> wares;
     for(const Need::Satisfier& entry : getActiveContent().GetNeeds()[needId].satisfiers)
     {
-        if(MayTake(dwelling.estate, needId, entry.ware, false))
+        if(!HasEnoughOf(dwelling, needIdx, entry.ware) && MayTake(dwelling.estate, needId, entry.ware, false))
             wares.push_back(entry.ware);
     }
     GetPlayer().GetHaulage().SupplyHome(GetPlayer(), wares, *dwelling.building);
@@ -1394,11 +1638,9 @@ void Population::UpdateWater(Dwelling& dwelling)
 bool Population::SendToWater(Dwelling& dwelling, const unsigned needIdx)
 {
     const Need& need = getActiveContent().GetNeeds()[GetNeedsOf(dwelling)[needIdx]];
-    NeedState& state = dwelling.needs[needIdx];
-    const uint32_t portion = need.drink * (UNIT / 100u);
     if(!dwelling.isWaterKnown || !NeedsMore(dwelling, needIdx))
         return false;
-    state.incoming += portion;
+    dwelling.needs[needIdx].GetWare(GoodType::Nothing).incoming += need.drink * PARTS_PER_HUNDREDTH;
     const MapPoint home = dwelling.building->GetPos();
     auto& villager = world_.AddFigure(home, std::make_unique<nofVillager>(home, static_cast<unsigned char>(playerId_),
                                                                           *dwelling.building, dwelling.waterRoute,
@@ -1411,7 +1653,6 @@ bool Population::SendToWater(Dwelling& dwelling, const unsigned needIdx)
 void Population::Supply()
 {
     const Content& content = getActiveContent();
-    GameWorld& world = world_;
     // Wessen Vorrat am kürzesten reicht, kommt zuerst dran. Bei Mangel haben viele Häuser gar nichts: Dann das, dem es
     // in den letzten 10 Minuten am schlechtesten ging. So hungern alle gleich, nicht immer dieselben Häuser
     struct Entry
@@ -1432,7 +1673,7 @@ void Population::Supply()
             continue;
         for(unsigned n = 0; n < dwelling.needs.size(); ++n)
         {
-            const uint32_t have = dwelling.needs[n].stock + dwelling.needs[n].incoming;
+            const uint32_t have = dwelling.needs[n].GetStock() + dwelling.needs[n].GetIncoming();
             const uint32_t perStep = dwelling.GetNumResidents() * GetAmountPerSettler(dwelling, n);
             if(NeedsMore(dwelling, n))
             {
@@ -1500,10 +1741,14 @@ void Population::FetcherWithoutWares(const nofVillager& villager)
     const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
     for(unsigned i = 0; i < dwelling->needs.size(); ++i)
     {
-        uint32_t lost = 0;
         for(const GoodType ware : villager.GetWares())
-            lost += getActiveContent().GetNeeds()[needIds[i]].GetGives(ware) * (UNIT / 100u);
-        dwelling->needs[i].incoming -= std::min(dwelling->needs[i].incoming, lost);
+        {
+            if(const uint32_t parts = GetPartsOf(getActiveContent().GetNeeds()[needIds[i]], ware))
+            {
+                uint32_t& incoming = dwelling->needs[i].GetWare(ware).incoming;
+                incoming -= std::min(incoming, parts);
+            }
+        }
     }
 }
 
@@ -1521,20 +1766,23 @@ void Population::FetcherBack(nofVillager& villager)
     }
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
-    const auto arrive = [](NeedState& state, const uint32_t amount) {
-        state.incoming -= std::min(state.incoming, amount);
-        state.stock += amount;
+    const auto arrive = [](NeedState& state, const GoodType ware, const uint32_t amount) {
+        if(amount == 0)
+            return;
+        NeedState::WareStock& entry = state.GetWare(ware);
+        entry.incoming -= std::min(entry.incoming, amount);
+        entry.stock += amount;
     };
     for(unsigned i = 0; i < dwelling->needs.size(); ++i)
     {
         if(villager.IsDrinking())
         {
             if(needIds[i] == villager.GetNeed())
-                arrive(dwelling->needs[i], needs[needIds[i]].drink * (UNIT / 100u));
+                arrive(dwelling->needs[i], GoodType::Nothing, needs[needIds[i]].drink * PARTS_PER_HUNDREDTH);
             continue;
         }
         for(const GoodType ware : villager.GetWares())
-            arrive(dwelling->needs[i], needs[needIds[i]].GetGives(ware) * (UNIT / 100u));
+            arrive(dwelling->needs[i], ware, GetPartsOf(needs[needIds[i]], ware));
     }
 }
 
@@ -1553,8 +1801,10 @@ void Population::FetcherLost(nofVillager& villager)
     const std::vector<unsigned>& needIds = GetNeedsOf(*dwelling);
     for(unsigned i = 0; i < dwelling->needs.size(); ++i)
     {
-        const uint32_t lost = needIds[i] == villager.GetNeed() ? needs[needIds[i]].drink * (UNIT / 100u) : 0u;
-        dwelling->needs[i].incoming -= std::min(dwelling->needs[i].incoming, lost);
+        if(needIds[i] != villager.GetNeed())
+            continue;
+        uint32_t& incoming = dwelling->needs[i].GetWare(GoodType::Nothing).incoming;
+        incoming -= std::min(incoming, needs[needIds[i]].drink * PARTS_PER_HUNDREDTH);
     }
     // Ein Haus versperrt den Weg zum Wasser: neu suchen
     dwelling->isWaterKnown = false;
@@ -1574,7 +1824,8 @@ std::vector<Population::Demand> Population::GetDemand() const
         for(unsigned i = 0; i < needIds.size(); ++i)
         {
             const Need& need = content.GetNeeds()[needIds[i]];
-            uint64_t sum = 0;
+            // In Zehntausendsteln, ausgegeben in Hundertsteln
+            uint64_t sum = 0, perSlot = 0;
             unsigned residents = 0;
             for(const auto& dwelling : dwellings_)
             {
@@ -1588,14 +1839,25 @@ std::vector<Population::Demand> Population::GetDemand() const
                     // So viel schaffen die Abholer am Ufer
                     const uint64_t tripGFs =
                       2u * dwelling->waterRoute.size() * WALK_GFS + content.GetPopulation()->drinkGFs;
-                    const uint64_t drinkable = static_cast<uint64_t>(GetNumFetchers(*dwelling)) * need.drink * INTERVAL
-                                               * STEPS_PER_10_MINUTES * DRINK_TIME_PERCENT / 100u / tripGFs;
-                    needed -= std::min(needed, drinkable);
+                    const uint64_t drinkable = static_cast<uint64_t>(GetNumFetchers(*dwelling)) * need.drink * 100u
+                                               * INTERVAL * STEPS_PER_10_MINUTES * DRINK_TIME_PERCENT / 100u / tripGFs;
+                    // Mindestens das, was dort in den letzten 10 Minuten gefehlt hat: Tragen die Abholer viele andere
+                    // Waren heim, kommen sie seltener zum Trinken als gedacht. Beispiel: 80 % erfüllt: 20 % des Bedarfs
+                    // sollen Brunnen liefern
+                    const NeedState& state = dwelling->needs[i];
+                    const uint64_t wanted = std::accumulate(state.needed.begin(), state.needed.end(), uint64_t(0));
+                    const uint64_t used = std::accumulate(state.used.begin(), state.used.end(), uint64_t(0));
+                    const uint64_t missing = wanted > used ? needed * ((wanted - used) * 100u / wanted) / 100u : 0u;
+                    needed = std::max(needed - std::min(needed, drinkable), missing);
                 }
                 sum += needed;
+                perSlot += needed * Curve::ONE / static_cast<unsigned>(GetNeededSlots(*dwelling, i));
             }
             if(sum > 0)
-                result.push_back({estate, needIds[i], static_cast<unsigned>(sum), residents});
+            {
+                result.push_back({estate, needIds[i], static_cast<unsigned>((sum + 99u) / 100u),
+                                  static_cast<unsigned>((perSlot + 99u) / 100u), residents});
+            }
         }
     }
     return result;
@@ -1710,15 +1972,24 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedChar(static_cast<uint8_t>(dwelling->needs.size()));
         for(const NeedState& need : dwelling->needs)
         {
-            sgd.PushUnsignedInt(need.stock);
-            sgd.PushUnsignedInt(need.incoming);
+            sgd.PushVarSize(static_cast<unsigned>(need.wares.size()));
+            for(const NeedState::WareStock& entry : need.wares)
+            {
+                // Getrunkenes (Nothing) ist keine Ware
+                sgd.PushBool(entry.ware != GoodType::Nothing);
+                if(entry.ware != GoodType::Nothing)
+                    helpers::pushEnum<uint16_t>(sgd, entry.ware);
+                sgd.PushUnsignedInt(entry.stock);
+                sgd.PushUnsignedInt(entry.incoming);
+            }
+            sgd.PushUnsignedInt(need.amount);
+            sgd.PushSignedInt(need.slots);
             helpers::pushContainer(sgd, need.needed);
             helpers::pushContainer(sgd, need.used);
-            sgd.PushUnsignedInt(need.shortage);
         }
-        sgd.PushUnsignedInt(dwelling->growth);
-        sgd.PushUnsignedInt(dwelling->dying);
+        sgd.PushSignedInt(dwelling->change);
         sgd.PushUnsignedInt(dwelling->satisfaction);
+        sgd.PushUnsignedInt(dwelling->workSpeed);
         helpers::pushContainer(sgd, dwelling->waterRoute);
         sgd.PushUnsignedInt(dwelling->nextWaterSearchGF);
         sgd.PushBool(dwelling->isWaterKnown);
@@ -1733,6 +2004,8 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(*startSoldiers_);
     }
     sgd.PushUnsignedInt(numBorn_);
+    sgd.PushUnsignedInt(unemployed_);
+    sgd.PushUnsignedInt(withoutBed_);
     helpers::pushContainer(sgd, idleSum_);
     helpers::pushContainer(sgd, settlerSum_);
     sgd.PushUnsignedInt(lastReportGF_);
@@ -1770,15 +2043,21 @@ void Population::Deserialize(SerializedGameData& sgd)
             throw SerializedGameData::Error("Needs of the settlers in the savegame do not fit the lua files");
         for(NeedState& need : dwelling->needs)
         {
-            need.stock = sgd.PopUnsignedInt();
-            need.incoming = sgd.PopUnsignedInt();
+            need.wares.resize(sgd.PopVarSize());
+            for(NeedState::WareStock& entry : need.wares)
+            {
+                entry.ware = sgd.PopBool() ? helpers::popEnum<GoodType>(sgd) : GoodType::Nothing;
+                entry.stock = sgd.PopUnsignedInt();
+                entry.incoming = sgd.PopUnsignedInt();
+            }
+            need.amount = sgd.PopUnsignedInt();
+            need.slots = sgd.PopSignedInt();
             helpers::popContainer(sgd, need.needed);
             helpers::popContainer(sgd, need.used);
-            need.shortage = sgd.PopUnsignedInt();
         }
-        dwelling->growth = sgd.PopUnsignedInt();
-        dwelling->dying = sgd.PopUnsignedInt();
+        dwelling->change = sgd.PopSignedInt();
         dwelling->satisfaction = sgd.PopUnsignedInt();
+        dwelling->workSpeed = sgd.PopUnsignedInt();
         helpers::popContainer(sgd, dwelling->waterRoute);
         dwelling->nextWaterSearchGF = sgd.PopUnsignedInt();
         dwelling->isWaterKnown = sgd.PopBool();
@@ -1792,6 +2071,8 @@ void Population::Deserialize(SerializedGameData& sgd)
         startSoldiers_ = sgd.PopUnsignedInt();
     }
     numBorn_ = sgd.PopUnsignedInt();
+    unemployed_ = sgd.PopUnsignedInt();
+    withoutBed_ = sgd.PopUnsignedInt();
     helpers::popContainer(sgd, idleSum_);
     helpers::popContainer(sgd, settlerSum_);
     lastReportGF_ = sgd.PopUnsignedInt();

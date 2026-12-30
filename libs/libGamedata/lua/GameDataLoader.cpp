@@ -46,47 +46,47 @@ bool GameDataLoader::Load()
 
 void GameDataLoader::Register(kaguya::State& state)
 {
-    state["RTTRGameData"].setClass(
-      kaguya::UserdataMetatable<GameDataLoader, LuaInterfaceBase>()
-        .addFunction("AddLandscape", &GameDataLoader::AddLandscape)
-        .addFunction("AddTerrainEdge", &GameDataLoader::AddTerrainEdge)
-        .addFunction("AddTerrain", &GameDataLoader::AddTerrain)
-        .addFunction("AddTechnology", &GameDataLoader::AddTechnology)
-        .addFunction("SetBuildingKnowledge", &GameDataLoader::SetBuildingKnowledge)
-        .addFunction("SetAIExpandingBuildings", &GameDataLoader::SetAIExpandingBuildings)
-        .addFunction("SetAIStartStockNoSurplus", &GameDataLoader::SetAIStartStockNoSurplus)
-        .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
-        .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
-        .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
-        .addFunction("SetTransport", &GameDataLoader::SetTransport)
-        .addFunction("SetVolumes", &GameDataLoader::SetVolumes)
-        .addFunction("AddTransportGear", &GameDataLoader::AddTransportGear)
-        .addFunction("AddNeed", &GameDataLoader::AddNeed)
-        .addFunction("AddEstate", &GameDataLoader::AddEstate)
-        .addFunction("SetPopulation", &GameDataLoader::SetPopulation)
-        .addFunction("SetStartWares", &GameDataLoader::SetStartWares)
-        .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
-        .addFunction("SetPlantGrowth", &GameDataLoader::SetPlantGrowth)
-        .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
-        .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
-        .addFunction("AddWare", &GameDataLoader::AddWare)
-        .addFunction("SetWare", &GameDataLoader::SetWare)
-        .addFunction("AddWorkshop", &GameDataLoader::AddWorkshop)
-        .addFunction("SetBuilding", &GameDataLoader::SetBuilding)
-        .addFunction("AddMapObject", &GameDataLoader::AddMapObject)
-        .addFunction("AddTree", &GameDataLoader::AddTree)
-        .addFunction("AddAnimal", &GameDataLoader::AddAnimal)
-        .addFunction("SetTree", &GameDataLoader::SetTree)
-        .addFunction("AddOre", &GameDataLoader::AddOre)
-        .addFunction("AddToolMaterial", &GameDataLoader::AddToolMaterial)
-        .addFunction("AddTool", &GameDataLoader::AddTool)
-        .addFunction("SetBuildingTools", &GameDataLoader::SetBuildingTools)
-        .addFunction("SetToolReorder", &GameDataLoader::SetToolReorder)
-        .addFunction("SetBuildingOutputRatio", &GameDataLoader::SetBuildingOutputRatio)
-        .addFunction("SetBuildingCost", &GameDataLoader::SetBuildingCost)
-        .addFunction("SetMapClimate", &GameDataLoader::SetMapClimate)
-        .addFunction("AddMapZone", &GameDataLoader::AddMapZone)
-        .addFunction("AddMapResource", &GameDataLoader::AddMapResource));
+    state["RTTRGameData"].setClass(kaguya::UserdataMetatable<GameDataLoader, LuaInterfaceBase>()
+                                     .addFunction("AddLandscape", &GameDataLoader::AddLandscape)
+                                     .addFunction("AddTerrainEdge", &GameDataLoader::AddTerrainEdge)
+                                     .addFunction("AddTerrain", &GameDataLoader::AddTerrain)
+                                     .addFunction("AddTechnology", &GameDataLoader::AddTechnology)
+                                     .addFunction("SetBuildingKnowledge", &GameDataLoader::SetBuildingKnowledge)
+                                     .addFunction("SetAIExpandingBuildings", &GameDataLoader::SetAIExpandingBuildings)
+                                     .addFunction("SetAIStartStockNoSurplus", &GameDataLoader::SetAIStartStockNoSurplus)
+                                     .addFunction("SetAIStorageFull", &GameDataLoader::SetAIStorageFull)
+                                     .addFunction("SetWarehouseCapacity", &GameDataLoader::SetWarehouseCapacity)
+                                     .addFunction("SetFlagWorkLimit", &GameDataLoader::SetFlagWorkLimit)
+                                     .addFunction("SetTransport", &GameDataLoader::SetTransport)
+                                     .addFunction("SetVolumes", &GameDataLoader::SetVolumes)
+                                     .addFunction("AddTransportGear", &GameDataLoader::AddTransportGear)
+                                     .addFunction("AddEffect", &GameDataLoader::AddEffect)
+                                     .addFunction("AddNeed", &GameDataLoader::AddNeed)
+                                     .addFunction("AddEstate", &GameDataLoader::AddEstate)
+                                     .addFunction("SetPopulation", &GameDataLoader::SetPopulation)
+                                     .addFunction("SetStartWares", &GameDataLoader::SetStartWares)
+                                     .addFunction("SetFertilizer", &GameDataLoader::SetFertilizer)
+                                     .addFunction("SetPlantGrowth", &GameDataLoader::SetPlantGrowth)
+                                     .addFunction("SetFishGrounds", &GameDataLoader::SetFishGrounds)
+                                     .addFunction("SetRecruitment", &GameDataLoader::SetRecruitment)
+                                     .addFunction("AddWare", &GameDataLoader::AddWare)
+                                     .addFunction("SetWare", &GameDataLoader::SetWare)
+                                     .addFunction("AddWorkshop", &GameDataLoader::AddWorkshop)
+                                     .addFunction("SetBuilding", &GameDataLoader::SetBuilding)
+                                     .addFunction("AddMapObject", &GameDataLoader::AddMapObject)
+                                     .addFunction("AddTree", &GameDataLoader::AddTree)
+                                     .addFunction("AddAnimal", &GameDataLoader::AddAnimal)
+                                     .addFunction("SetTree", &GameDataLoader::SetTree)
+                                     .addFunction("AddOre", &GameDataLoader::AddOre)
+                                     .addFunction("AddToolMaterial", &GameDataLoader::AddToolMaterial)
+                                     .addFunction("AddTool", &GameDataLoader::AddTool)
+                                     .addFunction("SetBuildingTools", &GameDataLoader::SetBuildingTools)
+                                     .addFunction("SetToolReorder", &GameDataLoader::SetToolReorder)
+                                     .addFunction("SetBuildingOutputRatio", &GameDataLoader::SetBuildingOutputRatio)
+                                     .addFunction("SetBuildingCost", &GameDataLoader::SetBuildingCost)
+                                     .addFunction("SetMapClimate", &GameDataLoader::SetMapClimate)
+                                     .addFunction("AddMapZone", &GameDataLoader::AddMapZone)
+                                     .addFunction("AddMapResource", &GameDataLoader::AddMapResource));
 }
 
 class LuaIncludeError : public std::runtime_error
@@ -466,6 +466,19 @@ void GameDataLoader::AddTransportGear(const kaguya::LuaTable& data)
             throw GameDataError("Transport gear '" + gear.ware + "' is defined twice");
     }
     worldDesc_.transportGear.push_back(std::move(gear));
+}
+
+void GameDataLoader::AddEffect(const kaguya::LuaTable& data)
+{
+    EffectDesc effect(data);
+    for(const EffectDesc& other : worldDesc_.effects)
+    {
+        if(other.name == effect.name)
+            throw GameDataError("Effect '" + effect.name + "' is defined twice");
+    }
+    if(worldDesc_.effects.size() >= MAX_EFFECTS)
+        throw GameDataError("There can be at most " + std::to_string(MAX_EFFECTS) + " effects (rttr:AddEffect)");
+    worldDesc_.effects.push_back(std::move(effect));
 }
 
 void GameDataLoader::AddNeed(const kaguya::LuaTable& data)

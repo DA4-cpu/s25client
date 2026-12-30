@@ -140,7 +140,7 @@ void RandomMap::Create(const MapSettings& settings)
     map_.z.Resize(size, map_.height.minimum);
 
     // 1) Climate: humidity and temperature mostly around the mean of the preset. It decides where mountains are
-    // rarer (MapClimateDesc::mountainWeights), later it gets colder further up and more humid at lakes and rivers
+    // rarer (MapClimateDesc::mountainFactor), later it gets colder further up and more humid at lakes and rivers
     map_.climate = GenerateClimateMap(rnd_, size, settings_.climateZoneSize, GetHumidityMean(settings_.climateHumidity),
                                       desc_.climate.humiditySpread);
     map_.temperature =

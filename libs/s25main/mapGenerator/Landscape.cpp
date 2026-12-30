@@ -62,11 +62,11 @@ NodeMapBase<double> GetMountainFactors(const Map& map, const MapClimateDesc& cli
 {
     NodeMapBase<double> factors;
     factors.Resize(map.size, 1.);
-    if(climateDesc.mountainWeights.empty())
+    if(climateDesc.mountainFactor.isOne())
         return factors;
     RTTR_FOREACH_PT(MapPoint, map.size)
     {
-        factors[pt] = climateDesc.getMountainFactor(map.temperature[pt], map.climate[pt]);
+        factors[pt] = climateDesc.mountainFactor.get(map.temperature[pt], map.climate[pt], 0);
     }
     // Smooth transitions: average with the neighbors a few times
     for(unsigned iteration = 0; iteration < mountainFactorSmoothing; ++iteration)

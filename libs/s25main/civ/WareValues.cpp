@@ -677,6 +677,16 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
             scarcities[good] = std::max(scarcities[good], scarcity);
         }
     }
+    // Die Haushalte haben zu wenig verschiedene Waren: Ihr Bedürfnis ist knapp, auch wenn von einer davon viel da ist
+    for(const EconomyForecast::HouseholdSupply& entry : forecast.GetHouseholdSupplies())
+    {
+        const std::optional<unsigned> idx = data.FindGroup(getActiveContent().GetNeeds()[entry.need].wares);
+        if(idx && entry.usable < entry.demand)
+        {
+            groupScarcities[*idx] =
+              std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), calcScarcity(entry.demand, entry.usable));
+        }
+    }
     // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
     if(!media.empty())
@@ -716,17 +726,22 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     // es noch gesperrt ist)
     worker_.base = std::max<Worth>(1, GetCostWorth(BuildingType::Storehouse) / HELPERS_PER_WAREHOUSE);
     const bool hasPopulation = usesPopulation(player.GetGameWorld());
-    // Bevölkerung: die Nahrung, die ein neuer Siedler kostet. Beispiel: 1 neuer Siedler je 4 Bewohner in 10 Minuten,
-    // die in dieser Zeit je 0,2 Nahrung essen: 0,8 Nahrung
-    if(const auto& population = content.GetPopulation(); population && population->growth > 0)
+    // Bevölkerung: die Nahrung, die ein neuer Siedler kostet. Beispiel: Aus 4 Bewohnern werden in 10 Minuten 5 (Faktor
+    // 1,25), sie essen in dieser Zeit je 0,2 Nahrung: 0,8 Nahrung
+    if(content.GetPopulation())
     {
-        Worth food = 0;
+        Worth food = 0, factor = Curve::ONE;
         for(const Need& need : content.GetNeeds())
         {
-            if(need.growthFrom > 0)
-                food += GetGroupBase(need.wares) * static_cast<Worth>(need.amount);
+            if(!need.MakesGrowth())
+                continue;
+            const auto gives = static_cast<Worth>(getMeanGives(need, [](GoodType) { return 0; }));
+            food += GetGroupBase(need.wares) * 100 / gives * static_cast<Worth>(need.amount);
+            factor = factor * need.GetPopulationFactor(100) / Curve::ONE;
         }
-        worker_.base = std::max<Worth>(1, food / static_cast<Worth>(population->growth));
+        // Hundertstel ÷ Tausendstel
+        if(factor > Curve::ONE)
+            worker_.base = std::max<Worth>(1, food * 10 / (factor - Curve::ONE));
     }
     // Bedarf ÷ Angebot der nächsten 10 Minuten, bei Siedlern und Betten wie bei den Waren
     if(hasPopulation)

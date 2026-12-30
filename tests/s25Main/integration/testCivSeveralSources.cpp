@@ -799,16 +799,7 @@ struct GrowthFixture : public WorldWithGCExecution<1, 40, 40>
             rule.terrain = toFlag(MapGenTerrain::Land);
             rule.climate.temperature = MapGenRange{10, 100};
             if(object == "RyeField")
-            {
-                for(const uint8_t temperature : {100, 75, 60, 50, 25})
-                {
-                    MapResourceWeight weight;
-                    weight.climate.temperature = MapGenRange{temperature, 100};
-                    weight.factor = temperature / 100.;
-                    weight.values = 1;
-                    rule.weights.push_back(weight);
-                }
-            }
+                rule.factor.temperature = Curve({{0, 0}, {100, 1000}});
             rules.push_back(rule);
         }
         civ::startGame(world);
@@ -930,22 +921,11 @@ BOOST_AUTO_TEST_CASE(GrowthFollowsTheRulesOfTheMap)
     // Feuchtigkeit 85 (0,75) sind 25 %
     MapResourceDesc rule;
     rule.terrain = toFlag(MapGenTerrain::Land);
-    const auto addWeight = [&](const MapGenRange temperature, const MapGenRange humidity, double factor,
-                               uint8_t values) {
-        MapResourceWeight weight;
-        weight.climate.temperature = temperature;
-        weight.climate.humidity = humidity;
-        weight.factor = factor;
-        weight.values = values;
-        rule.weights.push_back(weight);
-    };
-    addWeight({60, 100}, {}, 1., 1);
-    addWeight({40, 60}, {}, 0.67, 1);
-    addWeight({20, 40}, {}, 0.33, 1);
-    addWeight({}, {80, 100}, 0.75, 2);
-    BOOST_TEST(std::lround(rule.getWeight(50, 70, 0) * 100) == 67);
-    BOOST_TEST(std::lround(rule.getWeight(30, 85, 0) * 100) == 25);
-    BOOST_TEST(std::lround(rule.getWeight(80, 60, 0) * 100) == 100);
+    rule.factor.temperature = Curve({{10, 0}, {30, 330}, {50, 670}, {70, 1000}});
+    rule.factor.humidity = Curve({{70, 1000}, {85, 750}});
+    BOOST_TEST(std::lround(rule.factor.get(50, 70, 0) * 100) == 67);
+    BOOST_TEST(std::lround(rule.factor.get(30, 85, 0) * 100) == 25);
+    BOOST_TEST(std::lround(rule.factor.get(80, 60, 0) * 100) == 100);
 }
 
 BOOST_FIXTURE_TEST_CASE(GrowthOfANode, GrowthFixture)

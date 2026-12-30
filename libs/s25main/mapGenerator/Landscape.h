@@ -29,7 +29,7 @@ void CreateLandMasses(Map& map, RandomUtility& rnd, const MapSettings& settings,
 
 /**
  * Factor for the share of mountains per node from the climate (map.temperature and map.climate) according to
- * MapClimateDesc::mountainWeights. The factor changes smoothly over a few nodes, so mountain ranges get thinner instead
+ * MapClimateDesc::mountainFactor. The factor changes smoothly over a few nodes, so mountain ranges get thinner instead
  * of ending abruptly at the border of a climate area.
  */
 NodeMapBase<double> GetMountainFactors(const Map& map, const MapClimateDesc& climateDesc);

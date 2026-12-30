@@ -625,7 +625,9 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         if(good == GoodType::Nothing || data.consumersOf[good].empty() || getActiveContent().IsEquipment(good))
             continue;
         const std::vector<unsigned>& consumers = data.consumersOf[good];
-        surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; });
+        // Haushalte nehmen andere Waren nur, soweit deren Plätze reichen (T94)
+        surplus[good] = std::all_of(consumers.begin(), consumers.end(), [&](const unsigned i) { return hasEnough[i]; })
+                        && forecast.DoHouseholdsHaveEnough(good);
     }
     // Wissensmedien (F-152, Nutzer 2026-12-23): Überschuss, wenn ihre Punkte für keine Technologie mehr fehlen, die der
     // Spieler noch erforschen kann

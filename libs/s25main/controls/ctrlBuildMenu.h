@@ -76,6 +76,8 @@ private:
 
     const unsigned width_;
     const GameWorldViewer& gwv_;
+    /// Der Bauplatz, für den das Menü offen ist
+    std::optional<MapPoint> site_;
     std::shared_ptr<const civ::WareGuide> guide_;
     std::vector<BuildingType> buildings_;
     /// Passt zu Suche und Filter, in der Reihenfolge von buildings_

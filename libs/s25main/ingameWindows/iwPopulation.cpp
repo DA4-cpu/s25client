@@ -55,6 +55,19 @@ std::string formatUnits(const uint64_t parts)
 {
     return civ::formatHundredths(static_cast<int64_t>(parts * 10u / civ::Population::UNIT * 10u));
 }
+/// Was das Wachstum im ganzen Land bremst (Arbeitslose, kein Wohnraum), eine Zeile je Effekt
+std::string describeBrakes(const civ::PopulationRules& rules, const civ::Population& population)
+{
+    std::string text;
+    const MeasureValues land = population.GetLandMeasures();
+    for(const civ::Effect& effect : rules.effects)
+    {
+        if(effect.kind == EffectKind::GrowthBrake)
+            text += "\n" + std::string(_("Growth of the population:")) + " " + _(effect.title) + " "
+                    + formatFactor(effect.Get(land));
+    }
+    return text;
+}
 /// Hundertstel als Zahl mit einer Nachkommastelle
 std::string formatTenths(const int64_t hundredths)
 {
@@ -258,16 +271,14 @@ std::vector<iwPopulation::Row> iwPopulation::MakePeople() const
         beds.color = flat::BAD;
 
     // Die Zeile zeigt, wie viele es jetzt sind. Auf die Zufriedenheit wirkt das Mittel, das nennt der Tooltip
-    const unsigned unemployment = population.GetUnemployment(), penalty = population.GetUnemploymentPenalty();
+    const unsigned unemployment = population.GetUnemployment(), penalty = population.GetSatisfactionPenalty();
     const std::string percentIdle = helpers::toString(numSettlers ? numIdle * 100u / numSettlers : 0u) + "%";
     Row& idle =
       add(_("Without work"), helpers::toString(numIdle),
           line(_("They wait at home until somebody needs them:"), helpers::toString(numIdle) + " (" + percentIdle + ")")
             + line(_("Average of the last 10 minutes:"), helpers::toString(unemployment) + "%")
-            + line(_("Nobody minds up to"), helpers::toString(rules.unemploymentTolerance) + "%")
-            + _("Every percent above lowers the satisfaction of all homes by") + " "
-            + civ::formatHundredths(rules.unemploymentWeight)
-            + (penalty > 0 ? std::string("\n") + _("Now:") + " -" + helpers::toString(penalty) + "%" : ""));
+            + _("Satisfaction of all homes:") + " -" + helpers::toString(penalty) + "%"
+            + describeBrakes(rules, population));
     idle.met = percentIdle;
     if(penalty > 0)
         idle.color = flat::WARN;
@@ -288,8 +299,8 @@ std::vector<iwPopulation::Row> iwPopulation::MakePeople() const
         // Ohne eine einzige Behausung seit Beginn gibt es noch keine Zählung
         const unsigned num = population.GetDwellings().empty() ? 0u : population.GetNumDead(i);
         numDead += num;
-        if(needs[i].deadlyGFs > 0)
-            deaths += (deaths.empty() ? "" : "\n") + helpers::toString(num) + " " + needs[i].deadlyText;
+        if(needs[i].IsDeadly())
+            deaths += (deaths.empty() ? "" : "\n") + helpers::toString(num) + " " + needs[i].deathText;
     }
     add(_("Deaths"), helpers::toString(numDead), deaths).color = numDead > 0 ? flat::WARN : flat::TEXT;
     add(_("Soldiers"),
@@ -337,8 +348,8 @@ std::vector<iwPopulation::Row> iwPopulation::MakeNeeds(const unsigned estate) co
             const civ::NeedState& state = dwelling->needs[i];
             needed += std::accumulate(state.needed.begin(), state.needed.end(), uint64_t(0));
             used += std::accumulate(state.used.begin(), state.used.end(), uint64_t(0));
-            atHome += state.stock;
-            coming += state.incoming;
+            atHome += state.GetStock();
+            coming += state.GetIncoming();
         }
         // Die Waren, die es erfüllen: dieselben Zahlen wie in der Warenverteilung
         const std::optional<unsigned> group = guide_->FindGroup(need.wares);
@@ -423,7 +434,7 @@ std::vector<iwPopulation::Row> iwPopulation::MakeHomes() const
             row.tooltip += "\n" + std::string(_("Too few beds: satisfaction only")) + " " + helpers::toString(beds)
                            + "/" + helpers::toString(residents);
         }
-        if(const unsigned penalty = population.GetUnemploymentPenalty(); penalty > 0)
+        if(const unsigned penalty = population.GetSatisfactionPenalty(); penalty > 0)
         {
             row.tooltip += "\n" + std::string(_("Too many settlers in the land are without work:")) + " -"
                            + helpers::toString(penalty) + "%";
@@ -431,7 +442,12 @@ std::vector<iwPopulation::Row> iwPopulation::MakeHomes() const
         if(const auto gfs = population.GetGFsToNextSettler(*dwelling))
         {
             row.tooltip += "\n" + std::string(_("Next new settler in")) + " " + formatGFs(*gfs);
+        } else if(const auto deathGFs = population.GetGFsToNextDeath(*dwelling))
+        {
+            row.color = flat::BAD;
+            row.tooltip += "\n" + std::string(_("Next settler dies in")) + " " + formatGFs(*deathGFs);
         }
+        row.tooltip += "\n" + describePopulationFactor(population, *dwelling);
         row.tooltip += "\n" + std::string(_("Click: go there"));
         rows.push_back(std::move(row));
     }

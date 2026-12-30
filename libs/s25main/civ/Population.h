@@ -8,6 +8,7 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include "gameData/EffectDesc.h"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -65,22 +66,44 @@ struct PopulationBalance
 /// Ohne den Modus oder ohne rttr:SetPopulation leben sie wie im Original in den Lagern
 bool usesPopulation(const GameWorldBase& world);
 
+/// Klima an diesem Ort, alles andere ist erfüllt: Was brauchte ein Haus hier? Karten ohne Klima: Temperatur und
+/// Feuchtigkeit 50, Höhe 0
+MeasureValues getMeasuresAt(const GameWorldBase& world, MapPoint pt);
+
 /// Ein Bedürfnis einer Behausung. Mengen in Teilen einer Einheit (Population::UNIT)
 struct NeedState
 {
     static constexpr unsigned NUM_SLICES = 10;
 
-    /// Vorrat zu Hause und was die Abholer gerade bringen
-    uint32_t stock = 0, incoming = 0;
-    /// Gebraucht und verbraucht in jeder der letzten 10 Minuten
+    /// Vorrat einer Ware zu Hause und was die Abholer gerade davon bringen. Jede Ware zählt einzeln, weil sie nur ihre
+    /// eigenen Plätze füllt (Nutzer 2026-12-27). GoodType::Nothing: am Ufer getrunken oder beim Einzug mitgebracht, das
+    /// füllt alle Plätze
+    struct WareStock
+    {
+        GoodType ware = GoodType::Nothing;
+        uint32_t stock = 0, incoming = 0;
+    };
+    std::vector<WareStock> wares;
+    /// Bedarf je Siedler in 10 Minuten (Zehntausendstel) und nötige Plätze (Tausendstel) an diesem Ort, bei der letzten
+    /// Rechnung aus den Kurven gelesen
+    unsigned amount = 0;
+    int slots = 1000;
+    /// Gebraucht und erfüllt in jeder der letzten 10 Minuten
     std::array<uint32_t, NUM_SLICES> needed{}, used{};
-    /// So lange herrscht Mangel, in Tausendstel GFs: Ganz ohne wächst es mit der Zeit, mit einem Viertel des Bedarfs
-    /// halb so schnell, ab der Hälfte sinkt es wieder
-    uint32_t shortage = 0;
 
-    /// Erfüllung in den letzten 10 Minuten: verbraucht ÷ gebraucht in Prozent. Noch nichts gemessen: 100
+    /// Erfüllung in den letzten 10 Minuten: erfüllt ÷ gebraucht in Prozent. Noch nichts gemessen: 100
     unsigned GetFulfilment() const;
+    uint32_t GetStock() const;
+    uint32_t GetIncoming() const;
+    WareStock& GetWare(GoodType ware);
+    /// Nichts, wenn es davon nichts gibt und nichts kommt
+    const WareStock* FindWare(GoodType ware) const;
 };
+
+/// Welche Waren nimmt ein Haushalt, der so viele Plätze füllen muss? filled: Plätze, die jede füllen würde. Er nimmt so
+/// viele, dass alle gefüllt sind, und davon die Auswahl mit den wenigsten überzähligen. Beispiel: 2 Plätze nötig, Waren
+/// mit 1,5, 1 und 1: die beiden mit 1. Zurück kommen ihre Nummern
+std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, int neededSlots);
 
 /// Behausung: ein Gebäude mit Betten (Wohnhaus, Arbeitsgebäude, Hauptquartier) und alle, die dort wohnen
 struct Dwelling
@@ -96,10 +119,10 @@ struct Dwelling
     std::vector<NeedState> needs;
     /// Abholer unterwegs. Sie gehören zur Familie und zählen nicht als eigene Siedler
     std::vector<nofVillager*> fetchers;
-    /// Neue Siedler und Tote, angespart in Teilen eines Siedlers (Population::UNIT)
-    uint32_t growth = 0, dying = 0;
-    /// Zufriedenheit in Prozent bei der letzten Rechnung
-    unsigned satisfaction = 100;
+    /// Neue Siedler (über 0) oder Tote (unter 0), angespart in Teilen eines Siedlers (Population::UNIT)
+    int32_t change = 0;
+    /// Zufriedenheit und Arbeitstempo der Bewohner in Prozent bei der letzten Rechnung
+    unsigned satisfaction = 100, workSpeed = 100;
 
     /// Weg vom Gebäude zum nächsten Süßwasser und zurück (der erste Schritt führt zur Fahne)
     std::vector<Direction> waterRoute;
@@ -118,9 +141,10 @@ struct Dwelling
 /// - Jeder Siedler (alle außer Soldaten) wohnt in einer Behausung. Ohne Arbeit wartet er dort, nicht im Lager.
 /// - Die Behausung bestimmt den Stand, der Stand Bedürfnisse, erlaubte Berufe und Anteil bei der Verteilung.
 /// - Die Erfüllung der Bedürfnisse ergibt nach ihrem Gewicht die Zufriedenheit, sie bestimmt das Arbeitstempo.
-/// - Viele Siedler ohne Arbeit machen alle unzufriedener (Nutzer 2026-12-27).
-/// - Neue Siedler kommen nur, wo die Nahrung zu mindestens 90 % erfüllt ist.
-/// - Wer zu lange ohne Nahrung, Wasser oder in der Kälte ohne Wärme ist, stirbt (Nutzer 2026-12-26).
+/// - Ein Bedürfnis hat Effekte (rttr:AddEffect), wie stark sie wirken, sagen Kurven (T94, Nutzer 2026-12-27).
+/// - Der Effekt „population“ ist ein Faktor: Aus N Bewohnern werden in 10 Minuten N mal Faktor. Über 1 kommen neue
+///   Siedler, unter 1 sterben welche. Die Faktoren aller Bedürfnisse werden malgenommen (Nutzer 2026-12-30).
+/// - Arbeitslose und Siedler ohne Bett bremsen nur das Wachstum über 1 und töten nie (Nutzer 2026-12-30).
 /// Wer eine Ware bekommt, entscheidet die Inputverteilung: Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer
 class Population
 {
@@ -129,8 +153,8 @@ public:
     static constexpr unsigned INTERVAL = 100;
     static constexpr unsigned STEPS_PER_10_MINUTES = 120;
     /// Eine Einheit eines Bedürfnisses und ein Siedler in Teilen: Je Rechnung braucht ein Siedler genau so viele
-    /// Teile, wie er Hundertstel in 10 Minuten braucht
-    static constexpr uint32_t UNIT = 100 * STEPS_PER_10_MINUTES;
+    /// Teile, wie er Zehntausendstel in 10 Minuten braucht
+    static constexpr uint32_t UNIT = 10000 * STEPS_PER_10_MINUTES;
 
     Population(GameWorld& world, unsigned playerId);
     /// Nur beim Anlegen der Spieler, solange noch niemand irgendwo wohnt
@@ -203,6 +227,8 @@ public:
         unsigned estate = 0, need = 0;
         /// Einheiten des Bedürfnisses in den nächsten 10 Minuten (Hundertstel)
         unsigned amount = 0;
+        /// So viele davon kann eine Ware decken, die 1 Platz füllt. Beispiel: 10 Einheiten, überall 2 Plätze: 5
+        unsigned perSlot = 0;
         /// Bewohner aller Behausungen des Standes
         unsigned residents = 0;
     };
@@ -213,8 +239,11 @@ public:
     /// Anteil der Siedler ohne Arbeit in Prozent, Mittel der letzten 10 Minuten. Zu Beginn zählen die Minuten vor dem
     /// Spiel mit 0 %, damit nicht alle unzufrieden sind, bevor es überhaupt Arbeit gibt
     unsigned GetUnemployment() const;
-    /// So viele Prozentpunkte Zufriedenheit kostet das jede Behausung (PopulationRules::GetUnemploymentPenalty)
-    unsigned GetUnemploymentPenalty() const;
+    /// Siedler ohne Bett in Prozent aller Siedler: ohne Zuhause oder in einem zu vollen Haus
+    unsigned GetHomelessPercent() const;
+    /// Effekte, die in allen Behausungen gelten (rttr:SetPopulation): So viele Prozentpunkte Zufriedenheit kosten sie
+    /// gerade jede, zum Beispiel wegen der Arbeitslosen
+    unsigned GetSatisfactionPenalty() const;
     /// Mittel über alle Behausungen des Standes (nichts: aller Stände), nach Bewohnern gewichtet. Nichts: niemand
     std::optional<unsigned> GetFulfilment(unsigned need, std::optional<unsigned> estate) const;
     std::optional<unsigned> GetSatisfaction(std::optional<unsigned> estate) const;
@@ -224,15 +253,33 @@ public:
 
     /// Temperatur am Gebäude (0 bis 100). Karte ohne Klima: 50
     unsigned GetTemperature(const noBaseBuilding& building) const;
-    /// Bedarf je Siedler in 10 Minuten an diesem Ort (Hundertstel)
+    /// Bedarf je Siedler in 10 Minuten an diesem Ort (Zehntausendstel), nötige Plätze (Tausendstel)
     unsigned GetAmountPerSettler(const Dwelling& dwelling, unsigned needIdx) const;
+    int GetNeededSlots(const Dwelling& dwelling, unsigned needIdx) const;
+    /// Messwerte dieser Behausung für die Kurven. needIdx: Nummer in Dwelling::needs für die Erfüllung
+    MeasureValues GetMeasures(const Dwelling& dwelling, std::optional<unsigned> needIdx = std::nullopt) const;
+    /// Was im ganzen Land gleich ist: Arbeitslose und Siedler ohne Bett, alles andere ist erfüllt
+    MeasureValues GetLandMeasures() const;
+    /// Aus N Bewohnern werden in 10 Minuten N mal so viele (Tausendstel). Beispiel: Nahrung 1,2 und Wärme 0,5 ergeben
+    /// 0,6
+    int GetPopulationFactor(const Dwelling& dwelling) const;
+    /// Woraus sich der Faktor zusammensetzt: Name und Tausendstel je Bedürfnis und je Effekt, nur was nicht 1 ist
+    struct FactorPart
+    {
+        std::string title;
+        int factor = 1000;
+        /// Wirkt nur auf das Wachstum über 1
+        bool isBrake = false;
+    };
+    std::vector<FactorPart> GetFactorParts(const Dwelling& dwelling) const;
     /// Weg zum Wasser in Knoten. Nichts: keins in Reichweite (oder noch nicht gesucht)
     std::optional<unsigned> GetWaterDistance(const Dwelling& dwelling) const;
     /// Weg über Straßen zum nächsten Lager in Knoten. Nichts: keins in Reichweite. Von dort holt der Haushalt Waren
     std::optional<unsigned> GetStoreDistance(const Dwelling& dwelling) const;
     unsigned GetNumFetchers(const Dwelling& dwelling) const;
-    /// GFs bis zum nächsten neuen Siedler. Nichts: Es kommt keiner
+    /// GFs bis zum nächsten neuen Siedler und bis zum nächsten Toten. Nichts: Es kommt keiner, es stirbt keiner
     std::optional<unsigned> GetGFsToNextSettler(const Dwelling& dwelling) const;
+    std::optional<unsigned> GetGFsToNextDeath(const Dwelling& dwelling) const;
 
     /// Eigene Ware zuerst: Wohnt in diesem Gebäude jemand, der sein neues Produkt braucht und nehmen darf, bleibt es
     /// gleich zu Hause. Beispiel: Der Fisch der Fishery. True: Es ist verbraucht und kommt nicht an die Fahne
@@ -278,8 +325,15 @@ private:
     void CountUnemployed(bool isNewSlice);
     void Consume(Dwelling& dwelling, bool isNewSlice);
     void UpdateSatisfaction(Dwelling& dwelling);
-    void Grow(Dwelling& dwelling);
-    void Starve(Dwelling& dwelling);
+    /// Bedarf und Plätze nach den Kurven
+    void UpdateNeeds(Dwelling& dwelling);
+    /// Neue Siedler und Tote nach dem Faktor der Behausung
+    void ChangePopulation(Dwelling& dwelling);
+    void AddNewSettler(Dwelling& dwelling);
+    /// Das Bedürfnis mit dem kleinsten Faktor (Nummer in Content::GetNeeds)
+    unsigned GetDeadliestNeed(const Dwelling& dwelling) const;
+    /// Teile, die 1 Stück dieser Ware dem Bedürfnis bringt
+    static uint32_t GetPartsOf(const Need& need, GoodType ware);
     bool KillOne(Dwelling& dwelling, unsigned need);
     void ReportDeaths(unsigned gf);
     /// Obdachlose und zu volle Häuser
@@ -287,7 +341,11 @@ private:
     /// Siedler in Lagern, in denen niemand wohnt, gehen nach Hause
     void SendStrandedHome();
     void Supply();
-    /// Der Haushalt holt nach: Sein Vorrat reicht mit dem, was unterwegs ist, für höchstens homeMinutes
+    /// Plätze, für die der Haushalt mit dem, was unterwegs ist, länger als homeMinutes genug hat (Tausendstel)
+    int GetCoveredSlots(const Dwelling& dwelling, unsigned needIdx) const;
+    /// Von dieser Ware ist genug da: Mehr davon füllt keinen weiteren Platz
+    bool HasEnoughOf(const Dwelling& dwelling, unsigned needIdx, GoodType ware) const;
+    /// Der Haushalt holt nach: Es sind nicht alle Plätze gedeckt
     bool NeedsMore(const Dwelling& dwelling, unsigned needIdx) const;
     void SupplyFromOwnStore(Dwelling& dwelling, unsigned needIdx);
     /// Kein Lager in Reichweite hat, was dem Haushalt fehlt: Sein Lager bestellt es bei einem anderen
@@ -302,7 +360,8 @@ private:
     /// So viele leere Behälter (Eimer) bringt 1 verbrauchtes Stück für dieses Bedürfnis zurück. In dieses Lager,
     /// nullptr: in das nächste
     void ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBaseWarehouse* warehouse);
-    /// 1 Stück, das dieser Haushalt für das Bedürfnis aus dem Lager nehmen kann und das so schwer sein darf
+    /// 1 Stück, das dieser Haushalt für das Bedürfnis aus dem Lager nehmen kann und das so schwer sein darf. Zuerst,
+    /// was die fehlenden Plätze am besten füllt: möglichst alle, möglichst keine überzähligen
     GoodType FindWareFor(const Dwelling& dwelling, unsigned needIdx, const nobBaseWarehouse& warehouse,
                          unsigned maxVolume);
     /// Das über die Straßen nächste Lager in erlaubter Entfernung, das etwas für das Bedürfnis hat, und der Weg dorthin
@@ -321,6 +380,8 @@ private:
     /// Siedler und Soldaten zu Beginn: Betten und Soldatenplätze des Hauptquartiers. Nichts: noch nicht gezählt
     std::optional<unsigned> startSettlers_, startSoldiers_;
     unsigned numBorn_ = 0;
+    /// Siedler ohne Arbeit und ohne Bett in Prozent bei der letzten Rechnung
+    unsigned unemployed_ = 0, withoutBed_ = 0;
     /// Siedler ohne Arbeit und alle Siedler, je Minute der letzten 10 aufsummiert über die Rechnungen
     std::array<uint32_t, NeedState::NUM_SLICES> idleSum_{}, settlerSum_{};
     /// Je Bedürfnis: Tote seit Beginn und seit der letzten Meldung, Ort des letzten, Hundertstel zurückkommender Waren

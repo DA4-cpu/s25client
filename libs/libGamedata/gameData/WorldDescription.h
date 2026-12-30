@@ -75,8 +75,9 @@ struct WorldDescription
     /// Transport durch Träger in Gebäuden (rttr:SetTransport)
     TransportDesc transport;
     bool isTransportSet = false;
-    /// Bevölkerung (T18 „Wohnhäuser“): Bedürfnisse (rttr:AddNeed), Stände (rttr:AddEstate) und Regeln
-    /// (rttr:SetPopulation). Ohne Regeln leben die Siedler wie im Original in den Lagern
+    /// Bevölkerung (T18 „Wohnhäuser“): Effekte (rttr:AddEffect), Bedürfnisse (rttr:AddNeed), Stände (rttr:AddEstate)
+    /// und Regeln (rttr:SetPopulation). Ohne Regeln leben die Siedler wie im Original in den Lagern
+    std::vector<EffectDesc> effects;
     std::vector<NeedDesc> needs;
     std::vector<EstateDesc> estates;
     std::optional<PopulationDesc> population;

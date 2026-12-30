@@ -535,9 +535,10 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         consumption_[good] = perLength(stats.GetUsed(good, WareUse::Production, BALANCE_MINUTES, gf_));
     }
     groupConsumption_.clear();
+    householdSupplies_.clear();
     stoppedProduction_ = {};
     ComputeUsedAlone(player);
-    AddHouseholds(player);
+    AddHouseholds(player, snapshot);
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
     // work not in the statistic yet), by the measured value per building of their type. Standing: buildings with a
     // problem (input, tool, worker, road, fields ...) make only what is measured, but what they would use by their
@@ -638,20 +639,80 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     }
 }
 
-void EconomyForecast::AddHouseholds(const GamePlayer& player)
+void EconomyForecast::AddHouseholds(const GamePlayer& player, const EconomySnapshot& snapshot)
 {
     if(!usesPopulation(player.GetGameWorld()))
         return;
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     for(const Population::Demand& demand : player.GetPopulation().GetDemand())
     {
-        // In Stück der Ware, die am meisten bringt
         const Need& need = needs[demand.need];
-        unsigned gives = 0;
+        const auto getSupply = [&](const GoodType good) {
+            return static_cast<Amount>(snapshot.inWarehouses[good]) * AMOUNT_UNIT + production_[good];
+        };
+        // Jede Ware deckt höchstens ihre Plätze (T94). Gibt es von einer mehr, hilft das den Haushalten nicht: Sie
+        // brauchen dann genau so viel von ihr und für den Rest eine der anderen. Beispiel: 40 Nahrung nötig, 200 Meat
+        // da, Meat füllt den halben Platz: 20 Einheiten Meat und 20 Einheiten einer anderen Ware. Ohne diese Teilung
+        // gälte Fish als Überschuss, die Fisheries hielten an, und die Siedler hätten nur die Hälfte
+        std::vector<std::pair<const Need::Satisfier*, Amount>> full;
+        std::vector<GoodType> others;
+        Amount covered = 0;
+        HouseholdSupply household;
+        household.need = demand.need;
+        household.demand = demand.amount;
         for(const Need::Satisfier& entry : need.satisfiers)
-            gives = std::max(gives, entry.gives);
-        AddConsumption(need.wares, static_cast<Amount>(demand.amount) * 100 / static_cast<Amount>(std::max(1u, gives)));
+        {
+            const Amount most =
+              std::min<Amount>(demand.amount, static_cast<Amount>(demand.perSlot) * entry.slots / Curve::ONE);
+            const Amount supply = getSupply(entry.ware) * static_cast<Amount>(entry.gives) / 100;
+            household.usable += std::min(supply, most);
+            household.most.push_back(most);
+            if(supply >= most)
+            {
+                full.emplace_back(&entry, most);
+                covered += most;
+            } else
+                others.push_back(entry.ware);
+        }
+        householdSupplies_.push_back(std::move(household));
+        for(const auto& [entry, most] : full)
+        {
+            // Mehrere zusammen decken mehr als nötig: Sie teilen sich den Bedarf
+            const Amount units = covered > demand.amount ? most * demand.amount / covered : most;
+            AddConsumption({entry->ware}, units * 100 / static_cast<Amount>(entry->gives));
+        }
+        const Amount rest = static_cast<Amount>(demand.amount) - covered;
+        if(rest > 0 && !others.empty())
+        {
+            // In Stück der Waren, die der Spieler hat und herstellt: 1 Bread ist so viel wie 2 Fish
+            const unsigned gives = getMeanGives(
+              need, [&](const GoodType good) { return helpers::contains(others, good) ? getSupply(good) : 0; });
+            AddConsumption(others, rest * 100 / static_cast<Amount>(gives));
+        }
     }
+}
+
+bool EconomyForecast::DoHouseholdsHaveEnough(const GoodType good) const
+{
+    for(const HouseholdSupply& household : householdSupplies_)
+    {
+        const std::vector<Need::Satisfier>& satisfiers = getActiveContent().GetNeeds()[household.need].satisfiers;
+        const auto it =
+          helpers::find_if(satisfiers, [good](const Need::Satisfier& entry) { return entry.ware == good; });
+        if(it == satisfiers.end())
+            continue;
+        const auto getUnits = [&](const Need::Satisfier& entry) {
+            return std::max<Amount>(0, wares_[entry.ware].count) * static_cast<Amount>(entry.gives) / 100;
+        };
+        if(getUnits(*it) >= household.most[static_cast<std::size_t>(it - satisfiers.begin())])
+            continue;
+        Amount covered = 0;
+        for(unsigned i = 0; i < satisfiers.size(); ++i)
+            covered += std::min(getUnits(satisfiers[i]), household.most[i]);
+        if(covered < household.demand)
+            return false;
+    }
+    return true;
 }
 
 void EconomyForecast::AddConsumption(const std::vector<GoodType>& wares, const Amount amount)

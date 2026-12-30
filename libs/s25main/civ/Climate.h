@@ -50,11 +50,11 @@ public:
     int GetZone(MapPoint pt) const { return civ::decodeZone(zone_[pt]); }
 
     /// True if the rule of the map generator (rttr:AddMapResource) would allow its object at the node: Terrain type,
-    /// climate limits and a weight > 0. Zones, amounts and the distance to the HQ do not count.
+    /// climate limits and a factor > 0. Zones, amounts and the distance to the HQ do not count.
     /// Without climate only the terrain type counts.
     bool AllowsNaturally(MapPoint pt, const MapResourceDesc& rule) const;
     /// Wachstumswert in Prozent, 0 bis 100 (T9 „Wachstum nach Klima“, Nutzer 2026-12-26): das Produkt der Faktoren in
-    /// weights der Regel an diesem Knoten. 0: Die Regel erlaubt das Objekt hier nicht (AllowsNaturally). Mindestens 1,
+    /// factor der Regel an diesem Knoten. 0: Die Regel erlaubt das Objekt hier nicht (AllowsNaturally). Mindestens 1,
     /// wenn sie es erlaubt. Ohne Klima 100, wo das Gelände passt. Beispiel Corn: Temperatur 50 (Faktor 0,67) und
     /// Feuchtigkeit 70 (Faktor 1) ergeben 67
     unsigned GetGrowth(MapPoint pt, const MapResourceDesc& rule) const;

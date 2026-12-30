@@ -5,6 +5,7 @@
 #pragma once
 
 #include "CostDesc.h"
+#include "EffectDesc.h"
 #include "TechnologyDesc.h"
 #include <array>
 #include <map>
@@ -17,6 +18,17 @@ class LuaTable;
 class LuaRef;
 } // namespace kaguya
 
+/// So gut erfüllt 1 Stück einer Ware ein Bedürfnis der Siedler (T94, Nutzer 2026-12-27). Es steht an der Ware hinter
+/// der Warenart und gilt nur für Bedürfnisse, nicht für Eingänge von Gebäuden
+struct NeedValue
+{
+    /// Einheiten des Bedürfnisses je Stück (Hundertstel)
+    unsigned gives = 100;
+    /// So viele Plätze des Bedürfnisses füllt sie (Tausendstel). Braucht Food zwei Plätze, füllt eine Ware mit 1 es
+    /// zur Hälfte, egal wie viel davon da ist
+    int slots = 1000;
+};
+
 /// New ware of the civilization mode as read from lua (rttr:AddWare)
 struct WareDesc
 {
@@ -26,6 +38,8 @@ struct WareDesc
     std::string title;
     /// Kinds of ware ("Warenarten"), each also a tag. Optional, any number
     std::vector<std::string> kind;
+    /// Werte der Warenarten für die Bedürfnisse der Siedler: kind = { { "Food", gives = 0.5, slots = 0.5 } }
+    std::map<std::string, NeedValue> needValues;
     /// Properties ("Eigenschaften"), also tags. Can be passed on to products of workshops
     std::vector<std::string> properties;
     /// Identifier of an existing ware whose graphics are used (placeholder)
@@ -54,6 +68,8 @@ struct BuiltinWareDesc
     std::string name;
     /// Kinds of ware ("Warenarten"), each also a tag
     std::vector<std::string> kind;
+    /// Werte für die Bedürfnisse wie bei WareDesc
+    std::map<std::string, NeedValue> needValues;
     /// Properties ("Eigenschaften"), also tags
     std::vector<std::string> properties;
     /// Volumen in Hundertsteln und „läuft am Strick mit“ wie bei WareDesc
@@ -415,39 +431,25 @@ struct DwellingDesc
     std::string estate;
 };
 
-/// Waren, die ein Bedürfnis erfüllen, und wie viel ein Stück davon bringt
-struct NeedWaresDesc
-{
-    TagQuery tags;
-    /// Einheiten je Stück in Hundertsteln (gives = 0.5: 50). Dieselbe Ware darf bei mehreren Bedürfnissen stehen und
-    /// zählt dann für alle zugleich (Nutzer 2026-12-26). Beispiel: Firewood bringt 1 Wärme und 0,5 Licht
-    unsigned gives = 100;
-};
-
 /// Bedürfnis der Siedler (rttr:AddNeed)
 struct NeedDesc
 {
     std::string name, title;
-    std::vector<NeedWaresDesc> wares;
-    /// Einheiten, die ein Siedler in 10 Minuten braucht, in Hundertsteln
+    /// Waren, die es erfüllen. Was 1 Stück bringt, steht an der Ware (NeedValue)
+    std::vector<TagQuery> wares;
+    /// Einheiten, die ein Siedler in 10 Minuten braucht, in Hundertsteln. Der Effekt „consumption“ vervielfacht es
     unsigned amount = 0;
     /// So viel zählt es in der Zufriedenheit (Hundertstel)
     unsigned weight = 100;
-    /// Neue Siedler kommen nur, wenn es zu mindestens so viel Prozent erfüllt ist. Nicht gesetzt: Es zählt dafür nicht
-    std::optional<unsigned> growthFrom;
     /// Trinken am Ufer von Flüssen und Seen bringt so viele Einheiten je Gang (Hundertstel). 0: geht nicht
     unsigned drink = 0;
     /// Diese Ware kommt je verbrauchtem Stück so oft zurück (Hundertstel), z. B. der leere Eimer. Leer: keine
     std::string returns;
     unsigned returnAmount = 0;
-    /// Kälte: Unter dieser Temperatur (0 bis 100) steigt der Bedarf, bei 0 auf das coldFactor-Fache (Hundertstel)
-    unsigned coldBelow = 0, coldFactor = 100;
-    /// Nach so vielen Minuten ganz ohne sterben Siedler. 0: niemand
-    unsigned deadlyMinutes = 0;
-    /// Nur unter dieser Temperatur tödlich. Nicht gesetzt: überall
-    std::optional<unsigned> deadlyBelow;
-    /// Satz für die Meldung, z. B. "died of hunger"
-    std::string deadlyText;
+    /// Satz für die Meldung, wenn dieses Bedürfnis jemanden tötet, z. B. "died of hunger"
+    std::string deathText;
+    /// Was es bewirkt (Effekte aus rttr:AddEffect)
+    std::vector<EffectUse> effects;
 
     NeedDesc() = default;
     explicit NeedDesc(const kaguya::LuaTable& luaData);
@@ -473,12 +475,8 @@ struct EstateDesc
 /// Regeln der Bevölkerung (rttr:SetPopulation)
 struct PopulationDesc
 {
-    /// Neue Siedler je Bewohner in 10 Minuten (Hundertstel)
-    unsigned growth = 25;
-    /// Herrscht so lange Mangel, dass Siedler sterben: so viele je Bewohner in 10 Minuten (Hundertstel)
-    unsigned dying = 25;
-    /// Arbeitstempo in Prozent bei 0 % und bei 100 % Zufriedenheit
-    unsigned minSpeed = 75, maxSpeed = 125;
+    /// Effekte, die in allen Behausungen gelten (Arbeitstempo, Arbeitslose, kein Wohnraum)
+    std::vector<EffectUse> effects;
     /// So viele Mal so viel wie der Grundwert ist auch das letzte fehlende Stück noch wert (Inputverteilung)
     unsigned urgency = 3;
     /// Ein Abholer je so viele Bewohner
@@ -489,9 +487,6 @@ struct PopulationDesc
     unsigned drinkTime = 5;
     /// Siedler zu Beginn bei den Startwaren „sehr wenig“, „wenig“, „normal“ und „viel“
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
-    /// Arbeitslose (unemployment): bis zu so viel Prozent stört es niemanden, danach kostet jedes Prozent so viele
-    /// Hundertstel Prozentpunkte Zufriedenheit
-    unsigned unemploymentTolerance = 10, unemploymentWeight = 50;
 
     PopulationDesc() = default;
     explicit PopulationDesc(const kaguya::LuaTable& luaData);
@@ -689,7 +684,7 @@ BuildingToolsDesc parseBuildingTools(const kaguya::LuaTable& luaData, const std:
 /// Höchste Zahl der Betten einer Behausung
 constexpr unsigned MAX_BEDS = 1000;
 /// Höchste Zahl der Bedürfnisse und der Stände
-constexpr unsigned MAX_NEEDS = 32, MAX_ESTATES = 32;
+constexpr unsigned MAX_NEEDS = 32, MAX_ESTATES = 32, MAX_EFFECTS = 100;
 /// Maximum number of tool slots of a building
 constexpr unsigned MAX_BUILDING_TOOLS = 4;
 /// Höchste Zahl der Werkzeugmaterialien. Sie sind nur eine Nummer am Werkzeug, die Grenze fängt nur Tippfehler ab

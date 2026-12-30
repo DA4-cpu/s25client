@@ -247,7 +247,14 @@ enum class TerritoryNeed : uint8_t
 /// What changes when the territory grows or shrinks, a technology is researched or buildings are removed
 struct Situation
 {
-    unsigned land = 0, researched = 0, buildings = 0;
+    /// warehouses: fertige Lager. Ein neues bringt Plätze in die Reichweite der Lagerträger (IsTooFarForPorters)
+    unsigned land = 0, researched = 0, buildings = 0, warehouses = 0;
+
+    /// Gibt es seitdem neue Plätze?
+    bool HasNewPlaces(const Situation& earlier) const
+    {
+        return land != earlier.land || warehouses != earlier.warehouses;
+    }
 };
 
 /// When a blocked order is tried again (cheap to check every step). Nur Militärgebäude ohne Bauplatz haben zusätzlich
@@ -479,6 +486,17 @@ public:
     /// Fahne, an der ein weiteres Lager den wartenden Waren die meisten Wege spart. Ungültig: keine, bei der es sich
     /// lohnt
     MapPoint FindPlaceForWarehouse() const;
+    /// Kann hierher kein Lagerträger Baumaterial bringen? Er geht auf den Straßen höchstens TransportRules::maxDistance
+    /// Knoten vom Lager weg. Gerechnet wird der Weg vom Lager zur nächsten Fahne und von dort die Luftlinie. Beispiel:
+    /// Die letzte Fahne ist 30 Knoten vom Hauptquartier entfernt, der Platz 15 Knoten von ihr: 45 ist mehr als 40, die
+    /// Baustelle bekäme nie Material
+    bool IsTooFarForPorters(MapPoint pt) const;
+    /// Ein guter Platz liegt nur außerhalb der Reichweite der Lagerträger: Ein weiteres Lager soll in seine Richtung
+    bool HasFarPlace() const;
+    /// Fahne in Reichweite der Lagerträger, die diesem Platz am nächsten ist: Dorthin soll das weitere Lager
+    MapPoint FindPlaceTowardsFarPlace() const;
+    /// Die Lager füllen sich: Zeit, das erste Lagerhaus zu erforschen
+    bool IsStorageFilling() const;
     /// Text for the log: state, goals, target economy, research, problems and the list with reasons
     std::string GetReport() const;
     /// The order is not placed and not blocked: its construction costs, tools and worker are requested ("angefragt").
@@ -1034,6 +1052,14 @@ private:
     /// F-256, Regel 5: reißt Werkstätten ab, die STARVED_MINUTES nichts hergestellt haben, weil ihre Eingänge fehlen,
     /// und deren Eingänge auch nicht mehr kommen
     void TearDownStarvedWorkshops();
+    /// Berechnet porterWays_
+    void ComputePorterWays() const;
+    /// Die Suche fand keinen Platz in Reichweite der Lagerträger
+    void OnOnlyFarPlace();
+    void SetFarPlace(MapPoint pt);
+    /// Baustellen, zu denen seit OUT_OF_REACH_GFS kein Lagerträger kommt, abreißen. Nicht, wenn ein Lager in ihrer Nähe
+    /// gebaut wird
+    void RemoveSitesOutOfReach();
     /// Mindestens ein Eingang jeder Gruppe fehlt, und kein Gebäude, keine Baustelle und kein Auftrag wird ihn
     /// herstellen
     bool IsWithoutHope(const Recipe& recipe) const;
@@ -1064,6 +1090,9 @@ private:
     double GetNeededSettlers() const;
     /// So viele Siedler soll die Nahrung ernähren
     unsigned GetPlannedSettlers() const;
+    /// Plant die Waren für ein Bedürfnis der Siedler, jede bis zu den Plätzen, die sie füllt. perMinute: Einheiten je
+    /// Minute, perSlot: so viele davon deckt eine Ware mit 1 Platz. Zurück kommt, was geplant ist, für das Protokoll
+    std::string PlanNeed(const civ::Need& need, double perMinute, double perSlot);
     /// Mehr Siedler, als gebraucht werden: Die Haushalte bekommen weniger Nahrung, damit keine neuen dazukommen
     void UpdateRation();
     /// Betten, die mit den Baustellen noch fehlen
@@ -1361,6 +1390,18 @@ private:
     std::map<MapPoint, unsigned, MapPointLess> starvedSince_;
     /// Gesperrte Plätze: Mitte und GF, bis zu dem die Sperre gilt (OnSiteNotConnected)
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
+    /// Je Knoten der Karte der Weg zum nächsten Lager (IsTooFarForPorters), leer: in diesem Schritt noch nicht
+    /// berechnet
+    mutable std::vector<uint8_t> porterWays_;
+    /// Der letzte Platz, den eine Suche nur wegen der Reichweite der Lagerträger nicht nahm
+    mutable MapPoint rejectedFar_ = MapPoint::Invalid();
+    /// Eine Suche fand nur diesen Platz außerhalb der Reichweite, und bis zu welchem GF das gilt (HasFarPlace)
+    MapPoint farPlace_ = MapPoint::Invalid();
+    unsigned farPlaceUntilGF_ = 0;
+    /// Fertige Lager, als die Suche ihn fand
+    unsigned farPlaceWarehouses_ = 0;
+    /// Baustellen mit Straße, zu denen kein Lagerträger kommt: seit welchem GF (RemoveSitesOutOfReach)
+    std::map<MapPoint, unsigned, MapPointLess> outOfReachSince_;
     /// Plätze ohne Anschluss an das Straßennetz (CanConnect) und der GF, ab dem sie wieder geprüft werden
     std::map<MapPoint, unsigned, MapPointLess> unconnectedPlaces_;
     /// Plätze, von denen ein rodender Holzfäller zu wenige Bäume zu Fuß erreicht (Wasser dazwischen), und der GF, ab

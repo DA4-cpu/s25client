@@ -232,6 +232,20 @@ public:
     /// Die Waren je Eingang, von dem ein Gebäudetyp in der letzten Bilanzlänge etwas verbraucht hat (nur Eingänge, die
     /// mehrere Waren nehmen), sortiert
     const std::vector<std::vector<GoodType>>& GetUsedGroups() const { return usedGroups_; }
+    /// Bedürfnis der Haushalte: Einheiten, die sie in der Bilanzlänge brauchen, und Einheiten, die sie mit den Waren
+    /// decken können, die es gibt. Jede Ware deckt höchstens ihre Plätze
+    struct HouseholdSupply
+    {
+        unsigned need = 0;
+        Amount demand = 0, usable = 0;
+        /// Je Ware von Need::satisfiers: So viele Einheiten decken ihre Plätze höchstens
+        std::vector<Amount> most;
+    };
+    const std::vector<HouseholdSupply>& GetHouseholdSupplies() const { return householdSupplies_; }
+    /// Haben die Haushalte für die ganze Bilanzlänge genug, sodass ihnen mehr von dieser Ware nichts bringt? Ja, wenn
+    /// von ihr selbst genug für ihre Plätze daliegt oder die Waren zusammen den ganzen Bedarf decken. Beispiel: 74 Meat
+    /// und 0 Fish, Meat füllt den halben Platz: Meat ist genug da, Fish nicht
+    bool DoHouseholdsHaveEnough(GoodType good) const;
 
     /// Measured: made in the balance length per building of the type and minute, in hundredths. By the work time if no
     /// building of the type worked yet
@@ -263,7 +277,7 @@ private:
     /// Eingänge, die mehrere nehmen (usedGroups_)
     void ComputeUsedAlone(const GamePlayer& player);
     /// Was die Haushalte in der Bilanzlänge brauchen (T18 „Wohnhäuser“)
-    void AddHouseholds(const GamePlayer& player);
+    void AddHouseholds(const GamePlayer& player, const EconomySnapshot& snapshot);
     /// Verbrauch eines Eingangs kommender und stehender Gebäude
     void AddConsumption(const std::vector<GoodType>& wares, Amount amount);
     /// ComputeFlows für einen Gebäudetyp, dessen Gruppen Verschiedenes von der Karte nehmen (Index seines Rezepts in
@@ -295,6 +309,7 @@ private:
     /// Der Teil des Bedarfs von Abnehmern, die nur diese Ware nehmen (GetDemandAlone)
     helpers::EnumArray<Amount, GoodType> consumptionAlone_{}, requestedAlone_{};
     std::vector<std::vector<GoodType>> usedGroups_;
+    std::vector<HouseholdSupply> householdSupplies_;
 
     struct Shares
     {

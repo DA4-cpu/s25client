@@ -154,7 +154,7 @@ bool ClimateMap::AllowsNaturally(const MapPoint pt, const MapResourceDesc& rule)
     if(!hasClimate_)
         return true;
     const unsigned temperature = temperature_[pt], humidity = humidity_[pt], height = height_[pt];
-    return rule.climate.matches(temperature, humidity, height) && rule.getWeight(temperature, humidity, height) > 0.;
+    return rule.climate.matches(temperature, humidity, height) && rule.factor.get(temperature, humidity, height) > 0.;
 }
 
 unsigned ClimateMap::GetGrowth(const MapPoint pt, const MapResourceDesc& rule) const
@@ -163,7 +163,7 @@ unsigned ClimateMap::GetGrowth(const MapPoint pt, const MapResourceDesc& rule) c
         return 0;
     if(!hasClimate_)
         return MAX_GROWTH;
-    const double weight = rule.getWeight(temperature_[pt], humidity_[pt], height_[pt]);
+    const double weight = rule.factor.get(temperature_[pt], humidity_[pt], height_[pt]);
     return static_cast<unsigned>(std::clamp(std::lround(weight * MAX_GROWTH), 1l, static_cast<long>(MAX_GROWTH)));
 }
 

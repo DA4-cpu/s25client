@@ -495,7 +495,7 @@ rttr:SetMapClimate{ heightCooling = 25, nearWaterDistance = 3, lakeMaxSize = 250
                     waterHumidityFalloff = 3, waterHumidityStep = 2,
                     previewImages = false, temperatureSpread = 12, humiditySpread = 20.5, riverMinHeight = 40,
                     riverMinLength = 20, mountainBuildSpacing = 8,
-                    mountainWeights = { { temperature = {60, 100}, humidity = {70, 100}, factor = 0.25 } } }
+                    mountainExceptions = { { temperature = {60, 100}, humidity = {70, 100}, factor = 0.25 } } }
 rttr:AddMapZone{ name = "Afrika", title = "Afrika", color = 0xC08040, packages = {
     { name = "regenwald", temperature = {65, 100}, humidity = {60, 100}, height = {0, 40},
       trees = { Palm1 = 2, Palm2 = 1 }, animals = { Deer = 1, Duck = 3 } },
@@ -504,7 +504,7 @@ rttr:AddMapZone{ name = "Afrika", title = "Afrika", color = 0xC08040, packages =
 rttr:AddMapZone{ name = "Europa" }
 rttr:AddMapResource{ name = "Wald", object = "trees", amount = "forest", terrain = { "land", "mountain" },
                      cluster = 6, density = 80, zones = { "Afrika" },
-                     weights = { { temperature = {70, 100}, humidity = {0, 30}, factor = 0.3 } } }
+                     exceptions = { { temperature = {70, 100}, humidity = {0, 30}, factor = 0.3 } } }
 rttr:AddMapResource{ name = "Lehmprobe", object = "stones", amount = 4.5, terrain = { "near_river", "shore_fresh" },
                      temperature = {50, 100}, hqDistance = {0, 20} }
 )";
@@ -526,9 +526,8 @@ rttr:AddMapResource{ name = "Lehmprobe", object = "stones", amount = 4.5, terrai
     BOOST_TEST(mapGen.climate.riverMinHeight == 40u);
     BOOST_TEST(mapGen.climate.riverMinLength == 20u);
     BOOST_TEST(mapGen.climate.mountainBuildSpacing == 8u);
-    BOOST_TEST_REQUIRE(mapGen.climate.mountainWeights.size() == 1u);
-    BOOST_TEST(mapGen.climate.getMountainFactor(65, 75) == 0.25);
-    BOOST_TEST(mapGen.climate.getMountainFactor(65, 65) == 1.);
+    BOOST_TEST(mapGen.climate.mountainFactor.get(65, 75, 0) == 0.25);
+    BOOST_TEST(mapGen.climate.mountainFactor.get(65, 65, 0) == 1.);
 
     BOOST_TEST_REQUIRE(mapGen.zones.size() == 2u);
     const MapZoneDesc& africa = mapGen.zones[0];
@@ -561,8 +560,8 @@ rttr:AddMapResource{ name = "Lehmprobe", object = "stones", amount = 4.5, terrai
     BOOST_TEST(forest.cluster == 6u);
     BOOST_TEST(forest.density == 80u);
     BOOST_TEST((forest.zones == std::vector<std::string>{"Afrika"}));
-    BOOST_TEST(forest.getWeight(80, 10, 0) == 0.3);
-    BOOST_TEST(forest.getWeight(50, 10, 0) == 1.);
+    BOOST_TEST(forest.factor.get(80, 10, 0) == 0.3);
+    BOOST_TEST(forest.factor.get(50, 10, 0) == 1.);
     const MapResourceDesc& sample = mapGen.resources[1];
     BOOST_TEST(sample.amount == 4.5);
     BOOST_TEST(sample.amountSlider.empty());
@@ -574,49 +573,56 @@ rttr:AddMapResource{ name = "Lehmprobe", object = "stones", amount = 4.5, terrai
     BOOST_TEST(sample.cluster == 0u);
 }
 
-BOOST_AUTO_TEST_CASE(WeightsAreMultipliedByGroups)
+BOOST_AUTO_TEST_CASE(CurvesAreLinearBetweenTheirPoints)
 {
-    // Einträge, die dieselben Klimawerte nennen, bilden eine Gruppe; je Gruppe zählt der erste passende, die Gruppen
-    // werden multipliziert. Grenzen gehören zu beiden Bereichen (80 liegt in {80, 100} und {60, 80})
+    // Das Beispiel des Nutzers vom 27.12.2026
+    const Curve curve({{70, 1000}, {20, 0}, {100, 500}});
+    for(const auto& [x, y] : std::vector<std::pair<int, int>>{
+          {0, 0}, {20, 0}, {21, 20}, {45, 500}, {70, 1000}, {85, 750}, {100, 500}, {150, 500}})
+        BOOST_TEST(curve.Get(x) == y);
+    // Harter Sprung und Werte unter 0
+    const Curve step({{20, 2000}, {21, 1000}});
+    BOOST_TEST(step.Get(20) == 2000);
+    BOOST_TEST(step.Get(21) == 1000);
+    const Curve negative({{0, -1000}, {3, 0}});
+    BOOST_TEST(negative.Get(1) == -667);
+    BOOST_TEST(negative.Get(2) == -333);
+    BOOST_TEST(Curve().Get(50) == 1000);
+    BOOST_TEST(Curve(300).Get(50) == 300);
+}
+
+BOOST_AUTO_TEST_CASE(ClimateFactorsAreMultiplied)
+{
     rttr::test::TmpFolder tmp;
     {
         bnw::ofstream file(tmp / "default.lua");
         file << R"(
-rttr:SetMapClimate{ mountainWeights = { { humidity = {60, 100}, factor = 0.5 }, { temperature = {60, 100}, factor = 0.5 },
-                                        { temperature = {50, 100}, factor = 0.1 } } }
-rttr:AddMapResource{ name = "Schilf", object = "stones", amount = 20, terrain = { "land" }, weights = {
-    { humidity = {80, 100}, factor = 1 }, { humidity = {60, 80}, factor = 0.8 }, { humidity = {0, 60}, factor = 0.4 },
-    { temperature = {60, 100}, factor = 1 }, { temperature = {20, 60}, factor = 0.6 },
-    { height = {50, 100}, factor = 0 },
-    { temperature = {0, 30}, humidity = {0, 30}, factor = 0.5 },
-    { factor = 2 } } }
+rttr:SetMapClimate{ mountainFactor = { humidity = { [40] = 1, [60] = 0.5 }, temperature = { [40] = 1, [60] = 0.5 } } }
+rttr:AddMapResource{ name = "Schilf", object = "stones", amount = 20, terrain = { "land" },
+    factor = { humidity = { [50] = 0.4, [90] = 1 }, temperature = { [20] = 0, [70] = 1, [100] = 0.5 },
+               height = { [40] = 1, [60] = 0 } },
+    exceptions = { { temperature = {80, 100}, humidity = {95, 100}, factor = 0 },
+                   { temperature = {90, 100}, humidity = {90, 100}, factor = 2 } } }
+rttr:AddMapResource{ name = "Stein", object = "stones", amount = 20, terrain = { "land" }, factor = 0.5 }
 )";
     }
     WorldDescription desc;
     GameDataLoader loader(desc, tmp);
     BOOST_TEST_REQUIRE(loader.Load());
-    const MapResourceDesc& reed = desc.mapGen.resources.at(0);
-    BOOST_TEST_REQUIRE(reed.weights.size() == 8u);
-    BOOST_TEST(reed.weights[0].values == MAPGEN_HUMIDITY);
-    BOOST_TEST(reed.weights[3].values == MAPGEN_TEMPERATURE);
-    BOOST_TEST(reed.weights[5].values == MAPGEN_HEIGHT);
-    BOOST_TEST(reed.weights[6].values == (MAPGEN_TEMPERATURE | MAPGEN_HUMIDITY));
-    BOOST_TEST(reed.weights[7].values == 0u);
-    const auto weight = [&reed](unsigned temperature, unsigned humidity, unsigned height) {
-        return reed.getWeight(temperature, humidity, height);
-    };
-    // Feuchtigkeit 70 (0.8) x Temperatur 30 (0.6) x ohne Bedingung (2)
-    BOOST_TEST(weight(30, 70, 10) == 0.8 * 0.6 * 2, boost::test_tools::tolerance(1e-9));
-    // Grenze 80: der erste passende Eintrag der Gruppe ({80, 100}, Faktor 1)
-    BOOST_TEST(weight(80, 80, 10) == 2., boost::test_tools::tolerance(1e-9));
-    // Temperatur 10 passt in keinen Temperatur-Eintrag (Gruppe zählt 1); Temperatur und Feuchtigkeit zusammen: 0.5
-    BOOST_TEST(weight(10, 20, 10) == 0.4 * 0.5 * 2, boost::test_tools::tolerance(1e-9));
-    // Höhe 60: Faktor 0, egal was die anderen sagen
-    BOOST_TEST(weight(70, 90, 60) == 0.);
-    // Gebirge: Feuchtigkeit x Temperatur, in der Temperatur-Gruppe zählt der erste passende Eintrag (0.5, nicht 0.1)
-    BOOST_TEST(desc.mapGen.climate.getMountainFactor(70, 70) == 0.25, boost::test_tools::tolerance(1e-9));
-    BOOST_TEST(desc.mapGen.climate.getMountainFactor(55, 70) == 0.05, boost::test_tools::tolerance(1e-9));
-    BOOST_TEST(desc.mapGen.climate.getMountainFactor(40, 40) == 1.);
+    const MapClimateFactor& reed = desc.mapGen.resources.at(0).factor;
+    // Temperatur 45 (0,5) x Feuchtigkeit 70 (0,7) x Höhe 50 (0,5)
+    BOOST_TEST(reed.get(45, 70, 50) == 0.5 * 0.7 * 0.5, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(reed.get(70, 100, 0) == 1., boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(reed.get(20, 100, 0) == 0.);
+    // Ausnahmen: Die erste passende ersetzt das Ergebnis der Kurven
+    BOOST_TEST(reed.get(80, 95, 0) == 0.);
+    BOOST_TEST(reed.get(95, 92, 100) == 2.);
+    BOOST_TEST(desc.mapGen.resources.at(1).factor.get(10, 20, 30) == 0.5, boost::test_tools::tolerance(1e-9));
+    const MapClimateFactor& mountain = desc.mapGen.climate.mountainFactor;
+    BOOST_TEST(!mountain.isOne());
+    BOOST_TEST(mountain.get(70, 70, 0) == 0.25, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(mountain.get(50, 40, 0) == 0.75, boost::test_tools::tolerance(1e-9));
+    BOOST_TEST(MapClimateDesc().mountainFactor.isOne());
 }
 
 BOOST_AUTO_TEST_CASE(DetectInvalidMapGenerator)
@@ -655,8 +661,11 @@ BOOST_AUTO_TEST_CASE(DetectInvalidMapGenerator)
     expectLoadFailure(R"(rttr:SetMapClimate{ waterHumidityStep = 0 })");
     // Without a decrease the humidity of the water would reach the whole map
     expectLoadFailure(R"(rttr:SetMapClimate{ waterHumidity = 10, waterHumidityFalloff = 0 })");
-    expectLoadFailure(R"(rttr:SetMapClimate{ mountainWeights = { { height = {0, 50}, factor = 0.5 } } })");
-    expectLoadFailure(R"(rttr:SetMapClimate{ mountainWeights = { { factor = -1 } } })");
+    expectLoadFailure(R"(rttr:SetMapClimate{ mountainExceptions = { { height = {0, 50}, factor = 0.5 } } })");
+    expectLoadFailure(R"(rttr:SetMapClimate{ mountainFactor = { height = 1 } })");
+    // Gibt es seit den Kurven nicht mehr
+    expectLoadFailure(R"(rttr:SetMapClimate{ mountainWeights = { { factor = 1 } } })");
+    expectLoadFailure(R"(rttr:SetMapClimate{ mountainExceptions = { { factor = -1 } } })");
     expectLoadFailure(R"(rttr:SetMapClimate{ mountainBuildSpacing = 1 })");
     // Zones
     expectLoadFailure(R"(rttr:AddMapZone{ name = "Süd" })");
@@ -681,8 +690,13 @@ BOOST_AUTO_TEST_CASE(DetectInvalidMapGenerator)
     expectLoadFailure(res + R"(, density = 0 })");
     expectLoadFailure(res + R"(, cluster = 500 })");
     expectLoadFailure(res + R"(, hqDistance = {10, 5} })");
-    expectLoadFailure(res + R"(, weights = { { factor = -1 } } })");
-    expectLoadFailure(res + R"(, weights = { { temperature = {0, 10} } } })");
+    expectLoadFailure(res + R"(, weights = { { factor = 1 } } })");
+    expectLoadFailure(res + R"(, factor = -1 })");
+    expectLoadFailure(res + R"(, factor = { temperature = { } } })");
+    expectLoadFailure(res + R"(, factor = { temperature = { [101] = 1 } } })");
+    expectLoadFailure(res + R"(, factor = { temperature = { [10] = "a" } } })");
+    expectLoadFailure(res + R"(, factor = { warmth = 1 } })");
+    expectLoadFailure(res + R"(, exceptions = { { temperature = {0, 10} } } })");
     expectLoadFailure(res + R"(, zones = { "Atlantis" } })");
     expectLoadFailure(res + R"( } )" + res + " }");
 }

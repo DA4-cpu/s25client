@@ -14,6 +14,7 @@
 #include "world/GameWorldBase.h"
 #include "s25util/colors.h"
 #include <algorithm>
+#include <limits>
 
 namespace {
 constexpr unsigned GFS_PER_SECOND = 20;
@@ -37,23 +38,75 @@ unsigned getFulfilmentColor(const unsigned percent)
     return percent >= 80u ? flat::GOOD : percent >= 50u ? flat::WARN : flat::BAD;
 }
 
+std::string formatFactor(const int thousandths)
+{
+    return "x" + civ::formatHundredths((thousandths + 5) / 10);
+}
+
+std::string formatSlots(const int thousandths)
+{
+    return civ::formatHundredths((thousandths + 5) / 10);
+}
+
+std::string describePopulationFactor(const civ::Population& population, const civ::Dwelling& dwelling)
+{
+    std::string text = _("Settlers in 10 minutes:");
+    for(const civ::Population::FactorPart& part : population.GetFactorParts(dwelling))
+    {
+        text += "\n" + std::string(_(part.title)) + " " + formatFactor(part.factor);
+        if(part.isBrake)
+            text += " " + std::string(_("(only slows the growth)"));
+    }
+    return text + "\n" + _("Together:") + " " + formatFactor(population.GetPopulationFactor(dwelling));
+}
+
 std::string describeNeed(const civ::Need& need)
 {
     std::string text = std::string(_("Weight in the satisfaction:")) + " " + civ::formatHundredths(need.weight);
-    if(need.growthFrom > 0)
+    // Neue Siedler und Tote bei keiner, halber und voller Erfüllung. Hängt es vom Klima ab: dort, wo es am kältesten
+    // ist
+    const auto describeFactors = [&](const int temperature) {
+        std::string factors;
+        for(const unsigned percent : {0u, 50u, 100u})
+        {
+            MeasureValues values = civ::makeGoodMeasures();
+            values[Measure::Fulfilment] = static_cast<int>(percent);
+            values[Measure::Temperature] = temperature;
+            factors += (factors.empty() ? "" : ", ") + helpers::toString(percent) + "% "
+                       + formatFactor(civ::combineEffects(need.effects, EffectKind::Population, values));
+        }
+        return factors;
+    };
+    const std::string mild = describeFactors(50), cold = describeFactors(0);
+    if(need.MakesGrowth() || need.IsDeadly())
     {
-        text += "\n" + std::string(_("New settlers come only where it is met to at least")) + " "
-                + helpers::toString(need.growthFrom) + "%";
+        text += "\n" + std::string(_("Settlers in 10 minutes, by how well it is met:")) + " ";
+        text += mild == cold ? mild : cold + " " + _("(temperature 0),") + " " + mild + " " + _("(temperature 50)");
     }
     if(need.drink > 0)
         text += "\n" + std::string(_("They also drink at the nearest river or lake"));
-    if(need.coldFactor > 100u)
-        text += "\n" + std::string(_("They need more of it where it is cold"));
-    if(need.deadlyGFs > 0)
+    // Bedarf und Plätze je nach Klima: das Wenigste und das Meiste
+    int least = std::numeric_limits<int>::max(), most = 0, mostSlots = 0;
+    for(int temperature = 0; temperature <= 100; temperature += 10)
     {
-        text += "\n" + std::string(_("Without any, settlers die after")) + " " + formatGFs(need.deadlyGFs) + " min";
-        if(need.deadlyBelow <= 100u)
-            text += " " + std::string(_("(only below temperature")) + " " + helpers::toString(need.deadlyBelow) + ")";
+        for(int humidity = 0; humidity <= 100; humidity += 10)
+        {
+            MeasureValues values = civ::makeGoodMeasures();
+            values[Measure::Temperature] = temperature;
+            values[Measure::Humidity] = humidity;
+            const int factor = civ::combineEffects(need.effects, EffectKind::Consumption, values);
+            least = std::min(least, factor);
+            most = std::max(most, factor);
+            mostSlots = std::max(mostSlots, need.GetNeededSlots(values));
+        }
+    }
+    if(least != most)
+        text += "\n" + std::string(_("Consumption depends on the climate:")) + " " + formatFactor(least) + " " + _("to")
+                + " " + formatFactor(most);
+    if(mostSlots > Curve::ONE)
+    {
+        text += "\n" + std::string(_("Needs up to")) + " " + formatSlots(mostSlots) + " "
+                + _("slots. Every ware fills only its own slots, so several kinds are needed there");
     }
     return text;
 }
@@ -104,14 +157,29 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
         row.barWhole = 100;
         row.barColor = getFulfilmentColor(percent);
         row.barText = helpers::toString(percent) + "%";
-        row.note = formatUnits(state.stock) + " " + _("at home");
+        const int slots = population.GetNeededSlots(*dwelling, i);
+        row.note = formatUnits(state.GetStock()) + " " + _("at home");
+        if(slots != Curve::ONE)
+            row.note += ", " + formatSlots(slots) + " " + _("slots");
         row.tooltip = std::string(_("Met in the last 10 minutes:")) + " " + helpers::toString(percent) + "%\n"
-                      + _("Needed in 10 minutes:") + " " + formatUnits(needed) + ", " + _("at home:") + " "
-                      + formatUnits(state.stock) + ", " + _("on the way:") + " " + formatUnits(state.incoming) + "\n"
-                      + describeNeed(need);
-        if(state.shortage > 0 && state.stock == 0)
+                      + _("Needed in 10 minutes:") + " " + formatUnits(needed) + ", " + _("slots to fill:") + " "
+                      + formatSlots(slots);
+        // Jede Ware einzeln: Sie füllt nur ihre eigenen Plätze
+        for(const civ::NeedState::WareStock& entry : state.wares)
         {
-            row.note = std::string(_("missing for")) + " " + formatGFs(state.shortage / 1000u);
+            row.tooltip +=
+              "\n"
+              + (entry.ware == GoodType::Nothing ? std::string(_("Brought or drunk")) :
+                                                   civ::getWareTitle(entry.ware) + " ("
+                                                     + formatSlots(need.GetSlots(entry.ware)) + " " + _("slots") + ")")
+              + ": " + formatUnits(entry.stock) + " " + _("at home");
+            if(entry.incoming > 0)
+                row.tooltip += ", " + formatUnits(entry.incoming) + " " + _("on the way");
+        }
+        row.tooltip += "\n" + describeNeed(need);
+        if(percent < 50u && state.GetStock() == 0)
+        {
+            row.note = _("nothing at home");
             row.color = flat::BAD;
         }
         const auto storeDistance = population.GetStoreDistance(*dwelling);
@@ -132,7 +200,7 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
         rows.push_back(row);
     }
 
-    const unsigned speed = content.GetPopulation()->GetWorkSpeed(dwelling->satisfaction);
+    const unsigned speed = dwelling->workSpeed;
     DwellingRow satisfaction;
     satisfaction.text = _("Satisfaction");
     satisfaction.color = flat::TEXT;
@@ -144,7 +212,7 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
     satisfaction.tooltip =
       std::string(_("Average of all needs by their weight, less with too many residents.\nThe residents work with"))
       + " " + helpers::toString(speed) + "% " + _("speed");
-    if(const unsigned penalty = population.GetUnemploymentPenalty(); penalty > 0)
+    if(const unsigned penalty = population.GetSatisfactionPenalty(); penalty > 0)
     {
         satisfaction.tooltip += "\n" + std::string(_("Too many settlers in the land are without work:")) + " -"
                                 + helpers::toString(penalty) + "%";
@@ -155,18 +223,17 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
     next.color = flat::TEXT;
     if(const auto gfs = population.GetGFsToNextSettler(*dwelling))
         next.text = std::string(_("Next new settler in")) + " " + formatGFs(*gfs);
-    else
+    else if(const auto deathGFs = population.GetGFsToNextDeath(*dwelling))
+    {
+        next.text = std::string(_("Next settler dies in")) + " " + formatGFs(*deathGFs);
+        next.color = flat::BAD;
+    } else
     {
         next.text = _("No new settlers");
         next.color = flat::WARN;
-        for(unsigned i = 0; i < dwelling->needs.size(); ++i)
-        {
-            const civ::Need& need = content.GetNeeds()[estate.needs[i]];
-            if(need.growthFrom > 0 && dwelling->needs[i].GetFulfilment() < need.growthFrom)
-                next.text += ": " + std::string(_(need.title)) + " < " + helpers::toString(need.growthFrom) + "%";
-        }
     }
-    next.tooltip = _("New settlers need enough food. They move to the nearest free bed.");
+    next.tooltip = std::string(_("New settlers need enough food. They move to the nearest free bed.")) + "\n"
+                   + describePopulationFactor(population, *dwelling);
     rows.push_back(next);
     return rows;
 }

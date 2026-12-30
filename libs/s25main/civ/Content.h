@@ -20,7 +20,10 @@
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
 #include "gameTypes/Resource.h"
+#include "gameData/EffectDesc.h"
 #include <array>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -180,39 +183,70 @@ struct TransportRules
     unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
 };
 
+/// Ein Effekt, den ein Bedürfnis oder die ganze Bevölkerung nutzt (rttr:AddEffect, siehe EffectUse)
+struct Effect
+{
+    EffectKind kind = EffectKind::Population;
+    std::string title;
+    /// satisfaction: Prozentpunkte beim Wert 1
+    unsigned bonus = 100;
+    EffectUse use;
+
+    /// Wert in Tausendsteln
+    int Get(const MeasureValues& values) const { return use.Get(values, EffectDesc::GetNeutral(kind)); }
+    /// satisfaction: Prozentpunkte Zufriedenheit, die er bringt oder kostet
+    int GetPoints(const MeasureValues& values) const;
+};
+
+/// Alle Effekte dieser Art zusammen: Faktoren malgenommen (Tausendstel). Bei satisfaction die Summe in Prozentpunkten
+int combineEffects(const std::vector<Effect>& effects, EffectKind kind, const MeasureValues& values);
+/// Messwerte, wo niemandem etwas fehlt: alles erfüllt, Temperatur und Feuchtigkeit 50 wie auf Karten ohne Klima
+MeasureValues makeGoodMeasures();
+
 /// Bedürfnis der Siedler (rttr:AddNeed, siehe NeedDesc)
 struct Need
 {
     std::string name, title;
-    /// Eine Ware und was ein Stück davon bringt (Hundertstel einer Einheit)
+    /// Eine Ware, was ein Stück davon bringt (Hundertstel einer Einheit) und wie viele Plätze sie füllt (Tausendstel)
     struct Satisfier
     {
         GoodType ware;
         unsigned gives;
+        int slots;
     };
     std::vector<Satisfier> satisfiers;
     /// Dieselben Waren, sortiert
     std::vector<GoodType> wares;
     /// Einheiten je Siedler in 10 Minuten (Hundertstel), Gewicht in der Zufriedenheit (Hundertstel)
     unsigned amount = 0, weight = 100;
-    /// Neue Siedler kommen nur, wenn es zu so viel Prozent erfüllt ist. 0: Es zählt dafür nicht
-    unsigned growthFrom = 0;
     /// Einheiten je Gang ans Ufer (Hundertstel). 0: Trinken geht nicht
     unsigned drink = 0;
     /// Ware, die je verbrauchtem Stück so oft zurückkommt (Hundertstel)
     GoodType returns = GoodType::Nothing;
     unsigned returnAmount = 0;
-    unsigned coldBelow = 0, coldFactor = 100;
-    /// Nach so vielen GFs ganz ohne sterben Siedler (0: niemand), nur unter dieser Temperatur (101: überall)
-    unsigned deadlyGFs = 0, deadlyBelow = 101;
-    std::string deadlyText;
+    std::string deathText;
+    std::vector<Effect> effects;
 
     /// Was 1 Stück der Ware bringt (Hundertstel). 0: Sie erfüllt das Bedürfnis nicht
     unsigned GetGives(GoodType ware) const;
-    /// Bedarf je Siedler in 10 Minuten bei dieser Temperatur (Hundertstel). Beispiel: 10 mit coldBelow = 30 und
-    /// coldFactor = 300 sind bei 15 Grad 20 und bei 0 Grad 30
-    unsigned GetAmountAt(unsigned temperature) const;
+    /// Plätze, die sie füllt (Tausendstel)
+    int GetSlots(GoodType ware) const;
+    /// Bedarf je Siedler in 10 Minuten (Zehntausendstel einer Einheit): amount mal Verbrauch (consumption). Beispiel:
+    /// 0,1 mit { [0] = 3, [40] = 1 } sind bei 20 Grad 0,2, also 2000
+    unsigned GetAmountAt(const MeasureValues& values) const;
+    /// So viele Plätze müssen gefüllt sein (Tausendstel, mindestens 0,1)
+    int GetNeededSlots(const MeasureValues& values) const;
+    /// Faktor für die Zahl der Bewohner bei dieser Erfüllung (Prozent) im milden Klima (Tausendstel)
+    int GetPopulationFactor(unsigned fulfilment) const;
+    /// Bei voller Erfüllung kommen neue Siedler
+    bool MakesGrowth() const { return GetPopulationFactor(100) > Curve::ONE; }
+    /// Kann sein Fehlen im schlimmsten Fall jemanden töten?
+    bool IsDeadly() const;
 };
+
+/// So viel bringt 1 Stück der Waren dieses Bedürfnisses im Mittel (Hundertstel), nach der Menge jeder Ware gewichtet.
+/// supplyOf: wie viel es von ihr gibt. Gibt es keine, zählen alle gleich
+unsigned getMeanGives(const Need& need, const std::function<int64_t(GoodType)>& supplyOf);
 
 /// Rang eines Standes
 enum class Rank : uint8_t
@@ -249,25 +283,14 @@ struct DwellingInfo
 /// Regeln der Bevölkerung (rttr:SetPopulation, siehe PopulationDesc). Zeiten in GFs
 struct PopulationRules
 {
-    unsigned growth = 25, dying = 25, minSpeed = 75, maxSpeed = 125, urgency = 3, residentsPerFetcher = 4;
+    unsigned urgency = 3, residentsPerFetcher = 4;
     unsigned homeMinutes = 5, drinkGFs = 100;
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
-    /// Arbeitslose: Bis zu diesem Anteil in Prozent stört es niemanden, jedes Prozent darüber kostet so viele
-    /// Hundertstel Prozentpunkte Zufriedenheit
-    unsigned unemploymentTolerance = 10, unemploymentWeight = 50;
+    /// Effekte, die in allen Behausungen gelten
+    std::vector<Effect> effects;
 
-    /// Prozentpunkte Zufriedenheit, die dieser Anteil Arbeitsloser (Prozent) jede Behausung kostet. Beispiel mit 10 und
-    /// 0,5: 40 % ohne Arbeit sind 30 zu viel, also 15 Punkte weniger
-    unsigned GetUnemploymentPenalty(unsigned unemployment) const
-    {
-        const unsigned tooMany = unemployment > unemploymentTolerance ? unemployment - unemploymentTolerance : 0u;
-        return (tooMany * unemploymentWeight + 50u) / 100u;
-    }
     /// Arbeitstempo in Prozent bei dieser Zufriedenheit (0 bis 100)
-    unsigned GetWorkSpeed(unsigned satisfaction) const
-    {
-        return minSpeed + (satisfaction * (maxSpeed - minSpeed) + 50u) / 100u;
-    }
+    unsigned GetWorkSpeed(unsigned satisfaction) const;
 };
 
 /// Berufsgruppen der Berufe, die zu keinem Gebäude gehören

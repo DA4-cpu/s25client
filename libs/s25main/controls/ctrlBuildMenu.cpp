@@ -5,6 +5,9 @@
 #include "controls/ctrlBuildMenu.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "civ/Content.h"
+#include "civ/NodeInfo.h"
+#include "civ/Population.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
@@ -52,7 +55,7 @@ unsigned ctrlBuildMenu::GetWidth()
 ctrlBuildMenu::ctrlBuildMenu(Window* parent, const unsigned id, const DrawPoint& pos, const GameWorldViewer& gwv,
                              std::vector<BuildingType> buildings, const std::optional<MapPoint> site,
                              std::function<void(BuildingType)> onBuild)
-    : ctrlGroup(parent, id), width_(GetWidth()), gwv_(gwv), guide_(getWareGuide(gwv.GetWorld())),
+    : ctrlGroup(parent, id), width_(GetWidth()), gwv_(gwv), site_(site), guide_(getWareGuide(gwv.GetWorld())),
       buildings_(std::move(buildings)), onBuild_(std::move(onBuild))
 {
     SetPos(pos);
@@ -261,6 +264,14 @@ std::string ctrlBuildMenu::GetRowTooltip(const unsigned /*listId*/, const unsign
         text += std::string("\n\n") + (report->canWork ? _("Here:") : _("Cannot work here:")) + " " + report->text;
         for(const std::string& line : report->details)
             text += "\n" + line;
+    }
+    // Was die Bewohner an diesem Platz wegen des Klimas anders brauchen
+    const auto& dwelling = civ::getActiveContent().GetDwelling(buildings_[*idx]);
+    if(site_ && dwelling && civ::usesPopulation(gwv_.GetWorld()))
+    {
+        const std::string living = civ::describeLiving(gwv_.GetWorld(), *site_, dwelling->estate);
+        if(!living.empty())
+            text += "\n" + std::string(_("Living here:")) + " " + living;
     }
     return text;
 }

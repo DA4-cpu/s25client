@@ -106,34 +106,58 @@ void forEachListEntry(const kaguya::LuaTable& list, const std::string& context, 
     }
 }
 
-/// Read a list like { { temperature = {60, 100}, humidity = {60, 100}, factor = 0.5 }, ... }
-std::vector<MapResourceWeight> readWeightList(CheckedLuaTable& luaData, const std::string& field,
-                                              const std::string& context, bool allowHeight)
+/// Kurven je Klimawert und ihre Ausnahmen: factor = { temperature = { [20] = 0, [70] = 1 } }, exceptions = { {
+/// temperature = {80, 100}, humidity = {95, 100}, factor = 0 } }. Statt der Tabelle darf factor eine Zahl sein, die
+/// überall gilt
+MapClimateFactor readClimateFactor(CheckedLuaTable& luaData, const std::string& factorField,
+                                   const std::string& exceptionField, const std::string& oldField,
+                                   const std::string& context, const bool allowHeight)
 {
-    std::vector<MapResourceWeight> result;
-    const auto weightList = luaData.getOptional<kaguya::LuaTable>(field);
-    if(!weightList)
-        return result;
-    const std::string listContext = context + ", " + field;
-    forEachListEntry(*weightList, listContext, [&](const kaguya::LuaTable& entry) {
-        CheckedLuaTable weightData(entry);
-        MapResourceWeight weight;
-        // Welche Klimawerte der Eintrag nennt, bestimmt seine Gruppe (getClimateFactor)
-        if(weightData.getOptional<kaguya::LuaRef>("temperature"))
-            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_TEMPERATURE);
-        if(weightData.getOptional<kaguya::LuaRef>("humidity"))
-            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_HUMIDITY);
-        if(weightData.getOptional<kaguya::LuaRef>("height"))
-            weight.values = static_cast<uint8_t>(weight.values | MAPGEN_HEIGHT);
-        weight.climate = readClimate(weightData, listContext);
-        if(!allowHeight && (weight.climate.height.minimum != 0 || weight.climate.height.maximum != 100))
-            throw GameDataError(listContext + ": only temperature and humidity are possible here");
-        weightData.getOrThrow(weight.factor, "factor");
-        if(weight.factor < 0 || weight.factor > 100)
-            throw GameDataError(listContext + ": factor must be in [0, 100]");
-        weightData.checkUnused();
-        result.push_back(weight);
-    });
+    if(luaData.getOptional<kaguya::LuaRef>(oldField))
+    {
+        throw GameDataError(context + ": " + oldField + " does not exist anymore. Use curves: " + factorField
+                            + " = { temperature = { [20] = 0, [70] = 1 } }, and " + exceptionField
+                            + " for two conditions at once");
+    }
+    constexpr double MAX_FACTOR = 100;
+    MapClimateFactor result;
+    if(const auto value = luaData.getOptional<kaguya::LuaRef>(factorField))
+    {
+        const std::string factorContext = context + ", " + factorField;
+        if(value->type() == kaguya::LuaRef::TYPE_NUMBER)
+            result.temperature = Curve(*value, 0, MAX_FACTOR, factorContext);
+        else if(value->type() == kaguya::LuaRef::TYPE_TABLE)
+        {
+            CheckedLuaTable factorData(value->get<kaguya::LuaTable>());
+            const auto read = [&](const char* name, Curve& curve) {
+                if(const auto curveValue = factorData.getOptional<kaguya::LuaRef>(name))
+                    curve = Curve(*curveValue, 0, MAX_FACTOR, factorContext + ", " + name);
+            };
+            read("temperature", result.temperature);
+            read("humidity", result.humidity);
+            if(allowHeight)
+                read("height", result.height);
+            factorData.checkUnused();
+        } else
+            throw GameDataError(factorContext
+                                + ": must be a number or curves like { temperature = { [20] = 0, [70] = 1 } }");
+    }
+    if(const auto list = luaData.getOptional<kaguya::LuaTable>(exceptionField))
+    {
+        const std::string listContext = context + ", " + exceptionField;
+        forEachListEntry(*list, listContext, [&](const kaguya::LuaTable& entry) {
+            CheckedLuaTable entryData(entry);
+            MapClimateException exception;
+            exception.climate = readClimate(entryData, listContext);
+            if(!allowHeight && (exception.climate.height.minimum != 0 || exception.climate.height.maximum != 100))
+                throw GameDataError(listContext + ": only temperature and humidity are possible here");
+            entryData.getOrThrow(exception.factor, "factor");
+            if(!(exception.factor >= 0 && exception.factor <= MAX_FACTOR))
+                throw GameDataError(listContext + ": factor must be in [0, 100]");
+            entryData.checkUnused();
+            result.exceptions.push_back(exception);
+        });
+    }
     return result;
 }
 
@@ -283,7 +307,7 @@ MapResourceDesc::MapResourceDesc(const kaguya::LuaTable& luaTable)
     if(density == 0 || density > 100)
         throw GameDataError(context + ": density must be in [1, 100] (percent)");
 
-    weights = readWeightList(luaData, "weights", context, true);
+    factor = readClimateFactor(luaData, "factor", "exceptions", "weights", context, true);
 
     if(const auto hqValues = luaData.getOptional<std::vector<unsigned>>("hqDistance"))
     {
@@ -294,33 +318,27 @@ MapResourceDesc::MapResourceDesc(const kaguya::LuaTable& luaTable)
     luaData.checkUnused();
 }
 
-double getClimateFactor(const std::vector<MapResourceWeight>& weights, unsigned temperature, unsigned humidity,
-                        unsigned height)
+double MapClimateFactor::get(const unsigned temperatureValue, const unsigned humidityValue,
+                             const unsigned heightValue) const
 {
-    // Je Gruppe (Einträge, die dieselben Klimawerte nennen) zählt der erste passende Eintrag. values hat 3 Bits, also
-    // gibt es höchstens 8 Gruppen; Bit g von groupsDone: Gruppe g hat ihren Faktor schon
-    unsigned groupsDone = 0;
-    double result = 1.;
-    for(const MapResourceWeight& weight : weights)
+    for(const MapClimateException& exception : exceptions)
     {
-        const unsigned groupBit = 1u << weight.values;
-        if((groupsDone & groupBit) != 0u || !weight.climate.matches(temperature, humidity, height))
-            continue;
-        groupsDone |= groupBit;
-        result *= weight.factor;
+        if(exception.climate.matches(temperatureValue, humidityValue, heightValue))
+            return exception.factor;
     }
+    double result = 1.;
+    result *= temperature.Get(static_cast<int>(temperatureValue)) / static_cast<double>(Curve::ONE);
+    result *= humidity.Get(static_cast<int>(humidityValue)) / static_cast<double>(Curve::ONE);
+    result *= height.Get(static_cast<int>(heightValue)) / static_cast<double>(Curve::ONE);
     return result;
 }
 
-double MapResourceDesc::getWeight(unsigned temperature, unsigned humidity, unsigned height) const
+bool MapClimateFactor::isOne() const
 {
-    return getClimateFactor(weights, temperature, humidity, height);
-}
-
-double MapClimateDesc::getMountainFactor(unsigned temperature, unsigned humidity) const
-{
-    // Die Einträge nennen keine Höhe (Ladefehler), ihr Bereich ist also 0 bis 100
-    return getClimateFactor(mountainWeights, temperature, humidity, 0);
+    const auto isOneEverywhere = [](const Curve& curve) {
+        return curve.GetMin() == Curve::ONE && curve.GetMax() == Curve::ONE;
+    };
+    return exceptions.empty() && isOneEverywhere(temperature) && isOneEverywhere(humidity) && isOneEverywhere(height);
 }
 
 MapClimateDesc::MapClimateDesc(const kaguya::LuaTable& luaTable)
@@ -365,7 +383,8 @@ MapClimateDesc::MapClimateDesc(const kaguya::LuaTable& luaTable)
     mountainBuildSpacing = luaData.getOrDefault("mountainBuildSpacing", mountainBuildSpacing);
     if(mountainBuildSpacing == 1 || mountainBuildSpacing > 50)
         throw GameDataError(context + ": mountainBuildSpacing must be 0 (none) or in [2, 50] (nodes)");
-    mountainWeights = readWeightList(luaData, "mountainWeights", context, false);
+    mountainFactor =
+      readClimateFactor(luaData, "mountainFactor", "mountainExceptions", "mountainWeights", context, false);
     luaData.checkUnused();
 }
 

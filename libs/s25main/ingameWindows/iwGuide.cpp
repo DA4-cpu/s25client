@@ -18,6 +18,7 @@
 #include "controls/ctrlWareBar.h"
 #include "controls/flatStyle.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "dwellingRows.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
 #include "iwHelp.h"
@@ -557,6 +558,12 @@ bool iwGuide::AddNeeds(const std::vector<GoodType>& wares)
         isNeed = true;
         AddText(wares.size() == 1u ? civ::formatHundredths(gives) + " " + _(need.title) : std::string(_(need.title)),
                 flat::TEXT, 2u * INDENT);
+        if(wares.size() == 1u)
+        {
+            AddText(std::string(_("per piece, fills")) + " " + formatSlots(need.GetSlots(wares.front())) + " "
+                      + _("slots"),
+                    flat::TEXT, 2u * INDENT);
+        }
         AddText("(" + std::string(_("one settler needs")) + " " + civ::formatHundredths(need.amount) + " "
                   + _("in 10 minutes") + ")",
                 flat::TEXT_DIM, 2u * INDENT);

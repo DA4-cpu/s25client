@@ -209,14 +209,14 @@ BOOST_AUTO_TEST_CASE(GetMountainFactors_by_climate_with_smooth_transitions)
     }
     MapClimateDesc climate;
     BOOST_TEST(GetMountainFactors(map, climate)[MapPoint(10, 10)] == 1.);
-    MapResourceWeight weight;
-    weight.climate.temperature.minimum = 60;
-    weight.climate.humidity.minimum = 60;
-    weight.factor = 0.5;
-    climate.mountainWeights.push_back(weight);
-    BOOST_TEST(climate.getMountainFactor(80, 80) == 0.5);
-    BOOST_TEST(climate.getMountainFactor(80, 20) == 1.);
-    BOOST_TEST(climate.getMountainFactor(20, 80) == 1.);
+    MapClimateException exception;
+    exception.climate.temperature.minimum = 60;
+    exception.climate.humidity.minimum = 60;
+    exception.factor = 0.5;
+    climate.mountainFactor.exceptions.push_back(exception);
+    BOOST_TEST(climate.mountainFactor.get(80, 80, 0) == 0.5);
+    BOOST_TEST(climate.mountainFactor.get(80, 20, 0) == 1.);
+    BOOST_TEST(climate.mountainFactor.get(20, 80, 0) == 1.);
     const auto factors = GetMountainFactors(map, climate);
     BOOST_TEST(factors[MapPoint(16, 10)] == 0.5, boost::test_tools::tolerance(1e-9));
     BOOST_TEST(factors[MapPoint(48, 10)] == 1., boost::test_tools::tolerance(1e-9));

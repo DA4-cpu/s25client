@@ -706,8 +706,8 @@ BOOST_FIXTURE_TEST_CASE(ClimateFromGeneratedMap, PlantWorldFixture)
         const bool terrainOk = (climate->GetTerrain(pt) & rule.terrain) != 0u;
         BOOST_TEST_REQUIRE(climate->AllowsNaturally(pt, rule) == (terrainOk && pt.x >= size.x / 2));
     }
-    // A weight of 0 means it does not grow there
-    rule.weights.push_back(MapResourceWeight{MapGenClimate{MapGenRange{70, 100}, MapGenRange{}, MapGenRange{}}, 0.});
+    // A factor of 0 means it does not grow there
+    rule.factor.temperature = Curve({{69, 1000}, {70, 0}});
     BOOST_TEST(!climate->AllowsNaturally(MapPoint(size.x - 1, 0), rule));
 
     // Without the marker there is no climate

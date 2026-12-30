@@ -9,6 +9,7 @@
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
+#include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -251,6 +252,38 @@ namespace {
     }
 } // namespace
 
+std::string describeLiving(const GameWorldBase& world, const MapPoint pt, const unsigned estate)
+{
+    const Content& content = getContent(world);
+    if(!usesPopulation(world) || estate >= content.GetEstates().size())
+        return "";
+    const MeasureValues here = getMeasuresAt(world, pt), mild = makeGoodMeasures();
+    MeasureValues hereWithout = here, mildWithout = mild;
+    hereWithout[Measure::Fulfilment] = mildWithout[Measure::Fulfilment] = 0;
+    std::string text;
+    for(const unsigned idx : content.GetEstates()[estate].needs)
+    {
+        const Need& need = content.GetNeeds()[idx];
+        const int amount = combineEffects(need.effects, EffectKind::Consumption, here);
+        const int slots = need.GetNeededSlots(here);
+        const int factor = combineEffects(need.effects, EffectKind::Population, hereWithout);
+        const bool isDeadlyHere =
+          factor < Curve::ONE && factor < combineEffects(need.effects, EffectKind::Population, mildWithout);
+        if(amount == combineEffects(need.effects, EffectKind::Consumption, mild) && slots == need.GetNeededSlots(mild)
+           && !isDeadlyHere)
+            continue;
+        text += (text.empty() ? "" : ", ") + std::string(_(need.title)) + " x" + formatHundredths((amount + 5) / 10);
+        std::string more;
+        if(slots != need.GetNeededSlots(mild))
+            more = formatHundredths((slots + 5) / 10) + " " + _("slots");
+        if(isDeadlyHere)
+            more += (more.empty() ? "" : ", ") + std::string(_("deadly without"));
+        if(!more.empty())
+            text += " (" + more + ")";
+    }
+    return text;
+}
+
 std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint pt,
                                       const std::optional<unsigned> playerId)
 {
@@ -283,6 +316,9 @@ std::vector<std::string> describeNode(const GameWorldBase& world, const MapPoint
         lines.push_back(helpers::format(_("Animals: %1%"), joinOrDash(animals)));
     const std::vector<std::string> growth = describeGrowth(world, pt, content, playerId);
     lines.insert(lines.end(), growth.begin(), growth.end());
+    const std::string living = describeLiving(world, pt, 0);
+    if(!living.empty())
+        lines.push_back(helpers::format(_("Living here: %1%"), living));
     const std::string underground = describeUnderground(world, pt, content);
     lines.push_back(helpers::format(_("Underground: %1%"), underground.empty() ? std::string("-") : underground));
     return lines;

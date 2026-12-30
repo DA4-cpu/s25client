@@ -810,10 +810,10 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
     }
 }
 
-BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateSteps)
+BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
 {
-    // Die Daten des Spiels (F-242): Jede Feldpflanze hat Stufen statt fester Grenzen für Temperatur und Feuchtigkeit. Irgendwo
-    // wächst sie voll, irgendwo schlechter
+    // Die Daten des Spiels (F-242): Jede Feldpflanze hat Kurven statt fester Grenzen für Temperatur und Feuchtigkeit.
+    // Irgendwo wächst sie voll, irgendwo schlechter
     WorldDescription worldDesc;
     loadGameData(worldDesc);
     WorldDescription civDesc;
@@ -840,11 +840,11 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateSteps)
             {
                 for(unsigned humidity = 10; humidity < 100; humidity += 20)
                 {
-                    for(const unsigned height : {15u, 30u})
+                    for(const unsigned height : {10u, 20u, 30u})
                     {
-                        const double weight = rule.getWeight(temperature, humidity, height);
-                        best = std::max(best, weight);
-                        worst = std::min(worst, weight);
+                        const double factor = rule.factor.get(temperature, humidity, height);
+                        best = std::max(best, factor);
+                        worst = std::min(worst, factor);
                     }
                 }
             }
@@ -855,11 +855,11 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateSteps)
     BOOST_TEST(numPlants == 33u);
     // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut
     BOOST_TEST_REQUIRE(reed);
-    BOOST_TEST(reed->getWeight(70, 100, 10) == 1.);
-    BOOST_TEST(reed->getWeight(70, 70, 10) == 1.);
-    BOOST_TEST(reed->getWeight(50, 100, 10) == 0.8);
-    BOOST_TEST(reed->getWeight(90, 100, 10) == 0.);
-    BOOST_TEST(reed->getWeight(90, 85, 10) == 0.8);
+    BOOST_TEST(reed->factor.get(70, 100, 10) == 1.);
+    BOOST_TEST(reed->factor.get(70, 70, 10) == 1.);
+    BOOST_TEST(reed->factor.get(50, 100, 10) == 0.8);
+    BOOST_TEST(reed->factor.get(90, 100, 10) == 0.);
+    BOOST_TEST(reed->factor.get(90, 90, 10) == 0.8);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -12,7 +12,9 @@ class GameWorldBase;
 class noBaseBuilding;
 
 namespace civ {
+struct Dwelling;
 struct Need;
+class Population;
 } // namespace civ
 
 /// Eine Zeile über eine Behausung (T18 „Wohnhäuser“), für das Fenster des Hauses, eines Arbeitsgebäudes mit Betten und
@@ -35,7 +37,13 @@ struct DwellingRow
 std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBaseBuilding& building);
 /// Zeit als Minuten und Sekunden, z. B. "3:05"
 std::string formatGFs(unsigned gfs);
-/// Was das Bedürfnis bewirkt: Gewicht, neue Siedler, Kälte, Tod
+/// Tausendstel als Faktor ("x1.25") und als Zahl der Plätze ("0.5")
+std::string formatFactor(int thousandths);
+std::string formatSlots(int thousandths);
+/// Woraus sich ergibt, ob in dieser Behausung neue Siedler kommen oder welche sterben, eine Zeile je Bedürfnis und
+/// Effekt
+std::string describePopulationFactor(const civ::Population& population, const civ::Dwelling& dwelling);
+/// Was das Bedürfnis bewirkt: Gewicht, neue Siedler, Tod, Verbrauch und Plätze nach dem Klima
 std::string describeNeed(const civ::Need& need);
 /// Farbe einer Erfüllung oder Zufriedenheit in Prozent
 unsigned getFulfilmentColor(unsigned percent);

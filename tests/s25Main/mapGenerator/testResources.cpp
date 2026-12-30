@@ -188,11 +188,11 @@ BOOST_AUTO_TEST_CASE(PlaceResources_amount_climate_zones_and_global_factor)
     BOOST_TEST(countStones(50, 200, 1) == numLandRight);
     BOOST_TEST(countStones(100, 0, 1) == 0u);
 
-    // Climate limits and weights
+    // Climate limits and factors
     desc.resources.back().climate.temperature = MapGenRange{60, 100};
     BOOST_TEST(countStones(100, 100, 2) == 0u); // temperature is 50 everywhere
     desc.resources.back().climate.temperature = MapGenRange{};
-    desc.resources.back().weights.push_back(MapResourceWeight{MapGenClimate{}, 0.});
+    desc.resources.back().factor.temperature = Curve(0);
     BOOST_TEST(countStones(100, 100, 2) == 0u);
 }
 

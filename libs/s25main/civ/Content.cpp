@@ -20,8 +20,10 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace civ {
 
@@ -898,11 +900,91 @@ unsigned Need::GetGives(const GoodType ware) const
     return it == satisfiers.end() ? 0u : it->gives;
 }
 
-unsigned Need::GetAmountAt(const unsigned temperature) const
+int Need::GetSlots(const GoodType ware) const
 {
-    if(temperature >= coldBelow)
-        return amount;
-    return amount * (100u * temperature + coldFactor * (coldBelow - temperature)) / (100u * coldBelow);
+    const auto it = helpers::find_if(satisfiers, [ware](const Satisfier& entry) { return entry.ware == ware; });
+    return it == satisfiers.end() ? 0 : it->slots;
+}
+
+unsigned Need::GetAmountAt(const MeasureValues& values) const
+{
+    const int factor = combineEffects(effects, EffectKind::Consumption, values);
+    return (amount * static_cast<unsigned>(std::max(0, factor)) + 5u) / 10u;
+}
+
+int Need::GetNeededSlots(const MeasureValues& values) const
+{
+    return std::max(Curve::ONE / 10, combineEffects(effects, EffectKind::Slots, values));
+}
+
+int Need::GetPopulationFactor(const unsigned fulfilment) const
+{
+    MeasureValues values = makeGoodMeasures();
+    values[Measure::Fulfilment] = static_cast<int>(fulfilment);
+    return combineEffects(effects, EffectKind::Population, values);
+}
+
+bool Need::IsDeadly() const
+{
+    MeasureValues values = makeGoodMeasures();
+    values[Measure::Fulfilment] = 0;
+    for(int temperature = 0; temperature <= 100; temperature += 10)
+    {
+        values[Measure::Temperature] = temperature;
+        if(combineEffects(effects, EffectKind::Population, values) < Curve::ONE)
+            return true;
+    }
+    return false;
+}
+
+unsigned getMeanGives(const Need& need, const std::function<int64_t(GoodType)>& supplyOf)
+{
+    int64_t sum = 0, supply = 0, simpleSum = 0;
+    for(const Need::Satisfier& entry : need.satisfiers)
+    {
+        const int64_t amount = std::max<int64_t>(0, supplyOf(entry.ware));
+        sum += amount * static_cast<int64_t>(entry.gives);
+        supply += amount;
+        simpleSum += static_cast<int64_t>(entry.gives);
+    }
+    const int64_t mean = supply > 0 ? sum / supply : simpleSum / static_cast<int64_t>(need.satisfiers.size());
+    return static_cast<unsigned>(std::max<int64_t>(1, mean));
+}
+
+int Effect::GetPoints(const MeasureValues& values) const
+{
+    const int points = Get(values) * static_cast<int>(bonus);
+    return (points + (points >= 0 ? Curve::ONE / 2 : -Curve::ONE / 2)) / Curve::ONE;
+}
+
+int combineEffects(const std::vector<Effect>& effects, const EffectKind kind, const MeasureValues& values)
+{
+    int64_t result = EffectDesc::GetNeutral(kind);
+    for(const Effect& effect : effects)
+    {
+        if(effect.kind != kind)
+            continue;
+        if(kind == EffectKind::Satisfaction)
+            result += effect.GetPoints(values);
+        else
+            result = (result * effect.Get(values) + Curve::ONE / 2) / Curve::ONE;
+    }
+    return static_cast<int>(result);
+}
+
+MeasureValues makeGoodMeasures()
+{
+    MeasureValues values;
+    values[Measure::Fulfilment] = values[Measure::Satisfaction] = 100;
+    values[Measure::Temperature] = values[Measure::Humidity] = 50;
+    return values;
+}
+
+unsigned PopulationRules::GetWorkSpeed(const unsigned satisfaction) const
+{
+    MeasureValues values = makeGoodMeasures();
+    values[Measure::Satisfaction] = static_cast<int>(satisfaction);
+    return static_cast<unsigned>(std::max(0, combineEffects(effects, EffectKind::WorkSpeed, values) + 5)) / 10u;
 }
 
 bool Estate::Allows(const std::string& jobGroup) const
@@ -926,31 +1008,84 @@ void Content::applyPopulation(const WorldDescription& desc)
         }
         return std::nullopt;
     };
+    // Effekte: Was der Wert bedeutet und welche Werte erlaubt sind, sagt rttr:AddEffect
+    const auto makeEffect = [](const EffectDesc& effectDesc, EffectUse use, const std::string& context) {
+        const auto [minValue, maxValue] = EffectDesc::GetRange(effectDesc.kind);
+        for(const auto& [measure, curve] : use.curves)
+        {
+            // Mehrere Kurven werden malgenommen: Jede für sich muss passen
+            if(curve.GetMin() < std::lround(minValue * Curve::ONE)
+               || curve.GetMax() > std::lround(maxValue * Curve::ONE))
+            {
+                std::ostringstream msg;
+                msg << context << ", effect '" << effectDesc.name << "': the results must be in [" << minValue << ", "
+                    << maxValue << "]";
+                throw GameDataError(msg.str());
+            }
+        }
+        Effect effect;
+        effect.kind = effectDesc.kind;
+        effect.title = effectDesc.title;
+        effect.bonus = effectDesc.bonus;
+        effect.use = std::move(use);
+        return effect;
+    };
+    const auto resolveEffects = [&](const std::vector<EffectUse>& uses, const std::string& context) {
+        std::vector<Effect> result;
+        for(const EffectUse& use : uses)
+        {
+            const auto idx = findIndex(desc.effects, use.effect);
+            if(!idx)
+                throw GameDataError(context + ": unknown effect '" + use.effect + "' (rttr:AddEffect)");
+            result.push_back(makeEffect(desc.effects[*idx], use, context));
+        }
+        return result;
+    };
+    // Werte der Waren für die Bedürfnisse: Ware -> Tag -> Werte
+    helpers::EnumArray<const std::map<std::string, NeedValue>*, GoodType> needValues{};
+    for(const auto& entry : desc.builtinWares)
+    {
+        if(const auto good = goodFromIdentifier(entry.first))
+            needValues[*good] = &entry.second.needValues;
+    }
+    for(unsigned i = 0; i < desc.wares.size(); ++i)
+        needValues[getCustomGood(i)] = &desc.wares[i].needValues;
+    std::set<std::string> usedTags;
     for(const NeedDesc& needDesc : desc.needs)
     {
         const std::string context = "Need '" + needDesc.name + "'";
         Need need;
         need.name = needDesc.name;
         need.title = needDesc.title;
-        for(const NeedWaresDesc& entry : needDesc.wares)
+        for(const TagQuery& tags : needDesc.wares)
         {
-            const std::vector<GoodType> wares = FindWares(entry.tags);
+            const std::vector<GoodType> wares = FindWares(tags);
             if(wares.empty())
-                throw GameDataError(context + ": wares " + joinTags(entry.tags) + " matches no ware");
+                throw GameDataError(context + ": wares " + joinTags(tags) + " matches no ware");
+            usedTags.insert(tags.begin(), tags.end());
             for(const GoodType ware : wares)
             {
                 // Der erste Eintrag, der zu ihr passt, gilt
-                if(need.GetGives(ware) == 0)
+                if(need.GetGives(ware) > 0)
+                    continue;
+                NeedValue value;
+                for(const std::string& tag : tags)
                 {
-                    need.satisfiers.push_back({ware, entry.gives});
-                    need.wares.push_back(ware);
+                    const auto* values = needValues[ware];
+                    const auto it = values ? values->find(tag) : std::map<std::string, NeedValue>::const_iterator{};
+                    if(values && it != values->end())
+                    {
+                        value = it->second;
+                        break;
+                    }
                 }
+                need.satisfiers.push_back({ware, value.gives, value.slots});
+                need.wares.push_back(ware);
             }
         }
         std::sort(need.wares.begin(), need.wares.end());
         need.amount = needDesc.amount;
         need.weight = needDesc.weight;
-        need.growthFrom = needDesc.growthFrom.value_or(0u);
         need.drink = needDesc.drink;
         if(!needDesc.returns.empty())
         {
@@ -960,12 +1095,37 @@ void Content::applyPopulation(const WorldDescription& desc)
             need.returns = *good;
             need.returnAmount = needDesc.returnAmount;
         }
-        need.coldBelow = needDesc.coldBelow;
-        need.coldFactor = needDesc.coldFactor;
-        need.deadlyGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::minutes(needDesc.deadlyMinutes)));
-        need.deadlyBelow = needDesc.deadlyBelow.value_or(101u);
-        need.deadlyText = needDesc.deadlyText;
+        need.deathText = needDesc.deathText;
+        need.effects = resolveEffects(needDesc.effects, context);
+        // Effekte mit default gelten auch für Bedürfnisse, die sie nicht nennen
+        for(const EffectDesc& effect : desc.effects)
+        {
+            if(effect.defaultValue && !helpers::contains_if(needDesc.effects, [&effect](const EffectUse& use) {
+                   return use.effect == effect.name;
+               }))
+            {
+                EffectUse use;
+                use.effect = effect.name;
+                use.curves.emplace_back(Measure::Fulfilment, Curve(*effect.defaultValue));
+                need.effects.push_back(makeEffect(effect, std::move(use), context));
+            }
+        }
         needs_.push_back(std::move(need));
+    }
+    // Ein Wert an einem Tag, den kein Bedürfnis nutzt, ist meist ein Tippfehler
+    if(!needs_.empty())
+    {
+        for(const auto good : helpers::enumRange<GoodType>())
+        {
+            for(const auto& entry : needValues[good] ? *needValues[good] : std::map<std::string, NeedValue>{})
+            {
+                if(!usedTags.count(entry.first))
+                {
+                    throw GameDataError("Ware '" + getIdentifier(good) + "': no need (rttr:AddNeed) uses the kind '"
+                                        + entry.first + "', so gives and slots have no effect there");
+                }
+            }
+        }
     }
     for(const EstateDesc& estateDesc : desc.estates)
     {
@@ -1039,17 +1199,26 @@ void Content::applyPopulation(const WorldDescription& desc)
             throw GameDataError("Job group '" + group + "': no estate may do these jobs (jobs in rttr:AddEstate)");
     }
     PopulationRules rules;
-    rules.growth = desc.population->growth;
-    rules.dying = desc.population->dying;
-    rules.minSpeed = desc.population->minSpeed;
-    rules.maxSpeed = desc.population->maxSpeed;
     rules.urgency = desc.population->urgency;
     rules.residentsPerFetcher = desc.population->residentsPerFetcher;
     rules.homeMinutes = desc.population->homeMinutes;
     rules.drinkGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->drinkTime)));
     rules.start = desc.population->start;
-    rules.unemploymentTolerance = desc.population->unemploymentTolerance;
-    rules.unemploymentWeight = desc.population->unemploymentWeight;
+    rules.effects = resolveEffects(desc.population->effects, "Population (rttr:SetPopulation)");
+    for(const Effect& effect : rules.effects)
+    {
+        const auto usesFulfilment = [](const EffectUse::Curves& curves) {
+            return helpers::contains_if(curves, [](const auto& entry) {
+                return entry.first == Measure::Fulfilment && entry.second.GetMin() != entry.second.GetMax();
+            });
+        };
+        if(effect.kind == EffectKind::Consumption || effect.kind == EffectKind::Slots
+           || usesFulfilment(effect.use.curves) || usesFulfilment(effect.use.strength))
+        {
+            throw GameDataError("Population (rttr:SetPopulation), effect '" + effect.use.effect
+                                + "': consumption, slots and fulfilment belong to a need (rttr:AddNeed)");
+        }
+    }
     population_ = rules;
 }
 

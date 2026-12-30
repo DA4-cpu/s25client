@@ -223,7 +223,7 @@ namespace {
             double chance = rule.desc->amount;
             if(climate.HasClimate())
                 chance *=
-                  rule.desc->getWeight(climate.GetTemperature(pt), climate.GetHumidity(pt), climate.GetHeight(pt));
+                  rule.desc->factor.get(climate.GetTemperature(pt), climate.GetHumidity(pt), climate.GetHeight(pt));
             // In Hundertstel Prozent
             const auto threshold = static_cast<unsigned>(std::lround(std::min(chance, 100.) * 100.));
             if(threshold == 0)

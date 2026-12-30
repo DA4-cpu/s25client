@@ -158,6 +158,65 @@ TransportGearDesc::TransportGearDesc(const kaguya::LuaTable& luaTable)
     luaData.checkUnused();
 }
 
+/// Warenarten: "Wood", { "Food", "Ingredient" } oder mit Werten für die Bedürfnisse { "Ingredient", { "Food", gives =
+/// 0.5, slots = 0.5 } }
+static std::vector<std::string> parseKind(const kaguya::LuaRef& value, std::map<std::string, NeedValue>& needValues,
+                                          const std::string& context)
+{
+    if(value.type() != kaguya::LuaRef::TYPE_TABLE)
+        return parseTagQuery(value, context);
+    std::vector<std::string> result;
+    const auto table = value.get<kaguya::LuaTable>();
+    for(const kaguya::LuaRef& key : table.keys())
+    {
+        // Eine Tabelle zu wenig: kind = { "Food", gives = 0.5 }
+        if(key.type() != kaguya::LuaRef::TYPE_NUMBER)
+        {
+            throw GameDataError(context + ": '" + key.get<std::string>()
+                                + "' belongs into its own table: kind = { { \"Food\", gives = 0.5 } }");
+        }
+    }
+    for(const kaguya::LuaRef& entry : table.values())
+    {
+        if(entry.type() == kaguya::LuaRef::TYPE_STRING)
+        {
+            result.push_back(entry.get<std::string>());
+            continue;
+        }
+        if(entry.type() != kaguya::LuaRef::TYPE_TABLE)
+            throw GameDataError(context + ": must be a tag or a list of tags");
+        const auto entryTable = entry.get<kaguya::LuaTable>();
+        NeedValue needValue;
+        std::string tag;
+        for(const kaguya::LuaRef& key : entryTable.keys())
+        {
+            const kaguya::LuaRef field = entryTable[key];
+            if(key.type() == kaguya::LuaRef::TYPE_NUMBER)
+            {
+                if(!tag.empty() || field.type() != kaguya::LuaRef::TYPE_STRING)
+                    throw GameDataError(context + ": a table needs exactly one tag, e.g. { \"Food\", gives = 0.5 }");
+                tag = field.get<std::string>();
+                continue;
+            }
+            const std::string name = key.get<std::string>();
+            const double number = field.type() == kaguya::LuaRef::TYPE_NUMBER ? field.get<double>() : -1.;
+            if(name == "gives")
+                needValue.gives = parseHundredths(number, 0.01, 100, context + ": gives");
+            else if(name == "slots")
+                needValue.slots = static_cast<int>(parseHundredths(number, 0.01, 10, context + ": slots")) * 10;
+            else
+                throw GameDataError(context + ": unknown field '" + name + "' (only gives and slots)");
+        }
+        if(tag.empty())
+            throw GameDataError(context + ": a table needs exactly one tag, e.g. { \"Food\", gives = 0.5 }");
+        result.push_back(tag);
+        needValues[tag] = needValue;
+    }
+    if(result.empty() || helpers::contains(result, std::string()))
+        throw GameDataError(context + ": empty tag");
+    return result;
+}
+
 BuiltinWareDesc parseBuiltinWare(const kaguya::LuaTable& luaTable, const std::string& ware)
 {
     const std::string context = "Built-in ware '" + ware + "' (rttr:SetWare)";
@@ -173,7 +232,7 @@ BuiltinWareDesc parseBuiltinWare(const kaguya::LuaTable& luaTable, const std::st
         result.name = *name;
     }
     if(const auto kindValue = luaData.getOptional<kaguya::LuaRef>("kind"))
-        result.kind = parseTagQuery(*kindValue, context + ", kind");
+        result.kind = parseKind(*kindValue, result.needValues, context + ", kind");
     result.properties = readTagList(luaData, "properties", context);
     readVolume(luaData, result, context);
     luaData.checkUnused();
@@ -482,7 +541,7 @@ WareDesc::WareDesc(const kaguya::LuaTable& luaTable)
     const std::string context = "Ware '" + name + "'";
     title = luaData.getOrDefault("title", name);
     if(const auto kindValue = luaData.getOptional<kaguya::LuaRef>("kind"))
-        kind = parseTagQuery(*kindValue, context + ", kind");
+        kind = parseKind(*kindValue, needValues, context + ", kind");
     properties = readTagList(luaData, "properties", context);
     luaData.getOrThrow(look, "look");
     luaData.getOrThrow(transport, "transport");
@@ -928,28 +987,24 @@ NeedDesc::NeedDesc(const kaguya::LuaTable& luaTable)
     name = readIdentifier(luaData, "Need");
     const std::string context = "Need '" + name + "'";
     title = luaData.getOrDefault("title", name);
-    // wares = { "Food" } oder { { tags = "Firewood", gives = 0.5 } }
+    // Jeder Eintrag ist eine Tag-Abfrage: wares = { "Food" } oder { { "Skins", "Warm" } }
     const auto waresTable = luaData.getOrThrow<kaguya::LuaTable>("wares");
     for(const kaguya::LuaRef& entry : waresTable.values())
     {
-        NeedWaresDesc desc;
-        if(entry.type() == LUA_TTABLE)
+        if(entry.type() == LUA_TTABLE && !entry.get<kaguya::LuaTable>().getField("tags").isNilref())
         {
-            CheckedLuaTable entryData(entry.get<kaguya::LuaTable>());
-            desc.tags = parseTagQuery(entryData.getOrThrow<kaguya::LuaRef>("tags"), context + ", wares");
-            if(const auto gives = entryData.getOptional<double>("gives"))
-                desc.gives = parseHundredths(*gives, 0.01, 100, context + ", wares: gives");
-            entryData.checkUnused();
-        } else
-            desc.tags = parseTagQuery(entry, context + ", wares");
-        wares.push_back(std::move(desc));
+            throw GameDataError(
+              context
+              + ", wares: the value of a ware for a need is set at the ware: kind = { { \"Food\", gives "
+                "= 0.5, slots = 0.5 } } in rttr:AddWare or rttr:SetWare");
+        }
+        wares.push_back(parseTagQuery(entry, context + ", wares"));
     }
     if(wares.empty())
         throw GameDataError(context + ": wares is empty (the wares which satisfy it, e.g. { \"Food\" })");
     amount = parseHundredths(luaData.getOrThrow<double>("amount"), 0.01, 10, context + ": amount");
     if(const auto value = luaData.getOptional<double>("weight"))
         weight = parseHundredths(*value, 0, 100, context + ": weight");
-    growthFrom = readWholeNumber(luaData, "growthFrom", 1, 100, context);
     if(const auto value = luaData.getOptional<double>("drink"))
         drink = parseHundredths(*value, 0.01, 10, context + ": drink");
     if(const auto returnsTable = luaData.getOptional<kaguya::LuaTable>("returns"))
@@ -960,25 +1015,17 @@ NeedDesc::NeedDesc(const kaguya::LuaTable& luaTable)
           parseHundredths(returnsData.getOrThrow<double>("amount"), 0.01, 1, context + ", returns: amount");
         returnsData.checkUnused();
     }
-    if(const auto coldTable = luaData.getOptional<kaguya::LuaTable>("cold"))
+    deathText = luaData.getOrDefault("deathText", "died without " + title);
+    for(const char* old : {"growthFrom", "cold", "deadly"})
     {
-        CheckedLuaTable coldData(*coldTable);
-        coldBelow = readWholeNumber(coldData, "below", 1, 100, context + ", cold").value_or(0u);
-        if(coldBelow == 0)
-            throw GameDataError(context + ", cold: below is missing (temperature from 0 to 100)");
-        coldFactor = parseHundredths(coldData.getOrThrow<double>("factor"), 1, 10, context + ", cold: factor");
-        coldData.checkUnused();
+        if(luaData.getOptional<kaguya::LuaRef>(old))
+        {
+            throw GameDataError(context + ": " + old
+                                + " does not exist anymore. Use effects = { popgrowth = { fulfilment = { [0] = 0.75, "
+                                  "[50] = 1, [100] = 1.25 } } } (rttr:AddEffect)");
+        }
     }
-    if(const auto deadlyTable = luaData.getOptional<kaguya::LuaTable>("deadly"))
-    {
-        CheckedLuaTable deadlyData(*deadlyTable);
-        deadlyMinutes = readWholeNumber(deadlyData, "minutes", 1, 600, context + ", deadly").value_or(0u);
-        if(deadlyMinutes == 0)
-            throw GameDataError(context + ", deadly: minutes is missing (settlers die after so many without any)");
-        deadlyBelow = readWholeNumber(deadlyData, "below", 1, 100, context + ", deadly");
-        deadlyText = deadlyData.getOrDefault("text", "died without " + title);
-        deadlyData.checkUnused();
-    }
+    effects = readEffectUses(luaData, context);
     luaData.checkUnused();
 }
 
@@ -1054,14 +1101,16 @@ PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
 {
     const std::string context = "Population (rttr:SetPopulation)";
     CheckedLuaTable luaData(luaTable);
-    if(const auto value = luaData.getOptional<double>("growth"))
-        growth = parseHundredths(*value, 0, 10, context + ": growth");
-    if(const auto value = luaData.getOptional<double>("dying"))
-        dying = parseHundredths(*value, 0, 10, context + ": dying");
-    minSpeed = readWholeNumber(luaData, "minSpeed", 1, 1000, context).value_or(minSpeed);
-    maxSpeed = readWholeNumber(luaData, "maxSpeed", 1, 1000, context).value_or(maxSpeed);
-    if(minSpeed > maxSpeed)
-        throw GameDataError(context + ": minSpeed is higher than maxSpeed");
+    for(const char* old : {"growth", "dying", "minSpeed", "maxSpeed", "unemployment"})
+    {
+        if(luaData.getOptional<kaguya::LuaRef>(old))
+        {
+            throw GameDataError(context + ": " + old
+                                + " does not exist anymore. Use effects = { workspeed = { satisfaction = { [0] = 0.75, "
+                                  "[100] = 1.25 } } } (rttr:AddEffect)");
+        }
+    }
+    effects = readEffectUses(luaData, context);
     urgency = readWholeNumber(luaData, "urgency", 1, 10, context).value_or(urgency);
     residentsPerFetcher =
       readWholeNumber(luaData, "residentsPerFetcher", 1, 100, context).value_or(residentsPerFetcher);
@@ -1076,15 +1125,6 @@ PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
               readWholeNumber(startData, START_WARES_KEYS[i], 10, MAX_BEDS, context + ", start").value_or(start[i]);
         }
         startData.checkUnused();
-    }
-    if(const auto unemploymentTable = luaData.getOptional<kaguya::LuaTable>("unemployment"))
-    {
-        CheckedLuaTable unemploymentData(*unemploymentTable);
-        unemploymentTolerance = readWholeNumber(unemploymentData, "tolerance", 0, 100, context + ", unemployment")
-                                  .value_or(unemploymentTolerance);
-        if(const auto value = unemploymentData.getOptional<double>("weight"))
-            unemploymentWeight = parseHundredths(*value, 0, 10, context + ", unemployment: weight");
-        unemploymentData.checkUnused();
     }
     luaData.checkUnused();
 }

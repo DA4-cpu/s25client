@@ -43,6 +43,7 @@
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
+#include "pathfinding/RoadPathFinder.h"
 #include "world/BQCalculator.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
@@ -64,6 +65,8 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <list>
+#include <set>
 #include <sstream>
 
 namespace civai {
@@ -89,6 +92,12 @@ namespace {
     constexpr unsigned OVERLOADED_WAITING_WARES = 16;
     /// Ein Lager lohnt sich nur so weit vom nächsten entfernt (Knoten, wie AIPlayerJH::FindPositionForBuildingAround)
     constexpr unsigned MIN_WAREHOUSE_DISTANCE = 15;
+    /// Ab so viel Prozent Füllung erforscht die KI das erste Lagerhaus, wenn sie noch keins bauen darf
+    constexpr unsigned STORAGE_RESEARCH_PERCENT = 70;
+    /// So lange gilt: Ein guter Platz liegt nur außerhalb der Reichweite der Lagerträger (10 Minuten)
+    constexpr unsigned FAR_PLACE_GFS = 12000;
+    /// So lange darf eine Baustelle außer Reichweite der Lagerträger stehen (3 Minuten, z. B. nach einem Straßenumbau)
+    constexpr unsigned OUT_OF_REACH_GFS = 3600;
     /// Ein Förster deckt einen Holzfäller, wenn er höchstens so weit weg steht (seine Reichweite und etwas mehr)
     constexpr unsigned FORESTER_COVER_DISTANCE = 8;
     /// Walddichte (Stand 2026-12-16), Bäume in der Reichweite eines Holzfällers: Ein neuer Holzfäller mit mindestens so
@@ -467,12 +476,13 @@ void EconomyPlanner::Step()
     lackingOnSites_.reset();
     ownWorths_.reset();
     earlyPlaced_.clear();
+    porterWays_.clear();
     cancelledThisStep_ = false;
     // Ways without a place are tried again when the territory changed or something was researched
     situation_ = ComputeSituation();
     const Situation situation = situation_;
     helpers::erase_if(failedWays_, [&](const FailedWay& way) {
-        return way.situation.land != situation.land || way.situation.researched != situation.researched;
+        return situation.HasNewPlaces(way.situation) || way.situation.researched != situation.researched;
     });
     UpdateWorkingBuildings();
     UpdatePlacedOrders();
@@ -488,6 +498,7 @@ void EconomyPlanner::Step()
     MarkSelfSolving();
     ProcessList();
     TearDownStarvedWorkshops();
+    RemoveSitesOutOfReach();
     // Orders blocked in this step count for nothing from now on, orders no longer blocked count: the forecast of the
     // states the list has now (the report shows both)
     UpdatePlanned();
@@ -601,7 +612,12 @@ void EconomyPlanner::RegisterGroups()
     if(civ::usesPopulation(player_.GetGameWorld()))
     {
         for(const civ::Need& need : content.GetNeeds())
+        {
             GetGroupIdx(need.wares, true);
+            // PlanNeed plant jede Ware einzeln
+            for(const GoodType good : need.wares)
+                GetGroupIdx({good}, true);
+        }
     }
     for(const GoodType good : getMilitaryWares())
         GetGroupIdx({good}, true);
@@ -1216,6 +1232,7 @@ Situation EconomyPlanner::ComputeSituation() const
     result.land = player_.GetStatisticCurrentValue(StatisticType::Country);
     result.researched = player_.GetResearch().GetNumResearched();
     const BuildingRegister& buildings = player_.GetBuildingRegister();
+    result.warehouses = static_cast<unsigned>(buildings.GetStorehouses().size());
     result.buildings = static_cast<unsigned>(buildings.GetBuildingSites().size())
                        + static_cast<unsigned>(buildings.GetMilitaryBuildings().size());
     for(const auto bld : helpers::enumRange<BuildingType>())
@@ -2070,7 +2087,7 @@ bool EconomyPlanner::IsCauseValid(const Order& order)
         // Mit Behausungen kommen neue Siedler nur durch Nahrung
         case OrderCause::Helpers: return helpers_.forecast < 1 && !civ::usesPopulation(player_.GetGameWorld());
         case OrderCause::Housing: return GetNumMissingBeds() > 0;
-        case OrderCause::Storage: return IsStorageFull() || IsTransportOverloaded();
+        case OrderCause::Storage: return IsStorageFull() || IsTransportOverloaded() || HasFarPlace();
         // Bei vollem Lager nur, wenn der Wald die Grenze versperrt
         case OrderCause::Clearing: return !IsStorageFull() || noMilitaryPlace_;
         case OrderCause::Renewal:
@@ -2125,8 +2142,10 @@ namespace {
     /// SUPPLY_RESERVE_FACTOR und SUPPLY_RESERVE mehr, höchstens das SUPPLY_GROWTH-Fache der heutigen, mindestens das
     /// SUPPLY_AT_LEAST-Fache
     constexpr double SUPPLY_RESERVE_FACTOR = 1.2, SUPPLY_RESERVE = 12, SUPPLY_GROWTH = 1.5, SUPPLY_AT_LEAST = 0.8;
-    /// Zu viele Siedler, und es kommen noch neue: So viel ihrer Nahrung bekommen sie dann
-    constexpr double RATION_GROWING = 0.6;
+    /// Zu viele Siedler: So viel mehr Nahrung, als sie zum Leben brauchen, bekommen sie
+    constexpr double RATION_RESERVE = 0.1;
+    /// Wohnhäuser: So viele Knoten weiter ist ein Platz wert, dessen Klima um 1 leichter ist (getClimateHardship)
+    constexpr double PLACE_NODES_PER_HARDSHIP = 4.;
     /// Der Vorrat im Lager zählt für den Bedarf so vieler Minuten: Bis dahin stehen neue Erzeuger
     constexpr double SUPPLY_STOCK_MINUTES = 20.;
     /// So viele freie Siedler bleiben den Gebäuden der Versorgung
@@ -4783,9 +4802,13 @@ void EconomyPlanner::PlanGoals()
         goalNotes_.push_back(out.str());
     }
 
-    // Gehilfen fehlen und es gibt noch kein Lager, das man bauen darf: Forschung dahin (Lager erzeugen Gehilfen)
-    if(helpers_.forecast < 1 && ChooseWarehouse() == BuildingType::Headquarters
-       && !civ::usesPopulation(player_.GetGameWorld()))
+    // Es gibt noch kein Lager, das man bauen darf: Forschung dahin. Ohne Bevölkerung erzeugen Lager Gehilfen. Sonst
+    // früh genug, bevor das Hauptquartier voll ist, oder wenn das Land weiter reicht als die Lagerträger. Beispiel
+    // (Testpartie 2026-12-30): Hauptquartier voll, alle Baustellen 41 bis 55 Knoten weit weg. Nichts kam mehr an, die
+    // Siedler verhungerten neben Fahnen voller Fish
+    const bool needsWarehouse = IsStorageFilling() || IsTransportOverloaded() || HasFarPlace();
+    if((needsWarehouse || (helpers_.forecast < 1 && !civ::usesPopulation(player_.GetGameWorld())))
+       && ChooseWarehouse() == BuildingType::Headquarters)
     {
         for(const auto bld : helpers::enumRange<BuildingType>())
         {
@@ -5270,27 +5293,25 @@ void EconomyPlanner::PlanSupply()
     out.precision(1);
     out << "Versorgung: " << settlers << " Siedler, " << population.GetNumIdle() << " ohne Arbeit, Nahrung für "
         << planned;
-    std::vector<double> units(needs.size(), 0.);
+    std::vector<double> units(needs.size(), 0.), perSlot(needs.size(), 0.);
     for(const civ::Population::Demand& demand : population.GetDemand())
+    {
         units[demand.need] += demand.amount / 100.;
+        perSlot[demand.need] += demand.perSlot / 100.;
+    }
     for(unsigned i = 0; i < needs.size(); ++i)
     {
         const civ::Need& need = needs[i];
         if(units[i] <= 0)
             continue;
-        // Was im Lager liegt, deckt den Bedarf der nächsten SUPPLY_STOCK_MINUTES zuerst
+        const double factor = static_cast<double>(planned) / settlers / BALANCE_MINUTES;
         double stock = 0;
-        unsigned gives = 1;
         for(const civ::Need::Satisfier& entry : need.satisfiers)
-        {
             stock += snapshot_.inWarehouses[entry.ware] * entry.gives / 100.;
-            gives = std::max(gives, entry.gives);
-        }
-        const double perMinute = units[i] * planned / settlers / BALANCE_MINUTES;
-        const double lacking = perMinute - stock / SUPPLY_STOCK_MINUTES;
-        out << ", " << need.name << " " << perMinute << "/min (Vorrat " << stock << ")";
-        if(lacking > 0)
-            PlanDemand(need.wares, lacking * 100. / gives, PlanGoal::Supply, need.name + " für Siedler", 0);
+        out << ", " << need.name << " " << units[i] * factor << "/min (Vorrat " << stock << ")";
+        const std::string wares = PlanNeed(need, units[i] * factor, perSlot[i] * factor);
+        if(!wares.empty())
+            out << " mit " << wares;
     }
     const unsigned missingBeds = GetNumMissingBeds();
     if(missingBeds > 0)
@@ -5298,12 +5319,87 @@ void EconomyPlanner::PlanSupply()
     goalNotes_.push_back(out.str());
 }
 
+std::string EconomyPlanner::PlanNeed(const civ::Need& need, const double perMinute, const double perSlot)
+{
+    // Jede Ware füllt nur ihre eigenen Plätze, deckt also höchstens ihren Teil des Bedarfs (T94). Beispiel: 6 Nahrung
+    // je Minute, 1 Platz nötig: Fish mit 0,5 Plätzen deckt höchstens 3. Für den Rest plant die KI eine zweite Ware
+    struct Plan
+    {
+        const civ::Need::Satisfier* entry;
+        /// Alles in Einheiten je Minute: höchstens möglich, schon da (Vorrat und Herstellung), aus dem Vorrat, geplant
+        double most, supply, stock, planned = 0;
+    };
+    std::vector<Plan> plans;
+    for(const civ::Need::Satisfier& entry : need.satisfiers)
+    {
+        const double gives = entry.gives / 100.;
+        Plan plan{&entry, std::min(perMinute, perSlot * entry.slots / Curve::ONE), 0, 0};
+        // Was im Lager liegt, deckt den Bedarf der nächsten SUPPLY_STOCK_MINUTES zuerst
+        plan.stock = std::min(plan.most, snapshot_.inWarehouses[entry.ware] * gives / SUPPLY_STOCK_MINUTES);
+        plan.supply = plan.stock
+                      + static_cast<double>(forecast_->GetRunningProduction(entry.ware)) / civ::AMOUNT_UNIT
+                          / BALANCE_MINUTES * gives;
+        plans.push_back(plan);
+    }
+    double rest = perMinute;
+    // Zuerst, was es schon gibt
+    std::stable_sort(plans.begin(), plans.end(),
+                     [](const Plan& lhs, const Plan& rhs) { return lhs.supply > rhs.supply; });
+    for(Plan& plan : plans)
+    {
+        plan.planned = std::min({rest, plan.most, plan.supply});
+        rest -= plan.planned;
+    }
+    // Dann mehr von der Ware, die je Einheit am wenigsten kostet
+    const double tiny = perMinute * 1e-3;
+    std::vector<std::pair<double, Plan*>> byCost;
+    for(Plan& plan : plans)
+    {
+        const double more = std::min(rest, plan.most - plan.planned);
+        if(more <= tiny)
+            continue;
+        const double pieces = (plan.planned - plan.stock + more) * 100. / plan.entry->gives;
+        const double cost = GetChainCost({plan.entry->ware}, pieces);
+        if(cost < NO_SUPPLY_COST)
+            byCost.emplace_back(cost / more, &plan);
+    }
+    std::stable_sort(byCost.begin(), byCost.end(),
+                     [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
+    for(const auto& entry : byCost)
+    {
+        const double more = std::min(rest, entry.second->most - entry.second->planned);
+        entry.second->planned += more;
+        rest -= more;
+    }
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(1);
+    const std::string why = need.name + " für Siedler";
+    std::vector<GoodType> others;
+    for(const Plan& plan : plans)
+    {
+        if(plan.most - plan.planned > tiny)
+            others.push_back(plan.entry->ware);
+        if(plan.planned <= tiny)
+            continue;
+        out << (out.tellp() > 0 ? " + " : "") << plan.planned << " " << wareName(plan.entry->ware);
+        PlanDemand({plan.entry->ware}, (plan.planned - plan.stock) * 100. / plan.entry->gives, PlanGoal::Supply, why,
+                   0);
+    }
+    // Was niemand herstellen kann: alle übrigen Waren zusammen, damit die KI nach einem Weg sucht (Forschung, Land)
+    if(rest > tiny && !others.empty())
+        PlanDemand(others, rest * 100. / civ::getMeanGives(need, [](GoodType) { return 0; }), PlanGoal::Supply, why, 0);
+    return out.str();
+}
+
 void EconomyPlanner::UpdateRation()
 {
-    // Gibt es mehr Siedler, als gebraucht werden, bekommen sie nur SUPPLY_AT_LEAST ihrer Nahrung: Dann kommen keine
-    // neuen dazu, und niemand hungert. Dafür legt die KI den Anteil der Haushalte in der Inputverteilung fest, wie ein
-    // Mensch im Fenster. Beispiel: 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: 0,8 * 80 / 160 = 40 %.
-    // Solange noch neue Siedler kommen, essen sie auch ihren Vorrat zu Hause auf: Dann bekommen sie RATION_GROWING
+    // Gibt es mehr Siedler, als gebraucht werden, bekommen sie nur so viel Nahrung, dass kaum neue dazukommen und
+    // niemand stirbt: RATION_RESERVE mehr als die Erfüllung, bei der die Kurve der Nahrung 1 erreicht. Dafür legt die
+    // KI den Anteil der Haushalte in der Inputverteilung fest, wie ein Mensch im Fenster. Beispiel: 400 Siedler
+    // brauchen 80 Nahrung in 10 Minuten, 160 sind da, bei 50 % bleibt die Zahl gleich: 0,6 * 80 / 160 = 30 %. Solange
+    // sie mehr haben, essen sie auch ihren Vorrat zu Hause auf: Dann bekommen sie nur, was sie zum Leben brauchen. Jede
+    // Ware deckt höchstens ihre Plätze: Von 160 Fish allein (0,5 Plätze) kämen sie nur auf 50 %
     if(!civ::usesPopulation(player_.GetGameWorld()))
         return;
     const civ::Population& population = player_.GetPopulation();
@@ -5314,23 +5410,40 @@ void EconomyPlanner::UpdateRation()
     for(unsigned i = 0; i < needs.size(); ++i)
     {
         const civ::Need& need = needs[i];
-        if(need.growthFrom == 0)
+        if(!need.MakesGrowth())
             continue;
-        double wanted = 0, supply = 0;
+        unsigned enough = 0;
+        while(enough < 100u && need.GetPopulationFactor(enough) < Curve::ONE)
+            enough += 5u;
+        double wanted = 0, perSlot = 0;
         for(const civ::Population::Demand& demand : demands)
+        {
             wanted += demand.need == i ? demand.amount : 0u;
+            perSlot += demand.need == i ? demand.perSlot : 0u;
+        }
+        // Je Ware: so viele Einheiten gibt es, und so viele decken ihre Plätze höchstens
+        std::vector<std::pair<double, double>> supplies;
         for(const civ::Need::Satisfier& entry : need.satisfiers)
         {
             const civ::ForecastStatus& status = forecast_->GetWare(entry.ware);
             const civ::Amount amount = static_cast<civ::Amount>(status.stock) * civ::AMOUNT_UNIT + status.onTheWay
                                        + forecast_->GetRunningProduction(entry.ware);
-            supply += static_cast<double>(amount) * entry.gives / 100.;
+            supplies.emplace_back(static_cast<double>(amount) * entry.gives / 100., perSlot * entry.slots / Curve::ONE);
         }
-        const bool isGrowing = population.GetFulfilment(i, std::nullopt).value_or(100u) >= need.growthFrom;
-        const double share = isGrowing ? RATION_GROWING : SUPPLY_AT_LEAST;
+        const unsigned fulfilment = population.GetFulfilment(i, std::nullopt).value_or(100u);
+        const bool isGrowing = fulfilment > enough + 1.5 * RATION_RESERVE * 100.;
+        const double share = std::min(1., enough / 100. + (isGrowing ? 0. : RATION_RESERVE));
+        // Der kleinste Anteil, mit dem sie genug bekommen. Reichen die verschiedenen Waren auch ganz nicht, oder haben
+        // sie schon zu wenig, legt die KI nichts fest
         std::optional<uint8_t> percent;
-        if(isTooMany && supply > 0 && wanted * share < supply)
-            percent = static_cast<uint8_t>(std::max(1., wanted * share * 100. / supply));
+        for(unsigned part = 1; part < 100u && isTooMany && wanted > 0 && fulfilment > enough && !percent; ++part)
+        {
+            double units = 0;
+            for(const auto& [available, most] : supplies)
+                units += std::min(available * part / 100., most);
+            if(units >= wanted * share)
+                percent = static_cast<uint8_t>(part);
+        }
         ration_ = percent;
         for(const civ::Need::Satisfier& entry : need.satisfiers)
         {
@@ -5419,6 +5532,129 @@ bool EconomyPlanner::IsStorageFull() const
     return snapshot_.storageCapacity > 0 && snapshot_.storageLoad * 100u >= snapshot_.storageCapacity * percent;
 }
 
+bool EconomyPlanner::IsStorageFilling() const
+{
+    return snapshot_.storageCapacity > 0
+           && snapshot_.storageLoad * 100u >= snapshot_.storageCapacity * STORAGE_RESEARCH_PERCENT;
+}
+
+void EconomyPlanner::ComputePorterWays() const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    const unsigned maxDistance = civ::getActiveContent().GetTransport().maxDistance;
+    const auto tooFar = static_cast<uint8_t>(std::min(maxDistance + 1u, 255u));
+    porterWays_.assign(static_cast<std::size_t>(world.GetWidth()) * world.GetHeight(), tooFar);
+    std::vector<const noRoadNode*> starts;
+    for(const nobBaseWarehouse* warehouse : player_.GetBuildingRegister().GetStorehouses())
+        starts.push_back(warehouse);
+    if(starts.empty())
+        return;
+    // Alle Knoten mit demselben Weg nacheinander: zuerst die Fahnen, dann von ihnen aus über Land
+    std::vector<std::vector<MapPoint>> byWay(tooFar);
+    world.GetRoadPathFinder().Explore(starts, tooFar - 1u, [&](const noRoadNode& node, const unsigned length) {
+        byWay[length].push_back(node.GetPos());
+        return false;
+    });
+    for(unsigned way = 0; way < byWay.size(); ++way)
+    {
+        for(unsigned i = 0; i < byWay[way].size(); ++i)
+        {
+            const MapPoint pt = byWay[way][i];
+            uint8_t& known = porterWays_[world.GetIdx(pt)];
+            if(known <= way)
+                continue;
+            known = static_cast<uint8_t>(way);
+            if(way + 1u >= byWay.size())
+                continue;
+            for(const MapPoint nb : world.GetNeighbours(pt))
+            {
+                if(porterWays_[world.GetIdx(nb)] > way + 1u)
+                    byWay[way + 1u].push_back(nb);
+            }
+        }
+    }
+}
+
+bool EconomyPlanner::IsTooFarForPorters(const MapPoint pt) const
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    if(!civ::usesPorters(world))
+        return false;
+    if(porterWays_.empty())
+        ComputePorterWays();
+    return porterWays_[world.GetIdx(pt)] > civ::getActiveContent().GetTransport().maxDistance;
+}
+
+bool EconomyPlanner::HasFarPlace() const
+{
+    // Ein neues Lager: Die nächste Suche zeigt, ob der Platz jetzt in Reichweite liegt
+    return farPlace_.isValid() && currentGF_ < farPlaceUntilGF_ && farPlaceWarehouses_ == situation_.warehouses;
+}
+
+void EconomyPlanner::SetFarPlace(const MapPoint pt)
+{
+    farPlace_ = pt;
+    farPlaceUntilGF_ = currentGF_ + FAR_PLACE_GFS;
+    farPlaceWarehouses_ = situation_.warehouses;
+}
+
+void EconomyPlanner::OnOnlyFarPlace()
+{
+    if(rejectedFar_.isValid())
+        SetFarPlace(rejectedFar_);
+    rejectedFar_ = MapPoint::Invalid();
+}
+
+void EconomyPlanner::RemoveSitesOutOfReach()
+{
+    const GameWorldBase& world = player_.GetGameWorld();
+    if(!civ::usesPorters(world))
+        return;
+    std::map<MapPoint, unsigned, MapPointLess> outOfReach;
+    std::vector<const noBuildingSite*> toRemove;
+    const std::list<noBuildingSite*>& sites = player_.GetBuildingRegister().GetBuildingSites();
+    std::set<const noRoadNode*> reached;
+    std::vector<const noRoadNode*> starts;
+    for(const nobBaseWarehouse* warehouse : player_.GetBuildingRegister().GetStorehouses())
+        starts.push_back(warehouse);
+    if(!starts.empty())
+    {
+        world.GetRoadPathFinder().Explore(starts, civ::getActiveContent().GetTransport().maxDistance,
+                                          [&](const noRoadNode& node, unsigned) {
+                                              reached.insert(&node);
+                                              return false;
+                                          });
+    }
+    const auto isReached = [&](const noBuildingSite& site) {
+        return reached.count(world.GetSpecObj<noRoadNode>(site.GetFlagPos())) != 0;
+    };
+    for(const noBuildingSite* site : sites)
+    {
+        if(!site->IsConnected() || isReached(*site))
+            continue;
+        const bool isWarehouseComing = helpers::contains_if(sites, [&](const noBuildingSite* other) {
+            return other != site && BuildingProperties::IsWareHouse(other->GetBuildingType()) && isReached(*other)
+                   && world.CalcDistance(other->GetPos(), site->GetPos())
+                        <= civ::getActiveContent().GetTransport().maxDistance * 3u / 4u;
+        });
+        const auto known = outOfReachSince_.find(site->GetPos());
+        const unsigned since = known == outOfReachSince_.end() ? currentGF_ : known->second;
+        outOfReach.emplace(site->GetPos(), since);
+        if(!isWarehouseComing && currentGF_ >= since + OUT_OF_REACH_GFS)
+            toRemove.push_back(site);
+    }
+    outOfReachSince_ = std::move(outOfReach);
+    for(const noBuildingSite* site : toRemove)
+    {
+        OnTornDown(site->GetPos(), site->GetBuildingType(), "kein Lagerträger kommt bis hierher");
+        aijh_.GetInterface().DestroyBuilding(site->GetPos());
+        outOfReachSince_.erase(site->GetPos());
+        // Der Weg auf den Straßen war länger als gedacht: Den Platz sperren, dorthin soll ein Lager
+        noRoadPlaces_.emplace_back(site->GetPos(), currentGF_ + NO_ROAD_GFS);
+        SetFarPlace(site->GetPos());
+    }
+}
+
 bool EconomyPlanner::IsTransportOverloaded() const
 {
     const civ::TransportRules& rules = civ::getActiveContent().GetTransport();
@@ -5496,13 +5732,38 @@ MapPoint EconomyPlanner::FindPlaceForWarehouse() const
     return best;
 }
 
+MapPoint EconomyPlanner::FindPlaceTowardsFarPlace() const
+{
+    // Nicht ganz am Rand: Auch das Lager selbst braucht Material
+    const GameWorldBase& world = player_.GetGameWorld();
+    const unsigned maxWay = civ::getActiveContent().GetTransport().maxDistance * 4u / 5u;
+    MapPoint best = MapPoint::Invalid();
+    unsigned bestDistance = world.CalcDistance(farPlace_, player_.GetHQPos());
+    std::vector<const noRoadNode*> starts;
+    for(const nobBaseWarehouse* warehouse : player_.GetBuildingRegister().GetStorehouses())
+        starts.push_back(warehouse);
+    if(starts.empty())
+        return best;
+    world.GetRoadPathFinder().Explore(starts, maxWay, [&](const noRoadNode& node, const unsigned length) {
+        const unsigned distance = world.CalcDistance(node.GetPos(), farPlace_);
+        if(length >= MIN_WAREHOUSE_DISTANCE && distance < bestDistance)
+        {
+            best = node.GetPos();
+            bestDistance = distance;
+        }
+        return false;
+    });
+    return best;
+}
+
 void EconomyPlanner::AddStorageOrder()
 {
-    const bool isFull = IsStorageFull();
-    if(!isFull && !IsTransportOverloaded())
+    const bool isFull = IsStorageFull(), hasFarPlace = HasFarPlace();
+    if(!isFull && !hasFarPlace && !IsTransportOverloaded())
         return; // An order that is there is removed with its cause
-    // Träger überlastet: dorthin, wo die Waren warten. Lohnt sich kein Platz, hilft ein weiteres Lager nicht
-    const MapPoint near = FindPlaceForWarehouse();
+    // Reichen die Lagerträger nicht weit genug: an die Grenze ihrer Reichweite. Träger überlastet: dorthin, wo die
+    // Waren warten. Lohnt sich kein Platz, hilft ein weiteres Lager nicht
+    const MapPoint near = hasFarPlace ? FindPlaceTowardsFarPlace() : FindPlaceForWarehouse();
     if(!isFull && !near.isValid())
         return;
     const BuildingType bld = ChooseWarehouse();
@@ -6849,7 +7110,7 @@ bool EconomyPlanner::IsRetryMet(const RetryCondition& retry, const Order& order)
             if(order.cause == OrderCause::Territory && currentGF_ >= retry.gf + MILITARY_RETRY_GFS)
                 return true;
             // More land, or buildings removed (their places are free)
-            return situation.land != retry.situation.land || situation.buildings < retry.situation.buildings;
+            return situation.HasNewPlaces(retry.situation) || situation.buildings < retry.situation.buildings;
     }
     return true;
 }
@@ -7000,8 +7261,11 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         {
             order.centersTried = 0;
             searchedAll = true;
+            OnOnlyFarPlace();
             return MapPoint::Invalid();
         }
+        if(order.centersTried == 0)
+            rejectedFar_ = MapPoint::Invalid();
         const unsigned idx = order.centersTried;
         const auto [anchor, radius] = anchors[idx];
         ++order.centersTried;
@@ -7019,7 +7283,7 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         {
             // In reach of its woodcutter
             pos = aijh_.FindForesterPosition(anchor, avoid, order.near.isValid() ? 0u : radius);
-            if(pos.isValid() && (IsFieldPlace(pos) || IsNoRoadPlace(pos)))
+            if(pos.isValid() && (IsFieldPlace(pos) || IsNoRoadPlace(pos) || IsTooFarForPorters(pos)))
                 pos = MapPoint::Invalid();
             // Walddichte: kein Förster in einen Wald, der schon dicht genug ist (er würde gleich angehalten)
             if(pos.isValid()
@@ -7093,6 +7357,12 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     // Nicht neben einer Baustelle, die eben keinen Anschluss an das Straßennetz fand
     if(IsNoRoadPlace(pt))
         return false;
+    // Nur, wohin ein Lagerträger Baumaterial bringt
+    if(IsTooFarForPorters(pt))
+    {
+        rejectedFar_ = pt;
+        return false;
+    }
     // The reach of a charburner never overlaps that of a forester (Nutzer, both ways)
     // Nur Förster in der Arbeitsweise des Originals pflanzen Bäume
     const civ::Content& content = civ::getActiveContent();
@@ -7809,6 +8079,29 @@ bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint p
     return false;
 }
 
+namespace {
+    /// So viel mehr brauchen die Bewohner eines Hauses an diesem Ort wegen des Klimas, und so leicht sterben sie dort
+    /// (T94). 0: wie an einem milden. Beispiel: Wärme doppelt so viel (1) und ohne Wärme nur die Hälfte der Bewohner
+    /// (0,5): 1,5
+    double getClimateHardship(const GameWorldBase& world, const BuildingType house, const MapPoint pt)
+    {
+        const civ::Content& content = civ::getActiveContent();
+        MeasureValues values = civ::getMeasuresAt(world, pt);
+        double result = 0;
+        for(const unsigned idx : content.GetEstates()[content.GetDwelling(house)->estate].needs)
+        {
+            const civ::Need& need = content.GetNeeds()[idx];
+            values[Measure::Fulfilment] = 100;
+            result +=
+              civ::combineEffects(need.effects, EffectKind::Consumption, values) / static_cast<double>(Curve::ONE) - 1.;
+            values[Measure::Fulfilment] = 0;
+            result -=
+              civ::combineEffects(need.effects, EffectKind::Population, values) / static_cast<double>(Curve::ONE) - 1.;
+        }
+        return result;
+    }
+} // namespace
+
 MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe, const MapPoint anchor,
                                        const unsigned radius, const std::vector<MapPoint>& partners)
 {
@@ -7874,6 +8167,8 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
                 nearest = std::min(nearest, world.CalcDistance(pt, partner));
             score -= 0.5 * nearest;
         }
+        if(BuildingProperties::IsHouse(bld) && civ::usesPopulation(world))
+            score -= PLACE_NODES_PER_HARDSHIP * getClimateHardship(world, bld, pt);
         if(!best.isValid() || score > bestScore)
         {
             best = pt;
@@ -8228,8 +8523,16 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
     // Bedingungen des Planers an den Platz. Erfüllt der beste sie nicht, kommt der nächstbeste dran (F-124: vorher war
     // damit die ganze Umgebung erledigt)
     const auto isAllowed = [&](const MapPoint pt) {
-        return !IsNoRoadPlace(pt) && !isNearOtherSite(pt) && !IsKnownUnconnected(pt);
+        if(IsNoRoadPlace(pt) || isNearOtherSite(pt) || IsKnownUnconnected(pt))
+            return false;
+        if(!IsTooFarForPorters(pt))
+            return true;
+        // Der erste zählt: Die besten Gebiete kommen zuerst
+        if(!rejectedFar_.isValid())
+            rejectedFar_ = pt;
+        return false;
     };
+    rejectedFar_ = MapPoint::Invalid();
     unsigned tried = 0;
     for(const unsigned region : regions)
     {
@@ -8307,6 +8610,8 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
         }
     }
     const MapPoint result = SearchAllMilitaryPlaces(order, regions, isAllowed, searchedAll);
+    if(!result.isValid() && searchedAll)
+        OnOnlyFarPlace();
     // Gab es nur abseits der anderen Militärbaustellen keinen Platz, gilt das nicht für die übrigen Aufträge
     if(!otherSites.empty())
         noMilitaryPlace_.reset();
@@ -8714,7 +9019,7 @@ MapPoint EconomyPlanner::SearchClearingPlace(bool& searchedAll)
                 ++candidate.trees;
         }
         if(candidate.trees < CLEARING_MIN_TREES || IsNearAny(keepAway, pt, GetClearingForesterDistance())
-           || IsKnownUnconnected(pt) || IsNoRoadPlace(pt) || IsFieldPlace(pt)
+           || IsKnownUnconnected(pt) || IsNoRoadPlace(pt) || IsTooFarForPorters(pt) || IsFieldPlace(pt)
            || noTreesOnFoot_.find(pt) != noTreesOnFoot_.end())
             continue;
         candidate.toMilitaryPlace = std::numeric_limits<unsigned>::max();

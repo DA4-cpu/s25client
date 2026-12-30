@@ -479,8 +479,8 @@ private:
     }
 
     /// Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer (T18 „Wohnhäuser“). Ein Schritt ist 1 Einheit des
-    /// Bedürfnisses. Sie bringt Arbeitszeit: Volle Zufriedenheit macht um maxSpeed - minSpeed Prozent schneller, in 10
-    /// Minuten bei 50 Prozentpunkten 5 Minuten. Davon bringt das Bedürfnis so viel, wie sein Gewicht ausmacht.
+    /// Bedürfnisses. Sie bringt Arbeitszeit: Volle Zufriedenheit macht zum Beispiel um 50 Prozentpunkte schneller, in
+    /// 10 Minuten bei 50 Prozentpunkten 5 Minuten. Davon bringt das Bedürfnis so viel, wie sein Gewicht ausmacht.
     /// Beispiel: Nahrung mit Gewicht 3 von 6 und 0,2 Stück je Siedler: 5 × 3 ÷ 6 ÷ 0,2 = 12,5 Minuten je Stück
     void AddHouseholds()
     {
@@ -496,44 +496,53 @@ private:
                 households_.push_back(
                   {InputTarget::HOUSEHOLDS, demand.estate, static_cast<Amount>(demand.residents) * AMOUNT_UNIT});
             }
-            ConsumerInfo info;
-            SlotInfo slotInfo;
-            slotInfo.target = {InputTarget::HOUSEHOLDS, demand.estate, static_cast<uint16_t>(demand.need)};
-            InputPlan::Slot slot;
-            for(const Need::Satisfier& entry : need.satisfiers)
-            {
-                // Bringt 1 Stück nur eine halbe Einheit, braucht ein Schritt 2 Stück
-                const Amount amount = AMOUNT_UNIT * 100 / static_cast<Amount>(entry.gives);
-                const auto resource = GetResourceFor(entry.ware, InputTarget::HOUSEHOLDS,
-                                                     static_cast<Amount>(demand.amount) * amount / AMOUNT_UNIT);
-                if(!resource)
-                    continue;
-                slot.push_back({*resource, amount});
-                slotInfo.wares.push_back(entry.ware);
-                isInput_[entry.ware] = true;
-            }
-            if(slot.empty())
-                continue;
             Worth weights = 0;
             for(const unsigned other : estate.needs)
                 weights += content_.GetNeeds()[other].weight;
+            const unsigned minSpeed = rules.GetWorkSpeed(0), maxSpeed = rules.GetWorkSpeed(100);
             const Worth workTime = static_cast<Worth>(BALANCE_MINUTES) * WORTH_UNIT
-                                   * static_cast<Worth>(rules.maxSpeed - std::min(rules.minSpeed, rules.maxSpeed))
-                                   / 100;
+                                   * static_cast<Worth>(maxSpeed - std::min(minSpeed, maxSpeed)) / 100;
             InputPlan::Product product;
             product.base =
               std::max<Worth>(1, workTime * static_cast<Worth>(need.weight) * AMOUNT_UNIT / std::max<Worth>(1, weights)
                                    / static_cast<Worth>(need.amount) * static_cast<Worth>(estate.share) / 100);
             product.demands.push_back(static_cast<unsigned>(plan.demands.size()));
             plan.demands.push_back({static_cast<Amount>(rules.urgency) * static_cast<Amount>(demand.amount), 0});
-            InputPlan::Consumer consumer;
-            consumer.workTime = AddResource(demand.amount, 0);
-            consumer.slots.push_back(std::move(slot));
-            consumer.outputs.push_back({static_cast<unsigned>(plan.products.size()), 100});
+            const auto productIdx = static_cast<unsigned>(plan.products.size());
             plan.products.push_back(std::move(product));
-            plan.consumers.push_back(std::move(consumer));
-            info.slots.push_back(std::move(slotInfo));
-            consumers_.push_back(std::move(info));
+            // Jede Ware füllt nur ihre eigenen Plätze und deckt deshalb höchstens ihren Teil des Bedarfs. Darum ist sie
+            // ein eigener Abnehmer: seine Arbeitszeit ist dieser Teil, und alle zusammen teilen sich den ganzen Bedarf.
+            // Beispiel: 8 Einheiten Nahrung, 1 Platz nötig: Fish mit 0,5 Plätzen bekommt höchstens 4 Einheiten
+            const unsigned all = AddResource(demand.amount, 0);
+            for(const Need::Satisfier& entry : need.satisfiers)
+            {
+                const Amount most = static_cast<Amount>(demand.perSlot) * entry.slots / Curve::ONE;
+                const Amount units = std::min<Amount>(demand.amount, most);
+                if(units <= 0)
+                    continue;
+                // Bringt 1 Stück nur eine halbe Einheit, braucht ein Schritt 2 Stück. Füllt sie mehr Plätze als nötig,
+                // verbraucht der Haushalt auch mehr
+                const Amount pieces = AMOUNT_UNIT * 100 * most / units / static_cast<Amount>(entry.gives);
+                const auto resource = GetResourceFor(entry.ware, InputTarget::HOUSEHOLDS, units * pieces / AMOUNT_UNIT);
+                if(!resource)
+                    continue;
+                isInput_[entry.ware] = true;
+                ConsumerInfo info;
+                SlotInfo slotInfo;
+                slotInfo.target = {InputTarget::HOUSEHOLDS, demand.estate, static_cast<uint16_t>(demand.need)};
+                slotInfo.wares.push_back(entry.ware);
+                info.slots.push_back(std::move(slotInfo));
+                SlotInfo sharedNeed;
+                sharedNeed.isShare = false;
+                info.slots.push_back(std::move(sharedNeed));
+                InputPlan::Consumer consumer;
+                consumer.workTime = AddResource(units, 0);
+                consumer.slots.push_back({{*resource, pieces}});
+                consumer.slots.push_back({{all, AMOUNT_UNIT}});
+                consumer.outputs.push_back({productIdx, 100});
+                plan.consumers.push_back(std::move(consumer));
+                consumers_.push_back(std::move(info));
+            }
         }
     }
 

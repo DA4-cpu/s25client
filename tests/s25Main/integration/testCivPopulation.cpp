@@ -23,6 +23,7 @@
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/InputDistribution.h"
+#include "civ/NodeInfo.h"
 #include "civ/Population.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
@@ -46,12 +47,15 @@
 #include "gameData/BuildingProperties.h"
 #include "gameData/ShieldConsts.h"
 #include "gameData/WorldDescription.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "libsiedler2/ArchivItem_Map_Header.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
 #include <memory>
 #include <string>
+#include <tuple>
 
 BOOST_AUTO_TEST_SUITE(CivPopulationSuite)
 
@@ -85,30 +89,39 @@ enum NeedIdx
 };
 
 /// Waren: Bread ist Nahrung, Firewood und Coat bringen Wärme. Shop ohne Betten, Cottage mit 2, Hut mit 8, Manor mit 8
-/// für die Oberschicht (Faktor 1.2, darf keine Handarbeit). growth: neue Siedler je Bewohner in 10 Minuten.
-/// unemploymentWeight: 0, damit Arbeitslose nur dort stören, wo es ein Test prüft
-std::string makeLua(const std::string& growth = "0.01", const std::string& deadlyBelow = "20",
-                    const std::string& unemploymentWeight = "0")
+/// für die Oberschicht (Faktor 1.2, darf keine Handarbeit). growth: neue Siedler je Bewohner in 10 Minuten bei voller
+/// Nahrung. coldBelow: Unter dieser Temperatur tötet Kälte. commonEffects: Effekte für alle Behausungen, zum Beispiel
+/// Arbeitslose
+std::string makeLua(const std::string& growth = "0.01", const std::string& coldBelow = "33",
+                    const std::string& commonEffects = "")
 {
     return R"(
 rttr:SetWare{ Bread = { kind = { "Food" } } }
-rttr:AddWare{ name = "Firewood", title = "Firewood", look = "Wood", transport = "Wood" }
-rttr:AddWare{ name = "Coat", title = "Coat", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Firewood", title = "Firewood", kind = "Warmth", look = "Wood", transport = "Wood" }
+rttr:AddWare{ name = "Coat", title = "Coat", kind = { { "Warmth", gives = 0.5 } }, look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "Bucket", title = "Bucket", look = "Water", transport = "Water" }
-rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 0.2, weight = 3, growthFrom = 90,
-    deadly = { minutes = 20, text = "died of hunger" } }
+rttr:AddEffect{ name = "popgrowth", title = "Growth", kind = "population" }
+rttr:AddEffect{ name = "consumption", title = "Consumption", kind = "consumption" }
+rttr:AddEffect{ name = "slots", title = "Kinds", kind = "slots" }
+rttr:AddEffect{ name = "workspeed", title = "Work speed", kind = "workSpeed" }
+rttr:AddEffect{ name = "mood", title = "Mood", kind = "satisfaction" }
+rttr:AddEffect{ name = "unemployment", title = "Unemployment", kind = "growthBrake" }
+rttr:AddEffect{ name = "nohousing", title = "No housing", kind = "growthBrake" }
+rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 0.2, weight = 3, deathText = "died of hunger",
+    effects = { popgrowth = { fulfilment = { [0] = 0.75, [50] = 1, [100] = 1 + )"
+           + growth + R"( } } } }
 rttr:AddNeed{ name = "Water", wares = { "Water" }, amount = 0.25, weight = 2, drink = 0.25,
-    returns = { ware = "Bucket", amount = 0.9 }, deadly = { minutes = 10, text = "died of thirst" } }
-rttr:AddNeed{ name = "Warmth", wares = { "Firewood", { tags = "Coat", gives = 0.5 } }, amount = 0.1, weight = 1,
-    cold = { below = 30, factor = 3 }, deadly = { minutes = 10, below = )"
-           + deadlyBelow + R"(, text = "froze to death" } }
+    returns = { ware = "Bucket", amount = 0.9 }, deathText = "died of thirst",
+    effects = { popgrowth = { fulfilment = { [0] = 0.5, [50] = 1 } } } }
+rttr:AddNeed{ name = "Warmth", wares = { "Warmth" }, amount = 0.1, weight = 1, deathText = "froze to death",
+    effects = { popgrowth = { fulfilment = { [0] = 0.5, [50] = 1 }, strength = { temperature = { [0] = 1, [)"
+           + coldBelow + R"(] = 0 } } }, consumption = { temperature = { [0] = 3, [30] = 1 } } } }
 rttr:AddEstate{ name = "Folk", rank = "lower", needs = { "Food", "Water", "Warmth" }, jobs = "all" }
 rttr:AddEstate{ name = "Lords", rank = "upper", share = 1.2, needs = { "Food", "Water", "Warmth" }, jobs = { "Arms", "Learning" } }
-rttr:SetPopulation{ growth = )"
-           + growth + R"(, dying = 0.25, minSpeed = 75, maxSpeed = 125, urgency = 3, residentsPerFetcher = 4,
+rttr:SetPopulation{ urgency = 3, residentsPerFetcher = 4,
     homeMinutes = 5, drinkTime = 5, start = { verylow = 30, low = 40, normal = 50, alot = 70 },
-    unemployment = { tolerance = 10, weight = )"
-           + unemploymentWeight + R"( } }
+    effects = { workspeed = { satisfaction = { [0] = 0.75, [100] = 1.25 } }, )"
+           + commonEffects + R"( } }
 rttr:SetBuilding{ name = "Headquarters", porters = 0, dwelling = { estate = "Folk" } }
 rttr:AddWorkshop{ name = "Shop", title = "Shop", size = "small", cost = { Boards = 1 }, look = "Sawmill",
     worker = { title = "Shopper", look = "Carpenter" }, jobGroup = "Craft", porters = 0,
@@ -246,17 +259,36 @@ BOOST_AUTO_TEST_CASE(NeedsAndEstatesFromLua)
     const civ::Need& food = content.GetNeeds()[FOOD];
     BOOST_TEST(food.amount == 20u);
     BOOST_TEST(food.weight == 300u);
-    BOOST_TEST(food.growthFrom == 90u);
-    BOOST_TEST(food.deadlyGFs == 20u * GFS_PER_MINUTE);
+    BOOST_TEST(food.deathText == "died of hunger");
+    BOOST_TEST(food.GetPopulationFactor(0) == 750);
+    BOOST_TEST(food.GetPopulationFactor(25) == 875);
+    BOOST_TEST(food.GetPopulationFactor(50) == 1000);
+    BOOST_TEST(food.GetPopulationFactor(100) == 1010);
+    BOOST_TEST(food.MakesGrowth());
+    BOOST_TEST(food.IsDeadly());
     BOOST_TEST(food.GetGives(GoodType::Bread) == 100u);
     BOOST_TEST(food.GetGives(FIREWOOD) == 0u);
     const civ::Need& warmth = content.GetNeeds()[WARMTH];
     BOOST_TEST(warmth.GetGives(FIREWOOD) == 100u);
     BOOST_TEST(warmth.GetGives(COAT) == 50u);
+    BOOST_TEST(warmth.GetSlots(COAT) == 1000);
     // Unter 30 Grad steigt der Bedarf bis auf das Dreifache
-    BOOST_TEST(warmth.GetAmountAt(30) == 10u);
-    BOOST_TEST(warmth.GetAmountAt(15) == 20u);
-    BOOST_TEST(warmth.GetAmountAt(0) == 30u);
+    MeasureValues values = civ::makeGoodMeasures();
+    const auto at = [&](const int temperature) {
+        values[Measure::Temperature] = temperature;
+        return values;
+    };
+    BOOST_TEST(warmth.GetAmountAt(at(30)) == 1000u);
+    BOOST_TEST(warmth.GetAmountAt(at(15)) == 2000u);
+    BOOST_TEST(warmth.GetAmountAt(at(0)) == 3000u);
+    // Kälte tötet, aber nur, wo es kalt ist: ganz ohne Wärme bei 0 Grad 0,5, bei 11 Grad (Stärke 2/3) 0,667, ab 33 Grad
+    // 1
+    values[Measure::Fulfilment] = 0;
+    BOOST_TEST(warmth.IsDeadly());
+    BOOST_TEST(!warmth.MakesGrowth());
+    BOOST_TEST(civ::combineEffects(warmth.effects, EffectKind::Population, at(0)) == 500);
+    BOOST_TEST(civ::combineEffects(warmth.effects, EffectKind::Population, at(11)) / 10 == 66);
+    BOOST_TEST(civ::combineEffects(warmth.effects, EffectKind::Population, at(33)) == 1000);
     BOOST_TEST_REQUIRE(content.GetEstates().size() == 2u);
     BOOST_TEST(content.GetEstates()[0].Allows("Craft"));
     BOOST_TEST(!content.GetEstates()[1].Allows("Craft"));
@@ -295,6 +327,30 @@ BOOST_AUTO_TEST_CASE(WrongLuaIsReported)
     BOOST_TEST(fails(R"(rttr:AddWorkshop{ name = "Tent", title = "Tent", size = "small", cost = { Boards = 1 },
         look = "Woodcutter", dwelling = { beds = 2, estate = "Folk" }, inputs = { "Boards" } })"));
     BOOST_TEST(fails(R"(rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 1 })"));
+    // Effekte: unbekannter Name, unbekannter Messwert, verbotener Wert, doppelter Name, unbekannte Art, keine Kurve
+    const auto failsNeed = [&](const std::string& effects) {
+        return fails(R"(rttr:AddNeed{ name = "Fun", wares = { "Food" }, amount = 1, effects = { )" + effects + " } }");
+    };
+    BOOST_TEST(!failsNeed("popgrowth = { fulfilment = { [0] = 1, [100] = 1.1 } }, slots = 2"));
+    BOOST_TEST(failsNeed("growth = { fulfilment = { [0] = 1 } }"));
+    BOOST_TEST(failsNeed("popgrowth = { hunger = { [0] = 1 } }"));
+    BOOST_TEST(failsNeed("popgrowth = { fulfilment = { [0] = -1 } }"));
+    BOOST_TEST(failsNeed("popgrowth = { }"));
+    BOOST_TEST(failsNeed("popgrowth = { fulfilment = 1, strength = 1 }"));
+    BOOST_TEST(fails(R"(rttr:AddEffect{ name = "slots", kind = "slots" })"));
+    BOOST_TEST(fails(R"(rttr:AddEffect{ name = "ghosts", kind = "ghosts" })"));
+    // Was es seit den Kurven nicht mehr gibt, nennt der Ladefehler
+    BOOST_TEST(fails(R"(rttr:AddNeed{ name = "Fun", wares = { "Food" }, amount = 1, growthFrom = 90 })"));
+    BOOST_TEST(fails(R"(rttr:AddNeed{ name = "Fun", wares = { { tags = "Food", gives = 0.5 } }, amount = 1 })"));
+    // Werte an einem Tag, den kein Bedürfnis nutzt, und falsche Schreibweisen
+    const auto failsKind = [&](const std::string& kind) {
+        return fails(R"(rttr:AddWare{ name = "Fig", look = "Wood", transport = "Wood", kind = )" + kind + " }");
+    };
+    BOOST_TEST(!failsKind(R"({ "Sweet", { "Food", gives = 0.5, slots = 0.5 } })"));
+    BOOST_TEST(failsKind(R"({ { "Fodo", gives = 0.5 } })"));
+    BOOST_TEST(failsKind(R"({ "Food", gives = 0.5 })"));
+    BOOST_TEST(failsKind(R"({ { "Food", "Sweet", gives = 0.5 } })"));
+    BOOST_TEST(failsKind(R"({ { "Food", give = 0.5 } })"));
 }
 
 BOOST_AUTO_TEST_CASE(StartWaresFromLua)
@@ -373,7 +429,22 @@ BOOST_AUTO_TEST_CASE(ShippedPopulationIsValid)
     BOOST_TEST(content.GetNeeds().size() == 3u);
     BOOST_TEST(content.GetEstates().size() == 1u);
     // Ein Jäger ernährt Siedler auch ohne Küche
-    BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Meat) == 100u);
+    BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Meat) == 50u);
+    BOOST_TEST(content.GetNeeds()[FOOD].GetSlots(GoodType::Meat) == 500);
+    BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Bread) == 100u);
+    // Startwerte des Nutzers (30.12.2026)
+    for(const auto& [need, percent, factor] : std::vector<std::tuple<unsigned, unsigned, int>>{
+          {FOOD, 0, 750}, {FOOD, 50, 1000}, {FOOD, 100, 1250}, {WATER, 0, 500}, {WATER, 50, 1000}, {WATER, 100, 1000}})
+        BOOST_TEST(content.GetNeeds()[need].GetPopulationFactor(percent) == factor);
+    const civ::Need& warmth = content.GetNeeds()[WARMTH];
+    MeasureValues cold = civ::makeGoodMeasures();
+    cold[Measure::Temperature] = 20;
+    BOOST_TEST(warmth.GetNeededSlots(cold) == 2000);
+    cold[Measure::Temperature] = 21;
+    BOOST_TEST(warmth.GetNeededSlots(cold) == 1000);
+    // Skins ist das umbenannte eingebaute Fell der Kuh
+    BOOST_TEST(warmth.GetGives(GoodType::Skins) == 500u);
+    BOOST_TEST(warmth.satisfiers.size() == 14u);
     BOOST_TEST(content.GetDwelling(BuildingType::Hunter).has_value());
     BOOST_TEST(content.GetDwelling(BuildingType::Fishery)->beds == 2u);
     BOOST_TEST(!content.GetDwelling(BuildingType::Quarry).has_value());
@@ -401,7 +472,7 @@ BOOST_FIXTURE_TEST_CASE(NeedsMakeTheSatisfaction, PopulationFixture)
     BOOST_TEST(home(hq()).satisfaction <= 84u);
     // Verbraucht: 1,6 Bread und 0,8 Firewood. Der Haushalt füllt seinen Vorrat auf, der Rest bleibt im Lager
     const uint32_t used = static_cast<uint32_t>(1.6 * civ::Population::UNIT);
-    const uint32_t atHome = home(hq()).needs[FOOD].stock;
+    const uint32_t atHome = home(hq()).needs[FOOD].GetStock();
     const uint32_t inStore = hq().GetNumRealWares(GoodType::Bread) * civ::Population::UNIT;
     BOOST_TEST(atHome + inStore + used == 6u * civ::Population::UNIT);
     checkSettlers();
@@ -413,7 +484,7 @@ BOOST_FIXTURE_TEST_CASE(NeedsMakeTheSatisfaction, PopulationFixture)
 BOOST_FIXTURE_TEST_CASE(ManyWithoutWorkMakeEverybodyUnhappy, PopulationFixture)
 {
     // „Arbeitslose Siedler erhöhen Unzufriedenheit“ (Nutzer 2026-12-27)
-    init(makeLua("0", "20", "0.5"));
+    init(makeLua("0", "33", "mood = { unemployed = { [10] = 0, [100] = -0.45 } }"));
     addWares(GoodType::Bread, 100);
     addWares(GoodType::Water, 100);
     addWares(FIREWOOD, 100);
@@ -425,18 +496,21 @@ BOOST_FIXTURE_TEST_CASE(ManyWithoutWorkMakeEverybodyUnhappy, PopulationFixture)
     // Nach 10 Minuten ohne Arbeit: 100 %, 90 davon zu viel, je 0,5 Punkte
     RTTR_SKIP_GFS(GFS_10_MINUTES + GFS_PER_MINUTE);
     BOOST_TEST(population().GetUnemployment() == 100u);
-    BOOST_TEST(population().GetUnemploymentPenalty() == 45u);
+    BOOST_TEST(population().GetSatisfactionPenalty() == 45u);
     BOOST_TEST(home(hq()).satisfaction == 55u);
     BOOST_TEST(fulfilment(hq(), FOOD) == 100u);
     // Es wird gespeichert
     saveAndLoad();
     BOOST_TEST(population().GetUnemployment() == 100u);
-    // Regeln: bis zur Grenze nichts, darüber gleichmäßig
-    civ::PopulationRules rules;
-    BOOST_TEST(rules.GetUnemploymentPenalty(0) == 0u);
-    BOOST_TEST(rules.GetUnemploymentPenalty(10) == 0u);
-    BOOST_TEST(rules.GetUnemploymentPenalty(12) == 1u);
-    BOOST_TEST(rules.GetUnemploymentPenalty(40) == 15u);
+    // Bis zur Grenze nichts, darüber gleichmäßig. 40 % ohne Arbeit kosten 15 Punkte
+    for(const auto& [unemployed, points] : std::vector<std::pair<int, int>>{{0, 0}, {10, 0}, {12, -1}, {40, -15}})
+    {
+        MeasureValues values = civ::makeGoodMeasures();
+        values[Measure::Unemployed] = unemployed;
+        BOOST_TEST(
+          civ::combineEffects(civ::getActiveContent().GetPopulation()->effects, EffectKind::Satisfaction, values)
+          == points);
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(SettlersAndBedsAreBalancedLikeWares, PopulationFixture)
@@ -484,48 +558,310 @@ BOOST_FIXTURE_TEST_CASE(SettlersAndBedsAreBalancedLikeWares, PopulationFixture)
 BOOST_FIXTURE_TEST_CASE(OneWareServesSeveralNeeds, PopulationFixture)
 {
     // Mehrere Bedürfnisse teilen sich eine Ware nicht: 1 Stück zählt für alle zugleich (Nutzer 2026-12-26)
-    init(makeLua() + R"(rttr:AddNeed{ name = "Light", wares = { { tags = "Firewood", gives = 0.5 } }, amount = 0.05 }
+    std::string lua = makeLua();
+    const std::string kind = R"(kind = "Warmth")";
+    lua.replace(lua.find(kind), kind.size(), R"(kind = { "Warmth", { "Light", gives = 0.5 } })");
+    init(lua + R"(rttr:AddNeed{ name = "Light", wares = { "Light" }, amount = 0.05 }
 rttr:AddEstate{ name = "Readers", needs = { "Warmth", "Light" }, jobs = "all" }
 rttr:AddWorkshop{ name = "Study", title = "Study", size = "small", cost = { Boards = 1 }, look = "Woodcutter",
     dwelling = { beds = 8, estate = "Readers" } })");
     auto& study = place<nobHouse>(getCustomBuilding(4), Position(6, 0));
     moveIn(study, 4);
-    const uint32_t warmth = home(study).needs[0].stock, light = home(study).needs[1].stock;
+    const uint32_t warmth = home(study).needs[0].GetStock(), light = home(study).needs[1].GetStock();
     BOOST_TEST(warmth == civ::Population::UNIT);
     addWares(FIREWOOD, 1);
     // Der Vorrat reicht 25 Minuten. 5 Minuten vorher bringt der Abholer das Stück: 1 Wärme und 0,5 Licht
-    const uint32_t usedPerStep = 4 * 10;
+    const uint32_t usedPerStep = 4 * 1000;
     unsigned steps = 0;
     while(hq().GetNumRealWares(FIREWOOD) > 0 || !home(study).fetchers.empty())
     {
         step();
         BOOST_TEST_REQUIRE(++steps < 400u);
     }
-    BOOST_TEST(home(study).needs[0].stock + steps * usedPerStep == warmth + civ::Population::UNIT);
-    BOOST_TEST(home(study).needs[1].stock + steps * 4 * 5 == light + civ::Population::UNIT / 2);
+    BOOST_TEST(home(study).needs[0].GetStock() + steps * usedPerStep == warmth + civ::Population::UNIT);
+    BOOST_TEST(home(study).needs[1].GetStock() + steps * 4 * 500 == light + civ::Population::UNIT / 2);
 }
 
-BOOST_FIXTURE_TEST_CASE(SettlersComeOnlyWithEnoughFood, PopulationFixture)
+BOOST_AUTO_TEST_CASE(HouseholdsChooseTheirSlots)
 {
-    // 40 Siedler essen 8 Bread in 10 Minuten, 1 ist zu Hause. growth ist so klein, dass keiner dazukommt
-    for(const unsigned food : {7u, 6u})
+    using Choice = std::vector<unsigned>;
+    // Beispiel des Konzepts: 2 Plätze nötig, Waren mit 1,5, 1 und 1: die beiden mit 1
+    BOOST_TEST((civ::chooseSlotWares({1500, 1000, 1000}, 2000) == Choice{1, 2}));
+    // 1,5 und 1 sind 2,5: Es geht nicht sparsamer
+    BOOST_TEST((civ::chooseSlotWares({1500, 1000}, 2000) == Choice{0, 1}));
+    // Zu wenig: alles
+    BOOST_TEST((civ::chooseSlotWares({500}, 1000) == Choice{0}));
+    BOOST_TEST((civ::chooseSlotWares({500, 1000}, 1000) == Choice{1}));
+    BOOST_TEST(civ::chooseSlotWares({}, 1000).empty());
+    // Mehr Waren, als es probiert
+    BOOST_TEST(civ::chooseSlotWares(std::vector<int>(30, 100), 2000).size() == 30u);
+}
+
+BOOST_FIXTURE_TEST_CASE(EveryWareFillsOnlyItsOwnSlots, PopulationFixture)
+{
+    // Beispiel des Konzepts: 8 Bewohner brauchen 1,6 Nahrung in 10 Minuten. Fish und Meat bringen je 0,5 und füllen je
+    // 0,5 Plätze, Bread bringt 1 und füllt 1
+    const std::string raw = R"(
+rttr:SetWare{ Fish = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+rttr:SetWare{ Meat = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+)";
+    struct Case
+    {
+        std::vector<GoodType> wares;
+        unsigned fulfilment;
+        /// Verbrauchte Stück in 10 Minuten, in Zehnteln
+        unsigned used;
+    };
+    for(const Case& test : std::vector<Case>{{{GoodType::Fish}, 50, 16},
+                                             {{GoodType::Fish, GoodType::Meat}, 100, 32},
+                                             {{GoodType::Bread}, 100, 16},
+                                             {{GoodType::Bread, GoodType::Fish}, 100, 16}})
     {
         WorldFixture<CreateEmptyWorld, 1, 64, 40> dummy;
         PopulationFixture game;
-        game.init(makeLua());
-        game.addSettlers(40);
-        game.addWares(GoodType::Bread, food);
-        game.addWares(FIREWOOD, 20);
-        // Nach 9 Minuten und 6 Sekunden: 7 + 1 sind 100 %, 6 + 1 sind 7 von 7,3 (Rest 0,3 fehlt), am Ende 87 %
+        game.init(makeLua("0") + raw);
+        game.addSettlers(8);
+        game.addWares(FIREWOOD, 100);
+        game.addWares(GoodType::Water, 100);
+        for(const GoodType good : test.wares)
+            game.addWares(good, 100);
+        // Bis das Mitgebrachte weg ist
+        RTTR_SKIP_GFS(0);
+        for(unsigned i = 0; i < 2 * civ::Population::STEPS_PER_10_MINUTES; ++i)
+            game.step();
+        BOOST_TEST_INFO(test.wares.size() << " " << test.used);
+        BOOST_TEST(game.fulfilment(game.hq(), FOOD) == test.fulfilment);
+        BOOST_TEST(game.population().GetNumSettlers() == 8u);
+        const auto getUsed = [&]() {
+            uint64_t parts = 0;
+            for(const GoodType good : test.wares)
+            {
+                const unsigned gives = civ::getActiveContent().GetNeeds()[FOOD].GetGives(good);
+                const civ::NeedState::WareStock* stock = game.home(game.hq()).needs[FOOD].FindWare(good);
+                parts += (100u - game.hq().GetNumRealWares(good)) * uint64_t(civ::Population::UNIT)
+                         - (stock ? stock->stock * uint64_t(100) / gives : 0u);
+            }
+            return parts;
+        };
+        const uint64_t before = getUsed();
         for(unsigned i = 0; i < civ::Population::STEPS_PER_10_MINUTES; ++i)
             game.step();
-        const unsigned percent = game.fulfilment(game.hq(), FOOD);
-        BOOST_TEST_INFO(food);
-        BOOST_TEST(percent == (food == 7u ? 100u : 87u));
-        BOOST_TEST(game.population().GetGFsToNextSettler(game.home(game.hq())).has_value() == (food == 7u));
-        // Das fehlende Wasser ändert daran nichts
-        BOOST_TEST(game.fulfilment(game.hq(), WATER) < 50u);
+        BOOST_TEST((getUsed() - before) * 10u / civ::Population::UNIT == test.used);
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(ColdHomesNeedTwoKindsOfWarmth, PopulationFixture)
+{
+    // Wie bei Temperatur 10: 2 Plätze. Nur mit Firewood ist die Wärme zu 50 % erfüllt, mit Firewood und Coat ganz
+    std::string lua = makeLua("0");
+    const std::string consumption = "consumption = { temperature = { [0] = 3, [30] = 1 } }";
+    lua.replace(lua.find(consumption), consumption.size(), consumption + ", slots = 2");
+    init(lua);
+    auto& hut = place<nobHouse>(HUT, Position(8, 0));
+    moveIn(hut, 8);
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    RTTR_SKIP_GFS(3 * GFS_10_MINUTES);
+    BOOST_TEST(fulfilment(hut, WARMTH) == 50u);
+    BOOST_TEST(population().GetNumDead(WARMTH) == 0u);
+    // Die Abholer bringen die zweite Ware, aber nicht noch mehr Firewood
+    const unsigned firewood = hq().GetNumRealWares(FIREWOOD);
+    addWares(COAT, 20);
+    RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
+    BOOST_TEST(fulfilment(hut, WARMTH) == 100u);
+    BOOST_TEST(hq().GetNumRealWares(COAT) < 20u);
+    BOOST_TEST(hq().GetNumRealWares(FIREWOOD) + 2u >= firewood);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(ClimateDecidesWhatAHomeNeeds, PopulationFixture)
+{
+    std::string lua = makeLua("0");
+    const std::string consumption = "consumption = { temperature = { [0] = 3, [30] = 1 } }";
+    lua.replace(lua.find(consumption), consumption.size(),
+                consumption + ", slots = { temperature = { [20] = 2, [21] = 1 } }");
+    init(lua);
+    // Links Temperatur 10, rechts 60
+    libsiedler2::ArchivItem_Map map;
+    auto header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+    header->setWidth(world.GetWidth());
+    header->setHeight(world.GetHeight());
+    map.init(std::move(header));
+    const auto isCold = [this](const MapPoint pt) { return pt.x < hqPos.x; };
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown7, pt.x, pt.y,
+                         static_cast<uint8_t>(civ::CLIMATE_MARKER | (isCold(pt) ? 10u : 60u)));
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown9, pt.x, pt.y, 50);
+        map.setMapDataAt(libsiedler2::MapLayer::Unknown10, pt.x, pt.y, 0);
+    }
+    auto climate = std::make_unique<civ::ClimateMap>();
+    climate->Init(world, &map);
+    world.SetClimate(std::move(climate));
+
+    auto& coldHut = place<nobHouse>(HUT, Position(-8, 0));
+    auto& warmHut = place<nobHouse>(HUT, Position(8, 0));
+    BOOST_TEST_REQUIRE(isCold(coldHut.GetPos()));
+    moveIn(coldHut, 4);
+    moveIn(warmHut, 4);
+    // 0,1 mal 2,33 und 2 Plätze gegen 0,1 und 1 Platz
+    BOOST_TEST(population().GetAmountPerSettler(home(coldHut), WARMTH) == 2333u);
+    BOOST_TEST(population().GetNeededSlots(home(coldHut), WARMTH) == 2000);
+    BOOST_TEST(population().GetAmountPerSettler(home(warmHut), WARMTH) == 1000u);
+    BOOST_TEST(population().GetNeededSlots(home(warmHut), WARMTH) == 1000);
+    // Im Baumenü und am Mauszeiger
+    BOOST_TEST(civ::describeLiving(world, coldHut.GetPos(), 0) == "Warmth x2.33 (2 slots, deadly without)");
+    BOOST_TEST(civ::describeLiving(world, warmHut.GetPos(), 0).empty());
+    // Ganz ohne Wärme sterben sie nur im kalten Haus
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    RTTR_SKIP_GFS(6 * GFS_10_MINUTES);
+    BOOST_TEST(population().GetNumDead(WARMTH) > 0u);
+    BOOST_TEST(home(coldHut).GetNumResidents() < 4u);
+    BOOST_TEST(home(warmHut).GetNumResidents() == 4u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(RawFoodGetsOnlyItsShare, PopulationFixture)
+{
+    // Fish füllt nur den halben Platz: Mehr als für die Hälfte des Bedarfs teilt ihm die Inputverteilung nicht zu, auch
+    // wenn genug da ist. 100 Siedler brauchen 20 Einheiten in 10 Minuten, die Hälfte sind 10, also 20 Fish
+    init(makeLua("0") + R"(
+rttr:SetWare{ Fish = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+rttr:SetWare{ Meat = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+)");
+    addSettlers(100);
+    addWares(GoodType::Fish, 500);
+    const auto getShare = [&](const GoodType good) {
+        for(unsigned i = 0; i < 30; ++i)
+            civ::updateDistribution(world, 0, true);
+        civ::Amount amount = 0;
+        for(const civ::InputShare& share : player().GetWareDistribution().GetInputs().GetShares())
+            amount += share.target.IsHousehold() && share.good == good ? share.amount : 0;
+        return amount;
+    };
+    const civ::Amount fish = getShare(GoodType::Fish);
+    BOOST_TEST(fish >= 1900);
+    BOOST_TEST(fish <= 2000);
+    // Mit Meat dazu deckt jede ihre Hälfte
+    addWares(GoodType::Meat, 500);
+    BOOST_TEST(getShare(GoodType::Meat) >= 1900);
+    BOOST_TEST(getShare(GoodType::Fish) >= 1900);
+    // Gibt es auch Bread, reicht es allein: Zusammen bekommen sie nicht mehr als den ganzen Bedarf
+    addWares(GoodType::Bread, 500);
+    const civ::Amount units = getShare(GoodType::Bread) + (getShare(GoodType::Fish) + getShare(GoodType::Meat)) / 2;
+    BOOST_TEST(units >= 1900);
+    BOOST_TEST(units <= 2050);
+}
+
+BOOST_FIXTURE_TEST_CASE(OneRawFoodIsNoSurplusForTheOthers, PopulationFixture)
+{
+    // Testpartie 2026-12-30: 74 Meat im Lager, 13 Fisheries angehalten („Überschuss“), die Siedler hatten nur 50 %
+    init(makeLua("0") + R"(
+rttr:SetWare{ Fish = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+rttr:SetWare{ Meat = { kind = { { "Food", gives = 0.5, slots = 0.5 } } } }
+)");
+    addSettlers(100);
+    addWares(GoodType::Meat, 500);
+    const auto getScarcity = [&](const GoodType good) {
+        for(unsigned i = 0; i < 2 * civ::SCARCITY_SAMPLES; ++i)
+            civ::updateDistribution(world, 0, true);
+        return player().GetWareDistribution().GetWorths().GetScarcity(good);
+    };
+    // Meat ist Überschuss, Fish fehlt
+    BOOST_TEST(getScarcity(GoodType::Meat) < civ::SCARCITY_UNIT / 2);
+    BOOST_TEST(getScarcity(GoodType::Fish) > civ::SCARCITY_UNIT * 2);
+    const civ::WareDistribution& distribution = player().GetWareDistribution();
+    BOOST_TEST(distribution.IsUnwanted(GoodType::Meat));
+    BOOST_TEST(!distribution.IsUnwanted(GoodType::Fish));
+    // Mit beiden fehlt nichts mehr, auch Bread nicht
+    addWares(GoodType::Fish, 500);
+    BOOST_TEST(getScarcity(GoodType::Fish) < civ::SCARCITY_UNIT / 2);
+    BOOST_TEST(getScarcity(GoodType::Bread) < civ::SCARCITY_UNIT / 2);
+    BOOST_TEST(distribution.IsUnwanted(GoodType::Fish));
+}
+
+BOOST_FIXTURE_TEST_CASE(FactorsAreMultiplied, PopulationFixture)
+{
+    // „Bei Nahrung mit Faktor 1.2 und Wärme 0.5 wäre dann halt Wachstum auf 0.6“ (Nutzer 2026-12-30)
+    init(makeLua("0.2"));
+    addSettlers(8);
+    addWares(GoodType::Bread, 100);
+    addWares(FIREWOOD, 100);
+    RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    BOOST_TEST(population().GetPopulationFactor(home(hq())) == 1200);
+    BOOST_TEST(population().GetGFsToNextSettler(home(hq())).has_value());
+    // Ohne Wasser: Faktor 0,5
+    RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
+    BOOST_TEST(fulfilment(hq(), WATER) == 0u);
+    BOOST_TEST(population().GetPopulationFactor(home(hq())) == 600);
+    BOOST_TEST(!population().GetGFsToNextSettler(home(hq())).has_value());
+    BOOST_TEST(population().GetGFsToNextDeath(home(hq())).has_value());
+    const auto parts = population().GetFactorParts(home(hq()));
+    BOOST_TEST_REQUIRE(parts.size() == 2u);
+    BOOST_TEST(parts[0].title == "Food");
+    BOOST_TEST(parts[0].factor == 1200);
+    BOOST_TEST(parts[1].title == "Water");
+    BOOST_TEST(parts[1].factor == 500);
+    // Sie verdursten, sie verhungern nicht
+    BOOST_TEST(population().GetNumDead(WATER) > 0u);
+    BOOST_TEST(population().GetNumDead(FOOD) == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(UnemployedAndHomelessOnlySlowTheGrowth, PopulationFixture)
+{
+    // Beispiel des Nutzers (30.12.2026): 1,25, mit vollem Effekt der Arbeitslosen 1,2, dazu mit vollem Effekt „Kein
+    // Wohnraum“ 1,16. Beide Effekte zählen immer
+    const std::string brakes = R"(unemployment = { unemployed = { [0] = 1, [100] = 0.8 } },
+        nohousing = { homeless = { [0] = 1, [100] = 0.8 } })";
+    init(makeLua("0.25", "33", brakes));
+    // 72 von 80 haben kein Bett: 90 %
+    auto& hut = place<nobHouse>(HUT, Position(8, 0));
+    moveIn(hut, 80);
+    addWares(GoodType::Bread, 1000);
+    addWares(GoodType::Water, 1000);
+    addWares(FIREWOOD, 1000);
+    step();
+    BOOST_TEST(population().GetHomelessPercent() >= 85u);
+    BOOST_TEST(population().GetHomelessPercent() <= 90u);
+    // Bremse 1 - 0,2 * 0,9 = 0,82 für den Wohnraum, die Arbeitslosen zählen als Mittel von 10 Minuten noch kaum
+    BOOST_TEST(population().GetPopulationFactor(home(hut)) > 1195);
+    BOOST_TEST(population().GetPopulationFactor(home(hut)) < 1215);
+    const auto& rules = *civ::getActiveContent().GetPopulation();
+    MeasureValues values = civ::makeGoodMeasures();
+    values[Measure::Unemployed] = 100;
+    BOOST_TEST(civ::combineEffects(rules.effects, EffectKind::GrowthBrake, values) == 800);
+    values[Measure::Homeless] = 100;
+    BOOST_TEST(civ::combineEffects(rules.effects, EffectKind::GrowthBrake, values) == 640);
+    // 0,25 * 0,64 = 0,16
+}
+
+BOOST_FIXTURE_TEST_CASE(LuxuryOnlyAddsSatisfaction, PopulationFixture)
+{
+    // F-248 „Luxus“ (Nutzer 2026-12-30): Er gibt Zufriedenheit dazu, sein Fehlen zieht nichts ab
+    std::string lua = makeLua("0");
+    const std::string needs = R"(needs = { "Food", "Water", "Warmth")";
+    lua.insert(lua.find(needs) + needs.size(), R"(, "Jewelry")");
+    init(lua + R"(
+rttr:AddWare{ name = "Ring", title = "Ring", kind = "Jewelry", look = "Gold", transport = "Gold" }
+rttr:AddEffect{ name = "luxury", title = "Luxury", kind = "satisfaction", bonus = 15 }
+rttr:AddNeed{ name = "Jewelry", wares = { "Jewelry" }, amount = 0.1, weight = 0,
+    effects = { luxury = { fulfilment = { [0] = 0, [100] = 1 } } } }
+)");
+    const GoodType ring = getCustomGood(3);
+    addSettlers(8);
+    addWares(GoodType::Bread, 100);
+    addWares(FIREWOOD, 100);
+    // Ohne Wasser: (300 + 100) / 6 = 67 %. Schmuck fehlt nach dem Mitgebrachten
+    RTTR_SKIP_GFS(3 * GFS_10_MINUTES);
+    const unsigned settlers = population().GetNumSettlers();
+    BOOST_TEST_REQUIRE(settlers > 0u);
+    BOOST_TEST(home(hq()).satisfaction == 67u);
+    addWares(ring, 100);
+    RTTR_SKIP_GFS(GFS_10_MINUTES + GFS_PER_MINUTE);
+    BOOST_TEST_REQUIRE(population().GetNumSettlers() > 0u);
+    BOOST_TEST(home(hq()).satisfaction == 82u);
 }
 
 BOOST_FIXTURE_TEST_CASE(PopulationGrows, PopulationFixture)
@@ -562,16 +898,16 @@ BOOST_FIXTURE_TEST_CASE(HungerKillsAfterAWhile, PopulationFixture)
     init(makeLua());
     addSettlers(20);
     addWares(GoodType::Water, 100);
-    // Nur das 1 Bread zu Hause: Es reicht 2,5 Minuten, dann 20 Minuten ganz ohne
-    RTTR_SKIP_GFS(22 * GFS_PER_MINUTE);
+    // Nur das 1 Mitgebrachte zu Hause: Es reicht 2,5 Minuten. Danach sinkt die Erfüllung, ab 7,5 Minuten liegt sie
+    // unter 50 % und der Faktor unter 1. Ganz ohne ist er 0,75: 5 von 20 in 10 Minuten
+    RTTR_SKIP_GFS(7 * GFS_PER_MINUTE);
     BOOST_TEST(population().GetNumDead(FOOD) == 0u);
     BOOST_TEST(population().GetNumSettlers() == 20u);
-    RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    RTTR_SKIP_GFS(6 * GFS_PER_MINUTE);
     BOOST_TEST(population().GetNumDead(FOOD) == 1u);
     BOOST_TEST(population().GetNumSettlers() == 19u);
     checkSettlers();
     const PostBox& box = world.GetPostMgr().AddPostBox(0);
-    // Danach 1 je 4 Bewohner in 10 Minuten
     RTTR_SKIP_GFS(GFS_10_MINUTES);
     BOOST_TEST(population().GetNumDead(FOOD) >= 5u);
     BOOST_TEST(population().GetNumDead(FOOD) <= 6u);
@@ -579,12 +915,12 @@ BOOST_FIXTURE_TEST_CASE(HungerKillsAfterAWhile, PopulationFixture)
     BOOST_TEST(box.GetMsg(0)->GetText().find("died of hunger") != std::string::npos);
     // Mit Nahrung hört es auf
     addWares(GoodType::Bread, 50);
-    RTTR_SKIP_GFS(2 * GFS_PER_MINUTE);
+    RTTR_SKIP_GFS(5 * GFS_PER_MINUTE);
     const unsigned dead = population().GetNumDead(FOOD);
     RTTR_SKIP_GFS(GFS_10_MINUTES);
     BOOST_TEST(population().GetNumDead(FOOD) == dead);
     BOOST_TEST(population().GetNumDead(WATER) == 0u);
-    // Kälte tötet nur unter 20 Grad, die Karte ohne Klima hat 50
+    // Kälte tötet nur unter 33 Grad, die Karte ohne Klima hat 50
     BOOST_TEST(fulfilment(hq(), WARMTH) == 0u);
     BOOST_TEST(population().GetNumDead(WARMTH) == 0u);
     checkSettlers();
@@ -595,16 +931,15 @@ BOOST_FIXTURE_TEST_CASE(SomeFoodKeepsThemAliveLonger, PopulationFixture)
     init(makeLua());
     addSettlers(20);
     addWares(GoodType::Water, 100);
-    // 20 Siedler essen 4 in 10 Minuten. 1 Bread alle 10 Minuten ist ein Viertel: rund 40 statt 20 Minuten
-    for(unsigned i = 0; i < 3; ++i)
+    // 20 Siedler essen 4 in 10 Minuten. 1 Bread alle 10 Minuten ist ein Viertel: Der Faktor ist rund 0,875 statt 0,75,
+    // es sterben halb so viele
+    for(unsigned i = 0; i < 4; ++i)
     {
         RTTR_SKIP_GFS(GFS_10_MINUTES);
         addWares(GoodType::Bread, 1);
     }
-    RTTR_SKIP_GFS(6 * GFS_PER_MINUTE);
-    BOOST_TEST(population().GetNumDead(FOOD) == 0u);
-    RTTR_SKIP_GFS(9 * GFS_PER_MINUTE);
-    BOOST_TEST(population().GetNumDead(FOOD) > 0u);
+    BOOST_TEST(population().GetNumDead(FOOD) >= 4u);
+    BOOST_TEST(population().GetNumDead(FOOD) <= 8u);
     // Mit der Hälfte stirbt niemand
     addWares(GoodType::Bread, 4);
     RTTR_SKIP_GFS(GFS_10_MINUTES);
@@ -619,15 +954,16 @@ BOOST_FIXTURE_TEST_CASE(SomeFoodKeepsThemAliveLonger, PopulationFixture)
 
 BOOST_FIXTURE_TEST_CASE(ThirstAndColdKill, PopulationFixture)
 {
-    // Kälte tötet hier unter 60 Grad, die Karte hat 50
-    init(makeLua("0.01", "60"));
+    // Kälte tötet hier unter 100 Grad, die Karte hat 50: halbe Stärke, ganz ohne Wärme Faktor 0,75
+    init(makeLua("0.01", "100"));
     addSettlers(8);
     addWares(GoodType::Bread, 100);
     addWares(FIREWOOD, 100);
-    // 1 Eimer reicht 5 Minuten, dann 10 Minuten ganz ohne
-    RTTR_SKIP_GFS(14 * GFS_PER_MINUTE);
+    // 1 Eimer reicht 5 Minuten, nach 10 liegt die Erfüllung bei 50 %, dann sinkt sie. Ganz ohne sterben 4 von 8 in 10
+    // Minuten
+    RTTR_SKIP_GFS(10 * GFS_PER_MINUTE);
     BOOST_TEST(population().GetNumDead(WATER) == 0u);
-    RTTR_SKIP_GFS(2 * GFS_PER_MINUTE);
+    RTTR_SKIP_GFS(6 * GFS_PER_MINUTE);
     BOOST_TEST(population().GetNumDead(WATER) == 1u);
     BOOST_TEST(population().GetNumDead(WARMTH) == 0u);
     addWares(GoodType::Water, 100);
@@ -894,7 +1230,7 @@ BOOST_FIXTURE_TEST_CASE(FetchersWalkOnlyOnRoads, PopulationFixture)
     // Ohne Straße bekommt das Haus nichts
     RTTR_SKIP_GFS(GFS_PER_MINUTE);
     BOOST_TEST(home(hut).fetchers.empty());
-    BOOST_TEST(home(hut).needs[FOOD].incoming == 0u);
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() == 0u);
     BOOST_TEST(!population().GetStoreDistance(home(hut)).has_value());
 
     std::vector<Direction> road(6, Direction::NorthEast);
@@ -922,7 +1258,7 @@ BOOST_FIXTURE_TEST_CASE(FetchersWalkOnlyOnRoads, PopulationFixture)
     }
     BOOST_TEST(numSteps > 50u);
     for(const unsigned need : {FOOD, WATER, WARMTH})
-        BOOST_TEST(home(hut).needs[need].stock > 0u);
+        BOOST_TEST(home(hut).needs[need].GetStock() > 0u);
     BOOST_TEST(hq().GetNumRealWares(BUCKET) > 0u);
     checkSettlers();
 }
@@ -972,8 +1308,8 @@ BOOST_FIXTURE_TEST_CASE(FetchersLoseTheirRoad, PopulationFixture)
         BOOST_TEST(!fetcher->IsOnRoads());
     RTTR_SKIP_GFS(600);
     BOOST_TEST(home(hut).fetchers.empty());
-    BOOST_TEST(home(hut).needs[FOOD].incoming == 0u);
-    BOOST_TEST(home(hut).needs[FOOD].stock < civ::Population::UNIT);
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() == 0u);
+    BOOST_TEST(home(hut).needs[FOOD].GetStock() < civ::Population::UNIT);
     BOOST_TEST(population().GetNumSettlers() == settlers);
     checkSettlers();
 }
@@ -1044,11 +1380,11 @@ BOOST_FIXTURE_TEST_CASE(OwnProductsStayAtHome, PopulationFixture)
     auto& bakehouse = place(getCustomBuilding(4), Position(6, 0));
     RTTR_EXEC_TILL(1200, bakehouse.HasWorker());
     RTTR_SKIP_GFS(40 * GFS_PER_MINUTE);
-    BOOST_TEST(home(bakehouse).needs[FOOD].stock < civ::Population::UNIT / 4);
+    BOOST_TEST(home(bakehouse).needs[FOOD].GetStock() < civ::Population::UNIT / 4);
     BOOST_TEST(player().GetEconomyStatistics().GetTotalUsed(GoodType::Bread, WareUse::Household) == 0u);
     RTTR_SKIP_GFS(14 * GFS_PER_MINUTE);
     // Kurz bevor sein Vorrat zu Ende geht, behält er 1 Bread
-    BOOST_TEST(home(bakehouse).needs[FOOD].stock > civ::Population::UNIT / 2);
+    BOOST_TEST(home(bakehouse).needs[FOOD].GetStock() > civ::Population::UNIT / 2);
     BOOST_TEST(player().GetEconomyStatistics().GetTotalUsed(GoodType::Bread, WareUse::Household) == 1u);
     BOOST_TEST(bakehouse.GetFlag()->GetNumWares() > 0u);
 }
@@ -1069,6 +1405,28 @@ BOOST_FIXTURE_TEST_CASE(SettlersDrinkAtALake, PopulationFixture)
     // Was sie am Ufer trinken, muss kein Brunnen liefern
     for(const civ::Population::Demand& demand : population().GetDemand())
         BOOST_TEST(demand.need != static_cast<unsigned>(WATER));
+}
+
+BOOST_FIXTURE_TEST_CASE(WellsDeliverWhatTheFetchersCannotDrink, PopulationFixture)
+{
+    // Fish macht kaum satt: Die Abholer sind nur noch mit Fish unterwegs und trinken zu selten. Was fehlt, sollen
+    // Brunnen liefern
+    init(makeLua() + "rttr:SetWare{ Fish = { kind = { { \"Food\", gives = 0.02 } } } }");
+    makeLake(Position(16, 4));
+    auto& hut = place<nobHouse>(HUT, Position(10, 0));
+    moveIn(hut, 8);
+    addWares(GoodType::Fish, 2000);
+    addWares(FIREWOOD, 20);
+    RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
+    BOOST_TEST_REQUIRE(population().GetWaterDistance(home(hut)).has_value());
+    const unsigned water = fulfilment(hut, WATER);
+    BOOST_TEST_REQUIRE(water < 90u);
+    const auto demands = population().GetDemand();
+    const auto it = helpers::find_if(
+      demands, [](const civ::Population::Demand& demand) { return demand.need == static_cast<unsigned>(WATER); });
+    BOOST_TEST_REQUIRE((it != demands.end()));
+    BOOST_TEST(it->amount >= 8u * 25u * (100u - water) / 100u - 5u);
+    BOOST_TEST(it->amount < 8u * 25u);
 }
 
 BOOST_FIXTURE_TEST_CASE(SoldiersNeedPlaces, PopulationFixture)
@@ -1228,14 +1586,14 @@ BOOST_FIXTURE_TEST_CASE(PopulationIsSaved, PopulationFixture)
     while(home(hut).fetchers.empty())
         RTTR_SKIP_GFS(5);
     const unsigned settlers = population().GetNumSettlers(), beds = population().GetNumBeds();
-    const unsigned atHome = home(hut).needs[FOOD].stock, satisfaction = home(hut).satisfaction;
+    const unsigned atHome = home(hut).needs[FOOD].GetStock(), satisfaction = home(hut).satisfaction;
     const MapPoint hutPos = hut.GetPos();
     const auto numFetchers = home(hut).fetchers.size();
     saveAndLoad();
     const auto& loadedHut = *world.GetSpecObj<nobHouse>(hutPos);
     BOOST_TEST(population().GetNumSettlers() == settlers);
     BOOST_TEST(population().GetNumBeds() == beds);
-    BOOST_TEST(home(loadedHut).needs[FOOD].stock == atHome);
+    BOOST_TEST(home(loadedHut).needs[FOOD].GetStock() == atHome);
     BOOST_TEST(home(loadedHut).satisfaction == satisfaction);
     BOOST_TEST(home(loadedHut).fetchers.size() == numFetchers);
     BOOST_TEST(player().GetBuildingRegister().GetHouses().size() == 1u);

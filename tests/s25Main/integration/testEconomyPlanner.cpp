@@ -2111,6 +2111,36 @@ BOOST_FIXTURE_TEST_CASE(SiteWithoutRoadBlocksItsSurroundings, PlannerFixture)
     BOOST_TEST(!planner()->IsNoRoadPlace(center));
 }
 
+BOOST_FIXTURE_TEST_CASE(NoSiteWhereNoPorterComes, PlannerFixture)
+{
+    // Testpartie 2026-12-30: Alle 14 Baustellen lagen 41 bis 55 Knoten vom einzigen Lager entfernt, ein Lagerträger
+    // geht höchstens 40. Sie bekamen nie Material, und die KI blieb stehen. Hier geht er höchstens 5 Knoten
+    WorldDescription desc = makeDesc();
+    desc.transport.maxDistance = 5;
+    startGame(desc);
+    startAI();
+    step();
+    BOOST_TEST(!planner()->IsTooFarForPorters(world.MakeMapPoint(hqPos + Position(3, 0))));
+    const MapPoint far = world.MakeMapPoint(hqPos + Position(7, 0));
+    BOOST_TEST(planner()->IsTooFarForPorters(far));
+    BOOST_TEST(!planner()->HasFarPlace());
+    // Eine Straße dorthin ändert nichts: Der Weg bleibt zu weit. Nach 3 Minuten reißt die KI die Baustelle ab und will
+    // ein Lager in dieser Richtung
+    world.SetBuildingSite(KILN, far, curPlayer);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(far));
+    this->BuildRoadForBlds(far, hqPos);
+    const unsigned minute = EconomyStatistics::GetGFsPerMinute();
+    step();
+    RTTR_SKIP_GFS(2 * minute);
+    step();
+    BOOST_TEST(world.GetSpecObj<noBuildingSite>(far));
+    RTTR_SKIP_GFS(2 * minute);
+    step();
+    BOOST_TEST(!world.GetSpecObj<noBuildingSite>(far));
+    BOOST_TEST(planner()->HasFarPlace());
+    BOOST_TEST(planner()->IsNoRoadPlace(far));
+}
+
 BOOST_FIXTURE_TEST_CASE(FullStorageOrdersAWarehouse, PlannerFixture)
 {
     // The HQ holds 85 wares and has 80 (40 boards, 40 stones): more than 90 %. A storehouse is ordered (its place is
