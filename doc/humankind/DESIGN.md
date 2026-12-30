@@ -1745,6 +1745,7 @@ geht, sich ausruht und etwas für den Haushalt holt.
 | 2026-12-30 | **„Kein Wohnraum“ und „Arbeitslose“ bremsen nur das Wachstum** um je höchstens 20 %, beide zählen immer: 1,25 → 1,2 → 1,16 (F-265). **Luxus** bringt nur Zufriedenheit dazu (F-248). |
 | 2026-12-30 | **Pendeln** (T107): Nach 10 Minuten Arbeit beendet jeder seinen Arbeitsschritt, geht sichtbar auf der Straße nach Hause, ruht 1 Minute, holt, was dem Haus fehlt, und geht zurück. Seine Arbeit steht so lange still. Hat das Haus alles, ruht er nur. Wohnt dort jemand ohne Arbeit, holt der. Auch Bauarbeiter und Träger pendeln. |
 | 2026-12-30 | **Soldaten** wohnen in den Militärgebäuden, haben auch Bedürfnisse, dürfen ihr Gebäude nicht verlassen und müssen von anderen Siedlern versorgt werden. |
+| 2026-12-30 | **Jeder Soldat braucht so viel wie ein Siedler, egal wo er ist.** Unterwegs isst er aus dem Vorrat des Gebäudes, zu dem er gehört. Im Hauptquartier sterben Soldaten zuerst, „weil man Siedler für Nahrungsproduktion braucht“. Auch der letzte Soldat eines Gebäudes kann sterben: Es steht leer, das Land bleibt, neue rücken nach, ein Feind kann es ohne Kampf einnehmen. |
 | 2026-12-30 | **Betten nach Laufwegen:** Alle 10 Minuten bekommt jeder das Bett, mit dem alle zusammen am wenigsten laufen, auch durch Tauschen, bei jedem Spieler zu einer anderen Zeit. Wer umzieht, geht nach seiner nächsten Pause in das neue Haus. Nie in ein Haus ohne Straße. |
 | 2026-12-30 | **Reichweiten:** Lagerträger gehen mindestens 200 Knoten weit, „Lager sind ja dafür konzipiert regional fehlende Waren zu holen“. Haushalte gehen weniger als 80 Knoten weit. |
 | 2026-12-30 | **Waren an Fahnen:** Bewohner holen Waren, die niemandem gehören, direkt von der Fahne (F-269 „Volles Lager“). **Werkzeug** holt man zu Fuß aus dem Lager und bringt es dorthin zurück. |
@@ -1775,8 +1776,8 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    | Warmth | Tag `Warmth`: Firewood, 13 Felle (1 Fell bringt 5) | 0,1 | 1 | bei Temperatur 0 dreimal, ab 80 ein Viertel so viel. Bis Temperatur 20 zwei Plätze |
 
    **Plätze:** Jede Ware füllt nur ihre eigenen Plätze (`slots` in `wares.lua`), egal wie viel davon da ist. Der Bedarf verteilt
-   sich gleichmäßig auf die nötigen Plätze. *Beispiele, 8 Bewohner mit 1,6 Einheiten Nahrung in 10 Minuten:* nur Fish
-   (`gives` und `slots` 0,5): 1,6 Fish, Erfüllung 50 %. Fish und Meat: je 1,6, Erfüllung 100 %. Nur Bread: 1,6, Erfüllung
+   sich gleichmäßig auf die nötigen Plätze. *Beispiele, 8 Bewohner mit 2,4 Einheiten Nahrung in 10 Minuten:* nur Fish
+   (`gives` und `slots` 0,5): 2,4 Fish, Erfüllung 50 %. Fish und Meat: je 2,4, Erfüllung 100 %. Nur Bread: 2,4, Erfüllung
    100 %. Der Haushalt nimmt die Auswahl mit den wenigsten überzähligen Plätzen (`chooseSlotWares`) und holt keine Ware, die
    ihm keinen weiteren Platz füllt.
 4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner, minus die Punkte
@@ -1854,12 +1855,22 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
 12. **Soldatenplätze** = Soldaten im Hauptquartier zu Beginn + Höchstzahl jedes besetzten Militärgebäudes. Ein Rekrut ist
     ein freier Siedler, der in das Lager mit den Waffen läuft.
     *Beispiel:* 46 Soldaten im Hauptquartier, 2 ziehen in eine neue Barracks: 48 Plätze, 46 Soldaten, 2 neue sind möglich.
-13. **Soldaten** (`Population::GetGarrisons`) haben in ihrem Militärgebäude die Bedürfnisse des Standes `soldiers` und brauchen
+13. **Soldaten** (`Population::GetGarrisons`) haben die Bedürfnisse des Standes `soldiers`, egal wo sie sind, und brauchen
     genauso viel wie ein Siedler (`soldierShare = 1`, Nutzer 2026-12-30). Lagerträger bringen ihnen die Waren. Hat kein
     Lager Water, bringt ihnen ein Siedler auf einem Gang 1 Einheit vom Ufer (`bring`): vom Haus zum Ufer und zurück, dann auf der
-    Straße zu ihnen. Sie vermehren sich nicht. Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, aber **nie der letzte
-    eines Gebäudes,** sonst fiele sein Land weg. Soldaten im Hauptquartier brauchen nichts: Mit vielen Startwaren sind es zu
-    Beginn 92 bei 70 Siedlern. In Testpartien, in denen sie mitaßen, starben 100 bis 111 Siedler je KI in 3 Stunden.
+    Straße zu ihnen. Sie vermehren sich nicht.
+    - **Aus welchem Vorrat:** aus dem des Militärgebäudes oder Lagers, zu dem er gehört (`Dwelling::GetNumSoldiers`). Es zählen
+      alle im Gebäude, auf dem Weg dorthin, in der Reserve, im Angriff und bei der Verteidigung. *Beispiel:* 2 Soldaten sind zu
+      einer neuen Barracks unterwegs: Sie zählen schon dort, und Lagerträger bringen die ersten Waren.
+    - **Hauptquartier:** Seine Soldaten gehören zum Haushalt des Hauptquartiers und essen mit den Bewohnern aus seinem Lager. Ein
+      anderes Lager mit Soldaten (Storehouse, Hafen) versorgt sie aus seinen Waren und bestellt, was fehlt, bei einem anderen.
+    - **Tod:** Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, in einem Lager auch aus der Reserve. Im
+      Hauptquartier sterben zuerst Soldaten, dann Siedler. Wer unterwegs ist, stirbt erst, wenn er im Gebäude ist. Solange im
+      Hauptquartier Soldaten sind, gilt dort niemand als „in Not“ (Regel 8.8).
+    - **Leeres Militärgebäude:** Auch der letzte Soldat kann sterben. Das Land bleibt, `RegulateTroops` ruft neue Soldaten, und ein
+      Feind nimmt es ohne Kampf ein. Ein Hauptquartier ohne Soldaten zerstört der Feind wie im Original.
+    - *Beispiel:* Mit vielen Startwaren sind es 92 Soldaten und 70 Siedler. Sie brauchen in 10 Minuten 49 Nahrung, zu Beginn sind
+      26 da.
 14. **Betten** (`Population::ImproveBeds`): alle 10 Minuten, Spieler 1 von 4 nach 2:30 Minuten, Spieler 2 nach 5 und so weiter.
     Gezählt wird der Weg über die Straßen vom Haus zum Arbeitsplatz. Ein Arbeiter zieht in ein freies Bett, tauscht mit einem
     anderen oder mit einem Siedler ohne Arbeit (der einmal hinüberläuft, deshalb erst ab 6 Knoten Ersparnis), immer die Lösung,
@@ -1905,8 +1916,8 @@ jede andere Kleidung.
 
 - **Inputverteilung:** Alle Haushalte eines Standes sind je Bedürfnis ein Abnehmer, im Fenster „Input distribution“ heißen
   sie „Settlers at home“. Der Wert eines Stücks ist die Arbeitszeit, die es einbringt: Volle Zufriedenheit bringt 50
-  Prozentpunkte Arbeitstempo, also 5 Minuten in 10 Minuten. Nahrung mit Gewicht 3 von 6 und 0,2 Stück je Siedler ist
-  damit 5 × 3 ÷ 6 ÷ 0,2 = 12,5 Minuten je Stück wert, Wasser 6,7 und Wärme 8,3. Das gilt mal `share` des Standes, und
+  Prozentpunkte Arbeitstempo, also 5 Minuten in 10 Minuten. Nahrung mit Gewicht 3 von 6 und 0,3 Stück je Siedler ist
+  damit 5 × 3 ÷ 6 ÷ 0,3 = 8,3 Minuten je Stück wert, Wasser 6,7 und Wärme 8,3. Das gilt mal `share` des Standes, und
   mal `urgency` = 3 wie bei Baustellen: Bei Mangel kommen Haushalte vor den Werkstätten.
   **Jede Ware ist ein eigener Abnehmer,** weil sie nur ihre Plätze füllt: Fish mit 0,5 Plätzen bekommt höchstens die Hälfte des
   Bedarfs an Nahrung, alle zusammen höchstens den ganzen.
@@ -1920,7 +1931,7 @@ jede andere Kleidung.
   weiter (`EconomyForecast::AddHouseholds`). Eine Ware der Haushalte wird erst angehalten, wenn von ihr selbst genug für ihre
   Plätze daliegt oder die Waren zusammen, jede nur bis zu ihren Plätzen gerechnet, den ganzen Bedarf decken
   (`EconomyForecast::DoHouseholdsHaveEnough`). Vorher hielt ein Berg Meat alle Fisheries an, und die Siedler blieben bei 50 %.
-- **Warenwerte:** Ein Arbeiter ist die Nahrung wert, die ein neuer Siedler kostet (0,2 ÷ 0,25 = 0,8 Stück), statt eines
+- **Warenwerte:** Ein Arbeiter ist die Nahrung wert, die ein neuer Siedler kostet (0,3 ÷ 0,25 = 1,2 Stück), statt eines
   Teils des Lagerhauses.
 
 ### KI
@@ -1934,8 +1945,8 @@ jede andere Kleidung.
 - **Mehr Siedler, als gebraucht werden:** Die KI legt in der Inputverteilung fest, dass die Haushalte nur so viel Nahrung
   bekommen, dass kaum neue Siedler kommen und niemand stirbt: 10 Prozentpunkte mehr als die Erfüllung, bei der die Kurve der
   Nahrung 1 erreicht, also 60 %. Haben sie noch mehr als 65 %, bekommen sie nur 50 %. Ein Mensch kann das im Fenster „Input
-  distribution“ auch. *Beispiel:* 400 Siedler brauchen 80 Nahrung in 10 Minuten, 160 sind da: Die Haushalte bekommen
-  0,6 × 80 ÷ 160 = 30 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon 1582 ohne
+  distribution“ auch. *Beispiel:* 400 Siedler brauchen 120 Nahrung in 10 Minuten, 160 sind da: Die Haushalte bekommen
+  0,6 × 120 ÷ 160 = 45 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon 1582 ohne
   Arbeit, die ihr Nahrung, Brennholz und Baumaterial nahmen.
 - **Betten:** für das 1,1-Fache der heutigen Siedler, höchstens 2 Aufträge für Wohnhäuser gleichzeitig, das Haus mit den
   kleinsten Baukosten je Bett.
@@ -5289,7 +5300,7 @@ nicht). Die Produktwahl der Gebäude (Regeln 5 und 6 der Gesamtverteilung) nutzt
     `growth`).
   - **Knappheit** = Bedarf ÷ Angebot. Beispiel: 6 offene Stellen und 2 auf Baustellen, 3 Siedler ohne Arbeit und 1 neuer:
     8 ÷ 4 = x2.0.
-  - **Grundwert** = Nahrung, die ein neuer Siedler kostet (0,2 je Bewohner ÷ 0,25 neue = 0,8 Nahrung), und ein Bett.
+  - **Grundwert** = Nahrung, die ein neuer Siedler kostet (0,3 je Bewohner ÷ 0,25 neue = 1,2 Nahrung), und ein Bett.
   - Ohne Bevölkerung (`rttr:SetPopulation` fehlt) wie früher: Kosten eines Lagerhauses ÷ 100.
 - **Wohnraum** (Bett, neu 2026-12-28): **Bedarf** = Siedler ohne Bett und die neuen Siedler der nächsten 10 Minuten.
   **Angebot** = freie Betten und Betten der Behausungen im Bau. **Grundwert** = (Baukosten + Bauplatz des billigsten Wohnhauses,

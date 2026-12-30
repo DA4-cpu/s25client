@@ -232,10 +232,17 @@ nobMilitary* Dwelling::GetMilitary() const
     return building->GetGOT() == GO_Type::NobMilitary ? static_cast<nobMilitary*>(building) : nullptr;
 }
 
+bool Dwelling::HasBeds() const
+{
+    return getActiveContent().GetDwelling(building->GetBuildingType()).has_value();
+}
+
 unsigned Dwelling::GetNumSoldiers() const
 {
-    const nobMilitary* military = GetMilitary();
-    return military ? military->GetNumTroops() : 0u;
+    if(const nobMilitary* military = GetMilitary())
+        return static_cast<unsigned>(military->GetTotalSoldiers());
+    const nobBaseWarehouse* wh = GetWarehouse();
+    return wh && getActiveContent().GetPopulation()->soldierEstate ? wh->CountOwnSoldiers() : 0u;
 }
 
 uint64_t Dwelling::GetConsumers() const
@@ -247,7 +254,7 @@ uint64_t Dwelling::GetConsumers() const
 unsigned Dwelling::GetNumIdle(const Job job) const
 {
     if(const nobBaseWarehouse* wh = GetWarehouse())
-        return isSettlerJob(job) ? wh->GetNumRealFigures(job) : 0u;
+        return isSettlerJob(job) && HasBeds() ? wh->GetNumRealFigures(job) : 0u;
     const auto it = helpers::find_if(idle, [job](const auto& entry) { return entry.first == job; });
     return it == idle.end() ? 0u : it->second;
 }
@@ -312,6 +319,7 @@ void Population::AddBuilding(noBaseBuilding& building)
     RTTR_Assert(!FindDwelling(&building));
     numDead_.resize(content.GetNeeds().size());
     newDead_.resize(numDead_.size());
+    newDeadSoldiers_.resize(numDead_.size());
     savedReturns_.resize(numDead_.size());
     deathPlace_.resize(numDead_.size(), MapPoint::Invalid());
     fairLimit_.resize(numDead_.size(), 100u);
@@ -1257,7 +1265,7 @@ MeasureValues Population::GetMeasures(const Dwelling& dwelling, const std::optio
     if(needIdx)
         values[Measure::Fulfilment] = static_cast<int>(dwelling.needs[*needIdx].GetFulfilment());
     values[Measure::Satisfaction] = static_cast<int>(dwelling.satisfaction);
-    if(!dwelling.GetMilitary())
+    if(dwelling.HasBeds())
         values[Measure::Crowding] = static_cast<int>(dwelling.GetNumResidents() * 100u / GetNumBeds(dwelling));
     values[Measure::Unemployed] = static_cast<int>(unemployed_);
     values[Measure::Homeless] = static_cast<int>(withoutBed_);
@@ -1559,7 +1567,7 @@ void Population::UpdateSatisfaction(Dwelling& dwelling)
     }
     unsigned result = weights == 0 ? 100u : static_cast<unsigned>((sum + weights / 2u) / weights);
     // Überbelegung
-    const unsigned residents = dwelling.GetNumResidents(), beds = dwelling.GetMilitary() ? 0u : GetNumBeds(dwelling);
+    const unsigned residents = dwelling.GetNumResidents(), beds = dwelling.HasBeds() ? GetNumBeds(dwelling) : 0u;
     if(residents > beds)
         result = result * beds / residents;
     // Zuschläge und Abzüge, zum Beispiel Luxus oder Arbeitslose im ganzen Land
@@ -1583,16 +1591,17 @@ void Population::UpdateSatisfaction(Dwelling& dwelling)
 void Population::ChangePopulation(Dwelling& dwelling)
 {
     static constexpr auto SETTLER = static_cast<int32_t>(UNIT);
-    const unsigned residents = dwelling.GetNumResidents();
-    if(residents == 0)
+    // Aus N Bewohnern werden in 10 Minuten N mal Faktor: je Rechnung ein 120stel des Unterschieds. Neue Siedler bringen
+    // nur Siedler, sterben kann jeder, der hier isst, auch die Soldaten im Hauptquartier
+    const int factor = GetPopulationFactor(dwelling);
+    const unsigned people = dwelling.GetNumResidents() + (factor < Curve::ONE ? dwelling.GetNumSoldiers() : 0u);
+    if(people == 0)
     {
         dwelling.change = 0;
         return;
     }
-    // Aus N Bewohnern werden in 10 Minuten N mal Faktor: je Rechnung ein 120stel des Unterschieds
-    const int perSettler =
-      (GetPopulationFactor(dwelling) - Curve::ONE) * (SETTLER / Curve::ONE / static_cast<int>(STEPS_PER_10_MINUTES));
-    dwelling.change += static_cast<int32_t>(residents) * perSettler;
+    const int perPerson = (factor - Curve::ONE) * (SETTLER / Curve::ONE / static_cast<int>(STEPS_PER_10_MINUTES));
+    dwelling.change += static_cast<int32_t>(people) * perPerson;
     while(dwelling.change >= SETTLER)
     {
         dwelling.change -= SETTLER;
@@ -1656,7 +1665,7 @@ std::optional<unsigned> Population::GetGFsToNextSettler(const Dwelling& dwelling
 
 std::optional<unsigned> Population::GetGFsToNextDeath(const Dwelling& dwelling) const
 {
-    const int64_t perStep = static_cast<int64_t>(dwelling.GetNumResidents())
+    const int64_t perStep = static_cast<int64_t>(dwelling.GetNumResidents() + dwelling.GetNumSoldiers())
                             * (Curve::ONE - GetPopulationFactor(dwelling)) * (UNIT / Curve::ONE / STEPS_PER_10_MINUTES);
     if(perStep <= 0)
         return std::nullopt;
@@ -1666,6 +1675,13 @@ std::optional<unsigned> Population::GetGFsToNextDeath(const Dwelling& dwelling) 
 
 bool Population::KillOne(Dwelling& dwelling, const unsigned need)
 {
+    // Im Hauptquartier zuerst Soldaten: Siedler braucht man für die Nahrung (Nutzer 2026-12-30)
+    nobBaseWarehouse* const warehouse = dwelling.GetWarehouse();
+    if(warehouse && dwelling.GetNumSoldiers() > 0 && warehouse->LoseSoldier())
+    {
+        CountDead(dwelling, need, true);
+        return true;
+    }
     // Zuerst, wer keine Arbeit hat (Kinder, Alte), dann Träger, zuletzt die anderen Arbeiter
     std::optional<Job> victim;
     if(dwelling.GetNumIdle(Job::Helper) > 0)
@@ -1707,10 +1723,20 @@ bool Population::KillOne(Dwelling& dwelling, const unsigned need)
         if(!found)
             return false;
     }
-    ++numDead_[need];
-    ++newDead_[need];
-    deathPlace_[need] = dwelling.building->GetPos();
+    CountDead(dwelling, need, false);
     return true;
+}
+
+void Population::CountDead(const Dwelling& dwelling, const unsigned need, const bool isSoldier)
+{
+    ++numDead_[need];
+    if(isSoldier)
+    {
+        ++numDeadSoldiers_;
+        ++newDeadSoldiers_[need];
+    } else
+        ++newDead_[need];
+    deathPlace_[need] = dwelling.building->GetPos();
 }
 
 void Population::ReportDeaths(const unsigned gf)
@@ -1719,13 +1745,19 @@ void Population::ReportDeaths(const unsigned gf)
         return;
     for(unsigned need = 0; need < newDead_.size(); ++need)
     {
-        if(newDead_[need] == 0)
+        // „2 settlers and 1 soldier died of hunger.“
+        std::string dead;
+        const auto add = [&dead](const unsigned num, const std::string& who) {
+            if(num > 0)
+                dead += (dead.empty() ? "" : " and ") + std::to_string(num) + " " + who + (num == 1 ? "" : "s");
+        };
+        add(newDead_[need], "settler");
+        add(newDeadSoldiers_[need], "soldier");
+        if(dead.empty())
             continue;
-        const unsigned num = newDead_[need];
-        const std::string text = std::to_string(num) + (num == 1 ? " settler " : " settlers ")
-                                 + getActiveContent().GetNeeds()[need].deathText + ".";
+        const std::string text = dead + " " + getActiveContent().GetNeeds()[need].deathText + ".";
         GetPlayer().SendPostMessage(std::make_unique<PostMsg>(gf, text, PostCategory::Economy, deathPlace_[need]));
-        newDead_[need] = 0;
+        newDead_[need] = newDeadSoldiers_[need] = 0;
         lastReportGF_ = gf;
     }
 }
@@ -1931,8 +1963,9 @@ void Population::UpdateKeptWares()
         kept.clear();
     for(const auto& dwelling : dwellings_)
     {
+        // Im Hauptquartier sterben zuerst Soldaten. Solange welche da sind, ist dort kein Siedler in Not
         const unsigned residents = dwelling->GetNumResidents();
-        if(residents == 0 || !GetStoreDistance(*dwelling))
+        if(residents == 0 || dwelling->GetNumSoldiers() > 0 || !GetStoreDistance(*dwelling))
             continue;
         for(unsigned i = 0; i < dwelling->needs.size(); ++i)
         {
@@ -2240,7 +2273,7 @@ void Population::Supply()
     for(unsigned d = 0; d < dwellings_.size(); ++d)
     {
         Dwelling& dwelling = *dwellings_[d];
-        if(dwelling.GetNumResidents() == 0)
+        if(dwelling.GetConsumers() == 0)
             continue;
         for(unsigned n = 0; n < dwelling.needs.size(); ++n)
         {
@@ -2253,7 +2286,7 @@ void Population::Supply()
     }
     std::sort(entries.begin(), entries.end());
     const std::vector<const noFlag*> flags = FindFlagsWithWares();
-    // Soldaten: jedes Militärgebäude einmal je Minute
+    // Soldaten: jedes Militärgebäude und Lager einmal je Minute
     for(unsigned i = 0; i < garrisons_.size(); ++i)
     {
         if(i % (STEPS_PER_10_MINUTES / NeedState::NUM_SLICES) + 1u == stepsInSlice_)
@@ -2449,12 +2482,9 @@ void Population::AddGarrisons()
     const std::optional<unsigned>& estate = getActiveContent().GetPopulation()->soldierEstate;
     if(!estate)
         return;
-    for(nobMilitary* military : GetPlayer().GetBuildingRegister().GetMilitaryBuildings())
-    {
-        if(military->GetNumTroops() == 0 || GetGarrison(*military))
-            continue;
+    const auto add = [&](noBaseBuilding& building) {
         auto garrison = std::make_unique<Dwelling>();
-        garrison->building = military;
+        garrison->building = &building;
         garrison->estate = *estate;
         garrison->needs.resize(GetNeedsOf(*garrison).size());
         // Wer einzieht, bringt etwas mit: von jedem Bedürfnis 1 Einheit
@@ -2462,6 +2492,18 @@ void Population::AddGarrisons()
             need.wares.push_back({GoodType::Nothing, UNIT, 0});
         UpdateNeeds(*garrison);
         garrisons_.push_back(std::move(garrison));
+    };
+    // Auch wenn die ersten Soldaten noch auf dem Weg sind: Sie essen schon aus dem Vorrat dieses Gebäudes
+    for(nobMilitary* military : GetPlayer().GetBuildingRegister().GetMilitaryBuildings())
+    {
+        if(military->GetTotalSoldiers() > 0 && !GetGarrison(*military))
+            add(*military);
+    }
+    // Im Hauptquartier gehören sie zum Haushalt, andere Lager haben keine Betten
+    for(nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
+    {
+        if(!GetDwelling(*wh) && wh->CountOwnSoldiers() > 0 && !GetGarrison(*wh))
+            add(*wh);
     }
 }
 
@@ -2511,6 +2553,14 @@ void Population::SupplyGarrison(Dwelling& garrison)
     constexpr unsigned MAX_ORDERS = 6;
     for(unsigned i = 0; i < garrison.needs.size(); ++i)
     {
+        // In einem Lager essen sie dessen Waren. Fehlt etwas, bestellt es bei einem anderen
+        if(garrison.GetWarehouse())
+        {
+            if(NeedsMore(garrison, i))
+                SupplyFromOwnStore(garrison, i);
+            OrderFromFar(garrison, i);
+            continue;
+        }
         for(unsigned num = 0; num < MAX_ORDERS && NeedsMore(garrison, i) && OrderForGarrison(garrison, i); ++num)
         {}
     }
@@ -2602,7 +2652,7 @@ void Population::GarrisonWareLost(const noBaseBuilding& building, const GoodType
 void Population::GarrisonGotWater(const MapPoint pos, const unsigned need)
 {
     DeliveryLost(pos, need);
-    Dwelling* garrison = FindGarrison(world_.GetSpecObj<nobMilitary>(pos));
+    Dwelling* garrison = FindGarrison(world_.GetSpecObj<noBaseBuilding>(pos));
     if(!garrison)
         return;
     const std::vector<unsigned>& needIds = GetNeedsOf(*garrison);
@@ -2616,7 +2666,7 @@ void Population::GarrisonGotWater(const MapPoint pos, const unsigned need)
 
 void Population::DeliveryLost(const MapPoint pos, const unsigned need)
 {
-    Dwelling* garrison = FindGarrison(world_.GetSpecObj<nobMilitary>(pos));
+    Dwelling* garrison = FindGarrison(world_.GetSpecObj<noBaseBuilding>(pos));
     if(!garrison)
         return;
     const std::vector<unsigned>& needIds = GetNeedsOf(*garrison);
@@ -2631,7 +2681,7 @@ void Population::KillSoldiers(Dwelling& garrison)
 {
     static constexpr auto SOLDIER = static_cast<int32_t>(UNIT);
     const int factor = GetPopulationFactor(garrison);
-    if(factor >= Curve::ONE)
+    if(factor >= Curve::ONE || garrison.GetNumSoldiers() == 0)
     {
         // Sie vermehren sich nicht: Neue Soldaten sind Rekruten
         garrison.change = 0;
@@ -2641,13 +2691,15 @@ void Population::KillSoldiers(Dwelling& garrison)
     garrison.change += static_cast<int32_t>(garrison.GetNumSoldiers()) * perSoldier;
     if(garrison.change > -SOLDIER)
         return;
-    garrison.change = 0;
-    if(!garrison.GetMilitary()->LoseSoldier())
+    nobMilitary* const military = garrison.GetMilitary();
+    if(!(military ? military->LoseSoldier() : garrison.GetWarehouse()->LoseSoldier()))
+    {
+        // Alle sind unterwegs: sobald einer da ist
+        garrison.change = -SOLDIER;
         return;
-    const unsigned need = GetDeadliestNeed(garrison);
-    ++numDead_[need];
-    ++newDead_[need];
-    deathPlace_[need] = garrison.building->GetPos();
+    }
+    garrison.change = 0;
+    CountDead(garrison, GetDeadliestNeed(garrison), true);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2863,6 +2915,7 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(*startSettlers_);
         sgd.PushUnsignedInt(*startSoldiers_);
     }
+    sgd.PushUnsignedInt(numDeadSoldiers_);
     sgd.PushUnsignedInt(numBorn_);
     sgd.PushUnsignedInt(unemployed_);
     sgd.PushUnsignedInt(withoutBed_);
@@ -2874,6 +2927,7 @@ void Population::Serialize(SerializedGameData& sgd) const
     {
         sgd.PushUnsignedInt(numDead_[i]);
         sgd.PushUnsignedInt(newDead_[i]);
+        sgd.PushUnsignedInt(newDeadSoldiers_[i]);
         sgd.PushUnsignedInt(savedReturns_[i]);
         sgd.PushUnsignedInt(fairLimit_[i]);
         sgd.PushVarSize(static_cast<unsigned>(keptWares_[i].size()));
@@ -2945,6 +2999,7 @@ void Population::Deserialize(SerializedGameData& sgd)
         startSettlers_ = sgd.PopUnsignedInt();
         startSoldiers_ = sgd.PopUnsignedInt();
     }
+    numDeadSoldiers_ = sgd.PopUnsignedInt();
     numBorn_ = sgd.PopUnsignedInt();
     unemployed_ = sgd.PopUnsignedInt();
     withoutBed_ = sgd.PopUnsignedInt();
@@ -2953,6 +3008,7 @@ void Population::Deserialize(SerializedGameData& sgd)
     lastReportGF_ = sgd.PopUnsignedInt();
     numDead_.resize(sgd.PopVarSize());
     newDead_.resize(numDead_.size());
+    newDeadSoldiers_.resize(numDead_.size());
     savedReturns_.resize(numDead_.size());
     fairLimit_.resize(numDead_.size());
     keptWares_.resize(numDead_.size());
@@ -2961,6 +3017,7 @@ void Population::Deserialize(SerializedGameData& sgd)
     {
         numDead_[i] = sgd.PopUnsignedInt();
         newDead_[i] = sgd.PopUnsignedInt();
+        newDeadSoldiers_[i] = sgd.PopUnsignedInt();
         savedReturns_[i] = sgd.PopUnsignedInt();
         fairLimit_[i] = sgd.PopUnsignedInt();
         keptWares_[i].resize(sgd.PopVarSize());

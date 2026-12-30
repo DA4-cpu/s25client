@@ -111,20 +111,29 @@ std::string describeNeed(const civ::Need& need)
     return text;
 }
 
+std::string getNextDeathText(const civ::Dwelling& dwelling)
+{
+    return dwelling.GetNumSoldiers() > 0 ? _("Next soldier dies in") : _("Next settler dies in");
+}
+
 std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBaseBuilding& building)
 {
     std::vector<DwellingRow> rows;
     const GamePlayer& owner = world.GetPlayer(building.GetPlayer());
     const civ::Population& population = owner.GetPopulation();
+    // Ein Lager ohne Betten, in dem nur Soldaten sind, zeigt deren Bedürfnisse
     const civ::Dwelling* dwelling = population.GetDwelling(building);
+    if(!dwelling)
+        dwelling = population.GetGarrison(building);
     if(!dwelling)
         return rows;
     const civ::Content& content = civ::getActiveContent();
     const civ::Estate& estate = content.GetEstates()[dwelling->estate];
-    const unsigned residents = dwelling->GetNumResidents(), beds = population.GetNumBeds(*dwelling);
+    const bool hasBeds = dwelling->HasBeds();
+    const unsigned residents = dwelling->GetNumResidents(), beds = hasBeds ? population.GetNumBeds(*dwelling) : 0u;
 
     DwellingRow heading;
-    heading.text = std::string(_("Residents")) + " (" + _(estate.title) + ")";
+    heading.text = std::string(hasBeds ? _("Residents") : _("Soldiers")) + " (" + _(estate.title) + ")";
     heading.isHeading = true;
     heading.color = flat::TEXT_HEAD;
     rows.push_back(heading);
@@ -140,7 +149,21 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
     people.tooltip = _("Settlers without work wait at home until somebody needs them.");
     if(residents > beds)
         people.tooltip += "\n" + std::string(_("Too many residents: The satisfaction drops. Build more huts."));
-    rows.push_back(people);
+    if(hasBeds)
+        rows.push_back(people);
+
+    if(const unsigned soldiers = dwelling->GetNumSoldiers(); soldiers > 0)
+    {
+        DwellingRow row;
+        row.text = _("Soldiers");
+        row.color = flat::TEXT;
+        row.barPart = row.barWhole = 1;
+        row.barColor = flat::GOOD;
+        row.barText = helpers::toString(soldiers);
+        row.tooltip =
+          _("Soldiers need as much as settlers, also on their way. If something is missing, they die first.");
+        rows.push_back(row);
+    }
 
     for(unsigned i = 0; i < dwelling->needs.size(); ++i)
     {
@@ -217,7 +240,8 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
         satisfaction.tooltip += "\n" + std::string(_("Too many settlers in the land are without work:")) + " -"
                                 + helpers::toString(penalty) + "%";
     }
-    rows.push_back(satisfaction);
+    if(hasBeds)
+        rows.push_back(satisfaction);
 
     DwellingRow next;
     next.color = flat::TEXT;
@@ -225,7 +249,7 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
         next.text = std::string(_("Next new settler in")) + " " + formatGFs(*gfs);
     else if(const auto deathGFs = population.GetGFsToNextDeath(*dwelling))
     {
-        next.text = std::string(_("Next settler dies in")) + " " + formatGFs(*deathGFs);
+        next.text = getNextDeathText(*dwelling) + " " + formatGFs(*deathGFs);
         next.color = flat::BAD;
     } else
     {
@@ -234,6 +258,8 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
     }
     next.tooltip = std::string(_("New settlers need enough food. They move to the nearest free bed.")) + "\n"
                    + describePopulationFactor(population, *dwelling);
-    rows.push_back(next);
+    // Soldaten vermehren sich nicht: Ohne Betten zählt nur, wann einer stirbt
+    if(hasBeds || next.color == flat::BAD)
+        rows.push_back(next);
     return rows;
 }

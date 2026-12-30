@@ -9193,8 +9193,12 @@ std::string EconomyPlanner::GetReport() const
             out << ", " << needs[i].name << " " << percent(population.GetFulfilment(i, std::nullopt)) << " (tot "
                 << population.GetNumDead(i) << ")";
         }
+        const auto& militaryBuildings = player_.GetBuildingRegister().GetMilitaryBuildings();
         out << ", neu " << population.GetNumBorn() << ", Soldaten " << population.GetNumSoldiers() << "/"
-            << population.GetNumSoldierPlaces();
+            << population.GetNumSoldierPlaces() << " (tot " << population.GetNumDeadSoldiers() << ", "
+            << helpers::count_if(militaryBuildings,
+                                 [](const nobMilitary* bld) { return !bld->IsNewBuilt() && bld->GetNumTroops() == 0; })
+            << " Gebäude leer)";
         if(ration_)
             out << ", mehr als nötig: Haushalte bekommen " << static_cast<unsigned>(*ration_) << "% der Nahrung";
         const std::string mismatch = population.CheckConsistency();

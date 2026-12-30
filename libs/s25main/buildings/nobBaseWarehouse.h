@@ -318,6 +318,12 @@ public:
         return GetNumRealFigures(Job::Private) + GetNumRealFigures(Job::PrivateFirstClass)
                + GetNumRealFigures(Job::Sergeant) + GetNumRealFigures(Job::Officer) + GetNumRealFigures(Job::General);
     }
+    /// Alle Soldaten, die zu diesem Lager gehören: im Lager, in der Reserve, auf dem Weg hierher und die, die es gerade
+    /// draußen verteidigen
+    unsigned CountOwnSoldiers() const;
+    /// Zivilisationsmodus: Ein Soldat stirbt hier an einem Bedürfnis, der mit dem niedrigsten Rang, auch aus der
+    /// Reserve. False: Gerade ist keiner da
+    bool LoseSoldier();
     /// Order troops of each rank according to `counts` without exceeding `max` in total. The number of soldiers
     /// of each rank that is sent out is subtracted from the corresponding count in `counts` and from `max`.
     void OrderTroops(nobMilitary& goal, std::array<unsigned, NUM_SOLDIER_RANKS>& counts, unsigned& max);

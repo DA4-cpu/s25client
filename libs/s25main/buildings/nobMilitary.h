@@ -94,8 +94,6 @@ private:
     /// Beförderungsevent an
     void PrepareUpgrading();
     void PrepareArmorUpgrading();
-    /// Gets the total amount of soldiers (ordered, stationed, on mission)
-    size_t GetTotalSoldiers() const;
     std::array<unsigned, NUM_SOLDIER_RANKS> GetTotalSoldiersByRank() const;
     /// Looks for the next far-away-capturer waiting around and calls it to the flag
     void CallNextFarAwayCapturer(nofAttacker& attacker);
@@ -149,6 +147,8 @@ public:
     void RegulateTroops();
     /// Gibt aktuelle Besetzung zurück
     unsigned GetNumTroops() const { return troops.size(); }
+    /// Gets the total amount of soldiers (ordered, stationed, on mission)
+    size_t GetTotalSoldiers() const;
     auto GetTroops() const { return helpers::nonNullPtrSpan(troops); }
     bool IsInTroops(const nofPassiveSoldier& soldier) const;
 
@@ -165,8 +165,9 @@ public:
     /// Wird aufgerufen, wenn von der Fahne vor dem Gebäude ein Rohstoff aufgenommen wurde
     bool FreePlaceAtFlag() override;
 
-    /// Zivilisationsmodus: Ein Soldat stirbt an einem Bedürfnis, der mit dem niedrigsten Rang. False: Es ist nur noch
-    /// einer da. Der letzte stirbt nie, sonst fiele das Gebäude und sein Land weg
+    /// Zivilisationsmodus: Ein Soldat stirbt an einem Bedürfnis, der mit dem niedrigsten Rang. False: Gerade ist keiner
+    /// da. Auch der letzte kann sterben (Nutzer 2026-12-30): Das Gebäude steht dann leer, sein Land bleibt, neue
+    /// Soldaten rücken nach, und ein Feind kann es ohne Kampf einnehmen
     bool LoseSoldier();
 
     /// Berechnet, wie dringend eine Goldmünze gebraucht wird, in Punkten, je höher desto dringender

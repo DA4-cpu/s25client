@@ -302,11 +302,15 @@ std::vector<iwPopulation::Row> iwPopulation::MakePeople() const
         if(needs[i].IsDeadly())
             deaths += (deaths.empty() ? "" : "\n") + helpers::toString(num) + " " + needs[i].deathText;
     }
+    if(population.GetNumDeadSoldiers() > 0)
+        deaths +=
+          "\n" + std::string(_("Soldiers among them:")) + " " + helpers::toString(population.GetNumDeadSoldiers());
     add(_("Deaths"), helpers::toString(numDead), deaths).color = numDead > 0 ? flat::WARN : flat::TEXT;
     add(_("Soldiers"),
         helpers::toString(population.GetNumSoldiers()) + "/" + helpers::toString(population.GetNumSoldierPlaces()),
         std::string(_("Soldiers and places for them. New soldiers are recruited only while there are places. "
-                      "Every occupied military building brings places")))
+                      "Every occupied military building brings places. Soldiers need as much food, water and warmth "
+                      "as settlers")))
       .job = Job::Private;
 
     const std::optional<unsigned> satisfaction = population.GetSatisfaction(std::nullopt);
@@ -445,7 +449,7 @@ std::vector<iwPopulation::Row> iwPopulation::MakeHomes() const
         } else if(const auto deathGFs = population.GetGFsToNextDeath(*dwelling))
         {
             row.color = flat::BAD;
-            row.tooltip += "\n" + std::string(_("Next settler dies in")) + " " + formatGFs(*deathGFs);
+            row.tooltip += "\n" + getNextDeathText(*dwelling) + " " + formatGFs(*deathGFs);
         }
         row.tooltip += "\n" + describePopulationFactor(population, *dwelling);
         row.tooltip += "\n" + std::string(_("Click: go there"));

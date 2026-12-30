@@ -35,6 +35,8 @@ struct DwellingRow
 
 /// Bewohner, Bedürfnisse, Zufriedenheit und wann der nächste Siedler kommt. Leer: Hier wohnt niemand
 std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBaseBuilding& building);
+/// „Next settler dies in“. Wo auch Soldaten essen, sterben sie zuerst
+std::string getNextDeathText(const civ::Dwelling& dwelling);
 /// Zeit als Minuten und Sekunden, z. B. "3:05"
 std::string formatGFs(unsigned gfs);
 /// Tausendstel als Faktor ("x1.25") und als Zahl der Plätze ("0.5")

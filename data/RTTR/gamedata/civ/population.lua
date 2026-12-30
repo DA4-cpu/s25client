@@ -91,9 +91,11 @@
 --               sein als workMinutes, damit das Essen bis zur nächsten Pause reicht. Beispiel: 8 Bewohner brauchen 3.6
 --               Nahrung in 15 Minuten. Bei 3.6 oder weniger holt jemand das nächste Stück
 --   drinkTime   Sekunden, die jemand am Ufer trinkt
---   soldiers    Stand der Soldaten in Militärgebäuden: Von ihm haben sie ihre Bedürfnisse. Lagerträger bringen ihnen die Waren.
---               Fehlt etwas, sterben sie wie Siedler (population unter 1), aber nie der letzte eines Gebäudes. Sie vermehren
---               sich nicht. Soldaten im Hauptquartier brauchen nichts. Ohne soldiers haben alle keine Bedürfnisse
+--   soldiers    Stand der Soldaten: Von ihm haben sie ihre Bedürfnisse, egal wo sie sind. Jeder isst aus dem Vorrat des
+--               Militärgebäudes oder Lagers, zu dem er gehört, auch auf dem Weg und im Angriff. Lagerträger beliefern die
+--               Militärgebäude. Fehlt etwas, sterben sie wie Siedler (population unter 1), auch der letzte eines Gebäudes: Es
+--               steht dann leer, bis neue Soldaten kommen. Im Hauptquartier sterben Soldaten vor den Siedlern. Sie vermehren
+--               sich nicht. Ohne soldiers haben Soldaten keine Bedürfnisse
 --   soldierShare  So viel verbraucht ein Soldat im Vergleich zu einem Siedler (0.01 bis 10, Standard 1)
 --   start       Siedler zu Beginn nach den Startwaren (sehr wenig, wenig, normal, viel). So viele Betten hat auch das
 --               Hauptquartier. Welche Waren zu Beginn da sind, steht in startwares.lua

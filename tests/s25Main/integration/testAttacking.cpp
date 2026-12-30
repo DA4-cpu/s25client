@@ -510,6 +510,35 @@ BOOST_FIXTURE_TEST_CASE(ConquerBld, AttackFixture<>)
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(ConquerEmptyBld, AttackFixture<>)
+{
+    // Zivilisationsmodus: Ist der letzte Soldat verhungert, steht das Gebäude leer und gehört weiter seinem Besitzer.
+    // Ein Feind nimmt es ohne Kampf ein
+    AddSoldiers(milBld0Pos, 1, 5);
+    AddSoldiers(milBld1Pos, 1, Job::Private);
+    AddSoldiers(milBld1Pos, 1, Job::Sergeant);
+    const Inventory& inventory = world.GetPlayer(1).GetInventory();
+    const unsigned privates = inventory.people[Job::Private], sergeants = inventory.people[Job::Sergeant];
+    // Der niedrigste Rang zuerst
+    BOOST_TEST_REQUIRE(milBld1->LoseSoldier());
+    BOOST_TEST(inventory.people[Job::Private] == privates - 1u);
+    BOOST_TEST_REQUIRE(milBld1->LoseSoldier());
+    BOOST_TEST(inventory.people[Job::Sergeant] == sergeants - 1u);
+    BOOST_TEST(!milBld1->LoseSoldier());
+    BOOST_TEST_REQUIRE(milBld1->GetNumTroops() == 0u);
+    RTTR_SKIP_GFS(500);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<nobMilitary>(milBld1Pos) == milBld1);
+    BOOST_TEST(milBld1->GetPlayer() == 1u);
+
+    const unsigned attackers = world.GetPlayer(curPlayer).GetInventory().people[Job::General];
+    this->Attack(milBld1Pos, 1, true);
+    BOOST_TEST_REQUIRE(milBld0->GetNumTroops() == 5u);
+    RTTR_EXEC_TILL(2000, milBld1->GetPlayer() == curPlayer);
+    RTTR_EXEC_TILL(200, !milBld1->IsBeingCaptured());
+    BOOST_TEST(milBld1->GetNumTroops() == 1u);
+    BOOST_TEST(world.GetPlayer(curPlayer).GetInventory().people[Job::General] == attackers);
+}
+
 BOOST_FIXTURE_TEST_CASE(ArmoredSoldierLosesArmorInFight, AttackFixture<>)
 {
     AddSoldiers(milBld0Pos, 3, Job::General, 2);

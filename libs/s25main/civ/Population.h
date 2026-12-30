@@ -109,8 +109,8 @@ struct NeedState
 std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, int neededSlots);
 
 /// Behausung: ein Gebäude mit Betten (Wohnhaus, Arbeitsgebäude, Hauptquartier) und alle, die dort wohnen. Auch ein
-/// Militärgebäude mit seinen Soldaten (Population::GetGarrisons): Sie sind keine Siedler, haben aber dieselben
-/// Bedürfnisse
+/// Militärgebäude oder Lager ohne Betten mit seinen Soldaten (Population::GetGarrisons): Sie sind keine Siedler, haben
+/// aber dieselben Bedürfnisse. Die Soldaten des Hauptquartiers gehören zu dessen Haushalt
 struct Dwelling
 {
     noBaseBuilding* building = nullptr;
@@ -138,17 +138,18 @@ struct Dwelling
     bool isWaterKnown = false;
 
     nobBaseWarehouse* GetWarehouse() const;
-    /// Militärgebäude. nullptr: Hier wohnen Siedler
     nobMilitary* GetMilitary() const;
+    /// Hier wohnen Siedler. False: Nur Soldaten (Population::GetGarrisons)
+    bool HasBeds() const;
     /// Bewohner ohne Arbeit mit diesem Beruf
     unsigned GetNumIdle(Job job) const;
     unsigned GetNumIdle() const;
     unsigned GetNumResidents() const { return GetNumIdle() + static_cast<unsigned>(away.size()); }
-    /// Soldaten des Militärgebäudes. Die im Hauptquartier zählen nicht: Zu Beginn sind es mehr als Siedler, und deren
-    /// Bewohner müssten sie alle mitversorgen (Testpartien 2026-12-30: 111 Tote je KI in 3 Stunden)
+    /// Alle Soldaten, die zu diesem Militärgebäude oder Lager gehören, auch auf dem Weg dorthin und im Angriff: Jeder
+    /// Soldat braucht Nahrung, egal wo er ist, und isst aus dem Vorrat seines Gebäudes (Nutzer 2026-12-30)
     unsigned GetNumSoldiers() const;
     /// Verbraucher in Hundertsteln eines Siedlers: Jeder Bewohner zählt 100, ein Soldat soldierShare. Beispiel: 6
-    /// Soldaten mit 0.5: 300
+    /// Soldaten mit 1: 600
     uint64_t GetConsumers() const;
 };
 
@@ -164,8 +165,9 @@ struct Dwelling
 ///   Minuten so verteilt, dass alle zusammen möglichst wenig laufen, bei jedem Spieler zu einer anderen Zeit.
 /// - Soldaten wohnen in ihrem Militärgebäude und dürfen es nicht verlassen. Sie haben die Bedürfnisse ihres Standes
 ///   (rttr:SetPopulation, soldiers). Lagerträger bringen ihnen die Waren, gibt es kein Water, bringen Siedler es vom
-///   Ufer. Sie vermehren sich nicht und sterben wie Siedler, aber nie der letzte eines Gebäudes. Soldaten im
-///   Hauptquartier haben keine Bedürfnisse.
+///   Ufer. Sie vermehren sich nicht und sterben wie Siedler, auch der letzte eines Gebäudes. Soldaten in einem Lager
+///   essen aus dessen Waren. Reicht es im Hauptquartier nicht, sterben zuerst Soldaten: Siedler braucht man für die
+///   Nahrung (Nutzer 2026-12-30).
 /// Wer eine Ware bekommt, entscheidet die Inputverteilung: Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer
 class Population
 {
@@ -194,7 +196,7 @@ public:
 
     const std::vector<std::unique_ptr<Dwelling>>& GetDwellings() const { return dwellings_; }
     const Dwelling* GetDwelling(const noBaseBuilding& building) const;
-    /// Militärgebäude mit Soldaten, die Bedürfnisse haben
+    /// Militärgebäude und Lager ohne Betten mit Soldaten, die Bedürfnisse haben
     const std::vector<std::unique_ptr<Dwelling>>& GetGarrisons() const { return garrisons_; }
     const Dwelling* GetGarrison(const noBaseBuilding& building) const;
     unsigned GetNumBeds(const Dwelling& dwelling) const;
@@ -287,6 +289,8 @@ public:
     /// Seit Beginn: neue Siedler und Tote je Bedürfnis
     unsigned GetNumBorn() const { return numBorn_; }
     unsigned GetNumDead(unsigned need) const { return numDead_[need]; }
+    /// Davon Soldaten, alle Bedürfnisse zusammen
+    unsigned GetNumDeadSoldiers() const { return numDeadSoldiers_; }
 
     /// Temperatur am Gebäude (0 bis 100). Karte ohne Klima: 50
     unsigned GetTemperature(const noBaseBuilding& building) const;
@@ -436,6 +440,8 @@ private:
     std::optional<unsigned> FindMissingWater(const Dwelling& garrison) const;
     /// Soldaten sterben, wenn der Faktor unter 1 ist
     void KillSoldiers(Dwelling& garrison);
+    /// Zählt einen Toten für die Meldung und die Statistik
+    void CountDead(const Dwelling& dwelling, unsigned need, bool isSoldier);
     static void SerializeDwelling(SerializedGameData& sgd, const Dwelling& dwelling);
     static std::unique_ptr<Dwelling> DeserializeDwelling(SerializedGameData& sgd);
     /// Alles, was der Abholer bringen sollte, kommt nicht mehr
@@ -499,6 +505,9 @@ private:
     std::array<uint32_t, NeedState::NUM_SLICES> idleSum_{}, settlerSum_{};
     /// Je Bedürfnis: Tote seit Beginn und seit der letzten Meldung, Ort des letzten, Hundertstel zurückkommender Waren
     std::vector<unsigned> numDead_, newDead_, savedReturns_;
+    /// Soldaten unter den Toten: für die nächste Meldung je Bedürfnis und alle seit Beginn
+    std::vector<unsigned> newDeadSoldiers_;
+    unsigned numDeadSoldiers_ = 0;
     /// Je Bedürfnis: Ab dieser Erfüllung in Prozent holt ein Haushalt nichts mehr (HasMoreThanOthers)
     std::vector<unsigned> fairLimit_;
     /// Je Bedürfnis: Lager und Zahl der Waren, die dort für Häuser in Not liegen bleiben (GetNumKept)

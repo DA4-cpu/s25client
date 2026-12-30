@@ -833,7 +833,7 @@ void nobMilitary::CancelOrders()
 
 bool nobMilitary::LoseSoldier()
 {
-    if(troops.size() <= 1u || IsBeingCaptured())
+    if(troops.empty() || IsBeingCaptured())
         return false;
     nofPassiveSoldier* const soldier = troops.begin()->get();
     soldier->LeftBuilding();

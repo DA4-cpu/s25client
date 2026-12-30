@@ -2025,41 +2025,133 @@ BOOST_FIXTURE_TEST_CASE(PortersSupplySoldiers, PopulationFixture)
     for(const unsigned need : {FOOD, WATER, WARMTH})
         BOOST_TEST(garrison->needs[need].GetFulfilment() == 100u);
     BOOST_TEST(loaded.GetNumTroops() == 2u);
-    // Der Bedarf zählt in der Inputverteilung: 2 im Militärgebäude und 4 Siedler. Soldaten im Hauptquartier brauchen
-    // nichts
+    // Der Bedarf zählt in der Inputverteilung: alle Soldaten und 4 Siedler
     const auto demands = population().GetDemand();
     const auto it = helpers::find_if(
       demands, [](const civ::Population::Demand& demand) { return demand.need == static_cast<unsigned>(FOOD); });
     BOOST_TEST_REQUIRE((it != demands.end()));
-    BOOST_TEST(it->residents == 6u);
+    BOOST_TEST(it->residents == population().GetNumSoldiers() + 4u);
     BOOST_TEST(player().GetInventory()[GoodType::Bread]
                == hq().GetNumRealWares(GoodType::Bread) + player().GetWares().size());
     checkSettlers();
 }
 
-BOOST_FIXTURE_TEST_CASE(TheLastSoldierNeverStarves, PopulationFixture)
+BOOST_FIXTURE_TEST_CASE(TheLastSoldierCanStarve, PopulationFixture)
 {
+    // „letzte Soldat eines Gebäudes kann auch sterben“, das Gebäude steht dann leer (Nutzer 2026-12-30)
     init(makeLuaWithSoldiers(1));
     addSettlers(2);
     hq().AddToInventory(PeopleCounts::make(Job::Private, 4), true);
+    const unsigned soldiers = population().GetNumSoldiers();
     // Volle Besatzung auch weit weg von Feinden
     player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
     auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    const MapPoint pos = barracks.GetPos();
     RTTR_EXEC_TILL(3000, barracks.GetNumTroops() == 2u);
-    const unsigned soldiers = population().GetNumSoldiers();
-    // Nichts zu essen und zu trinken
-    RTTR_SKIP_GFS(20 * GFS_10_MINUTES);
-    BOOST_TEST(barracks.GetNumTroops() >= 1u);
-    BOOST_TEST(population().GetNumSoldiers() < soldiers);
-    BOOST_TEST(population().GetNumDead(WATER) + population().GetNumDead(FOOD) > 0u);
+    BOOST_TEST(population().GetNumSoldiers() == soldiers);
+    // Nichts zu essen und zu trinken: Am Ende ist niemand mehr da
+    RTTR_EXEC_TILL(40 * GFS_10_MINUTES, population().GetNumSoldiers() == 0u);
+    BOOST_TEST(barracks.GetNumTroops() == 0u);
+    BOOST_TEST(population().GetNumDeadSoldiers() == soldiers);
+    checkSettlers();
+    // Das Land bleibt, auch nach dem Laden
+    RTTR_SKIP_GFS(500);
+    saveAndLoad();
+    auto* empty = world.GetSpecObj<nobMilitary>(pos);
+    BOOST_TEST_REQUIRE(empty);
+    BOOST_TEST(!empty->IsNewBuilt());
+    BOOST_TEST(empty->GetNumTroops() == 0u);
+    BOOST_TEST(world.GetNode(world.MakeMapPoint(Position(pos) + Position(5, 0))).owner == 1u);
+    // Neue Soldaten rücken nach
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
+    RTTR_EXEC_TILL(3000, empty->GetNumTroops() == 2u);
+}
+
+BOOST_FIXTURE_TEST_CASE(EverySoldierEats, PopulationFixture)
+{
+    // „jeder Soldat brauch Nahrung, egal wo er sich befindet“ (Nutzer 2026-12-30): im Hauptquartier, auf dem Weg und in
+    // einem Lager ohne Betten
+    init(makeLuaWithSoldiers(2));
+    addSettlers(4);
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
+    const unsigned atHq = hq().CountOwnSoldiers();
+    BOOST_TEST(atHq >= 6u);
+    const auto countEaters = [&]() {
+        unsigned result = 0;
+        for(const civ::Population::Demand& demand : population().GetDemand())
+        {
+            if(demand.need == static_cast<unsigned>(FOOD))
+                result += demand.residents;
+        }
+        return result;
+    };
+    step();
+    BOOST_TEST(home(hq()).GetNumSoldiers() == atHq);
+    BOOST_TEST(countEaters() == atHq + 4u);
+
+    // Auf dem Weg gehören sie schon zum neuen Gebäude
+    player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    RTTR_EXEC_TILL(1000, population().GetGarrison(barracks));
+    BOOST_TEST(barracks.GetNumTroops() == 0u);
+    BOOST_TEST(population().GetGarrison(barracks)->GetNumSoldiers() == 2u);
+    BOOST_TEST(home(hq()).GetNumSoldiers() == atHq - 2u);
+    BOOST_TEST(countEaters() == atHq + 4u);
+
+    // Ein Lager holt für seine Soldaten, was es nicht hat
+    auto& store = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(-10, 0));
+    store.AddToInventory(PeopleCounts::make(Job::Private, 3), true);
+    step();
+    BOOST_TEST_REQUIRE(population().GetGarrison(store));
+    BOOST_TEST(countEaters() == atHq + 7u);
+    RTTR_SKIP_GFS(5 * GFS_10_MINUTES);
+    BOOST_TEST(population().GetNumDeadSoldiers() == 0u);
+    BOOST_TEST(countEaters() >= atHq + 7u);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+    {
+        BOOST_TEST(fulfilment(hq(), need) == 100u);
+        BOOST_TEST(population().GetGarrison(store)->needs[need].GetFulfilment() == 100u);
+        BOOST_TEST(population().GetGarrison(barracks)->needs[need].GetFulfilment() == 100u);
+    }
+    saveAndLoad();
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(SoldiersStarveBeforeSettlers, PopulationFixture)
+{
+    // „Zuerst Soldaten, weil man Siedler für Nahrungsproduktion braucht“ (Nutzer 2026-12-30)
+    init(makeLuaWithSoldiers(0));
+    addSettlers(6);
+    hq().AddToInventory(PeopleCounts::make(Job::Sergeant, 2), true);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 4), true);
+    const auto count = [&](const Job job) { return player().GetInventory()[job]; };
+    BOOST_TEST_REQUIRE(population().GetNumSoldiers() >= 6u);
+    for(unsigned gf = 0; population().GetNumSoldiers() > 0u; ++gf)
+    {
+        BOOST_TEST_REQUIRE(gf < 40 * GFS_10_MINUTES);
+        BOOST_TEST_REQUIRE(population().GetNumSettlers() == 6u);
+        // Der niedrigste Rang zuerst
+        BOOST_TEST_REQUIRE((count(Job::Sergeant) == 2u || count(Job::Private) == 0u));
+        em.ExecuteNextGF();
+    }
+    BOOST_TEST(hq().CountOwnSoldiers() == 0u);
+    RTTR_EXEC_TILL(40 * GFS_10_MINUTES, population().GetNumSettlers() < 6u);
     checkSettlers();
 }
 
 BOOST_FIXTURE_TEST_CASE(SettlersBringWaterToSoldiers, PopulationFixture)
 {
     // Ohne Brunnen bringt jemand den Soldaten Wasser vom Ufer
-    init(makeLuaWithSoldiers(0));
+    init(makeLuaWithSoldiers(1));
     makeLake(Position(-6, 6));
+    addWares(GoodType::Bread, 200);
+    addWares(FIREWOOD, 200);
     hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
     auto& hut = place<nobHouse>(HUT, Position(-10, 0));
     moveIn(hut, 4);

@@ -1209,6 +1209,47 @@ void nobBaseWarehouse::OrderTroops(nobMilitary& goal, std::array<unsigned, NUM_S
     }
 }
 
+unsigned nobBaseWarehouse::CountOwnSoldiers() const
+{
+    unsigned result = GetNumSoldiers() + GetNumTroopsOnMission() + (defender_ ? 1u : 0u);
+    for(const unsigned count : reserve_soldiers_available)
+        result += count;
+    return result + static_cast<unsigned>(helpers::count_if(dependent_figures, [](const noFigure* figure) {
+               return figure->IsSoldier();
+           }));
+}
+
+bool nobBaseWarehouse::LoseSoldier()
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    for(unsigned rank = 0; rank < SOLDIER_JOBS.size(); ++rank)
+    {
+        const Job job = SOLDIER_JOBS[rank];
+        const ArmoredSoldier armored = jobEnumToAmoredSoldierEnum(job);
+        // Zuerst einer ohne Rüstung
+        bool hadArmor;
+        if(inventory.real[job] > 0)
+        {
+            hadArmor = inventory.real[armored] >= inventory.real[job];
+            inventory.Remove(job);
+            if(hadArmor)
+                inventory.Remove(armored);
+        } else if(reserve_soldiers_available[rank] > 0)
+        {
+            hadArmor = reserve_soldiers_available_with_armor[rank] >= reserve_soldiers_available[rank];
+            --reserve_soldiers_available[rank];
+            if(hadArmor)
+                --reserve_soldiers_available_with_armor[rank];
+        } else
+            continue;
+        owner.DecreaseInventoryJob(job, 1);
+        if(hadArmor)
+            owner.DecreaseInventoryJob(armored, 1);
+        return true;
+    }
+    return false;
+}
+
 nofAggressiveDefender* nobBaseWarehouse::SendAggressiveDefender(nofAttacker& attacker)
 {
     // Sind noch Soldaten da?
