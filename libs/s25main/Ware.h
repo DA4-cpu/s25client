@@ -50,6 +50,8 @@ private:
     unsigned waitsSinceGF_ = 0;
     /// Zivilisationsmodus: Wer sie holt oder gerade trägt
     nofPorter* hauler_ = nullptr;
+    /// Zivilisationsmodus: Ein Bewohner holt sie von dieser Fahne für seinen Haushalt (nofVillager)
+    bool isForHome_ = false;
 
 public:
     Ware(GoodType type, noBaseBuilding* goal, noRoadNode* location);
@@ -114,7 +116,10 @@ public:
     noRoadNode* GetLocation() { return location; }
     const noRoadNode* GetLocation() const { return location; }
     /// Ist die Ware eine LostWare (Ware, die kein Ziel mehr hat und irgendwo sinnlos rumliegt)?
-    bool IsLostWare() const { return ((goal == nullptr) && state != State::OnShip); }
+    bool IsLostWare() const { return ((goal == nullptr) && state != State::OnShip && !isForHome_); }
+    /// Ein Bewohner holt sie von dieser Fahne für seinen Haushalt. Niemand sonst nimmt sie
+    bool IsForHome() const { return isForHome_; }
+    void SetForHome(bool isForHome) { isForHome_ = isForHome; }
     /// Informiert Ware, dass eine Schiffsreise beginnt
     void StartShipJourney();
     /// Informiert Ware, dass Schiffsreise beendet ist und die Ware nun in einem Hafengebäude liegt

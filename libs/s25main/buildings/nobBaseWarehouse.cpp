@@ -1075,11 +1075,7 @@ void nobBaseWarehouse::AddFigure(std::unique_ptr<noFigure> figure, const bool in
         job = Job::Helper;
     }
     // Tool reform: Tools the worker saved from his demolished workplace
-    std::vector<GoodType> tools;
-    if(auto* buildingWorker = dynamic_cast<nofBuildingWorker*>(figure.get()))
-        tools = buildingWorker->ReleaseTools();
-    else if(auto* porter = dynamic_cast<nofPorter*>(figure.get()))
-        tools = porter->ReleaseTools();
+    const std::vector<GoodType> tools = figure->ReleaseTools();
     for(const GoodType tool : tools)
     {
         inventory.Add(tool);

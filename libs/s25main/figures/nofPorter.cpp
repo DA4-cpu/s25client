@@ -18,6 +18,7 @@
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
 #include "helpers/serializeEnums.h"
+#include "nofVillager.h"
 #include "ogl/glSmartBitmap.h"
 #include "pathfinding/RoadPathFinder.h"
 #include "world/GameWorld.h"
@@ -68,9 +69,6 @@ void nofPorter::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(routePos_);
     helpers::pushPoint(sgd, target_);
     sgd.PushUnsignedInt(networkVersion_);
-    sgd.PushVarSize(static_cast<unsigned>(carriedTools_.size()));
-    for(const GoodType tool : carriedTools_)
-        helpers::pushEnum<uint16_t>(sgd, tool);
     sgd.PushBool(gear_.ware != GoodType::Nothing);
     if(gear_.ware != GoodType::Nothing)
     {
@@ -93,9 +91,6 @@ nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
     routePos_ = sgd.PopUnsignedInt();
     target_ = sgd.PopMapPoint();
     networkVersion_ = sgd.PopUnsignedInt();
-    carriedTools_.resize(sgd.PopVarSize());
-    for(GoodType& tool : carriedTools_)
-        tool = helpers::popEnum<GoodType>(sgd);
     if(sgd.PopBool())
     {
         gear_.ware = helpers::popEnum<GoodType>(sgd);
@@ -110,7 +105,7 @@ nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
 void nofPorter::Draw(DrawPoint drawPt)
 {
     // Im Gebäude ist er nicht zu sehen
-    if(IsInside() && fs == FigureState::Job)
+    if((IsInside() || state_ == State::OnBreak) && fs == FigureState::Job)
         return;
     const civ::TransportGear* gear = civ::getActiveContent().GetTransportGear(gear_.ware);
     if(gear && gear->isDonkey)
@@ -154,13 +149,18 @@ void nofPorter::DrawWithDonkey(DrawPoint drawPt)
 
 std::vector<GoodType> nofPorter::ReleaseTools()
 {
-    std::vector<GoodType> result;
-    result.swap(carriedTools_);
+    std::vector<GoodType> result = noFigure::ReleaseTools();
     const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(gear_.ware);
     if(info && gear_.nodesLeft * 2u >= info->durability)
         result.push_back(gear_.ware);
     gear_ = GearItem();
     return result;
+}
+
+bool nofPorter::HasToolsToReturn() const
+{
+    const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(gear_.ware);
+    return noFigure::HasToolsToReturn() || (info && gear_.nodesLeft * 2u >= info->durability);
 }
 
 PorterCrew* nofPorter::GetCrew() const
@@ -585,7 +585,27 @@ void nofPorter::TripDone()
         workplace_ = nullptr;
         GetEvMgr().AddToKillList(world->RemoveFigure(pos, *this));
         building.CraftsmanBack();
-    } else if(auto* building = dynamic_cast<nobUsual*>(workplace_))
+    } else if(!TryToRest())
+        BreakOver();
+}
+
+bool nofPorter::TryToRest()
+{
+    // Der Facharbeiter ist hier nur diese eine Figur lang, seine Pause macht nofBuildingWorker
+    if(state_ != State::Inside || isCraftsman_ || !workplace_)
+        return false;
+    nofVillager* const villager = TakeBreak(*workplace_);
+    if(!villager)
+        return false;
+    state_ = State::OnBreak;
+    villager->StartBreak();
+    return true;
+}
+
+void nofPorter::BreakOver()
+{
+    state_ = State::Inside;
+    if(auto* building = dynamic_cast<nobUsual*>(workplace_))
         building->PorterReady();
 }
 
@@ -633,6 +653,12 @@ void nofPorter::LostWork()
     {
         goal_ = nullptr;
         GoHome();
+        return;
+    }
+    if(state_ == State::OnBreak)
+    {
+        state_ = State::FigureWork;
+        LoseWorkOnBreak();
         return;
     }
     const bool wasInside = IsInside();

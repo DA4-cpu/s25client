@@ -45,6 +45,7 @@
 #include "worldFixtures/WorldWithGCExecution.h"
 #include "nodeObjs/noFlag.h"
 #include "gameData/BuildingProperties.h"
+#include "gameData/SettingTypeConv.h"
 #include "gameData/ShieldConsts.h"
 #include "gameData/WorldDescription.h"
 #include "libsiedler2/ArchivItem_Map.h"
@@ -54,6 +55,7 @@
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 
@@ -118,7 +120,7 @@ rttr:AddNeed{ name = "Warmth", wares = { "Warmth" }, amount = 0.1, weight = 1, d
            + coldBelow + R"(] = 0 } } }, consumption = { temperature = { [0] = 3, [30] = 1 } } } }
 rttr:AddEstate{ name = "Folk", rank = "lower", needs = { "Food", "Water", "Warmth" }, jobs = "all" }
 rttr:AddEstate{ name = "Lords", rank = "upper", share = 1.2, needs = { "Food", "Water", "Warmth" }, jobs = { "Arms", "Learning" } }
-rttr:SetPopulation{ urgency = 3, residentsPerFetcher = 4,
+rttr:SetPopulation{ urgency = 3, workMinutes = 10, restTime = 60, maxErrands = 3, fetchDistance = 40,
     homeMinutes = 5, drinkTime = 5, start = { verylow = 30, low = 40, normal = 50, alot = 70 },
     effects = { workspeed = { satisfaction = { [0] = 0.75, [100] = 1.25 } }, )"
            + commonEffects + R"( } }
@@ -135,6 +137,14 @@ rttr:AddWorkshop{ name = "Hut", title = "Hut", size = "small", cost = { Boards =
 rttr:AddWorkshop{ name = "Manor", title = "Manor", size = "small", cost = { Boards = 1 }, look = "Woodcutter",
     dwelling = { beds = 8, estate = "Lords" } }
 )";
+}
+
+/// Das Hauptquartier gehört zu einem anderen Stand: Bei der Verteilung der Betten zieht niemand vom Volk dorthin
+std::string withoutBedsInHq(std::string lua)
+{
+    const std::string estate = R"("Headquarters", porters = 0, dwelling = { estate = "Folk" })";
+    return lua.replace(lua.find(estate), estate.size(),
+                       R"("Headquarters", porters = 0, dwelling = { estate = "Lords" })");
 }
 
 struct PopulationFixture : public WorldWithGCExecution<1, 64, 40>
@@ -222,6 +232,8 @@ struct PopulationFixture : public WorldWithGCExecution<1, 64, 40>
         MockLocalGameState lgs;
         this->em.Clear();
         world.Unload();
+        // Baustellen und Gebäude räumen dabei noch Figuren weg
+        this->em.Clear();
         sgd.ReadSnapshot(*this->game, lgs);
         civ::startGame(world);
         SerializedGameData sgd2;
@@ -1059,7 +1071,7 @@ BOOST_FIXTURE_TEST_CASE(PortersArriveByShip, SeaWorldWithGCExecution<>)
 
 BOOST_FIXTURE_TEST_CASE(EverybodyWithoutWorkTakesEveryJob, PopulationFixture)
 {
-    init(makeLua());
+    init(withoutBedsInHq(makeLua()));
     auto& hut = place<nobHouse>(HUT, Position(6, 0));
     moveIn(hut, 2);
     auto& shop = place(SHOP, Position(-6, 0));
@@ -1156,9 +1168,11 @@ BOOST_FIXTURE_TEST_CASE(ALostHomeMakesThemFlee, PopulationFixture)
 
 BOOST_FIXTURE_TEST_CASE(FarWaresComeToTheWarehouseOfTheHousehold, PopulationFixture)
 {
-    // Testspiele 2026-12-29: Siedler erfroren, obwohl Brennholz im Lager lag, nur in einem weiter als maxDistance. Das
-    // Lager in ihrer Nähe bestellt es jetzt dort, wie für ein Gebäude (Regel 10 des Transports)
-    std::string lua = makeLua() + "rttr:SetTransport{ maxDistance = 20 }";
+    // Testspiele 2026-12-29: Siedler erfroren, obwohl Brennholz im Lager lag, nur in einem weiter als fetchDistance.
+    // Das Lager in ihrer Nähe bestellt es jetzt dort, wie für ein Gebäude (Regel 10 des Transports)
+    std::string lua = makeLua();
+    const std::string distance = "fetchDistance = 40";
+    lua.replace(lua.find(distance), distance.size(), "fetchDistance = 20");
     const std::string noPorters = R"("Headquarters", porters = 0)";
     lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 2)");
     init(lua);
@@ -1211,8 +1225,8 @@ BOOST_FIXTURE_TEST_CASE(FetchersBringWaresAndEmptyBuckets, PopulationFixture)
     const unsigned used = 40u - hq().GetNumRealWares(GoodType::Water);
     BOOST_TEST(used >= 10u);
     BOOST_TEST(hq().GetNumRealWares(BUCKET) == used * 9u / 10u);
-    // Zu weit weg: Er findet kein Lager in 100 Knoten nicht mehr, hier ist alles näher
-    BOOST_TEST(population().GetNumFetchers(home(hut)) == 2u);
+    // Höchstens die Hälfte der Bewohner ohne Arbeit ist unterwegs
+    BOOST_TEST(population().GetMaxFetchers(home(hut)) == 4u);
 }
 
 BOOST_FIXTURE_TEST_CASE(FetchersWalkOnlyOnRoads, PopulationFixture)
@@ -1314,22 +1328,306 @@ BOOST_FIXTURE_TEST_CASE(FetchersLoseTheirRoad, PopulationFixture)
     checkSettlers();
 }
 
+BOOST_FIXTURE_TEST_CASE(HouseholdsFetchFromFlags, PopulationFixture)
+{
+    // F-269 „Volles Lager“ (Nutzer 2026-12-30: Ja): Liegt das Brot ohne Besitzer an einer Fahne, holen die Bewohner es
+    // dort
+    init(makeLua());
+    auto& hut = place<nobHouse>(HUT, Position(10, 0));
+    moveIn(hut, 4);
+    noFlag& flag = *hq().GetFlag();
+    for(unsigned i = 0; i < 3; ++i)
+    {
+        auto bread = std::make_unique<Ware>(GoodType::Bread, nullptr, &flag);
+        bread->WaitAtFlag(&flag);
+        player().IncreaseInventoryWare(GoodType::Bread, 1, WareSource::Added);
+        flag.AddWare(std::move(bread));
+    }
+    RTTR_EXEC_TILL(GFS_10_MINUTES, !home(hut).fetchers.empty());
+    // Vorgemerkt: Niemand sonst nimmt es, es liegt noch dort
+    BOOST_TEST(flag.GetNumWares() == 3u);
+    BOOST_TEST(helpers::contains_if(flag.GetWares(), [](const auto& ware) { return ware->IsForHome(); }));
+    saveAndLoad();
+    const noFlag& loadedFlag = *hq().GetFlag();
+    const MapPoint hutPos = world.MakeMapPoint(hqPos + Position(10, 0));
+    const nobHouse& loadedHut = *world.GetSpecObj<nobHouse>(hutPos);
+    RTTR_EXEC_TILL(1000, home(loadedHut).fetchers.empty());
+    BOOST_TEST(loadedFlag.GetNumWares() < 3u);
+    BOOST_TEST(player().GetInventory()[GoodType::Bread] == loadedFlag.GetNumWares());
+    BOOST_TEST(home(loadedHut).needs[FOOD].GetStock() > civ::Population::UNIT);
+    BOOST_TEST(home(loadedHut).needs[FOOD].GetIncoming() == 0u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
+{
+    // Testpartie 2026-12-30: 77 Häuser hatten 100 % Nahrung, das Hauptquartier 7 %, denn sie nahmen alles schon von den
+    // Fahnen. Jetzt lassen satte Haushalte die Waren den anderen, und auch die Bewohner des Hauptquartiers gehen los
+    init(makeLua());
+    addSettlers(4);
+    auto& hut = place<nobHouse>(HUT, Position(10, 0));
+    moveIn(hut, 4);
+    const auto setFulfilment = [&](const noBaseBuilding& building, const unsigned percent) {
+        auto& need = const_cast<civ::NeedState&>(home(building).needs[FOOD]);
+        need.wares.clear();
+        need.needed.fill(100);
+        need.used.fill(percent);
+    };
+    // Im Mittel 60 %: Ab 75 % holt niemand mehr
+    setFulfilment(hq(), 35);
+    setFulfilment(hut, 85);
+    noFlag& flag = *hq().GetFlag();
+    auto bread = std::make_unique<Ware>(GoodType::Bread, nullptr, &flag);
+    bread->WaitAtFlag(&flag);
+    player().IncreaseInventoryWare(GoodType::Bread, 1, WareSource::Added);
+    flag.AddWare(std::move(bread));
+    step();
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() == 0u);
+    RTTR_EXEC_TILL(1000, home(hq()).needs[FOOD].GetStock() > 0u);
+
+    // Sind beide etwa gleich hungrig, holt jeder
+    setFulfilment(hq(), 45);
+    setFulfilment(hut, 55);
+    addWares(GoodType::Bread, 40);
+    step();
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() > 0u);
+
+    // Ein Haus, das gar nichts bekommt, drückt das Mittel nicht: Die anderen essen weiter
+    setFulfilment(hq(), 0);
+    setFulfilment(hut, 100);
+    step();
+    BOOST_TEST(home(hut).needs[FOOD].GetIncoming() > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkersRestAtHome, PopulationFixture)
+{
+    // Pendeln (T107, Nutzer 2026-12-30): Nach 10 Minuten Arbeit beendet er den Arbeitsschritt, geht auf der Straße nach
+    // Hause, ruht 1 Minute und geht zurück
+    init(withoutBedsInHq(makeLua()));
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    auto& shop = place(SHOP, Position(10, 0));
+    moveIn(hut, 1);
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    RTTR_EXEC_TILL(1200, shop.GetWorker()->GetState() == nofBuildingWorker::State::Waiting1);
+    BOOST_TEST(shop.GetWorker()->GetHome() == &hut);
+    unsigned worked = 0;
+    while(!shop.GetWorker()->GetBreakFigure())
+    {
+        em.ExecuteNextGF();
+        BOOST_TEST_REQUIRE(++worked < GFS_10_MINUTES + 1000u);
+    }
+    BOOST_TEST(worked + 1u >= GFS_10_MINUTES);
+    // Höchstens ein Arbeitsschritt (360 GF) und der Gang zur Fahne danach
+    BOOST_TEST(worked <= GFS_10_MINUTES + 500u);
+    unsigned walked = 0, rested = 0;
+    while(const nofVillager* villager = shop.GetWorker()->GetBreakFigure())
+    {
+        BOOST_TEST_REQUIRE((shop.GetWorker()->GetState() == nofBuildingWorker::State::OnBreak));
+        BOOST_TEST_REQUIRE(villager->IsOnRoads());
+        if(villager->IsAtHome())
+        {
+            BOOST_TEST_REQUIRE(villager->GetPos() == hut.GetPos());
+            ++rested;
+        } else
+            ++walked;
+        em.ExecuteNextGF();
+        BOOST_TEST_REQUIRE(walked + rested < 5000u);
+    }
+    BOOST_TEST(rested == GFS_PER_MINUTE);
+    // 20 Knoten und 1 Schritt an jeder Tür, hin und zurück
+    BOOST_TEST(walked >= 2u * 22u * 20u);
+    BOOST_TEST(walked <= 2u * 22u * 20u + 100u);
+    // Die Pause zählt nicht zur Soll-Arbeitszeit
+    BOOST_TEST(shop.GetWorkTotals().breakGFs >= walked + rested - 2u);
+    RTTR_SKIP_GFS(100);
+    BOOST_TEST((shop.GetWorker()->GetState() != nofBuildingWorker::State::OnBreak));
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkersFetchInTheirBreak, PopulationFixture)
+{
+    // Alle Bewohner haben Arbeit: Wer Pause macht, holt danach, was dem Haus fehlt. Der Vorrat muss bis zur nächsten
+    // Pause reichen
+    std::string lua = makeLua();
+    const std::string homeMinutes = "homeMinutes = 5";
+    lua.replace(lua.find(homeMinutes), homeMinutes.size(), "homeMinutes = 15");
+    init(withoutBedsInHq(lua));
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 1);
+    auto& shop = place(SHOP, Position(10, 0));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    addWares(GoodType::Bread, 10);
+    addWares(GoodType::Water, 10);
+    addWares(FIREWOOD, 10);
+    // Der Vorrat vom Einzug (je 1 Einheit) reicht lange. Dann holt er nach
+    unsigned numErrands = 0;
+    bool wasErrand = false;
+    for(unsigned gf = 0; gf < 8 * GFS_10_MINUTES; ++gf)
+    {
+        em.ExecuteNextGF();
+        const nofVillager* villager = shop.GetWorker()->GetBreakFigure();
+        const bool isErrand = villager && villager->GetState() == nofVillager::State::Errand;
+        numErrands += isErrand && !wasErrand ? 1u : 0u;
+        wasErrand = isErrand;
+    }
+    BOOST_TEST(numErrands >= 2u);
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Bread) < 10u);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+        BOOST_TEST(fulfilment(hut, need) == 100u);
+    checkSettlers();
+
+    // Wohnt jemand ohne Arbeit im Haus, holt der die Waren, und der Arbeiter ruht sich nur aus
+    moveIn(hut, 1);
+    for(unsigned gf = 0; gf < 6 * GFS_10_MINUTES; ++gf)
+    {
+        em.ExecuteNextGF();
+        const nofVillager* villager = shop.GetWorker()->GetBreakFigure();
+        BOOST_TEST_REQUIRE(
+          !(villager && villager->GetState() == nofVillager::State::Errand && home(hut).GetNumIdle() > 0));
+        if(home(hut).GetNumIdle() == 0)
+            break;
+    }
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(BreaksEndWithTheWorkplaceOrTheHome, PopulationFixture)
+{
+    init(withoutBedsInHq(makeLua()));
+    const auto startBreak = [&](nobUsual& shop, const bool atHome) {
+        for(unsigned gf = 0; gf < 2 * GFS_10_MINUTES; ++gf)
+        {
+            em.ExecuteNextGF();
+            const nofVillager* villager = shop.GetWorker()->GetBreakFigure();
+            if(villager && villager->IsAtHome() == atHome)
+                return;
+        }
+        BOOST_TEST_REQUIRE(false);
+    };
+    const auto check = [&](const unsigned numSettlers) {
+        checkSettlers();
+        RTTR_SKIP_GFS(3 * GFS_PER_MINUTE);
+        BOOST_TEST(population().GetNumSettlers() == numSettlers);
+        checkSettlers();
+    };
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    // Der Arbeitsplatz brennt, während er zu Hause ist: Er bleibt dort
+    {
+        auto& shop = place(SHOP, Position(10, 0));
+        moveIn(hut, 1);
+        RTTR_EXEC_TILL(1200, shop.HasWorker());
+        startBreak(shop, true);
+        world.DestroyBuilding(shop.GetPos(), 0);
+        BOOST_TEST(home(hut).GetNumIdle() == 1u);
+        check(1);
+        BOOST_TEST(home(hut).GetNumIdle() == 1u);
+        world.DestroyNO(world.MakeMapPoint(hqPos + Position(10, 0)), false);
+    }
+    // Er ist unterwegs: Er irrt von dort umher und geht nach Hause
+    {
+        auto& shop = place(SHOP, Position(10, 4));
+        RTTR_EXEC_TILL(1200, shop.HasWorker());
+        startBreak(shop, false);
+        saveAndLoad();
+        nobUsual& loaded = *world.GetSpecObj<nobUsual>(world.MakeMapPoint(hqPos + Position(10, 4)));
+        BOOST_TEST_REQUIRE(loaded.GetWorker()->GetBreakFigure());
+        world.DestroyBuilding(loaded.GetPos(), 0);
+        check(1);
+        BOOST_TEST(population().GetNumIdle() == 1u);
+    }
+    // Das Zuhause brennt, während er dort ist: Er geht zurück an die Arbeit und wohnt ab jetzt woanders
+    {
+        auto& shop = place(SHOP, Position(10, -4));
+        RTTR_EXEC_TILL(1200, shop.HasWorker());
+        startBreak(shop, true);
+        world.DestroyBuilding(world.MakeMapPoint(hqPos + Position(-10, 0)), 0);
+        check(1);
+        BOOST_TEST_REQUIRE(shop.GetWorker());
+        BOOST_TEST(!shop.GetWorker()->GetBreakFigure());
+        BOOST_TEST(shop.GetWorker()->GetHome() == &hq());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildersAndPortersRestToo, PopulationFixture)
+{
+    std::string lua = makeLua();
+    const std::string noPorters = R"("Headquarters", porters = 0)";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 1)");
+    init(lua);
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 1);
+    // Ein Bauarbeiter ohne Material und ein Lagerträger, der etwas zu tragen bekam
+    addSettlers(1, Job::Builder);
+    const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(10, 0));
+    world.SetBuildingSite(HUT, sitePos, 0);
+    this->BuildRoadForBlds(sitePos, hqPos);
+    addWares(GoodType::Bread, 2);
+    unsigned builderBreaks = 0, porterBreaks = 0;
+    std::set<const noFigure*> resting;
+    noFlag& flag = *hq().GetFlag();
+    auto ware = std::make_unique<Ware>(GoodType::Stones, nullptr, &flag);
+    ware->WaitAtFlag(&flag);
+    player().IncreaseInventoryWare(GoodType::Stones, 1, WareSource::Added);
+    flag.AddWare(std::move(ware));
+    for(unsigned gf = 0; gf < 3 * GFS_10_MINUTES; ++gf)
+    {
+        em.ExecuteNextGF();
+        std::set<const noFigure*> nowResting;
+        for(const auto& dwelling : population().GetDwellings())
+        {
+            for(const nofVillager* villager : dwelling->fetchers)
+            {
+                if(!villager->GetWorker())
+                    continue;
+                nowResting.insert(villager->GetWorker());
+                if(resting.count(villager->GetWorker()) > 0)
+                    continue;
+                builderBreaks += villager->GetWorker()->GetJobType() == Job::Builder ? 1u : 0u;
+                porterBreaks += villager->GetWorker()->GetJobType() == Job::Porter ? 1u : 0u;
+            }
+        }
+        resting = nowResting;
+        if(gf % 1200u == 0)
+            checkSettlers();
+    }
+    BOOST_TEST(builderBreaks >= 2u);
+    BOOST_TEST(porterBreaks >= 1u);
+    // Mit Material baut er danach weiter
+    addWares(GoodType::Boards, 5);
+    RTTR_EXEC_TILL(2 * GFS_10_MINUTES, world.GetSpecObj<nobHouse>(sitePos));
+    checkSettlers();
+}
+
 BOOST_FIXTURE_TEST_CASE(FetchersSurviveChangingRoads, PopulationFixture)
 {
     // Straßen verschwinden und entstehen zufällig, auch beim Speichern und Laden: Nie geht jemand verloren oder kommt
-    // dazu
-    init(makeLua());
+    // dazu. Arbeiter machen nach jeder Minute Pause
+    std::string lua = makeLua();
+    const std::string workMinutes = "workMinutes = 10";
+    lua.replace(lua.find(workMinutes), workMinutes.size(), "workMinutes = 1");
+    init(lua);
     std::vector<MapPoint> huts;
+    unsigned numShops = 0;
     for(const Position offset : {Position(8, 0), Position(-8, 0), Position(0, 8), Position(8, 8)})
     {
         auto& hut = place<nobHouse>(HUT, offset);
         moveIn(hut, 8);
         huts.push_back(hut.GetPos());
     }
+    for(const Position offset : {Position(4, -8), Position(-4, -8)})
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, SHOP, pos, 0, Nation::Romans);
+        const MapPoint flag = world.GetNeighbour(pos, Direction::SouthEast);
+        const std::vector<Direction> way = FindPathForRoad(world, flag, hq().GetFlagPos(), false);
+        if(!way.empty())
+            this->BuildRoad(flag, false, way);
+        numShops += way.empty() ? 0u : 1u;
+    }
+    BOOST_TEST_REQUIRE(numShops > 0u);
     addWares(GoodType::Bread, 400);
     addWares(GoodType::Water, 400);
     addWares(FIREWOOD, 400);
-    unsigned random = 7, numBroken = 0;
+    unsigned random = 7, numBroken = 0, numBreaks = 0;
     const auto next = [&](const unsigned max) {
         random = random * 1103515245u + 12345u;
         return (random >> 16) % max;
@@ -1359,10 +1657,16 @@ BOOST_FIXTURE_TEST_CASE(FetchersSurviveChangingRoads, PopulationFixture)
                 this->BuildRoad(flag, false, way);
         }
         BOOST_TEST_REQUIRE(population().CheckConsistency() == "");
+        for(const auto& dwelling : population().GetDwellings())
+        {
+            for(const nofVillager* villager : dwelling->fetchers)
+                numBreaks += villager->GetWorker() ? 1u : 0u;
+        }
         if(i % 40 == 39)
             saveAndLoad();
     }
     BOOST_TEST(numBroken > 20u);
+    BOOST_TEST(numBreaks > 100u);
     BOOST_TEST(population().GetNumSettlers() + population().GetNumDead(FOOD) + population().GetNumDead(WATER)
                  + population().GetNumDead(WARMTH)
                == settlers + population().GetNumBorn());
@@ -1411,7 +1715,7 @@ BOOST_FIXTURE_TEST_CASE(WellsDeliverWhatTheFetchersCannotDrink, PopulationFixtur
 {
     // Fish macht kaum satt: Die Abholer sind nur noch mit Fish unterwegs und trinken zu selten. Was fehlt, sollen
     // Brunnen liefern
-    init(makeLua() + "rttr:SetWare{ Fish = { kind = { { \"Food\", gives = 0.02 } } } }");
+    init(makeLua() + "rttr:SetWare{ Fish = { kind = { { \"Food\", gives = 0.01 } } } }");
     makeLake(Position(16, 4));
     auto& hut = place<nobHouse>(HUT, Position(10, 0));
     moveIn(hut, 8);
@@ -1473,6 +1777,215 @@ BOOST_FIXTURE_TEST_CASE(RecruitsWalkFromTheirHomes, PopulationFixture)
     RTTR_SKIP_GFS(4000);
     BOOST_TEST(population().GetNumSoldiers() == soldiers + 1u);
     BOOST_TEST(population().GetNumSettlers() == 7u);
+    checkSettlers();
+}
+
+namespace {
+/// Zwei volle Häuser an den Enden einer Straße, in jedem wohnt der Arbeiter der Werkstatt am anderen Ende
+struct BedsFixture : public PopulationFixture
+{
+    nobHouse *left, *right;
+    nobUsual *leftShop, *rightShop;
+    void initBeds(const unsigned numIdle)
+    {
+        init(makeLua());
+        left = &place<nobHouse>(HUT, Position(-14, 0));
+        right = &place<nobHouse>(HUT, Position(14, 0));
+        moveIn(*left, 1);
+        moveIn(*right, 1);
+        leftShop = &place(SHOP, Position(-10, 0));
+        rightShop = &place(SHOP, Position(10, 0));
+        RTTR_EXEC_TILL(1200, leftShop->HasWorker() && rightShop->HasWorker());
+        BOOST_TEST_REQUIRE(leftShop->GetWorker()->GetHome() == left);
+        population().SetHome(getWorker(*leftShop), *right);
+        population().SetHome(getWorker(*rightShop), *left);
+        moveIn(*left, numIdle);
+        moveIn(*right, numIdle);
+    }
+    static noFigure& getWorker(const nobUsual& shop) { return const_cast<nofBuildingWorker&>(*shop.GetWorker()); }
+    static bool isDone(const nobUsual& shop, const nobHouse& home) { return shop.GetWorker()->GetHome() == &home; }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(BedsAreSwappedForShorterWays, BedsFixture)
+{
+    // „weil eigentlich sollte dynamisch immer die beste Aufteilung … erzielt werden, nur halt hier mit Laufwegen“
+    // (Nutzer 2026-12-30). Beide Häuser sind voll: Die Arbeiter tauschen
+    initBeds(7);
+    BOOST_TEST(population().GetNumFreeBeds(home(*left)) == 0u);
+    RTTR_EXEC_TILL(GFS_10_MINUTES + 200, isDone(*leftShop, *left) && isDone(*rightShop, *right));
+    BOOST_TEST(home(*left).GetNumResidents() == 8u);
+    BOOST_TEST(home(*right).GetNumResidents() == 8u);
+    checkSettlers();
+    // Die nächste Pause führt in das neue Haus
+    RTTR_EXEC_TILL(2 * GFS_10_MINUTES, leftShop->GetWorker()->GetBreakFigure());
+    RTTR_EXEC_TILL(2000, leftShop->GetWorker()->GetBreakFigure()->IsAtHome());
+    const MapPoint pos = leftShop->GetWorker()->GetBreakFigure()->GetPos();
+    BOOST_TEST((pos == left->GetPos() || pos == right->GetPos()));
+    // Danach bleibt es so
+    RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
+    BOOST_TEST(isDone(*leftShop, *left));
+    BOOST_TEST(isDone(*rightShop, *right));
+}
+
+BOOST_FIXTURE_TEST_CASE(FreeBedsShortenTheWay, BedsFixture)
+{
+    initBeds(0);
+    RTTR_EXEC_TILL(GFS_10_MINUTES + 200, isDone(*leftShop, *left) && isDone(*rightShop, *right));
+    checkSettlers();
+    // Ohne Straße zieht niemand um
+    population().SetHome(getWorker(*leftShop), *right);
+    for(const Direction dir :
+        {Direction::West, Direction::East, Direction::SouthWest, Direction::SouthEast, Direction::NorthEast})
+        left->GetFlag()->DestroyRoad(dir);
+    RTTR_SKIP_GFS(GFS_10_MINUTES + 200);
+    BOOST_TEST(!isDone(*leftShop, *left));
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(ToolsAreFetchedOnFoot, PopulationFixture)
+{
+    // Wer eine Arbeit mit Werkzeug beginnt, holt es zu Fuß aus dem Lager (Nutzer 2026-12-30)
+    init(makeLua());
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 1);
+    addWares(GoodType::Hammer, 1);
+    const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(-14, 0));
+    world.SetBuildingSite(HUT, sitePos, 0);
+    this->BuildRoadForBlds(sitePos, hut.GetPos());
+    RTTR_EXEC_TILL(500, !home(hut).away.empty());
+    const noFigure* builder = home(hut).away.front();
+    BOOST_TEST_REQUIRE((builder->GetJobType() == Job::Builder));
+    BOOST_TEST(builder->IsVisitingStore());
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Hammer) == 0u);
+    em.ExecuteNextGF();
+    saveAndLoad();
+    const nobHouse& loaded = *world.GetSpecObj<nobHouse>(world.MakeMapPoint(hqPos + Position(-10, 0)));
+    builder = home(loaded).away.front();
+    RTTR_EXEC_TILL(1000, builder->GetPos() == hqPos);
+    RTTR_EXEC_TILL(2000, builder->GetPos() == sitePos);
+    BOOST_TEST(!builder->IsVisitingStore());
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(ToolsAreBroughtBackOnFoot, PopulationFixture)
+{
+    // Sein Gebäude ist weg: Er bringt sein Werkzeug auf dem Weg nach Hause in ein Lager
+    init(makeLua());
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 1);
+    auto& shop = place(SHOP, Position(10, 0));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    noFigure& worker = const_cast<nofBuildingWorker&>(*shop.GetWorker());
+    worker.TakeTools({GoodType::Hammer});
+    world.DestroyBuilding(shop.GetPos(), 0);
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Hammer) == 0u);
+    RTTR_EXEC_TILL(6000, hq().GetNumRealWares(GoodType::Hammer) == 1u);
+    // Er ist noch unterwegs
+    BOOST_TEST(home(hut).GetNumIdle() == 0u);
+    RTTR_EXEC_TILL(2000, home(hut).GetNumIdle() == 1u);
+    BOOST_TEST(player().GetInventory()[GoodType::Hammer] == 1u);
+    checkSettlers();
+}
+
+namespace {
+std::string makeLuaWithSoldiers(const unsigned porters)
+{
+    std::string lua = makeLua();
+    const std::string noPorters = R"("Headquarters", porters = 0)";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = )" + std::to_string(porters));
+    const std::string homeMinutes = "homeMinutes = 5";
+    lua.replace(lua.find(homeMinutes), homeMinutes.size(), R"(homeMinutes = 5, soldiers = "Folk")");
+    return lua;
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(PortersSupplySoldiers, PopulationFixture)
+{
+    // „Soldaten wohnen in den Militärgebäuden müssen aber von anderen Siedlern versorgt werden, da sie auch Bedürfnisse
+    // haben“ (Nutzer 2026-12-30)
+    init(makeLuaWithSoldiers(2));
+    addSettlers(4);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(FIREWOOD, 100);
+    // Volle Besatzung auch weit weg von Feinden
+    player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    RTTR_EXEC_TILL(3000, barracks.GetNumTroops() == 2u);
+    RTTR_SKIP_GFS(200);
+    BOOST_TEST_REQUIRE(population().GetGarrison(barracks));
+    // Sie zählen nicht als Siedler
+    BOOST_TEST(population().GetNumSettlers() == 4u);
+    RTTR_SKIP_GFS(6 * GFS_10_MINUTES);
+    saveAndLoad();
+    const auto& loaded = *world.GetSpecObj<nobMilitary>(world.MakeMapPoint(hqPos + Position(10, 0)));
+    const civ::Dwelling* garrison = population().GetGarrison(loaded);
+    BOOST_TEST_REQUIRE(garrison);
+    for(const unsigned need : {FOOD, WATER, WARMTH})
+        BOOST_TEST(garrison->needs[need].GetFulfilment() == 100u);
+    BOOST_TEST(loaded.GetNumTroops() == 2u);
+    // Der Bedarf zählt in der Inputverteilung: 2 im Militärgebäude und 4 Siedler. Soldaten im Hauptquartier brauchen
+    // nichts
+    const auto demands = population().GetDemand();
+    const auto it = helpers::find_if(
+      demands, [](const civ::Population::Demand& demand) { return demand.need == static_cast<unsigned>(FOOD); });
+    BOOST_TEST_REQUIRE((it != demands.end()));
+    BOOST_TEST(it->residents == 6u);
+    BOOST_TEST(player().GetInventory()[GoodType::Bread]
+               == hq().GetNumRealWares(GoodType::Bread) + player().GetWares().size());
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(TheLastSoldierNeverStarves, PopulationFixture)
+{
+    init(makeLuaWithSoldiers(1));
+    addSettlers(2);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 4), true);
+    // Volle Besatzung auch weit weg von Feinden
+    player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    RTTR_EXEC_TILL(3000, barracks.GetNumTroops() == 2u);
+    const unsigned soldiers = population().GetNumSoldiers();
+    // Nichts zu essen und zu trinken
+    RTTR_SKIP_GFS(20 * GFS_10_MINUTES);
+    BOOST_TEST(barracks.GetNumTroops() >= 1u);
+    BOOST_TEST(population().GetNumSoldiers() < soldiers);
+    BOOST_TEST(population().GetNumDead(WATER) + population().GetNumDead(FOOD) > 0u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(SettlersBringWaterToSoldiers, PopulationFixture)
+{
+    // Ohne Brunnen bringt jemand den Soldaten Wasser vom Ufer
+    init(makeLuaWithSoldiers(0));
+    makeLake(Position(-6, 6));
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 4);
+    // Volle Besatzung auch weit weg von Feinden
+    player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    RTTR_EXEC_TILL(3000, barracks.GetNumTroops() == 2u);
+    bool wasOnRoad = false;
+    for(unsigned gf = 0; gf < 6 * GFS_10_MINUTES; ++gf)
+    {
+        em.ExecuteNextGF();
+        for(const nofVillager* villager : home(hut).fetchers)
+            wasOnRoad |= villager->IsOnRoads() && villager->GetPos() == barracks.GetPos();
+    }
+    const civ::Dwelling* garrison = population().GetGarrison(barracks);
+    BOOST_TEST_REQUIRE(garrison);
+    BOOST_TEST(wasOnRoad);
+    BOOST_TEST(garrison->needs[WATER].GetFulfilment() >= 95u);
+    // Verschwindet das Gebäude, während jemand unterwegs ist, geht er heim
+    RTTR_EXEC_TILL(2 * GFS_10_MINUTES, garrison->needs[WATER].GetIncoming() > 0u);
+    const unsigned settlers = population().GetNumSettlers();
+    population().RemoveBuilding(barracks);
+    BOOST_TEST(population().GetGarrisons().empty());
+    RTTR_SKIP_GFS(2000);
+    BOOST_TEST(population().GetNumSettlers() == settlers);
     checkSettlers();
 }
 

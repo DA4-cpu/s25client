@@ -41,9 +41,12 @@ public:
         /// Im Gebäude, hat einen Auftrag und geht im nächsten GF los (bis dahin können Waren dazukommen)
         Starting,
         /// Unterwegs
-        OnTrip
+        OnTrip,
+        /// Er macht Pause (T107 „Pendeln“). Unterwegs ist dafür eine eigene Figur (nofVillager), diese hier wartet
+        /// unsichtbar im Gebäude
+        OnBreak
     };
-    friend constexpr auto maxEnumValue(State) { return State::OnTrip; }
+    friend constexpr auto maxEnumValue(State) { return State::OnBreak; }
 
     /// Ein neuer Träger, der zu seinem Arbeitsplatz läuft
     nofPorter(MapPoint pos, unsigned char player, noBaseBuilding& workplace);
@@ -79,6 +82,8 @@ public:
     /// Der Facharbeiter selbst
     bool IsCraftsman() const { return isCraftsman_; }
     noBaseBuilding* GetWorkplace() const { return workplace_; }
+    noBaseBuilding* GetWorkBuilding() const override { return workplace_; }
+    void TakeBreakWhileWaiting() override { TryToRest(); }
     const std::vector<Ware*>& GetPlanned() const { return planned_; }
     const std::vector<std::unique_ptr<Ware>>& GetCargo() const { return cargo_; }
     /// So viel seiner Zeit war er in den letzten 10 Minuten unterwegs, in Prozent
@@ -107,11 +112,9 @@ public:
     void Dismiss();
     /// Bevölkerung: Er stirbt an seinem Arbeitsplatz. False: Das geht gerade nicht (er ist unterwegs)
     bool DieAtWork();
-    /// Werkzeuge des zerstörten Gebäudes, die der Facharbeiter mitnimmt
-    void TakeTools(std::vector<GoodType> tools) { carriedTools_ = std::move(tools); }
-    /// Er kommt in ein Lager und bleibt dort: seine Werkzeuge und sein Transportmittel, wenn es noch mindestens die
-    /// Hälfte seiner Haltbarkeit hat
-    std::vector<GoodType> ReleaseTools();
+    /// Seine Werkzeuge und sein Transportmittel, wenn es noch mindestens die Hälfte seiner Haltbarkeit hat
+    std::vector<GoodType> ReleaseTools() override;
+    bool HasToolsToReturn() const override;
 
 private:
     void DrawWithDonkey(DrawPoint drawPt);
@@ -119,6 +122,9 @@ private:
     void Walked() override;
     void HandleDerivedEvent(unsigned id) override;
     void AbrogateWorkplace() override;
+    void BreakOver() override;
+    /// Er hat nichts zu tragen: Ist es Zeit für eine Pause, geht er jetzt nach Hause
+    bool TryToRest();
 
     noRoadNode& GetCurrentNode() const;
     /// Er steht an einer Fahne oder in einem Gebäude und geht den berechneten Weg weiter
@@ -163,7 +169,6 @@ private:
     MapPoint target_;
     /// Stand des Straßennetzes, mit dem der Weg berechnet wurde (civ::Haulage::GetNetworkVersion)
     unsigned networkVersion_ = 0;
-    std::vector<GoodType> carriedTools_;
     /// Transportmittel, das er auf diesem Gang benutzt
     GearItem gear_;
     /// Beginn des Gangs

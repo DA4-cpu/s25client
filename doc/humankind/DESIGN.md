@@ -1465,9 +1465,11 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
 9. **Kein leerer Weg:** Auf dem Rückweg nimmt ein Lagerträger eine herrenlose Ware mit, wenn der Umweg höchstens 8 Knoten
    beträgt. Wer aus einem Arbeitsgebäude zu einem Lager geht, nimmt Produkte seiner eigenen Fahne mit. Beides, so viel er
    tragen kann.
-10. **Niemand geht weiter als 100 Knoten** (einfache Strecke). Liegt eine Ware weiter weg oder jenseits des Meeres, bestellt
-    sie das Lager beim Abnehmer, sie kommt in Etappen von Lager zu Lager oder mit dem Schiff (`Haulage::Restock`,
-    `Haulage::FindNextStop`), höchstens 6 Stück einer Ware zugleich.
+10. **Reichweite** (einfache Strecke, `transport.lua`): Die Leute eines Arbeitsgebäudes gehen höchstens 40 Knoten weit
+    (`maxDistance`), Lagerträger 200 (`porterDistance`, Nutzer 2026-12-30). Liegt kein Lager in 40 Knoten, bringen Lagerträger
+    dem Gebäude, was seine Leute nicht selbst finden (`Haulage::IsSuppliedByPorters`). Liegt eine Ware noch weiter weg oder
+    jenseits des Meeres, bestellt sie das Lager beim Abnehmer, sie kommt in Etappen von Lager zu Lager oder mit dem Schiff
+    (`Haulage::Restock`, `Haulage::FindNextStop`), höchstens 6 Stück einer Ware zugleich.
 11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
     Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
     oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
@@ -1727,7 +1729,8 @@ Bedürfnisse, Stände der Kulturen, Staats- und Wirtschaftsformen, Märkte) steh
 Begriffe: *Siedler* = jede Person außer Soldaten. *Behausung* = Gebäude mit Betten: Hauptquartier, Wohnhaus (Hut),
 Arbeitsgebäude mit Betten. *Haushalt* = alle Bewohner einer Behausung. *Stand* = gesellschaftliche Gruppe, im Spiel
 „Estate“. *Bedürfnis* = etwas, das ein Haushalt regelmäßig braucht. *Erfüllung* = gedeckt ÷ gebraucht in den letzten
-10 Minuten. *Abholer* = Figur, die für ihren Haushalt Waren oder Wasser holt.
+10 Minuten. *Abholer* = Figur, die für ihren Haushalt Waren oder Wasser holt. *Pause* = Zeit, in der ein Arbeiter nach Hause
+geht, sich ausruht und etwas für den Haushalt holt.
 
 ### Entscheidungen
 
@@ -1740,6 +1743,11 @@ Arbeitsgebäude mit Betten. *Haushalt* = alle Bewohner einer Behausung. *Stand* 
 | 2026-12-27 | **Kurven und Effekte** (T94): Bedürfnisse nennen Effekte, Effekte sagen nur, was sie machen. Wie viel eine Ware bringt und wie viele Plätze sie füllt, steht an der Ware in `wares.lua`. |
 | 2026-12-30 | **Wachstum ist ein Faktor,** die Faktoren aller Bedürfnisse werden malgenommen: „Bei Nahrung mit Faktor 1.2 und Wärme 0.5 wäre dann halt Wachstum auf 0.6. Über 1 heißt Wachstum und unter 1 heißt Tote.“ (F-253 „Mehrere Bedürfnisse zugleich“) |
 | 2026-12-30 | **„Kein Wohnraum“ und „Arbeitslose“ bremsen nur das Wachstum** um je höchstens 20 %, beide zählen immer: 1,25 → 1,2 → 1,16 (F-265). **Luxus** bringt nur Zufriedenheit dazu (F-248). |
+| 2026-12-30 | **Pendeln** (T107): Nach 10 Minuten Arbeit beendet jeder seinen Arbeitsschritt, geht sichtbar auf der Straße nach Hause, ruht 1 Minute, holt, was dem Haus fehlt, und geht zurück. Seine Arbeit steht so lange still. Hat das Haus alles, ruht er nur. Wohnt dort jemand ohne Arbeit, holt der. Auch Bauarbeiter und Träger pendeln. |
+| 2026-12-30 | **Soldaten** wohnen in den Militärgebäuden, haben auch Bedürfnisse, dürfen ihr Gebäude nicht verlassen und müssen von anderen Siedlern versorgt werden. |
+| 2026-12-30 | **Betten nach Laufwegen:** Alle 10 Minuten bekommt jeder das Bett, mit dem alle zusammen am wenigsten laufen, auch durch Tauschen, bei jedem Spieler zu einer anderen Zeit. Wer umzieht, geht nach seiner nächsten Pause in das neue Haus. Nie in ein Haus ohne Straße. |
+| 2026-12-30 | **Reichweiten:** Lagerträger gehen mindestens 200 Knoten weit, „Lager sind ja dafür konzipiert regional fehlende Waren zu holen“. Haushalte gehen weniger als 80 Knoten weit. |
+| 2026-12-30 | **Waren an Fahnen:** Bewohner holen Waren, die niemandem gehören, direkt von der Fahne (F-269 „Volles Lager“). **Werkzeug** holt man zu Fuß aus dem Lager und bringt es dorthin zurück. |
 | 2026-12-26 | **Waren für mehrere Bedürfnisse** (Frage des Nutzers zu Feuerholz und Wintermantel, Lösung von Claude): 1 Stück zählt für alle seine Bedürfnisse zugleich, je Bedürfnis mit einer eigenen Menge (`gives`). |
 
 ### Regeln
@@ -1750,10 +1758,14 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    Arbeitsgebäude klein 2, mittel 4, groß 6. Ohne Betten: Copperworks, PitchBoiler, BitumenProducer, AsphaltDrawer,
    Composter (Hitze, Rauch, Gestank), Quarry, OreCollector, DiggingPit (verschwinden mit ihrem Vorkommen) und die Gebäude
    späterer Zeitalter. Wer in einem Gebäude mit Betten arbeitet, zieht dort ein, solange eins frei ist.
-2. **Arbeit:** Ein Gebäude ruft den nächsten freien Siedler, der den Beruf schon hat, sonst den nächsten ohne Beruf. Ein
-   nötiges Werkzeug kommt aus einem Lager. Gibt es keinen von beiden, legt jemand mit einem anderen Beruf, der gerade
-   nichts zu tun hat, sein Werkzeug weg (3 Bauarbeiter und 1 Planierer bleiben, was sie sind). Wer seine Arbeit verliert,
-   geht nach Hause.
+2. **Arbeit:** Ein Gebäude ruft den nächsten freien Siedler, der den Beruf schon hat, sonst den nächsten ohne Beruf. Gibt es
+   keinen von beiden, gibt jemand einen anderen Beruf auf, der gerade nichts zu tun hat (3 Bauarbeiter und 1 Planierer
+   bleiben, was sie sind). Wer seine Arbeit verliert, geht nach Hause.
+   **Werkzeug:** Braucht der Beruf eins (Bauarbeiter, Planierer, Geologe, Späher), geht der Siedler zuerst in das nächste
+   Lager, das es hat, und dann zur Arbeit. Wer einen Beruf aufgibt oder aus einem zerstörten Gebäude Werkzeug rettet, bringt
+   es auf seinem Weg in das nächste Lager (`noFigure::GetStoreOnTheWay`). Das Werkzeug ist schon beim Losgehen für ihn
+   reserviert. *Beispiel:* Eine neue Baustelle liegt 4 Knoten links vom Haus, der Hammer im Hauptquartier 10 Knoten rechts:
+   Er geht erst 10 Knoten nach rechts, dann 14 nach links.
 3. **Bedürfnisse** (je Siedler in 10 Minuten, Startwerte):
 
    | Bedürfnis | Womit | Menge | Gewicht | Besonderheit |
@@ -1795,35 +1807,57 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
 7. **Wer stirbt:** zuerst Siedler ohne Arbeit, dann Träger, zuletzt Facharbeiter. Die Erfüllung zählt die letzten 10 Minuten und
    sinkt deshalb nach dem Ende des Vorrats langsam: Nach 5 Minuten liegt sie bei 50 %, dann erst sinkt der Faktor unter 1. Die
    Meldung nennt das Bedürfnis mit dem kleinsten Faktor, höchstens alle 5 Minuten („3 settlers died of hunger.“).
-8. **Holen:** 1 Abholer je angefangene 4 Bewohner. Er gehört zur Familie, zählt nicht als eigener Siedler und fehlt nicht
-   bei der Arbeit. Er geht zum nächsten Lager, das etwas Passendes hat, und trägt so viel wie jeder andere (2 Volumen).
-   **Hin und zurück geht er nur auf Straßen** (Nutzer, 2026-12-29: „Wenn er etwas von Gebäuden holt, dann läuft er immer auf
-   Straßen“), auch die Entfernung zum Lager zählt über die Straßen (höchstens `maxDistance`). Ein Haus ohne Straße zu einem Lager
-   bekommt nichts, wie jede Werkstatt. *Beispiel:* Ein Lagerhaus steht 4 Knoten neben dem Haus, der Weg über die
-   Straßen dorthin ist aber 25 Knoten lang, der zum Hauptquartier 11: Er geht zum Hauptquartier.
-   Ändert sich das Straßennetz, sucht er an der nächsten Fahne einen neuen Weg. Kommt er nicht mehr zum Lager, bleiben die
-   Waren dort, und er kehrt um. Reißt jemand die Straße unter ihm ab, geht er querfeldein heim (er irrt nicht herum und wird
-   kein zusätzlicher Siedler). Die leeren Eimer vom letzten Mal gibt er ab, wenn er im Lager ankommt.
-   Ein Haushalt holt nach, sobald sein Vorrat nur noch 5 Minuten reicht
-   (`homeMinutes`). *Beispiel:* 8 Bewohner brauchen 0,8 Nahrung in 5 Minuten, bei 0,8 oder weniger holt er das nächste
-   Stück. Bewohner des Hauptquartiers nehmen ihre Waren direkt aus dem Lager. Ein neues Haus beginnt mit 1 Einheit je
-   Bedürfnis.
-   **Liegt das Passende nur in einem weiter entfernten Lager,** bestellt das Lager in der Nähe des Hauses es dort, höchstens
-   6 Stück gleichzeitig, und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“, gilt genauso für Gebäude). Von dort
-   holt es der Abholer. *Beispiel mit `maxDistance = 40`:* Das Firewood liegt im Hauptquartier, 60 Knoten vom Haus
-   entfernt, ein Lagerhaus steht 10 Knoten daneben. Bis zum 29.12. fror das Haus, obwohl Firewood da war, jetzt kommt es
-   über das Lagerhaus. Bewohner des Hauptquartiers bekommen auf demselben Weg, was nur in einem anderen Lager liegt.
-   **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
-   schlechtesten Erfüllung. Bei Mangel bekommen so alle etwa gleich viel.
-9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft der Abholer querfeldein zum nächsten Fluss oder
+8. **Pause und Holen** (T107, `nofVillager`):
+   1. **Wann:** Nach 10 Minuten Arbeit (`workMinutes`) beendet jeder, was er gerade tut: der Facharbeiter seinen Arbeitsschritt,
+      der Träger seinen Gang, der Bauarbeiter das Material in seiner Hand. Wer gerade wartet, geht sofort. Führt keine Straße
+      nach Hause, versucht er es nach 1 Minute wieder.
+   2. **Was:** Er geht auf der Straße nach Hause, ruht 60 Sekunden (`restTime`), geht höchstens 3-mal (`maxErrands`) für den
+      Haushalt los und dann zurück. Wer an seinem Arbeitsplatz wohnt, spart nur den Weg. *Beispiel:* Haus 15 Knoten entfernt,
+      ein Gang zum Lager 10 Knoten daneben: 15 + 60 + 20 + 15 Sekunden = 1:50 Minuten.
+   3. **Wer holt:** Bewohner ohne Arbeit, höchstens die Hälfte von ihnen zugleich, damit jemand da ist, wenn es Arbeit gibt.
+      Hat das Haus keinen, holt, wer gerade Pause macht. Ein Abholer kommt nie zu den Siedlern dazu: Er *ist* einer von ihnen.
+   4. **Woher:** das über die Straßen nächste Lager oder die nächste Fahne mit einer passenden Ware ohne Besitzer, höchstens 40
+      Knoten weit (`fetchDistance`). Jeder trägt so viel wie sonst auch (2 Volumen). Die Waren sind beim Losgehen reserviert, an
+      der Fahne mit `Ware::IsForHome`. Hin und zurück nur auf Straßen (Nutzer, 2026-12-29). Ändert sich das Straßennetz, sucht er
+      an der nächsten Fahne einen neuen Weg. Kommt er nicht mehr zu den Waren, bleiben sie dort, und er kehrt um. Reißt jemand
+      die Straße unter ihm ab, geht er querfeldein. Die leeren Eimer gibt er im Lager ab.
+   5. **Wie viel:** Ein Haushalt holt nach, sobald sein Vorrat nur noch 15 Minuten reicht (`homeMinutes`), länger als eine
+      Arbeitszeit. *Beispiel:* 8 Bewohner brauchen 3,6 Nahrung in 15 Minuten. Ein neues Haus beginnt mit 1 Einheit je
+      Bedürfnis.
+   6. **Hauptquartier:** Seine Bewohner nehmen ihre Waren direkt aus dem Lager. Liegt dort nichts mehr, gehen auch sie los.
+   7. **Liegt das Passende nur weiter weg,** bestellt das Lager in der Nähe des Hauses es bei einem anderen, höchstens 6 Stück
+      gleichzeitig, und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“).
+   8. **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
+      schlechtesten Erfüllung. **Bei Mangel gleich viel für alle** (`Population::HasMoreThanOthers`): Ein Haushalt holt nichts,
+      wenn das Bedürfnis bei ihm um mehr als 15 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Ab
+      75 % lässt er das Brot für die anderen liegen. Wer unter 10 % hat, zählt im Mittel nicht mit, denn bei ihm käme die Ware
+      offenbar auch so nicht an. In einer Testpartie hatten vorher 77 Häuser 100 % Nahrung und das Hauptquartier mit 63
+      Bewohnern 7 %.
+   9. **Was es kostet:** Das Gebäude steht in der Pause still. Die Zeit zählt nicht zur Produktivität und steht im Fenster des
+      Gebäudes als „At home 14%“. Prognose und KI rechnen damit, dass jeder 83 % der Zeit arbeitet
+      (`PopulationRules::GetWorkShare`: 10 Minuten Arbeit, 1 Minute Ruhe, 1 Minute Wege).
+   10. **Zerstört:** Brennt der Arbeitsplatz, während er zu Hause ist, bleibt er dort. Ist er unterwegs, irrt er von dort umher und
+       geht nach Hause. Brennt das Haus, geht er zurück an die Arbeit und bekommt ein neues Zuhause.
+9. **Trinken:** Steht kein Eimer bereit oder ist der Weg zum Ufer schneller, läuft er querfeldein zum nächsten Fluss oder
    See (dorthin führt keine Straße), trinkt 5 Sekunden und bringt 1 Portion (0,25). Ein Eimer Water sind 4 Portionen. Meerwasser zählt nicht.
 10. **Eigene Ware zuerst:** Wohnt jemand in dem Gebäude, das eine passende Ware herstellt, behält er sie, sobald er sonst
-    nachholen müsste. *Beispiel:* Reicht der Vorrat der Fishery nur noch 5 Minuten, kommt ihr nächster Fisch nicht an die
+    nachholen müsste. *Beispiel:* Reicht der Vorrat der Fishery nur noch 15 Minuten, kommt ihr nächster Fisch nicht an die
     Fahne.
 11. **Haus zerstört:** Wer zu Hause war, flieht. Alle anderen bekommen sofort ein neues Zuhause.
 12. **Soldatenplätze** = Soldaten im Hauptquartier zu Beginn + Höchstzahl jedes besetzten Militärgebäudes. Ein Rekrut ist
     ein freier Siedler, der in das Lager mit den Waffen läuft.
     *Beispiel:* 46 Soldaten im Hauptquartier, 2 ziehen in eine neue Barracks: 48 Plätze, 46 Soldaten, 2 neue sind möglich.
+13. **Soldaten** (`Population::GetGarrisons`) haben in ihrem Militärgebäude die Bedürfnisse des Standes `soldiers` und brauchen
+    halb so viel wie ein Siedler (`soldierShare = 0.5`), denn sie arbeiten nicht. Lagerträger bringen ihnen die Waren. Hat kein
+    Lager Water, bringt ihnen ein Siedler auf einem Gang 1 Einheit vom Ufer (`bring`): vom Haus zum Ufer und zurück, dann auf der
+    Straße zu ihnen. Sie vermehren sich nicht. Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, aber **nie der letzte
+    eines Gebäudes,** sonst fiele sein Land weg. Soldaten im Hauptquartier brauchen nichts: Mit vielen Startwaren sind es zu
+    Beginn 92 bei 70 Siedlern. In Testpartien, in denen sie mitaßen, starben 100 bis 111 Siedler je KI in 3 Stunden.
+14. **Betten** (`Population::ImproveBeds`): alle 10 Minuten, Spieler 1 von 4 nach 2:30 Minuten, Spieler 2 nach 5 und so weiter.
+    Gezählt wird der Weg über die Straßen vom Haus zum Arbeitsplatz. Ein Arbeiter zieht in ein freies Bett, tauscht mit einem
+    anderen oder mit einem Siedler ohne Arbeit (der einmal hinüberläuft, deshalb erst ab 6 Knoten Ersparnis), immer die Lösung,
+    die am meisten spart, bis sich nichts mehr verbessert (höchstens 5 Runden). Der Facharbeiter eines Gebäudes mit Betten behält
+    dort sein Bett. *Beispiel:* A wohnt links und arbeitet rechts, B umgekehrt, beide Häuser sind voll: Sie tauschen.
 
 ### Kurven und Effekte (T94, umgesetzt 2026-12-30)
 
@@ -1870,9 +1904,9 @@ jede andere Kleidung.
   **Jede Ware ist ein eigener Abnehmer,** weil sie nur ihre Plätze füllt: Fish mit 0,5 Plätzen bekommt höchstens die Hälfte des
   Bedarfs an Nahrung, alle zusammen höchstens den ganzen.
 - **Gesamtverteilung und Prognose:** Der Bedarf der Haushalte zählt mit, sonst gälte Nahrung als Überschuss und Höfe
-  hielten an, während Siedler hungern. Was die Abholer am Ufer trinken können, zählt nicht als Bedarf an Water. Mindestens
+  hielten an, während Siedler hungern. Was die Bewohner in ihrer freien Zeit am Ufer trinken können, zählt nicht als Bedarf an Water. Mindestens
   zählt aber, was dort in den letzten 10 Minuten gefehlt hat. *Beispiel:* Ein Haus braucht 2 Water in 10 Minuten, der See ist
-  nah, aber die Abholer tragen fast nur Nahrung. Water ist zu 80 % erfüllt: 0,4 Water sollen Brunnen liefern
+  nah, aber die Bewohner tragen fast nur Nahrung. Water ist zu 80 % erfüllt: 0,4 Water sollen Brunnen liefern
   (`Population::GetDemand`).
   Gibt es von einer Ware mehr, als ihre Plätze brauchen, ist nur sie Überschuss. *Beispiel:* 40 Nahrung nötig, 200 Meat da, Meat
   füllt den halben Platz: Der Bedarf sind 20 Einheiten Meat und 20 Einheiten einer anderen Nahrung, die Fisheries arbeiten
@@ -1935,14 +1969,17 @@ Waren und Leute, die zu Beginn im Hauptquartier sind. Fehlt eine Stufe, gelten d
 | Lua-Daten | `NeedDesc`, `EstateDesc`, `PopulationDesc` (`CivContentDesc.*`), `civ::Need`, `Estate`, `PopulationRules` (`civ/Content.*`) |
 | Bevölkerung eines Spielers: Behausungen, Verbrauch, Zufriedenheit, Wachstum, Sterben, Versorgung, Arbeitssuche | `civ/Population.*` (`GamePlayer::GetPopulation`) |
 | Zuhause einer Figur | `noFigure::GetHome`, `SetGoalHome`, `HomeDestroyed` |
-| Wohnhaus, Abholer | `buildings/nobHouse.*`, `figures/nofVillager.*` |
+| Wohnhaus | `buildings/nobHouse.*` |
+| Pause, Abholer | `figures/nofVillager.*` ist die Figur unterwegs, der Arbeiter wartet so lange unsichtbar (`State::OnBreak` in `nofBuildingWorker`, `nofPorter`, `nofBuilder`), `noFigure::TakeBreak`, ein Gang ist `civ::Errand` |
+| Werkzeug zu Fuß | `noFigure::VisitStoreFirst`, `GetStoreOnTheWay` |
+| Soldaten | `Population::SupplyGarrison`, `KillSoldiers`, `nobMilitary::LoseSoldier`, Fenster `iwMilitaryBuilding` |
 | Haushalte als Abnehmer | `InputTarget::HOUSEHOLDS` (`civ/InputDistribution.*`), `EconomyForecast::AddHouseholds`, `WareUse::Household` |
 | Arbeitstempo, eigene Ware zuerst | `nobUsual::GetSatisfactionSpeed`, `nofBuildingWorker::PutWareAtFlag` |
 | Rekrutierung | `nobBaseWarehouse::GetMaxRecruits`, `Population::SendRecruits` |
 | KI | `PlanGoal::Supply`, `OrderCause::Housing` (`ai/civ/EconomyPlanner.*`) |
 | Fenster | `iwHouse.*`, `iwPopulation.*`, `dwellingRows.*` |
 
-Spielstand-Version 58, ältere Spielstände laden nicht.
+Spielstand-Version 62 (seit T107), ältere Spielstände laden nicht.
 
 Zwei ältere Fehler, die mit der Bevölkerung zum Absturz führten und deshalb hier behoben sind:
 
@@ -4015,14 +4052,15 @@ Die KI plant weiter alle 20 GF (Stufe „schwer“).
 
 #### Nur bauen, wohin ein Lagerträger kommt (2026-12-30)
 
-Ein Lagerträger geht höchstens `maxDistance` = 40 Knoten vom Lager weg (`transport.lua`). Eine Baustelle dahinter bekommt nie
-Material. *Beispiel aus einer Testpartie:* Eine KI hatte nur das Hauptquartier. Alle 14 Baustellen lagen 41 bis 55 Knoten
+Ein Lagerträger geht höchstens `porterDistance` = 200 Knoten vom Lager weg (`transport.lua`), bis zum 30.12. waren es 40. Eine
+Baustelle dahinter bekommt nie Material. *Beispiel aus einer Testpartie, noch mit 40:* Eine KI hatte nur das Hauptquartier. Alle 14 Baustellen lagen 41 bis 55 Knoten
 weit weg, das Hauptquartier war voll, und die Technologie „Storage“ für das Storehouse fehlte noch. Es bewegte sich nichts
 mehr, 30 Lagerträger hatten keine Arbeit, und die Siedler verhungerten.
 
-1. **Plätze:** Die KI baut nur, wo der Weg vom nächsten Lager höchstens 40 Knoten beträgt. Gerechnet wird der Weg auf den Straßen
-   bis zu einer Fahne und von dort die Luftlinie (`IsTooFarForPorters`).
-2. **Storehouse:** Liegt der einzige gute Platz weiter weg, baut sie ein Storehouse in seine Richtung, höchstens 32 Knoten vom
+1. **Plätze:** Militärgebäude und Lager baut die KI bis 200 Knoten vom nächsten Lager entfernt, alles andere nur bis 40, denn von
+   dort gehen die Leute selbst ins Lager. Gerechnet wird der Weg auf den Straßen bis zu einer Fahne und von dort die Luftlinie
+   (`IsTooFarForPorters`).
+2. **Storehouse:** Liegt der einzige gute Platz weiter weg, baut sie ein Storehouse in seine Richtung, höchstens 160 Knoten vom
    nächsten Lager entfernt (`HasFarPlace`, `FindPlaceTowardsFarPlace`).
 3. **Forschung:** Darf sie noch kein Storehouse bauen, erforscht sie „Storage“ zuerst, sobald die Lager zu 70 % voll sind, die
    Lagerträger nicht nachkommen oder ein guter Platz zu weit weg liegt.

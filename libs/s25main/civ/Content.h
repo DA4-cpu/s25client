@@ -179,7 +179,7 @@ struct MilitaryValues
 /// Tragkraft (capacity) in Hundertsteln
 struct TransportRules
 {
-    unsigned capacity = 100, maxDistance = 100, fullFlag = 6, detour = 8, helpSpeed = 25;
+    unsigned capacity = 100, maxDistance = 100, porterDistance = 200, fullFlag = 6, detour = 8, helpSpeed = 25;
     unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
 };
 
@@ -221,6 +221,8 @@ struct Need
     unsigned amount = 0, weight = 100;
     /// Einheiten je Gang ans Ufer (Hundertstel). 0: Trinken geht nicht
     unsigned drink = 0;
+    /// Einheiten, die jemand auf einem Gang vom Ufer zu Soldaten bringt (Hundertstel)
+    unsigned bring = 0;
     /// Ware, die je verbrauchtem Stück so oft zurückkommt (Hundertstel)
     GoodType returns = GoodType::Nothing;
     unsigned returnAmount = 0;
@@ -283,14 +285,26 @@ struct DwellingInfo
 /// Regeln der Bevölkerung (rttr:SetPopulation, siehe PopulationDesc). Zeiten in GFs
 struct PopulationRules
 {
-    unsigned urgency = 3, residentsPerFetcher = 4;
-    unsigned homeMinutes = 5, drinkGFs = 100;
+    unsigned urgency = 3;
+    unsigned homeMinutes = 15, drinkGFs = 100;
+    /// Pendeln (T107): Nach workGFs Arbeit geht jeder nach Hause, ruht restGFs lang und geht höchstens maxErrands-mal
+    /// los, um dem Haushalt etwas zu holen
+    unsigned workGFs = 12000, restGFs = 1200, maxErrands = 3;
+    /// Stand der Soldaten (Nummer in Content::GetEstates). Nichts: Sie haben keine Bedürfnisse
+    std::optional<unsigned> soldierEstate;
+    /// So viel verbraucht ein Soldat im Vergleich zu einem Siedler (Hundertstel)
+    unsigned soldierShare = 100;
+    /// Weiter geht niemand für die Waren seines Haushalts oder zum Trinken (einfache Strecke in Knoten)
+    unsigned fetchDistance = 40;
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
     /// Effekte, die in allen Behausungen gelten
     std::vector<Effect> effects;
 
     /// Arbeitstempo in Prozent bei dieser Zufriedenheit (0 bis 100)
     unsigned GetWorkSpeed(unsigned satisfaction) const;
+    /// So viel Prozent der Zeit ist jemand an der Arbeit, wenn sein Zuhause in der Nähe liegt. Beispiel: 10 Minuten
+    /// Arbeit, 1 Minute Ruhe und 1 Minute für die Wege: 83 %. Für Vorausberechnungen (Gesamtverteilung, KI)
+    unsigned GetWorkShare() const;
 };
 
 /// Berufsgruppen der Berufe, die zu keinem Gebäude gehören
@@ -795,7 +809,10 @@ public:
     const std::vector<std::vector<GoodType>>& GetFuelKinds() const { return fuelKinds_; }
     /// So viele Knoten läuft jemand auf einem Gang höchstens: zur Ware, zum Ziel und nach Hause, dazu die Umwege. Für
     /// so viel muss das Futter reichen, bevor ein Esel mitgeht
-    unsigned GetLongestTrip() const { return 3u * transport_.maxDistance + 2u * transport_.detour; }
+    unsigned GetLongestTrip(bool isWarehousePorter) const
+    {
+        return 3u * (isWarehousePorter ? transport_.porterDistance : transport_.maxDistance) + 2u * transport_.detour;
+    }
     /// Ersatz für ein Transportmittel wird bestellt, wenn man höchstens noch so viele Knoten damit laufen kann
     /// (derselbe Anteil der Haltbarkeit wie bei Werkzeugen, rttr:SetToolReorder)
     unsigned GetGearReorderNodes(GoodType gear) const;

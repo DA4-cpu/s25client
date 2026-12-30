@@ -134,8 +134,8 @@ rttr:AddWare{ name = "Limestone", title = "Limestone", kind = "Stones", look = "
 rttr:AddWare{ name = "BoneWedge", title = "Bone Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
 rttr:AddWare{ name = "BoneSpear", title = "Bone Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "BoneArrow", title = "Bone Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
-rttr:AddWare{ name = "BonePickAxe", title = "Bone PickAxe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
-rttr:AddWare{ name = "BoneLissoirs", title = "Bone Lissoirs", kind = "Axe", look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "BonePickAxe", title = "Bone PickAxe", kind = "PickAxe", look = "PickAxe", transport = "PickAxe" }
+rttr:AddWare{ name = "BoneLissoirs", title = "Bone Lissoirs", kind = "Lissoirs", look = "Axe", transport = "Axe" }
 rttr:AddWare{ name = "BoneAwl", title = "Bone Awl", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
 rttr:AddWare{ name = "BoneHook", title = "Bone Hook", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
 

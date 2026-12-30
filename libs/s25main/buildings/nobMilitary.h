@@ -56,6 +56,8 @@ private:
     unsigned char size;
     /// Bestellte Soldaten
     SortedTroops ordered_troops;
+    /// Zivilisationsmodus: Waren für die Bedürfnisse der Soldaten, die unterwegs sind (civ::Population)
+    std::list<Ware*> orderedSupplies_;
     /// Bestellter Goldmünzen
     std::list<Ware*> ordered_coins;
     std::list<Ware*> ordered_armor;
@@ -162,6 +164,10 @@ public:
     void WareLost(Ware& ware) override;
     /// Wird aufgerufen, wenn von der Fahne vor dem Gebäude ein Rohstoff aufgenommen wurde
     bool FreePlaceAtFlag() override;
+
+    /// Zivilisationsmodus: Ein Soldat stirbt an einem Bedürfnis, der mit dem niedrigsten Rang. False: Es ist nur noch
+    /// einer da. Der letzte stirbt nie, sonst fiele das Gebäude und sein Land weg
+    bool LoseSoldier();
 
     /// Berechnet, wie dringend eine Goldmünze gebraucht wird, in Punkten, je höher desto dringender
     unsigned CalcCoinsPoints() const;

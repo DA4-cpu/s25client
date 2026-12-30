@@ -147,8 +147,8 @@ std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBas
         const civ::NeedState& state = dwelling->needs[i];
         const civ::Need& need = content.GetNeeds()[estate.needs[i]];
         const unsigned percent = state.GetFulfilment();
-        const uint64_t needed = static_cast<uint64_t>(residents) * population.GetAmountPerSettler(*dwelling, i)
-                                * civ::Population::STEPS_PER_10_MINUTES;
+        const uint64_t needed = dwelling->GetConsumers() * population.GetAmountPerSettler(*dwelling, i)
+                                * civ::Population::STEPS_PER_10_MINUTES / 100u;
         DwellingRow row;
         row.text = _(need.title);
         row.color = flat::TEXT;

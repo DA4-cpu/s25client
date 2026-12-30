@@ -322,12 +322,13 @@ const Haulage::NearestWarehouse* Haulage::GetNearestWarehouse(GamePlayer& player
             starts.push_back(wh);
             nearest_[wh] = {wh, 0};
         }
-        player.GetGameWorld().GetRoadPathFinder().Explore(
-          starts, getActiveContent().GetTransport().maxDistance, [this](const noRoadNode& cur, const unsigned length) {
-              if(cur.prev)
-                  nearest_[&cur] = {nearest_[cur.prev].warehouse, length};
-              return false;
-          });
+        player.GetGameWorld().GetRoadPathFinder().Explore(starts, getActiveContent().GetTransport().porterDistance,
+                                                          [this](const noRoadNode& cur, const unsigned length) {
+                                                              if(cur.prev)
+                                                                  nearest_[&cur] = {nearest_[cur.prev].warehouse,
+                                                                                    length};
+                                                              return false;
+                                                          });
     }
     const auto it = nearest_.find(&node);
     return it == nearest_.end() ? nullptr : &it->second;
@@ -375,7 +376,7 @@ nobBaseWarehouse* Haulage::FindCollector(GamePlayer& player, const noRoadNode& f
         return nullptr;
     const NearestWarehouse* entry = GetNearestWarehouse(player, flag);
     if(entry->warehouse != wh
-       && !getWalkingLength(player.GetGameWorld(), flag, *wh, getActiveContent().GetTransport().maxDistance))
+       && !getWalkingLength(player.GetGameWorld(), flag, *wh, getActiveContent().GetTransport().porterDistance))
         return nullptr;
     return wh;
 }
@@ -390,7 +391,7 @@ noRoadNode* Haulage::FindNextStop(GamePlayer& player, noRoadNode& from, noBaseBu
     if(&goal == &from || !isWarehouse(goal))
         return &goal;
     GameWorld& world = player.GetGameWorld();
-    const unsigned maxDistance = getActiveContent().GetTransport().maxDistance;
+    const unsigned maxDistance = getActiveContent().GetTransport().porterDistance;
     // Zu Fuß erreichbar?
     noRoadNode* target = &goal;
     std::optional<unsigned> length = getWalkingLength(world, from, goal);
@@ -447,6 +448,15 @@ void Haulage::CancelOrder(GamePlayer& player, Ware& ware)
         ware.NotifyGoalAboutLostWare();
 }
 
+bool Haulage::IsSuppliedByPorters(GamePlayer& player, const noBaseBuilding& building)
+{
+    if(!building.IsConnected())
+        return false;
+    // Von der Tür zur Fahne ist es 1 Knoten mehr
+    const auto distance = GetWarehouseDistance(player, *building.GetFlag());
+    return distance && *distance + 1u > getActiveContent().GetTransport().maxDistance;
+}
+
 Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
                      const WarehouseFilter& filter)
 {
@@ -461,7 +471,7 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates
         if(helpers::contains_if(wares, [&crew](const GoodType good) { return crew.CanCarry(good); }))
         {
             // Nur, wofür gerade jemand losgehen kann, der es tragen kann
-            helpers::erase_if(wares, [building](const GoodType good) { return !building->HasHandsForOrder(good); });
+            helpers::erase_if(wares, [building](const GoodType good) { return !building->HasOwnHandsForOrder(good); });
         } else
         {
             // Zu schwer für jeden im Gebäude: Ein Lagerträger bringt die Ware wie zu einer Baustelle. Hat kein Lager
@@ -470,6 +480,22 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates
             building = nullptr;
         }
     }
+    if(building && IsSuppliedByPorters(player, goal))
+    {
+        // Was die eigenen Leute in der Nähe finden, holen sie. Alles andere bringt ein Lagerträger
+        if(Ware* ware = OrderBy(player, wares, goal, building, filter))
+            return ware;
+        wares = candidates;
+        helpers::erase_if(
+          wares, [&player](const GoodType good) { return good == GoodType::Nothing || !HasGearFor(player, good); });
+        building = nullptr;
+    }
+    return OrderBy(player, wares, goal, building, filter);
+}
+
+Ware* Haulage::OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
+                       nobUsual* const building, const WarehouseFilter& filter)
+{
     if(wares.empty())
         return nullptr;
     GameWorld& world = player.GetGameWorld();
@@ -507,7 +533,8 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates
     nobBaseWarehouse* warehouse = nullptr;
     Ware* ware = nullptr;
     GoodType found = GoodType::Nothing;
-    world.GetRoadPathFinder().Explore({&goal}, rules.maxDistance, [&](const noRoadNode& node, unsigned) {
+    const unsigned maxDistance = building ? rules.maxDistance : rules.porterDistance;
+    world.GetRoadPathFinder().Explore({&goal}, maxDistance, [&](const noRoadNode& node, unsigned) {
         if(&node == &goal)
             return false;
         if(isWarehouse(node))
@@ -530,7 +557,8 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates
     });
     if(!warehouse && !ware)
     {
-        Restock(player, inWarehouses, goal, filter);
+        if(!building || !IsSuppliedByPorters(player, goal))
+            Restock(player, inWarehouses, goal, filter);
         return nullptr;
     }
     const noRoadNode& source = warehouse ? static_cast<const noRoadNode&>(*warehouse) : *ware->GetLocation();
@@ -651,7 +679,7 @@ std::vector<Haulage::Job> Haulage::FindJobs(GamePlayer& player)
         noBaseBuilding* goal = ware->GetGoal();
         if(!goal)
         {
-            if(!ware->IsWaitingAtFlag() || waited < rules.collectDelay)
+            if(!ware->IsWaitingAtFlag() || ware->IsForHome() || waited < rules.collectDelay)
                 continue;
             const auto& flag = static_cast<const noFlag&>(*ware->GetLocation());
             if(nobBaseWarehouse* wh = FindCollector(player, flag, ware->type))
@@ -750,7 +778,7 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
         if(!porter && job.overdue >= rules.assistDelay)
         {
             // Träger eines anderen Lagers helfen aus, der nächste zuerst
-            unsigned bestLength = rules.maxDistance + 1u;
+            unsigned bestLength = rules.porterDistance + 1u;
             for(nobBaseWarehouse* wh : warehouses)
             {
                 nofPorter* free = wh == job.responsible ? nullptr : wh->GetPorterCrew()->FindFreeFor(good);
@@ -873,7 +901,7 @@ void Haulage::SupplyFuel(GamePlayer& player, const bool fromOthers)
             {
                 const Fuel& fuel = content.GetTransportGear(item.ware)->fuel;
                 if(fuel.IsNeeded() && fuel.kind == kind)
-                    needed += fuel.GetParts(content.GetLongestTrip());
+                    needed += fuel.GetParts(content.GetLongestTrip(true));
             }
             const std::vector<GoodType>& wares = content.GetFuelKinds()[kind];
             while(crew.GetFuel().GetParts(kind) < needed)

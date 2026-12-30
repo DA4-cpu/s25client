@@ -16,7 +16,8 @@ class SerializedGameData;
 /// NUM_MINUTES Spielminuten (die Bilanzlänge, civ::BALANCE_MINUTES; wie die Wirtschaftsstatistik: die laufende Minute
 /// und die NUM_MINUTES - 1 davor):
 /// - Soll-Arbeitszeit: die Zeit, in der das Gebäude arbeiten sollte. Sein Arbeiter ist da, und weder der Spieler noch
-///   die Gesamtverteilung hat es angehalten.
+///   die Gesamtverteilung hat es angehalten. Die Pausen des Arbeiters zu Hause mit den Wegen (T107 „Pendeln“) zählen
+///   nicht dazu, sie werden einzeln gemessen: Jeder macht sie, auch wenn das Gebäude alles hat.
 /// - Ist-Arbeitszeit: die Zeit davon, in der es gearbeitet hat (ein Arbeitsschritt lief, mit Warten, Arbeit, Gang nach
 ///   draußen und dem Ablegen der Ware an der Fahne).
 /// - Vergebliche Arbeitszeit: der Teil der Ist-Arbeitszeit, der nichts gebracht hat. Beispiel: Der Fischer geht zum
@@ -50,7 +51,9 @@ public:
         /// Wartet aus einem anderen Grund (kein Werkzeug, nichts in Reichweite, kein Platz zum Pflanzen ...)
         WaitingOther,
         /// Die Fahne ist voll, der Arbeiter kann seine Ware nicht ablegen
-        FlagFull
+        FlagFull,
+        /// Zivilisationsmodus: Der Arbeiter macht Pause zu Hause oder ist auf dem Weg dorthin oder zurück (T107)
+        OnBreak
     };
 
     /// Warum jemand ohne Ware heimkommt
@@ -95,6 +98,8 @@ public:
         uint32_t inputMissingCount = 0;
         /// Zeit in GFs, in der die Fahne voll war
         uint32_t flagFullGFs = 0;
+        /// Zeit in GFs, in der der Arbeiter Pause machte, mit den Wegen. Gehört nicht zur Soll-Arbeitszeit
+        uint32_t breakGFs = 0;
         /// Gänge nach draußen und wie viele davon warum vergeblich waren (Failure)
         uint32_t trips = 0;
         std::array<uint32_t, NUM_FAILURES> failures{};
@@ -143,6 +148,7 @@ private:
         /// Spielminute seit Spielbeginn (gf / GFs je Minute), NO_MINUTE: leer
         uint32_t minute = NO_MINUTE;
         uint32_t targetGFs = 0, workedGFs = 0, vainGFs = 0, inputWaitGFs = 0, fetchGFs = 0, flagFullGFs = 0;
+        uint32_t breakGFs = 0;
         uint16_t inputMissingCount = 0, trips = 0;
         std::array<uint16_t, NUM_FAILURES> failures{};
         std::vector<WareCount> wares;

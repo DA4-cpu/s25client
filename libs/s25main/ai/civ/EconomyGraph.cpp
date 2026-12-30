@@ -6,6 +6,7 @@
 #include "AddonHelperFunctions.h"
 #include "civ/Content.h"
 #include "civ/Identifiers.h"
+#include "civ/Population.h"
 #include "civ/TechTree.h"
 #include "figures/nofFarmhand.h"
 #include "helpers/EnumRange.h"
@@ -539,7 +540,9 @@ void EconomyGraph::FinishRecipe(const GameWorldBase& world, Recipe& recipe, cons
     if(recipe.source.kind != SourceKind::None)
         recipe.sources.push_back(recipe.source);
     const double gfsPerMinute = static_cast<double>(duration_to_gfs(std::chrono::minutes(1)));
-    recipe.nominalStepsPerMinute = gfsPerMinute / std::max(1u, cycleGFs);
+    // Die Zeit zu Hause (T107 „Pendeln“) fehlt bei der Arbeit
+    const unsigned workShare = civ::usesPopulation(world) ? content.GetPopulation()->GetWorkShare() : 100u;
+    recipe.nominalStepsPerMinute = gfsPerMinute / std::max(1u, cycleGFs) * workShare / 100.;
 }
 
 const Recipe* EconomyGraph::FindPlanRecipe(const PlanType& type) const

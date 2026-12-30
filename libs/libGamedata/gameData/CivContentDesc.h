@@ -443,6 +443,8 @@ struct NeedDesc
     unsigned weight = 100;
     /// Trinken am Ufer von Flüssen und Seen bringt so viele Einheiten je Gang (Hundertstel). 0: geht nicht
     unsigned drink = 0;
+    /// So viele Einheiten bringt jemand auf einem Gang vom Ufer zu Soldaten (Hundertstel). 0: so viel wie drink
+    unsigned bring = 0;
     /// Diese Ware kommt je verbrauchtem Stück so oft zurück (Hundertstel), z. B. der leere Eimer. Leer: keine
     std::string returns;
     unsigned returnAmount = 0;
@@ -479,12 +481,22 @@ struct PopulationDesc
     std::vector<EffectUse> effects;
     /// So viele Mal so viel wie der Grundwert ist auch das letzte fehlende Stück noch wert (Inputverteilung)
     unsigned urgency = 3;
-    /// Ein Abholer je so viele Bewohner
-    unsigned residentsPerFetcher = 4;
+    /// Nach so vielen Minuten Arbeit geht jeder für eine Pause nach Hause
+    unsigned workMinutes = 10;
+    /// So viele Sekunden ruht er sich dort aus
+    unsigned restTime = 60;
+    /// So oft geht er in einer Pause höchstens los, um dem Haushalt etwas zu holen
+    unsigned maxErrands = 3;
     /// Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht
-    unsigned homeMinutes = 5;
+    unsigned homeMinutes = 15;
     /// So viele Sekunden trinkt jemand am Ufer
     unsigned drinkTime = 5;
+    /// Weiter geht niemand für die Waren seines Haushalts oder zum Trinken (einfache Strecke in Knoten)
+    unsigned fetchDistance = 40;
+    /// Stand der Soldaten: Er sagt, welche Bedürfnisse sie haben. Leer: Soldaten haben keine
+    std::string soldiers;
+    /// So viel verbraucht ein Soldat im Vergleich zu einem Siedler (Hundertstel)
+    unsigned soldierShare = 100;
     /// Siedler zu Beginn bei den Startwaren „sehr wenig“, „wenig“, „normal“ und „viel“
     std::array<unsigned, 4> start = {{30, 40, 50, 70}};
 

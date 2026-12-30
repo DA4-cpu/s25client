@@ -21,6 +21,7 @@
 #include "drivers/VideoDriverWrapper.h"
 #include "dwellingRows.h"
 #include "factories/GameCommandFactory.h"
+#include "figures/nofBuildingWorker.h"
 #include "figures/nofPorter.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
@@ -659,6 +660,19 @@ void iwWorkplace::AddLostTime()
         _("Time in which the building could not work because its wares or tools were being fetched"));
     add(_("Flag full"), totals.flagFullGFs, "", _("The worker could not put down his ware"));
     const uint32_t known = totals.workedGFs + totals.inputWaitGFs + totals.fetchGFs + totals.flagFullGFs;
+    if(totals.breakGFs > 0)
+    {
+        // Gehört nicht zur Soll-Arbeitszeit: Anteil an der ganzen Zeit
+        const unsigned percent = totals.breakGFs * 100u / (totals.targetGFs + totals.breakGFs);
+        Row row{};
+        row.type = RowType::Text;
+        row.text = std::string(_("At home")) + " " + helpers::toString(percent) + "%";
+        row.color = percent >= 30u ? flat::WARN : flat::TEXT;
+        row.tooltip =
+          _("Share of the whole time in which the worker rested at home, fetched wares for his household or walked "
+            "there and back. It does not lower the productivity. A home closer to the workplace makes it shorter");
+        rows.push_back(row);
+    }
     add(_("Nothing to do"), totals.targetGFs - std::min(known, totals.targetGFs), "",
         _("Nothing ready in range, no free place or no tool"));
     if(rows.empty())
@@ -789,6 +803,8 @@ void iwWorkplace::DrawContent()
         state = std::string(_("Worker:")) + " " + civ::splitName(_(JOB_NAMES[*job]));
         if(building_->GetFetchingCraftsman())
             state += std::string(" (") + _("fetches wares") + ")";
+        else if(building_->GetWorker() && building_->GetWorker()->GetState() == nofBuildingWorker::State::OnBreak)
+            state += std::string(" (") + _("at home") + ")";
     }
     flat::drawText(Rect(textPos, Extent(textWidth, 18)), state, color);
 

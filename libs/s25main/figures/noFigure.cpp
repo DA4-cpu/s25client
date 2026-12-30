@@ -18,14 +18,17 @@
 #include "civ/CustomGraphics.h"
 #include "civ/Population.h"
 #include "helpers/containerUtils.h"
+#include "helpers/serializeContainers.h"
 #include "network/GameClient.h"
 #include "nofCarrier.h"
+#include "nofVillager.h"
 #include "ogl/glArchivItem_Bitmap.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glArchivItem_Bob.h"
 #include "ogl/glFont.h"
 #include "ogl/glSmartBitmap.h"
 #include "pathfinding/PathConditionHuman.h"
+#include "pathfinding/RoadPathFinder.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
@@ -36,6 +39,7 @@
 #include "gameData/JobConsts.h"
 #include "s25util/Log.h"
 #include "s25util/colors.h"
+#include <limits>
 
 const RoadSegment noFigure::emulated_wanderroad(RoadType::Normal, nullptr, nullptr,
                                                 std::vector<Direction>(0, Direction::East));
@@ -107,6 +111,10 @@ void noFigure::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(burned_wh_id);
     }
     sgd.PushObject(home_);
+    sgd.PushUnsignedInt(nextBreakGF_);
+    sgd.PushObject(onBreak_, true);
+    helpers::pushContainer(sgd, carriedTools_);
+    helpers::pushPoint(sgd, toolStore_);
 }
 
 noFigure::noFigure(SerializedGameData& sgd, const unsigned obj_id)
@@ -130,6 +138,113 @@ noFigure::noFigure(SerializedGameData& sgd, const unsigned obj_id)
         burned_wh_id = sgd.PopUnsignedInt();
     }
     home_ = sgd.PopObject<noBaseBuilding>();
+    nextBreakGF_ = sgd.PopUnsignedInt();
+    onBreak_ = sgd.PopObject<nofVillager>(GO_Type::NofVillager);
+    helpers::popContainer(sgd, carriedTools_);
+    toolStore_ = sgd.PopMapPoint();
+}
+
+std::vector<GoodType> noFigure::ReleaseTools()
+{
+    std::vector<GoodType> result;
+    result.swap(carriedTools_);
+    return result;
+}
+
+void noFigure::VisitStoreFirst(const nobBaseWarehouse& store)
+{
+    toolStore_ = store.GetPos();
+}
+
+nobBaseWarehouse* noFigure::GetStoreOnTheWay()
+{
+    if(!toolStore_.isValid() && !(fs == FigureState::GoHome && HasToolsToReturn()))
+        return nullptr;
+    auto* const here = world->GetSpecObj<noRoadNode>(pos);
+    if(!here || !civ::usesPopulation(*world))
+        return nullptr;
+    if(!toolStore_.isValid())
+    {
+        // Er geht nach Hause: Das nächste Lager bekommt seine Werkzeuge
+        world->GetRoadPathFinder().Explore(
+          {here}, std::numeric_limits<unsigned>::max(), [this](const noRoadNode& node, unsigned) {
+              if(!nobBaseWarehouse::isStorehouseGOT(node.GetGOT()) || node.GetPlayer() != player)
+                  return false;
+              toolStore_ = node.GetPos();
+              return true;
+          });
+        if(!toolStore_.isValid())
+            return nullptr;
+    }
+    auto* const store = world->GetSpecObj<nobBaseWarehouse>(toolStore_);
+    if(store && store->GetPlayer() == player && pos != toolStore_)
+    {
+        const RoadPathDirection dir = world->FindHumanPathOnRoads(*here, *store);
+        if(dir != RoadPathDirection::None && dir != RoadPathDirection::Ship)
+            return store;
+    }
+    if(store && pos == toolStore_)
+    {
+        GoodCounts goods;
+        const std::vector<GoodType> tools = ReleaseTools();
+        for(const GoodType tool : tools)
+            ++goods[tool];
+        if(!tools.empty())
+            store->AddToInventory(goods, true, WareSource::Returned);
+    }
+    // Gibt es das Lager oder den Weg dorthin nicht mehr, geht er gleich an sein Ziel. Das Werkzeug, das dort für ihn
+    // bereitlag, hat er dann schon: Ohne es könnte er nicht arbeiten
+    toolStore_ = MapPoint::Invalid();
+    return nullptr;
+}
+
+nofVillager* noFigure::TakeBreak(noBaseBuilding& workplace)
+{
+    if(onBreak_ || IsSoldier() || !civ::usesPopulation(*world))
+        return nullptr;
+    const civ::PopulationRules& rules = *civ::getActiveContent().GetPopulation();
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    if(nextBreakGF_ == 0)
+        nextBreakGF_ = gf + rules.workGFs;
+    if(gf < nextBreakGF_)
+        return nullptr;
+    onBreak_ = world->GetPlayer(player).GetPopulation().StartBreak(*this, workplace);
+    // Kein Weg nach Hause: Er versucht es in einer Minute wieder
+    if(!onBreak_)
+        nextBreakGF_ = gf + duration_to_gfs(std::chrono::minutes(1));
+    return onBreak_;
+}
+
+void noFigure::EndBreak()
+{
+    onBreak_ = nullptr;
+    nextBreakGF_ = GetEvMgr().GetCurrentGF() + civ::getActiveContent().GetPopulation()->workGFs;
+    BreakOver();
+}
+
+void noFigure::LoseWorkOnBreak()
+{
+    RTTR_Assert(onBreak_);
+    nofVillager& villager = *onBreak_;
+    onBreak_ = nullptr;
+    nextBreakGF_ = 0;
+    const MapPoint newPos = villager.GetPos();
+    noBaseBuilding* const home = villager.IsAtHome() ? villager.GetHomeBuilding() : nullptr;
+    villager.WorkerGone();
+    // Wer an seinem Arbeitsplatz wohnt, steht jetzt vor dem brennenden Haus
+    if(home && home->GetPos() != pos)
+    {
+        world->GetPlayer(player).GetPopulation().ComesHome(*home, world->RemoveFigure(pos, *this));
+        return;
+    }
+    if(newPos != pos)
+    {
+        auto self = world->RemoveFigure(pos, *this);
+        pos = newPos;
+        world->AddFigure(newPos, std::move(self));
+    }
+    StartWandering();
+    Wander();
 }
 
 bool noFigure::IsSoldier() const
@@ -276,6 +391,8 @@ void noFigure::WalkToGoal()
         // Ziel erreicht?
         // Bei dem Träger können das beide Flaggen sein!
         bool reachedGoal;
+        // Geht er zuerst in ein Lager?
+        noRoadNode* store = nullptr;
         if(GetGOT() == GO_Type::NofCarrier && fs == FigureState::GotToGoal)
         {
             RTTR_Assert(dynamic_cast<nofCarrier*>(this));
@@ -290,7 +407,8 @@ void noFigure::WalkToGoal()
             }
         } else
         {
-            reachedGoal = goal_->GetPos() == pos;
+            store = GetStoreOnTheWay();
+            reachedGoal = !store && goal_->GetPos() == pos;
         }
 
         if(reachedGoal)
@@ -317,9 +435,9 @@ void noFigure::WalkToGoal()
             MapPoint next_harbor;
             // Neuen Weg berechnen
             auto* const curRoadNode = world->GetSpecObj<noRoadNode>(pos);
-            RoadPathDirection route = curRoadNode ?
-                                        world->FindHumanPathOnRoads(*curRoadNode, *goal_, nullptr, &next_harbor) :
-                                        RoadPathDirection::None;
+            RoadPathDirection route =
+              curRoadNode ? world->FindHumanPathOnRoads(*curRoadNode, store ? *store : *goal_, nullptr, &next_harbor) :
+                            RoadPathDirection::None;
             // Kein Weg zum Ziel... nächstes Lagerhaus suchen
             if(route == RoadPathDirection::None)
             {

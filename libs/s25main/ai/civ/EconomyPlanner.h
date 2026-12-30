@@ -486,11 +486,12 @@ public:
     /// Fahne, an der ein weiteres Lager den wartenden Waren die meisten Wege spart. Ungültig: keine, bei der es sich
     /// lohnt
     MapPoint FindPlaceForWarehouse() const;
-    /// Kann hierher kein Lagerträger Baumaterial bringen? Er geht auf den Straßen höchstens TransportRules::maxDistance
-    /// Knoten vom Lager weg. Gerechnet wird der Weg vom Lager zur nächsten Fahne und von dort die Luftlinie. Beispiel:
-    /// Die letzte Fahne ist 30 Knoten vom Hauptquartier entfernt, der Platz 15 Knoten von ihr: 45 ist mehr als 40, die
-    /// Baustelle bekäme nie Material
-    bool IsTooFarForPorters(MapPoint pt) const;
+    /// Liegt der Platz zu weit vom nächsten Lager weg? Militärgebäude und Lager versorgt ein Lagerträger, er geht auf
+    /// den Straßen höchstens TransportRules::porterDistance Knoten weit. Aus allen anderen Gebäuden gehen die Leute
+    /// selbst ins Lager, höchstens TransportRules::maxDistance Knoten. Gerechnet wird der Weg vom Lager zur nächsten
+    /// Fahne und von dort die Luftlinie. Beispiel: Die letzte Fahne ist 30 Knoten vom Hauptquartier entfernt, der Platz
+    /// 15 Knoten von ihr: 45 ist mehr als 40, eine Werkstatt dort müsste alles von weit her bekommen
+    bool IsTooFarForPorters(MapPoint pt, BuildingType bld) const;
     /// Ein guter Platz liegt nur außerhalb der Reichweite der Lagerträger: Ein weiteres Lager soll in seine Richtung
     bool HasFarPlace() const;
     /// Fahne in Reichweite der Lagerträger, die diesem Platz am nächsten ist: Dorthin soll das weitere Lager
@@ -1392,7 +1393,7 @@ private:
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
     /// Je Knoten der Karte der Weg zum nächsten Lager (IsTooFarForPorters), leer: in diesem Schritt noch nicht
     /// berechnet
-    mutable std::vector<uint8_t> porterWays_;
+    mutable std::vector<uint16_t> porterWays_;
     /// Der letzte Platz, den eine Suche nur wegen der Reichweite der Lagerträger nicht nahm
     mutable MapPoint rejectedFar_ = MapPoint::Invalid();
     /// Eine Suche fand nur diesen Platz außerhalb der Reichweite, und bis zu welchem GF das gilt (HasFarPlace)

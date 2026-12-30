@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Errand.h"
 #include "gameTypes/Direction.h"
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
@@ -28,6 +29,8 @@ class noFigure;
 class noRoadNode;
 class nobBaseWarehouse;
 class nofVillager;
+class noFlag;
+class nobMilitary;
 
 namespace civ {
 
@@ -105,19 +108,23 @@ struct NeedState
 /// mit 1,5, 1 und 1: die beiden mit 1. Zurück kommen ihre Nummern
 std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, int neededSlots);
 
-/// Behausung: ein Gebäude mit Betten (Wohnhaus, Arbeitsgebäude, Hauptquartier) und alle, die dort wohnen
+/// Behausung: ein Gebäude mit Betten (Wohnhaus, Arbeitsgebäude, Hauptquartier) und alle, die dort wohnen. Auch ein
+/// Militärgebäude mit seinen Soldaten (Population::GetGarrisons): Sie sind keine Siedler, haben aber dieselben
+/// Bedürfnisse
 struct Dwelling
 {
     noBaseBuilding* building = nullptr;
     /// Nummern in Content::GetEstates
     unsigned estate = 0;
-    /// Bewohner ohne Arbeit, die zu Hause sind, je Beruf. Beim Hauptquartier stehen sie in seinem Inventar
+    /// Bewohner ohne Arbeit, je Beruf. Beim Hauptquartier stehen sie in seinem Inventar. Wer gerade etwas für den
+    /// Haushalt holt, zählt mit (Population::GetNumAvailable)
     std::vector<std::pair<Job, unsigned>> idle;
     /// Bewohner als Figur: Sie arbeiten oder sind unterwegs
     std::vector<noFigure*> away;
     /// In der Reihenfolge von Estate::needs
     std::vector<NeedState> needs;
-    /// Abholer unterwegs. Sie gehören zur Familie und zählen nicht als eigene Siedler
+    /// Wer gerade etwas für den Haushalt holt oder hier seine Pause macht (T107 „Pendeln“). Diese Figuren zählen nicht
+    /// als eigene Siedler: Sie stehen schon in idle oder als Arbeiter in away
     std::vector<nofVillager*> fetchers;
     /// Neue Siedler (über 0) oder Tote (unter 0), angespart in Teilen eines Siedlers (Population::UNIT)
     int32_t change = 0;
@@ -131,10 +138,18 @@ struct Dwelling
     bool isWaterKnown = false;
 
     nobBaseWarehouse* GetWarehouse() const;
-    /// Bewohner ohne Arbeit mit diesem Beruf, die zu Hause sind
+    /// Militärgebäude. nullptr: Hier wohnen Siedler
+    nobMilitary* GetMilitary() const;
+    /// Bewohner ohne Arbeit mit diesem Beruf
     unsigned GetNumIdle(Job job) const;
     unsigned GetNumIdle() const;
     unsigned GetNumResidents() const { return GetNumIdle() + static_cast<unsigned>(away.size()); }
+    /// Soldaten des Militärgebäudes. Die im Hauptquartier zählen nicht: Zu Beginn sind es mehr als Siedler, und deren
+    /// Bewohner müssten sie alle mitversorgen (Testpartien 2026-12-30: 111 Tote je KI in 3 Stunden)
+    unsigned GetNumSoldiers() const;
+    /// Verbraucher in Hundertsteln eines Siedlers: Jeder Bewohner zählt 100, ein Soldat soldierShare. Beispiel: 6
+    /// Soldaten mit 0.5: 300
+    uint64_t GetConsumers() const;
 };
 
 /// Die Bevölkerung eines Spielers (T18 „Wohnhäuser“, Konzept des Nutzers vom 24. bis 26.12.2026):
@@ -145,6 +160,12 @@ struct Dwelling
 /// - Der Effekt „population“ ist ein Faktor: Aus N Bewohnern werden in 10 Minuten N mal Faktor. Über 1 kommen neue
 ///   Siedler, unter 1 sterben welche. Die Faktoren aller Bedürfnisse werden malgenommen (Nutzer 2026-12-30).
 /// - Arbeitslose und Siedler ohne Bett bremsen nur das Wachstum über 1 und töten nie (Nutzer 2026-12-30).
+/// - Pendeln (T107, Nutzer 2026-12-30): Arbeiter gehen regelmäßig nach Hause (nofVillager). Die Betten werden alle 10
+///   Minuten so verteilt, dass alle zusammen möglichst wenig laufen, bei jedem Spieler zu einer anderen Zeit.
+/// - Soldaten wohnen in ihrem Militärgebäude und dürfen es nicht verlassen. Sie haben die Bedürfnisse ihres Standes
+///   (rttr:SetPopulation, soldiers). Lagerträger bringen ihnen die Waren, gibt es kein Water, bringen Siedler es vom
+///   Ufer. Sie vermehren sich nicht und sterben wie Siedler, aber nie der letzte eines Gebäudes. Soldaten im
+///   Hauptquartier haben keine Bedürfnisse.
 /// Wer eine Ware bekommt, entscheidet die Inputverteilung: Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer
 class Population
 {
@@ -173,6 +194,9 @@ public:
 
     const std::vector<std::unique_ptr<Dwelling>>& GetDwellings() const { return dwellings_; }
     const Dwelling* GetDwelling(const noBaseBuilding& building) const;
+    /// Militärgebäude mit Soldaten, die Bedürfnisse haben
+    const std::vector<std::unique_ptr<Dwelling>>& GetGarrisons() const { return garrisons_; }
+    const Dwelling* GetGarrison(const noBaseBuilding& building) const;
     unsigned GetNumBeds(const Dwelling& dwelling) const;
     unsigned GetNumFreeBeds(const Dwelling& dwelling) const;
     /// Summe aller Betten
@@ -208,6 +232,18 @@ public:
     noBaseBuilding* FindHomeFor(const noFigure& figure, const noRoadNode& start) const;
     /// Dieser Siedler wohnt ab jetzt hier
     void SetHome(noFigure& figure, const noBaseBuilding& building);
+    /// Pendeln (T107, Nutzer 2026-12-30): Der Arbeiter geht für eine Pause nach Hause. Zurück kommt die Figur, die für
+    /// ihn unterwegs ist. nullptr: Er hat kein Zuhause, oder keine Straße führt dorthin
+    nofVillager* StartBreak(noFigure& worker, noBaseBuilding& workplace);
+    /// Er ist zurück an der Arbeit oder kommt nicht zurück
+    void BreakOver(nofVillager& villager);
+    /// Ein Arbeiter hat sich zu Hause ausgeruht: Was holt er für den Haushalt? Nichts: Es fehlt nichts, es gibt nichts,
+    /// oder ein Bewohner ohne Arbeit holt es
+    std::optional<Errand> TakeErrand(const nofVillager& villager);
+    /// Bewohner ohne Arbeit, die zu Hause sind und nicht gerade etwas holen
+    unsigned GetNumAvailable(const Dwelling& dwelling, Job job) const;
+    unsigned GetNumAvailable(const Dwelling& dwelling) const;
+    unsigned GetNumAvailable(Job job) const;
     /// Ein Siedler kommt nach Hause und hat keine Arbeit (nicht beim Hauptquartier, dort kommt er ins Inventar)
     void ComesHome(noBaseBuilding& building, std::unique_ptr<noFigure> figure);
     /// Diese Figur gibt es nicht mehr oder sie steht ab jetzt für niemanden mehr
@@ -276,7 +312,8 @@ public:
     std::optional<unsigned> GetWaterDistance(const Dwelling& dwelling) const;
     /// Weg über Straßen zum nächsten Lager in Knoten. Nichts: keins in Reichweite. Von dort holt der Haushalt Waren
     std::optional<unsigned> GetStoreDistance(const Dwelling& dwelling) const;
-    unsigned GetNumFetchers(const Dwelling& dwelling) const;
+    /// So viele Bewohner ohne Arbeit gehen zugleich los: die Hälfte. Die anderen sind da, wenn es Arbeit gibt
+    unsigned GetMaxFetchers(const Dwelling& dwelling) const;
     /// GFs bis zum nächsten neuen Siedler und bis zum nächsten Toten. Nichts: Es kommt keiner, es stirbt keiner
     std::optional<unsigned> GetGFsToNextSettler(const Dwelling& dwelling) const;
     std::optional<unsigned> GetGFsToNextDeath(const Dwelling& dwelling) const;
@@ -284,14 +321,22 @@ public:
     /// Eigene Ware zuerst: Wohnt in diesem Gebäude jemand, der sein neues Produkt braucht und nehmen darf, bleibt es
     /// gleich zu Hause. Beispiel: Der Fisch der Fishery. True: Es ist verbraucht und kommt nicht an die Fahne
     bool KeepOwnProduct(const noBaseBuilding& building, GoodType good);
-    /// Der Abholer ist im Lager, bekommt die Waren und gibt die leeren Eimer zurück
-    void FetcherTakesWares(const nofVillager& villager, nobBaseWarehouse& warehouse);
-    /// Der Abholer kommt nicht zum Lager und geht ohne die Waren heim
-    void FetcherWithoutWares(const nofVillager& villager);
+    /// Der Abholer ist im Lager oder an der Fahne und nimmt die Waren (was es dort nicht mehr gibt, fällt aus der
+    /// Liste). Die leeren Eimer gibt er im Lager zurück
+    void FetcherTakesWares(const nofVillager& villager, std::vector<GoodType>& wares);
+    /// Der Abholer kommt nicht zu den Waren und geht ohne sie heim: Andere dürfen sie wieder nehmen
+    void FetcherWithoutWares(const nofVillager& villager, const Errand& errand);
     /// Der Abholer ist zurück und bringt das mit
     void FetcherBack(nofVillager& villager);
     /// Der Abholer kommt nicht zurück
     void FetcherLost(nofVillager& villager);
+
+    /// Im Militärgebäude kommt eine Ware an, oder sie kommt doch nicht
+    void GarrisonGotWare(const noBaseBuilding& building, GoodType ware);
+    void GarrisonWareLost(const noBaseBuilding& building, GoodType ware);
+    /// Ein Siedler bringt den Soldaten dort Wasser vom Ufer, oder er kommt doch nicht
+    void GarrisonGotWater(MapPoint pos, unsigned need);
+    void DeliveryLost(MapPoint pos, unsigned need);
 
     /// Werkzeuge, die jemand nach Hause mitbringt, kommen in das nächste Lager
     void ReturnTools(const noBaseBuilding& home, const std::vector<GoodType>& tools);
@@ -306,22 +351,34 @@ private:
     const Dwelling* FindDwelling(const noBaseBuilding* building) const;
     /// Die nächste Behausung über Straßen, für die die Bedingung gilt
     Dwelling* FindNearest(const noRoadNode& start, const std::function<bool(const Dwelling&)>& condition) const;
-    /// Beste Behausung für jemanden, der von hier kommt, nach Luftlinie: gleicher Stand mit freiem Bett, anderer Stand
-    /// mit freiem Bett. nullptr: Nirgends ist ein Bett frei
-    Dwelling* FindFreeBed(MapPoint pt, unsigned estate, const Dwelling* except) const;
+    /// Bett für diesen Siedler: das über Straßen nächste freie von seinem Arbeitsplatz oder dem Ort aus, an dem er ist,
+    /// zuerst im selben Stand. nullptr: Keins ist frei, oder keine Straße führt dorthin
+    Dwelling* FindBedFor(const noFigure& figure, unsigned estate, const Dwelling* except) const;
+    /// Von hier aus sucht er sein Zuhause. nullptr: Er ist an keinem Straßenknoten
+    const noRoadNode* FindStartOf(const noFigure& figure) const;
+    bool HasFreeBeds() const;
+    /// Er bekommt das nächste freie Bett, sonst zieht er in die nächste Behausung. False: Keine Straße führt zu einer
+    bool GiveHome(noFigure& figure, unsigned estate);
+    /// Verteilt die Betten neu, wenn alle Arbeiter zusammen dann weniger laufen, auch durch Tauschen (T107). Wer
+    /// umzieht, geht nach seiner nächsten Pause in das neue Haus
+    void ImproveBeds();
+    /// Nächstes Lager über Straßen, das dieses Werkzeug hat (GoodType::Nothing: irgendein Lager)
+    nobBaseWarehouse* FindNearestStore(const noRoadNode& start, GoodType tool) const;
     /// Plätze, die der eigene Arbeiter noch braucht (Arbeitsgebäude: Er bekommt das erste Bett)
     unsigned GetReservedBeds(const Dwelling& dwelling) const;
     void AddIdle(Dwelling& dwelling, Job job, unsigned count);
     void RemoveIdle(Dwelling& dwelling, Job job, unsigned count);
     void RemoveAway(noFigure& figure);
     /// Ein Siedler ohne Arbeit verlässt die Behausung als diese Figur
-    void SendOut(Dwelling& dwelling, std::unique_ptr<noFigure> figure, noRoadNode* goal);
+    noFigure& SendOut(Dwelling& dwelling, std::unique_ptr<noFigure> figure, noRoadNode* goal);
     /// Ein Siedler ohne Arbeit zieht um: Er läuft hin
     void MoveIdle(Dwelling& from, Job job, Dwelling& to);
-    /// Gibt es niemanden ohne Beruf mehr, legt jemand mit einem anderen Beruf sein Werkzeug weg und hat dann keinen.
-    /// False: Alle haben Arbeit
-    bool GiveUpJob(Job except);
+    /// Gibt es niemanden ohne Beruf mehr, gibt jemand einen anderen Beruf auf und hat dann keinen. Zurück kommt, wo er
+    /// wohnt und welches Werkzeug er noch hat (GoodType::Nothing: keins). Nichts: Alle haben Arbeit
+    std::optional<std::pair<Dwelling*, GoodType>> GiveUpJob(Job except);
 
+    /// Wer auf Waren, einen Auftrag oder Platz an der Fahne wartet, kann seine Pause jetzt machen
+    void SendOnBreak();
     void CountUnemployed(bool isNewSlice);
     void Consume(Dwelling& dwelling, bool isNewSlice);
     void UpdateSatisfaction(Dwelling& dwelling);
@@ -347,11 +404,41 @@ private:
     bool HasEnoughOf(const Dwelling& dwelling, unsigned needIdx, GoodType ware) const;
     /// Der Haushalt holt nach: Es sind nicht alle Plätze gedeckt
     bool NeedsMore(const Dwelling& dwelling, unsigned needIdx) const;
+    /// So lange reicht der Vorrat noch (Minuten, unter einer Minute 0), dann die Erfüllung der letzten 10 Minuten. Der
+    /// kleinste Wert kommt zuerst dran: Bei Mangel haben viele Häuser gar nichts, dann das, dem es am schlechtesten
+    /// ging. So hungern alle gleich, nicht immer dieselben Häuser
+    std::pair<uint64_t, unsigned> GetUrgency(const Dwelling& dwelling, unsigned needIdx) const;
     void SupplyFromOwnStore(Dwelling& dwelling, unsigned needIdx);
     /// Kein Lager in Reichweite hat, was dem Haushalt fehlt: Sein Lager bestellt es bei einem anderen
     void OrderFromFar(const Dwelling& dwelling, unsigned needIdx);
-    bool SendForWares(Dwelling& dwelling, unsigned needIdx);
-    bool SendToWater(Dwelling& dwelling, unsigned needIdx);
+    /// Was holt jemand aus diesem Haus für das Bedürfnis? Er bekommt den kürzeren Gang: Waren oder ans Ufer
+    std::optional<Errand> ChooseErrand(Dwelling& dwelling, unsigned needIdx, const std::vector<const noFlag*>& flags);
+    /// Reserviert die Waren, die er von dort mitnimmt
+    Errand PlanWares(Dwelling& dwelling, unsigned needIdx, noRoadNode& source);
+    Errand PlanDrinking(Dwelling& dwelling, unsigned needIdx);
+    /// Ein Bewohner ohne Arbeit geht los
+    void SendFetcher(Dwelling& dwelling, Errand errand);
+    /// Es sind mehr unterwegs, als es Bewohner ohne Arbeit gibt (jemand starb oder wurde Soldat): Einer verschwindet
+    void TrimFetchers(Dwelling& dwelling);
+    /// Soldaten: Behausungen für neue Militärgebäude
+    void AddGarrisons();
+    void RemoveGarrison(const noBaseBuilding& building);
+    Dwelling* FindGarrison(const noBaseBuilding* building);
+    /// Bestellt, was den Soldaten fehlt. Gibt es kein Water, geht jemand ohne Arbeit zum Ufer
+    void SupplyGarrison(Dwelling& garrison);
+    bool OrderForGarrison(Dwelling& garrison, unsigned needIdx);
+    /// Jemand aus diesem Haus bringt Wasser vom Ufer zu den nächsten Soldaten, denen es fehlt. Nichts: Keine in
+    /// Reichweite
+    std::optional<Errand> ChooseDelivery(const Dwelling& dwelling);
+    Errand PlanDelivery(const Dwelling& dwelling, Dwelling& garrison, unsigned needIdx);
+    /// Nummer eines Bedürfnisses in Dwelling::needs, das die Soldaten vom Ufer decken können und das ihnen fehlt
+    std::optional<unsigned> FindMissingWater(const Dwelling& garrison) const;
+    /// Soldaten sterben, wenn der Faktor unter 1 ist
+    void KillSoldiers(Dwelling& garrison);
+    static void SerializeDwelling(SerializedGameData& sgd, const Dwelling& dwelling);
+    static std::unique_ptr<Dwelling> DeserializeDwelling(SerializedGameData& sgd);
+    /// Alles, was der Abholer bringen sollte, kommt nicht mehr
+    void LoseIncoming(Dwelling& dwelling, const std::vector<GoodType>& wares);
     void UpdateWater(Dwelling& dwelling);
     /// Diese Ware darf der Haushalt nehmen (Anteil der Inputverteilung). take: Das Stück ist vergeben
     bool MayTake(unsigned estate, unsigned need, GoodType ware, bool take);
@@ -360,21 +447,35 @@ private:
     /// So viele leere Behälter (Eimer) bringt 1 verbrauchtes Stück für dieses Bedürfnis zurück. In dieses Lager,
     /// nullptr: in das nächste
     void ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBaseWarehouse* warehouse);
-    /// 1 Stück, das dieser Haushalt für das Bedürfnis aus dem Lager nehmen kann und das so schwer sein darf. Zuerst,
-    /// was die fehlenden Plätze am besten füllt: möglichst alle, möglichst keine überzähligen
-    GoodType FindWareFor(const Dwelling& dwelling, unsigned needIdx, const nobBaseWarehouse& warehouse,
-                         unsigned maxVolume);
-    /// Das über die Straßen nächste Lager in erlaubter Entfernung, das etwas für das Bedürfnis hat, und der Weg dorthin
-    std::pair<nobBaseWarehouse*, unsigned> FindSource(const Dwelling& dwelling, unsigned needIdx);
+    /// 1 Stück, das dieser Haushalt für das Bedürfnis aus dem Lager oder von der Fahne nehmen kann und das so schwer
+    /// sein darf. Zuerst, was die fehlenden Plätze am besten füllt: möglichst alle, möglichst keine überzähligen
+    GoodType FindWareFor(const Dwelling& dwelling, unsigned needIdx, const noRoadNode& source, unsigned maxVolume);
+    /// Bei Mangel bekommen alle etwa gleich viel (Testpartie 2026-12-30: 77 Häuser hatten 100 % Nahrung und das
+    /// Hauptquartier 7 %): Ein Haushalt holt nichts, wenn das Bedürfnis bei ihm um mehr als 15 Prozentpunkte besser
+    /// erfüllt ist als im Mittel aller. Wer gar nichts bekommt (unter 10 %), zählt im Mittel nicht mit: Von ihm käme
+    /// die Ware auch so nicht an. Beispiel: Im Mittel 60 %: Ab 75 % lässt er das Brot für die anderen liegen
+    bool HasMoreThanOthers(const Dwelling& dwelling, unsigned needIdx) const;
+    /// Rechnet das Mittel je Bedürfnis neu aus
+    void UpdateFairLimits();
+    /// Fahnen mit Waren, die niemandem gehören (F-269 „Volles Lager“)
+    std::vector<const noFlag*> FindFlagsWithWares() const;
+    /// Das über die Straßen nächste Lager oder die nächste Fahne in erlaubter Entfernung mit etwas für das Bedürfnis,
+    /// und der Weg dorthin
+    std::pair<noRoadNode*, unsigned> FindSource(const Dwelling& dwelling, unsigned needIdx,
+                                                const std::vector<const noFlag*>& flags);
+    /// So viel können die Bewohner in 10 Minuten am Ufer trinken, in Zehntausendsteln
+    uint64_t GetDrinkable(const Dwelling& dwelling, const Need& need) const;
     const std::vector<unsigned>& GetNeedsOf(const Dwelling& dwelling) const;
 
     GamePlayer& GetPlayer() const;
 
     GameWorld& world_;
     unsigned playerId_;
-    std::vector<std::unique_ptr<Dwelling>> dwellings_;
+    std::vector<std::unique_ptr<Dwelling>> dwellings_, garrisons_;
     std::vector<noFigure*> homeless_;
     unsigned nextRunGF_ = 0;
+    /// Ab diesem GF werden die Betten neu verteilt (ImproveBeds). 0: noch nicht festgelegt
+    unsigned nextBedsGF_ = 0;
     /// Rechnungen in der laufenden Minute
     unsigned stepsInSlice_ = 0;
     /// Siedler und Soldaten zu Beginn: Betten und Soldatenplätze des Hauptquartiers. Nichts: noch nicht gezählt
@@ -386,6 +487,8 @@ private:
     std::array<uint32_t, NeedState::NUM_SLICES> idleSum_{}, settlerSum_{};
     /// Je Bedürfnis: Tote seit Beginn und seit der letzten Meldung, Ort des letzten, Hundertstel zurückkommender Waren
     std::vector<unsigned> numDead_, newDead_, savedReturns_;
+    /// Je Bedürfnis: Ab dieser Erfüllung in Prozent holt ein Haushalt nichts mehr (HasMoreThanOthers)
+    std::vector<unsigned> fairLimit_;
     std::vector<MapPoint> deathPlace_;
     unsigned lastReportGF_ = 0;
 };

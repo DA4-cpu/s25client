@@ -82,7 +82,7 @@ protected:
     InventorySettings inventorySettingsVisual; /// die Inventar-Einstellungen, visuell
     InventorySettings inventorySettings;       /// die Inventar-Einstellungen, real
     /// Zivilisationsmodus: die hier angestellten Träger
-    PorterCrew porters_;
+    PorterCrew porters_{true};
     /// Zivilisationsmodus: Aufträge der Träger verteilen (civ::Haulage::Run)
     const GameEvent* porterEvent_ = nullptr;
 

@@ -1348,7 +1348,9 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)
     BOOST_TEST(warehouse.GetGearText()
                == "Transport gear 4/0: 2 Basket, 1 Handcart, 1 Donkey (1 without feed or fuel)");
     const unsigned kind = civ::getActiveContent().GetTransportGear(good("Donkey"))->fuel.kind;
-    hq.AddToInventory(GoodCounts::make(good("Sorghum"), 1), true);
+    // Ein Lagerträger geht bis zu 616 Knoten auf einem Gang, 1 Getreide reicht für 600
+    hq.AddToInventory(GoodCounts::make(good("Sorghum"), 2), true);
+    hq.UseFuel(good("Sorghum"), kind);
     hq.UseFuel(good("Sorghum"), kind);
     BOOST_TEST(warehouse.GetGearText() == "Transport gear 4/0: 2 Basket, 1 Handcart, 1 Donkey");
     BOOST_TEST(hq.GetNumRealWares(good("Basket")) == 1u);

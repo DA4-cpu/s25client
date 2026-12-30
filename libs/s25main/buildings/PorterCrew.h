@@ -74,6 +74,9 @@ private:
 class PorterCrew
 {
 public:
+    /// isWarehouse: Es sind Lagerträger, sie gehen weiter als die Leute eines Arbeitsgebäudes
+    explicit PorterCrew(const bool isWarehouse = false) : isWarehouse_(isWarehouse) {}
+
     /// Alle angestellten Träger, auch die noch auf dem Weg zu ihrem Arbeitsplatz
     const std::vector<nofPorter*>& GetPorters() const { return porters_; }
     unsigned GetNumHired() const { return static_cast<unsigned>(porters_.size()); }
@@ -146,6 +149,7 @@ public:
     void Deserialize(SerializedGameData& sgd);
 
 private:
+    bool isWarehouse_;
     std::vector<nofPorter*> porters_;
     nofPorter* craftsman_ = nullptr;
     std::vector<GearItem> gear_;

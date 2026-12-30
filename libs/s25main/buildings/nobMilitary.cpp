@@ -166,6 +166,7 @@ void nobMilitary::Serialize(SerializedGameData& sgd) const
     sgd.PushEvent(armor_order_event);
     sgd.PushEvent(armor_upgrade_event);
     sgd.PushObjectContainer(ordered_armor, true);
+    sgd.PushObjectContainer(orderedSupplies_, true);
 }
 
 nobMilitary::nobMilitary(SerializedGameData& sgd, const unsigned obj_id)
@@ -191,6 +192,7 @@ nobMilitary::nobMilitary(SerializedGameData& sgd, const unsigned obj_id)
         armor_order_event = sgd.PopEvent();
         armor_upgrade_event = sgd.PopEvent();
         sgd.PopObjectContainer(ordered_armor, GO_Type::Ware);
+        sgd.PopObjectContainer(orderedSupplies_, GO_Type::Ware);
     } else
     {
         numArmor = 0;
@@ -727,12 +729,12 @@ void nobMilitary::TakeWare(Ware* ware)
     {
         RTTR_Assert(!helpers::contains(ordered_coins, ware));
         ordered_coins.push_back(ware);
-    } else
+    } else if(ware->type == GoodType::Armor)
     {
-        RTTR_Assert(ware->type == GoodType::Armor);
         RTTR_Assert(!helpers::contains(ordered_armor, ware));
         ordered_armor.push_back(ware);
-    }
+    } else
+        orderedSupplies_.push_back(ware);
 }
 
 void nobMilitary::AddWare(std::unique_ptr<Ware> ware)
@@ -751,6 +753,15 @@ void nobMilitary::AddWare(std::unique_ptr<Ware> ware)
 
         // Evtl. Soldaten befördern
         PrepareUpgrading();
+    } else if(ware->type != GoodType::Armor)
+    {
+        // Essen, Wasser, Brennstoff: Die Soldaten brauchen es auf
+        RTTR_Assert(helpers::contains(orderedSupplies_, ware.get()));
+        orderedSupplies_.remove(ware.get());
+        GamePlayer& owner = world->GetPlayer(player);
+        owner.RemoveWare(*ware);
+        owner.DecreaseInventoryWare(ware->type, 1, WareUse::Household);
+        owner.GetPopulation().GarrisonGotWare(*this, ware->type);
     } else
     {
         ++numArmor;
@@ -771,6 +782,11 @@ void nobMilitary::WareLost(Ware& ware)
         // Ein Goldstück konnte nicht kommen --> aus der Bestellliste entfernen
         RTTR_Assert(helpers::contains(ordered_coins, &ware));
         ordered_coins.remove(&ware);
+    } else if(ware.type != GoodType::Armor)
+    {
+        RTTR_Assert(helpers::contains(orderedSupplies_, &ware));
+        orderedSupplies_.remove(&ware);
+        world->GetPlayer(player).GetPopulation().GarrisonWareLost(*this, ware.type);
     } else
     {
         RTTR_Assert(helpers::contains(ordered_armor, &ware));
@@ -808,6 +824,24 @@ void nobMilitary::CancelOrders()
         WareNotNeeded(ordered_armor);
 
     ordered_armor.clear();
+
+    for(auto* ware : orderedSupplies_)
+        WareNotNeeded(ware);
+
+    orderedSupplies_.clear();
+}
+
+bool nobMilitary::LoseSoldier()
+{
+    if(troops.size() <= 1u || IsBeingCaptured())
+        return false;
+    nofPassiveSoldier* const soldier = troops.begin()->get();
+    soldier->LeftBuilding();
+    std::unique_ptr<nofPassiveSoldier> dead = helpers::extractPtr(troops, soldier);
+    dead->RemoveFromInventory();
+    dead->Destroy();
+    RegulateTroops();
+    return true;
 }
 
 void nobMilitary::AddActiveSoldier(std::unique_ptr<nofActiveSoldier> soldier)

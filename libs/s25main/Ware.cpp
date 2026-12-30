@@ -62,6 +62,7 @@ void Ware::Serialize(SerializedGameData& sgd) const
     helpers::pushPoint(sgd, next_harbor);
     sgd.PushUnsignedInt(waitsSinceGF_);
     sgd.PushObject(hauler_, true);
+    sgd.PushBool(isForHome_);
 }
 
 static RoadPathDirection PopRoadPathDirection(SerializedGameData& sgd)
@@ -104,7 +105,7 @@ Ware::Ware(SerializedGameData& sgd, const unsigned obj_id)
           return ware;
       }()),
       goal(sgd.PopObject<noBaseBuilding>()), next_harbor(sgd.PopMapPoint()), waitsSinceGF_(sgd.PopUnsignedInt()),
-      hauler_(sgd.PopObject<nofPorter>(GO_Type::NofPorter))
+      hauler_(sgd.PopObject<nofPorter>(GO_Type::NofPorter)), isForHome_(sgd.PopBool())
 {}
 
 void Ware::SetGoal(noBaseBuilding* newGoal)

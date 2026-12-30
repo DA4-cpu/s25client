@@ -22,8 +22,11 @@
 -- rttr:SetTransport{ ... }   Entfernungen in Knoten, Zeiten in Sekunden bei normaler Geschwindigkeit
 --   capacity      Tragkraft: So viel Volumen trägt jeder auf einem Gang ohne Transportmittel (0.5 bis 100, höchstens
 --                 2 Nachkommastellen)
---   maxDistance   So weit geht jemand höchstens für eine Ware (einfache Strecke). Waren, die weiter weg liegen, bringen
---                 Lagerträger von Lager zu Lager näher
+--   maxDistance   So weit gehen die Leute eines Arbeitsgebäudes höchstens für eine Ware (einfache Strecke). Was dort nicht zu
+--                 finden ist, bringen Lagerträger. So weit die Bewohner für ihren Haushalt gehen, steht in population.lua
+--                 (fetchDistance)
+--   porterDistance  So weit geht ein Lagerträger höchstens (einfache Strecke, mindestens maxDistance): Lager versorgen eine
+--                 ganze Gegend. Noch weiter entfernte Waren kommen von Lager zu Lager näher
 --   collectDelay  So lange bleibt ein Produkt an der Fahne für Käufer liegen, bevor ein Lagerträger es einsammelt
 --   fullFlag      Fahnen mit mindestens so vielen Waren kommen beim Einsammeln zuerst dran
 --   hireDelay     Wartet ein Auftrag so lange und ist kein Träger des Lagers frei, stellt es einen ein. Den ersten Träger
@@ -36,6 +39,7 @@
 rttr:SetTransport{
     capacity = 2,
     maxDistance = 40,
+    porterDistance = 200,
     collectDelay = 30,
     fullFlag = 6,
     hireDelay = 30,
@@ -115,7 +119,7 @@ rttr:SetVolumes{
 --   tools.lua).
 --   Futter: Ein Gebäude mit einem Esel hat dafür einen eigenen Vorrat (4 Waren, bei hohem Verbrauch mehr). Seine Leute holen es
 --   wie jeden Eingang. Lager nehmen es aus ihrem Bestand. Ein Esel geht nur mit, wenn das Futter für den längsten Gang reicht
---   (3 * maxDistance + 2 * detour = 316 Knoten, gut ein halbes Getreide). Was er nicht frisst, kommt in den Vorrat zurück.
+--   (3 * porterDistance + 2 * detour = 616 Knoten, gut ein ganzes Getreide). Was er nicht frisst, kommt in den Vorrat zurück.
 --   Ohne Futter geht die Person ohne ihn. Im Stall frisst er nichts.
 --   Eine Ware, die zu schwer für alle Leute eines Gebäudes ist (z. B. ein IronPlough für die GrainFarm), bringt ein
 --   Lagerträger mit seinem Transportmittel.

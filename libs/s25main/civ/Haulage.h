@@ -70,8 +70,10 @@ constexpr auto maxEnumValue(Carrier)
 ///   (z. B. ein IronPlough), bringt sie ein Lagerträger mit seinem Transportmittel.
 /// - Lagerträger: 1. beliefern sie Baustellen und Militärgebäude, 2. sammeln sie Waren ohne Ziel ein, die lange genug
 ///   an einer Fahne liegen, 3. bringen sie Waren in andere Lager.
-/// Ein Gang ist höchstens TransportRules::maxDistance Knoten weit (einfache Strecke). Weiter entfernte Waren kommen in
-/// Etappen von Lager zu Lager näher.
+/// Leute eines Arbeitsgebäudes gehen höchstens TransportRules::maxDistance Knoten weit (einfache Strecke), Lagerträger
+/// TransportRules::porterDistance (Nutzer 2026-12-30: „Lager sind ja dafür konzipiert regional fehlende Waren zu
+/// holen“). Waren, die noch weiter weg liegen, kommen in Etappen von Lager zu Lager näher. Liegt kein Lager in
+/// Reichweite eines Arbeitsgebäudes, bringen ihm Lagerträger, was es selbst nicht holen kann.
 /// Tragkraft (T85 „Transportmittel“): Jede Person trägt Waren mit zusammen höchstens TransportRules::capacity Volumen,
 /// mit einem Transportmittel mehr. Die Lagerträger bekommen ihre aus einem Lager (SupplyGear)
 class Haulage
@@ -90,6 +92,8 @@ public:
     /// bestellt)
     Ware* Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
                 const WarehouseFilter& filter = {});
+    /// Kein Lager liegt so nah, dass die Leute dieses Arbeitsgebäudes selbst hingehen, aber ein Lagerträger kommt hin
+    bool IsSuppliedByPorters(GamePlayer& player, const noBaseBuilding& building);
     /// Eine Bestellung kann nicht geliefert werden: Das Ziel erfährt es, die Ware bleibt ohne Ziel an der Fahne oder
     /// zählt wieder zum Vorrat des Lagers
     void CancelOrder(GamePlayer& player, Ware& ware);
@@ -155,7 +159,7 @@ public:
     /// Einem Haushalt fehlt eine dieser Waren, und kein Lager in seiner Reichweite hat eine: Das Lager, aus dem er sich
     /// versorgt, bestellt 1 Stück der ersten, die ein anderes Lager hat
     void SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home);
-    /// Weg über Straßen zum nächsten Lager. Nichts: keins in erlaubter Entfernung
+    /// Weg über Straßen zum nächsten Lager. Nichts: keins in Reichweite der Lagerträger
     std::optional<unsigned> GetWarehouseDistance(GamePlayer& player, const noRoadNode& node);
 
     void Serialize(SerializedGameData& sgd) const;
@@ -172,7 +176,11 @@ private:
     };
     struct Job;
 
-    /// Nächstes Lager jedes Knotens des Straßennetzes in erlaubter Entfernung. Neu berechnet, wenn sich das Netz ändert
+    /// building: Seine eigenen Leute holen die Ware. nullptr: Ein Lagerträger bringt sie
+    Ware* OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal, nobUsual* building,
+                  const WarehouseFilter& filter);
+    /// Nächstes Lager jedes Knotens des Straßennetzes in Reichweite der Lagerträger. Neu berechnet, wenn sich das Netz
+    /// ändert
     const NearestWarehouse* GetNearestWarehouse(GamePlayer& player, const noRoadNode& node);
     /// Lager, dessen Träger eine Ware an dieser Fahne einsammeln
     nobBaseWarehouse* FindCollector(GamePlayer& player, const noRoadNode& flag, GoodType good);

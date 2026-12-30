@@ -14,6 +14,7 @@
 #include "civ/Population.h"
 #include "factories/BuildingFactory.h"
 #include "network/GameClient.h"
+#include "nofVillager.h"
 #include "notifications/BuildingNote.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
@@ -81,10 +82,39 @@ void nofBuilder::AbrogateWorkplace()
     }
 }
 
+noBaseBuilding* nofBuilder::GetWorkBuilding() const
+{
+    return building_site;
+}
+
+bool nofBuilder::TryToRest()
+{
+    nofVillager* const villager = TakeBreak(*building_site);
+    if(!villager)
+        return false;
+    state = BuilderState::OnBreak;
+    current_ev = nullptr;
+    villager->StartBreak();
+    return true;
+}
+
+void nofBuilder::BreakOver()
+{
+    state = BuilderState::WaitingFreewalk;
+    offsetSite = Point<int16_t>(0, 0);
+    StartFreewalk();
+}
+
 void nofBuilder::LostWork()
 {
     building_site = nullptr;
 
+    if(state == BuilderState::OnBreak)
+    {
+        state = BuilderState::FigureWork;
+        LoseWorkOnBreak();
+        return;
+    }
     if(state == BuilderState::FigureWork)
         GoHome();
     else
@@ -107,6 +137,8 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
         {
             // Platz einnehmen
             offsetSite = nextOffsetSite;
+            if(TryToRest())
+                break;
 
             // Ware aufnehmen, falls es eine gibt
             if(ChooseWare())
@@ -180,7 +212,7 @@ void nofBuilder::HandleDerivedEvent(const unsigned id)
 
                 GoHome();
                 StartWalking(Direction::SouthEast);
-            } else
+            } else if(!TryToRest())
             {
                 // Brauchen neues Material
 
@@ -287,6 +319,7 @@ void nofBuilder::Draw(DrawPoint drawPt)
             DrawWalkingBobJobs(drawPt, Job::Builder);
         }
         break;
+        case BuilderState::OnBreak: break;
         case BuilderState::BuildFreewalk:
         case BuilderState::WaitingFreewalk:
         {

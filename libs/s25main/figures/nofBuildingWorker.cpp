@@ -20,6 +20,7 @@
 #include "civ/WareDistribution.h"
 #include "helpers/MaxEnumValue.h"
 #include "helpers/serializeEnums.h"
+#include "nofVillager.h"
 #include "random/Random.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noFlag.h"
@@ -47,24 +48,9 @@ void nofBuildingWorker::Serialize(SerializedGameData& sgd) const
         sgd.PushOptionalEnum<uint16_t>(ware);
         sgd.PushBool(was_sounding);
     }
-    sgd.PushUnsignedInt(static_cast<unsigned>(carriedTools_.size()));
-    for(const GoodType tool : carriedTools_)
-        helpers::pushEnum<uint16_t>(sgd, tool);
     sgd.PushUnsignedInt(static_cast<unsigned>(carryList_.size()));
     for(const GoodType good : carryList_)
         helpers::pushEnum<uint16_t>(sgd, good);
-}
-
-void nofBuildingWorker::TakeTools(std::vector<GoodType> tools)
-{
-    carriedTools_ = std::move(tools);
-}
-
-std::vector<GoodType> nofBuildingWorker::ReleaseTools()
-{
-    std::vector<GoodType> result;
-    result.swap(carriedTools_);
-    return result;
 }
 
 nofBuildingWorker::nofBuildingWorker(SerializedGameData& sgd, const unsigned obj_id)
@@ -90,12 +76,6 @@ nofBuildingWorker::nofBuildingWorker(SerializedGameData& sgd, const unsigned obj
         workplace = nullptr;
         ware = std::nullopt;
         was_sounding = false;
-    }
-    if(sgd.GetGameDataVersion() >= 22)
-    {
-        carriedTools_.resize(sgd.PopUnsignedInt());
-        for(GoodType& tool : carriedTools_)
-            tool = helpers::popEnum<GoodType>(sgd);
     }
     if(sgd.GetGameDataVersion() >= 24)
     {
@@ -193,13 +173,7 @@ void nofBuildingWorker::Walked()
             } else if(ware)
             {
                 // dann war draußen kein Platz --> ist jetzt evtl Platz?
-                state = State::WaitForWareSpace;
-                if(HasSpaceForWaresAtFlag())
-                    FreePlaceAtFlag();
-                // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht für die Produktivität (Grund: Fahne voll).
-                // Ging er gleich wieder hinaus (Platz frei), arbeitet er weiter
-                if(state == State::WaitForWareSpace)
-                    workplace->StartNotWorking(true);
+                WaitForSpaceAtFlag();
             } else
             {
                 // Anfangen zu Arbeiten
@@ -357,6 +331,57 @@ void nofBuildingWorker::BackFromFetching()
     TryToWork();
 }
 
+bool nofBuildingWorker::TryToRest()
+{
+    nofVillager* const villager = workplace ? TakeBreak(*workplace) : nullptr;
+    if(!villager)
+        return false;
+    state = State::OnBreak;
+    // Wie in StartFetching: Ein Ereignis, das gerade läuft, löscht das Spiel gleich danach
+    current_ev = nullptr;
+    workplace->StartNotWorking();
+    villager->StartBreak();
+    return true;
+}
+
+void nofBuildingWorker::TakeBreakWhileWaiting()
+{
+    if(!workplace || IsGoingHome())
+        return;
+    // Beim Warten zwischen zwei Versuchen (Waiting1) läuft kein Arbeitsschritt. Der Späher im Turm wartet immer
+    const bool isWaiting =
+      state == State::WaitingForWaresOrProductionStopped || state == State::WaitForWareSpace
+      || (state == State::Waiting1 && (!workplace->IsWorkStepRunning() || GetGOT() == GO_Type::NofScoutLookouttower));
+    if(!isWaiting)
+        return;
+    const GameEvent* ev = current_ev;
+    if(TryToRest())
+        GetEvMgr().RemoveEvent(ev);
+}
+
+void nofBuildingWorker::BreakOver()
+{
+    RTTR_Assert(state == State::OnBreak);
+    if(ware)
+        WaitForSpaceAtFlag();
+    else
+    {
+        state = State::WaitingForWaresOrProductionStopped;
+        TryToWork();
+    }
+}
+
+void nofBuildingWorker::WaitForSpaceAtFlag()
+{
+    state = State::WaitForWareSpace;
+    if(HasSpaceForWaresAtFlag())
+        FreePlaceAtFlag();
+    // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht für die Produktivität (Grund: Fahne voll).
+    // Ging er gleich wieder hinaus (Platz frei), arbeitet er weiter
+    if(state == State::WaitForWareSpace)
+        workplace->StartNotWorking(true);
+}
+
 bool nofBuildingWorker::DieAtWork()
 {
     if(!workplace || IsGoingHome()
@@ -381,6 +406,9 @@ void nofBuildingWorker::VanishWhileFetching()
 
 void nofBuildingWorker::TryToWork()
 {
+    // Zeit für eine Pause: Er geht nach dem vollständigen Arbeitsschritt (T107 „Pendeln“)
+    if(TryToRest())
+        return;
     // Zivilisationsmodus: Er holt erst nach dem vollständigen Arbeitsschritt, was für den nächsten fehlt. Die Zeit für
     // den Weg kommt zu waitTime, workTime und waitAfterTime dazu (Nutzer, 2026-12-25)
     // Kann er auch ohne die Waren arbeiten (die Plantage erntet), geht er nur für ein Werkzeug
@@ -460,6 +488,15 @@ void nofBuildingWorker::LostWork()
     switch(state)
     {
         default: break;
+        case State::OnBreak:
+        {
+            workplace = nullptr;
+            ware = std::nullopt;
+            carryList_.clear();
+            state = State::FigureWork;
+            LoseWorkOnBreak();
+            return;
+        }
         case State::FigureWork:
         {
             // Auf Wegen nach Hause gehen

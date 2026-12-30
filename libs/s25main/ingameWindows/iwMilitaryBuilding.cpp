@@ -11,7 +11,10 @@
 #include "WindowManager.h"
 #include "addons/const_addons.h"
 #include "buildings/nobMilitary.h"
+#include "civ/Content.h"
+#include "civ/Population.h"
 #include "controls/ctrlImageButton.h"
+#include "dwellingRows.h"
 #include "figures/nofPassiveSoldier.h"
 #include "helpers/containerUtils.h"
 #include "iwDemolishBuilding.h"
@@ -27,9 +30,25 @@
 #include "gameData/MilitaryConsts.h"
 #include "gameData/const_gui_ids.h"
 #include <algorithm>
+#include <string>
+#include <vector>
 
 constexpr unsigned ARMOR_ENABLE_BUTTON_ID = 10 + NUM_SOLDIER_RANKS * 4 + 1;
 constexpr unsigned HEIGHT_OF_ROW = 38;
+/// Höhe einer Zeile für ein Bedürfnis der Soldaten (T107)
+constexpr unsigned HEIGHT_OF_NEED = 16;
+
+namespace {
+/// Bedürfnisse der Soldaten (Nummern in Content::GetNeeds). Leer: Sie haben keine
+std::vector<unsigned> getSoldierNeeds(const GameWorldBase& world)
+{
+    if(!civ::usesPopulation(world))
+        return {};
+    const civ::Content& content = civ::getActiveContent();
+    const auto& estate = content.GetPopulation()->soldierEstate;
+    return estate ? content.GetEstates()[*estate].needs : std::vector<unsigned>();
+}
+} // namespace
 
 iwMilitaryBuilding::iwMilitaryBuilding(GameWorldView& gwv, GameCommandFactory& gcFactory, nobMilitary* const building)
     : IngameWindow(CGI_BUILDING + MapBase::CreateGUIID(building->GetPos()), IngameWindow::posAtMouse, Extent(226, 194),
@@ -56,7 +75,8 @@ iwMilitaryBuilding::iwMilitaryBuilding(GameWorldView& gwv, GameCommandFactory& g
     if(slotsWidth > 226 + btOffset.x)
         btOffset.x = slotsWidth - 226;
 
-    Resize(Extent(226 + btOffset.x, 194 + btOffset.y));
+    const auto numNeeds = static_cast<unsigned>(getSoldierNeeds(gwv.GetWorld()).size());
+    Resize(Extent(226 + btOffset.x, 194 + btOffset.y + HEIGHT_OF_NEED * numNeeds));
 
     // Schwert
     AddImage(0, DrawPoint(28, 39), LOADER.GetMapTexture(2298));
@@ -231,6 +251,21 @@ void iwMilitaryBuilding::DrawContent()
         for(unsigned i = 0; i < NUM_SOLDIER_RANKS; ++i)
             NormalFont->Draw(GetDrawPos() + DrawPoint(GetSize().x / 2 - 12, btOffsetY + Y_SPACING * i),
                              std::to_string(building->GetTroopLimit(i)), FontStyle::LEFT, COLOR_YELLOW);
+    }
+
+    // Bedürfnisse der Soldaten: zu wie viel Prozent sie in den letzten 10 Minuten erfüllt waren
+    const std::vector<unsigned> needs = getSoldierNeeds(gwv.GetWorld());
+    const civ::Dwelling* garrison =
+      needs.empty() ? nullptr : gwv.GetWorld().GetPlayer(building->GetPlayer()).GetPopulation().GetGarrison(*building);
+    const DrawPoint needsPos =
+      GetDrawPos() + DrawPoint(16, GetSize().y - 12 - HEIGHT_OF_NEED * static_cast<unsigned>(needs.size()));
+    for(unsigned i = 0; i < needs.size(); ++i)
+    {
+        const std::string& title = civ::getActiveContent().GetNeeds()[needs[i]].title;
+        const unsigned percent = garrison ? garrison->needs[i].GetFulfilment() : 100u;
+        NormalFont->Draw(needsPos + DrawPoint(0, HEIGHT_OF_NEED * i),
+                         std::string(_(title)) + ": " + std::to_string(percent) + " %", FontStyle::LEFT,
+                         getFulfilmentColor(percent));
     }
 }
 

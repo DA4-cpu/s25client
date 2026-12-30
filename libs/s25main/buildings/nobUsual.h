@@ -287,6 +287,8 @@ public:
     PorterCrew* GetPorterCrew() override { return &porters_; }
     /// Bestellt das Gebäude gerade diese Ware: Kann jemand losgehen, der sie tragen kann?
     bool HasHandsForOrder(GoodType good) const;
+    /// Dasselbe ohne die Lagerträger (IsSuppliedByPorters)
+    bool HasOwnHandsForOrder(GoodType good) const;
     /// Kann diese Ware nur jemand mitnehmen, der gerade losgehen will: der Ort, an den er geht. Sonst nullptr
     const noRoadNode* GetStopOfStartingTrip(GoodType good) const;
     /// Wer diese Ware holt, die das Gebäude gerade an diesem Ort bestellt (nur wenn HasHandsForOrder). Geht der
@@ -528,6 +530,8 @@ public:
     /// Bestimmt den Grund, warum das Gebäude nicht arbeitet, neu (das Anhalten durch die Gesamtverteilung oder ein
     /// fehlender Eingang kann sich ändern, ohne dass der Arbeiter etwas tut). Ändert nichts, solange es arbeitet
     void RefreshWorkMode();
+    /// Ein Arbeitsschritt läuft: Sein Arbeiter wartet auf nichts
+    bool IsWorkStepRunning() const;
     /// Das Gebäude oder seine Bewohner haben 1 Stück verbraucht oder hergestellt (für die Messung)
     void CountWare(WorkTimeMeasure::WareFlow flow, GoodType good);
 
@@ -540,6 +544,10 @@ private:
     /// Zivilisationsmodus: Jemand kann für diesen Eingang oder diesen Werkzeugplatz (-1: keiner davon) losgehen und
     /// diese Ware tragen
     bool HasHandsFor(int input, int toolSlot, GoodType good) const;
+    /// Dasselbe nur für die eigenen Leute des Gebäudes
+    bool HasOwnHandsFor(int input, int toolSlot, GoodType good) const;
+    /// Das nächste Lager ist für die eigenen Leute zu weit: Was sie nicht selbst finden, bringt ein Lagerträger
+    bool IsSuppliedByPorters() const;
     /// Lohnt es sich, dass ein Träger jetzt für diesen Eingang oder Werkzeugplatz (-1: keiner davon) losgeht und diese
     /// Ware holt (F-237 „Gänge bündeln“)? Ja, wenn
     /// - an der nächsten Quelle dieser Ware so viel für das Gebäude bereitliegt, dass seine Ladung voll wird, oder

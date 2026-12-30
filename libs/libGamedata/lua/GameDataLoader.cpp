@@ -440,6 +440,9 @@ void GameDataLoader::SetTransport(const kaguya::LuaTable& data)
     if(const auto capacity = luaData.getOptional<double>("capacity"))
         desc.capacity = parseHundredths(*capacity, 0.5, 100, context + ": capacity");
     read(desc.maxDistance, "maxDistance", 10, 1000);
+    read(desc.porterDistance, "porterDistance", 10, 1000);
+    if(desc.porterDistance < desc.maxDistance)
+        throw GameDataError(context + ": porterDistance must not be smaller than maxDistance");
     read(desc.collectDelay, "collectDelay", 0, 3600);
     read(desc.fullFlag, "fullFlag", 1, 8);
     read(desc.hireDelay, "hireDelay", 0, 3600);

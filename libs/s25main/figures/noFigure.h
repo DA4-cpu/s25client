@@ -9,12 +9,16 @@
 #include "gameTypes/MapCoordinates.h"
 #include "gameTypes/RoadPathDirection.h"
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 class noBaseBuilding;
 class ResourceId;
 class RoadSegment;
 class noRoadNode;
+class nobBaseWarehouse;
 class glArchivItem_Bob;
+class nofVillager;
 enum class Job : uint8_t;
 enum class GoodType : uint16_t;
 
@@ -103,22 +107,46 @@ protected:
     /// Zivilisationsmodus: Behausung, in der dieser Siedler wohnt (civ::Population). nullptr: Soldat, kein Zuhause oder
     /// Spiel ohne Behausungen
     noBaseBuilding* home_ = nullptr;
+    /// Pendeln (T107): Ab diesem GF geht er für eine Pause nach Hause, sobald er mit dem fertig ist, was er gerade tut.
+    /// 0: Er hat noch nicht angefangen zu arbeiten
+    unsigned nextBreakGF_ = 0;
+    /// Er macht Pause: Diese Figur ist er unterwegs, er selbst wartet so lange unsichtbar am Arbeitsplatz
+    nofVillager* onBreak_ = nullptr;
+    /// Zivilisationsmodus: Werkzeuge, die er noch in ein Lager bringt: aus seinem zerstörten Gebäude oder das seines
+    /// alten Berufs
+    std::vector<GoodType> carriedTools_;
+    /// Er geht zuerst in dieses Lager, holt dort sein Werkzeug und gibt carriedTools_ ab, dann an sein Ziel (T107,
+    /// Nutzer 2026-12-30). Ungültig: Er geht gleich an sein Ziel
+    MapPoint toolStore_ = MapPoint::Invalid();
 
     explicit noFigure(const noFigure&) = default;
 
     /// Er geht ab jetzt über die Straßen nach Hause: in ein Lager oder eine Behausung (GamePlayer::FindHomeFor)
     void SetGoalHome(noBaseBuilding& home);
 
+    /// Er steht an seinem Arbeitsplatz und kann gehen: Ist es Zeit für eine Pause? Dann zurück kommt die Figur, die für
+    /// ihn nach Hause geht (nofVillager::StartBreak). Vorher muss er seinen Zustand ändern. nullptr: keine Pause
+    nofVillager* TakeBreak(noBaseBuilding& workplace);
+    /// Er verliert in der Pause seine Arbeit: Ab jetzt steht er selbst da, wo er unterwegs war, und irrt von dort
+    /// umher. Zu Hause bleibt er gleich dort. Vorher darf er keinen Arbeitsplatz mehr haben
+    void LoseWorkOnBreak();
+
 private:
     /// abgeleitete Klassen informieren, wenn ...
     virtual void GoalReached() = 0; // das Ziel erreicht wurde
     virtual void Walked() = 0;      // man gelaufen ist
+
+    /// Die Pause ist vorbei, er ist wieder an seinem Arbeitsplatz
+    virtual void BreakOver() {}
 
     /// Für alle restlichen Events, die nicht von noFigure behandelt werden
     virtual void HandleDerivedEvent(unsigned id) = 0;
 
     /// Gibt den Sichtradius dieser Figur zurück (0, falls nicht-spähend)
     virtual unsigned GetVisualRange() const;
+
+    /// Lager, in das er vor seinem Ziel geht. Steht er darin, gibt er dort seine Werkzeuge ab. nullptr: keins
+    nobBaseWarehouse* GetStoreOnTheWay();
 
     /// Unterfunktion von Wander --> zur Flagge irren
     void WanderToFlag();
@@ -163,6 +191,16 @@ public:
     bool HasArmor() const { return hasArmor_; };
     void SetArmor(bool armor) { hasArmor_ = armor; };
 
+    /// Diese Werkzeuge bringt er in ein Lager
+    void TakeTools(std::vector<GoodType> tools) { carriedTools_ = std::move(tools); }
+    /// Er gibt alle Werkzeuge ab, die er bei sich hat
+    virtual std::vector<GoodType> ReleaseTools();
+    virtual bool HasToolsToReturn() const { return !carriedTools_.empty(); }
+    /// Er holt sein Werkzeug aus diesem Lager, bevor er zu seinem Arbeitsplatz geht. Es ist schon für ihn reserviert:
+    /// Das Lager hat es nicht mehr im Bestand
+    void VisitStoreFirst(const nobBaseWarehouse& store);
+    bool IsVisitingStore() const { return toolStore_.isValid(); }
+
     /// Getter
     bool GetRoadDir() const { return rs_dir; }
     const RoadSegment* GetCurrentRoad() const { return cur_rs; }
@@ -202,6 +240,14 @@ public:
     /// Zuhause des Siedlers. Nur civ::Population ändert es
     noBaseBuilding* GetHome() const { return home_; }
     void SetHome(noBaseBuilding* home) { home_ = home; }
+    /// Gebäude oder Baustelle, wo er arbeitet oder arbeiten wird. nullptr: keins
+    virtual noBaseBuilding* GetWorkBuilding() const { return nullptr; }
+    /// Er wartet an seinem Arbeitsplatz auf etwas: Ist es Zeit für eine Pause, geht er jetzt
+    virtual void TakeBreakWhileWaiting() {}
+    /// Von nofVillager aufgerufen, wenn er zurück ist
+    void EndBreak();
+    /// Die Figur, die gerade für ihn Pause macht (sonst nullptr)
+    const nofVillager* GetBreakFigure() const { return onBreak_; }
     /// Er ist auf dem Weg in ein Lager oder nach Hause, um dort zu bleiben
     bool IsGoingHome() const { return fs == FigureState::GoHome; }
     /// Die Behausung an diesem Punkt, zu der er unterwegs war, gibt es nicht mehr

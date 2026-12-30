@@ -727,6 +727,7 @@ Content::Content(const WorldDescription& desc) : Content()
     };
     transport_.capacity = desc.transport.capacity;
     transport_.maxDistance = desc.transport.maxDistance;
+    transport_.porterDistance = desc.transport.porterDistance;
     transport_.fullFlag = desc.transport.fullFlag;
     transport_.detour = desc.transport.detour;
     transport_.helpSpeed = desc.transport.helpSpeed;
@@ -987,6 +988,13 @@ unsigned PopulationRules::GetWorkSpeed(const unsigned satisfaction) const
     return static_cast<unsigned>(std::max(0, combineEffects(effects, EffectKind::WorkSpeed, values) + 5)) / 10u;
 }
 
+unsigned PopulationRules::GetWorkShare() const
+{
+    /// So lange dauern die Wege einer Pause im Mittel: zusammen 60 Knoten
+    constexpr unsigned WAY_GFS = 1200;
+    return workGFs * 100u / (workGFs + restGFs + WAY_GFS);
+}
+
 bool Estate::Allows(const std::string& jobGroup) const
 {
     return !jobs || jobGroup.empty() || helpers::contains(*jobs, jobGroup);
@@ -1087,6 +1095,7 @@ void Content::applyPopulation(const WorldDescription& desc)
         need.amount = needDesc.amount;
         need.weight = needDesc.weight;
         need.drink = needDesc.drink;
+        need.bring = needDesc.bring > 0 ? needDesc.bring : needDesc.drink;
         if(!needDesc.returns.empty())
         {
             const auto good = FindGood(needDesc.returns);
@@ -1200,10 +1209,21 @@ void Content::applyPopulation(const WorldDescription& desc)
     }
     PopulationRules rules;
     rules.urgency = desc.population->urgency;
-    rules.residentsPerFetcher = desc.population->residentsPerFetcher;
+    rules.workGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::minutes(desc.population->workMinutes)));
+    rules.restGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->restTime)));
+    rules.maxErrands = desc.population->maxErrands;
     rules.homeMinutes = desc.population->homeMinutes;
+    rules.fetchDistance = desc.population->fetchDistance;
     rules.drinkGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->drinkTime)));
     rules.start = desc.population->start;
+    rules.soldierShare = desc.population->soldierShare;
+    if(!desc.population->soldiers.empty())
+    {
+        rules.soldierEstate = findIndex(estates_, desc.population->soldiers);
+        if(!rules.soldierEstate)
+            throw GameDataError("Population (rttr:SetPopulation): unknown estate '" + desc.population->soldiers
+                                + "' in soldiers (rttr:AddEstate)");
+    }
     rules.effects = resolveEffects(desc.population->effects, "Population (rttr:SetPopulation)");
     for(const Effect& effect : rules.effects)
     {
@@ -1317,7 +1337,7 @@ void Content::applyTransport(const WorldDescription& desc)
         gear.capacity = gearDesc.capacity;
         gear.durability = gearDesc.durability;
         if(gearDesc.fuel)
-            gear.fuel = MakeFuel(*gearDesc.fuel, GetLongestTrip(), context);
+            gear.fuel = MakeFuel(*gearDesc.fuel, GetLongestTrip(true), context);
         gear.isDonkey = gearDesc.animal == "Donkey";
         transportGear_.push_back(gear);
     }

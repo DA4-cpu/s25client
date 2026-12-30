@@ -11,10 +11,16 @@
 --   Zufriedenheit  Durchschnitt aller Erfüllungen nach ihrem Gewicht (weight). Sind mehr Bewohner als Betten da, mal
 --                  Betten / Bewohner. Dazu kommen Zuschläge und Abzüge aus Effekten (Arbeitslose).
 --   Beispiel       Nahrung 100 % (Gewicht 3), Wasser 50 % (2), Wärme 100 % (1): (300 + 100 + 100) / 6 = 83 %
--- Abholer der Haushalte gehen auf Straßen zum nächsten Lager (höchstens maxDistance aus transport.lua) und holen, was die
--- Inputverteilung den Haushalten zuteilt. Ein Haus ohne Straße zu einem Lager bekommt nichts. Nur zum Trinken am Ufer
--- laufen sie querfeldein.
--- Bewohner des Hauptquartiers nehmen ihre Waren direkt aus seinem Lager.
+-- PENDELN (T107)
+--   Jeder Arbeiter, Träger und Bauarbeiter arbeitet workMinutes lang. Dann beendet er, was er gerade tut, und geht auf der
+--   Straße nach Hause. Dort ruht er sich restTime Sekunden aus und holt danach, was seinem Haushalt fehlt (höchstens
+--   maxErrands-mal in einer Pause). Dann geht er zurück. So lange steht seine Arbeit still. Hat das Haus alles, ruht er sich
+--   nur aus. Wohnt dort jemand ohne Arbeit, holt der die Waren. Soldaten bleiben in ihrem Gebäude.
+--   Beispiel: Das Haus ist 15 Knoten entfernt (15 Sekunden). Ohne Einkauf dauert die Pause 15 + 60 + 15 Sekunden.
+--   Waren holen sie auf Straßen aus dem nächsten Lager oder direkt von einer Fahne, an der sie niemandem gehören (höchstens
+--   fetchDistance Knoten weit), so viel, wie die Inputverteilung den Haushalten zuteilt. Ein Haus ohne Straße bekommt nichts.
+--   Nur zum Trinken am Ufer laufen sie querfeldein. Bewohner des Hauptquartiers nehmen ihre Waren direkt aus seinem Lager und
+--   gehen erst los, wenn dort nichts mehr liegt.
 --
 -- KURVEN
 --   Eine Kurve sagt, welcher Wert bei welchem Messwert gilt: { [20] = 0, [70] = 1, [100] = 0.5 }. Links in eckigen Klammern
@@ -56,6 +62,8 @@
 --   weight      Gewicht in der Zufriedenheit (Standard 1). Luxus: weight = 0 und ein Effekt mit kind = "satisfaction". Dann
 --               bringt er Zufriedenheit dazu, und sein Fehlen kostet nichts
 --   drink       optional: Trinken am Ufer eines Flusses oder Sees bringt so viele Einheiten je Gang (Meerwasser zählt nicht)
+--   bring       optional, nur mit drink: Soldaten dürfen ihr Gebäude nicht verlassen. Gibt es in den Lagern keine der Waren,
+--               bringt ihnen ein Siedler auf einem Gang so viele Einheiten vom Ufer (Standard: so viel wie drink)
 --   returns     optional: { ware = "WoodenBucket", amount = 0.9 }: So oft kommt je verbrauchtem Stück diese Ware zurück
 --   deathText   Satz für die Meldung, wenn es jemanden tötet, z. B. "3 settlers died of hunger."
 --   effects     Name des Effekts und eine oder mehrere Kurven, ihre Ergebnisse werden malgenommen. Dazu optional
@@ -74,10 +82,18 @@
 --   effects     Effekte, die in allen Behausungen gelten, wie bei rttr:AddNeed (nicht consumption, slots und fulfilment)
 --   urgency     So viele Mal so viel wie der Grundwert ist auch das letzte fehlende Stück noch wert: Haushalte kommen bei
 --               Mangel vor den Werkstätten. Sie sollen nicht zwingend vor den Werkstätten kommen. Werkstätte sind auch wichtig
---   residentsPerFetcher  ein Abholer je angefangene so viele Bewohner
---   homeMinutes Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht. Beispiel: 8 Bewohner
---               brauchen 0.8 Nahrung in 5 Minuten. Bei 0.8 oder weniger holt der Abholer das nächste Stück
+--   workMinutes Minuten Arbeit bis zur nächsten Pause (1 bis 120)
+--   restTime    Sekunden Ruhe zu Hause (0 bis 600)
+--   maxErrands  so viele Gänge macht jemand höchstens in einer Pause für seinen Haushalt (0 bis 20)
+--   fetchDistance  so weit geht jemand höchstens für seinen Haushalt oder zum Trinken (einfache Strecke in Knoten, 10 bis 1000)
+--   homeMinutes Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht (1 bis 60). Er sollte länger
+--               sein als workMinutes, damit das Essen bis zur nächsten Pause reicht. Beispiel: 8 Bewohner brauchen 3.6
+--               Nahrung in 15 Minuten. Bei 3.6 oder weniger holt jemand das nächste Stück
 --   drinkTime   Sekunden, die jemand am Ufer trinkt
+--   soldiers    Stand der Soldaten in Militärgebäuden: Von ihm haben sie ihre Bedürfnisse. Lagerträger bringen ihnen die Waren.
+--               Fehlt etwas, sterben sie wie Siedler (population unter 1), aber nie der letzte eines Gebäudes. Sie vermehren
+--               sich nicht. Soldaten im Hauptquartier brauchen nichts. Ohne soldiers haben alle keine Bedürfnisse
+--   soldierShare  So viel verbraucht ein Soldat im Vergleich zu einem Siedler (0.01 bis 10, Standard 1)
 --   start       Siedler zu Beginn nach den Startwaren (sehr wenig, wenig, normal, viel). So viele Betten hat auch das
 --               Hauptquartier. Welche Waren zu Beginn da sind, steht in startwares.lua
 
@@ -108,6 +124,7 @@ rttr:AddNeed{
     amount = 0.25,
     weight = 2,
     drink = 0.25,
+    bring = 1,
     returns = { ware = "WoodenBucket", amount = 0.9 },
     deathText = "died of thirst",
     effects = {
@@ -144,9 +161,14 @@ rttr:AddEstate{
 
 rttr:SetPopulation{
     urgency = 1,
-    residentsPerFetcher = 4,
-    homeMinutes = 5,
+    workMinutes = 10,
+    restTime = 60,
+    maxErrands = 3,
+    fetchDistance = 40,
+    homeMinutes = 15,
     drinkTime = 5,
+    soldiers = "Tribesfolk",
+    soldierShare = 0.5,
     start = { verylow = 30, low = 40, normal = 50, alot = 70 },
     effects = {
         workspeed = { satisfaction = { [0] = 0.75, [100] = 1.25 } },

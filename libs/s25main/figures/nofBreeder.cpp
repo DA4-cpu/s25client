@@ -67,6 +67,8 @@ void nofBreeder::DrawWorking(const DrawPoint drawPt)
 void nofBreeder::TryToWork()
 {
     waitsForCatching_ = false;
+    if(TryToRest())
+        return;
     if(workplace->GetNumMissingBreeders() == 0)
     {
         nofCustomWorker::TryToWork();

@@ -29,8 +29,10 @@ struct TransportDesc
 {
     /// Tragkraft einer Person ohne Transportmittel in Hundertsteln: So viel Volumen trägt sie auf einem Gang
     unsigned capacity = 100;
-    /// Weiter geht niemand für eine Ware (einfache Strecke)
+    /// Weiter geht niemand aus einem Arbeitsgebäude für eine Ware (einfache Strecke)
     unsigned maxDistance = 100;
+    /// Weiter geht kein Lagerträger (einfache Strecke, mindestens maxDistance)
+    unsigned porterDistance = 200;
     /// So lange bleibt eine Ware ohne Ziel an der Fahne für Käufer liegen, dann sammeln Lagerträger sie ein
     unsigned collectDelay = 30;
     /// Ab so vielen Waren kommt eine Fahne beim Einsammeln zuerst dran

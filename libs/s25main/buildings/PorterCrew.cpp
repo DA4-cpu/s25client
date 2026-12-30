@@ -170,7 +170,7 @@ void PorterCrew::PutGear(const GearItem& item)
 bool PorterCrew::IsReady(const GearItem& item) const
 {
     const civ::Content& content = civ::getActiveContent();
-    return fuel_.HasEnough(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip());
+    return fuel_.HasEnough(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip(isWarehouse_));
 }
 
 GearItem PorterCrew::TakeGear(const unsigned minCapacity)
@@ -196,8 +196,8 @@ GearItem PorterCrew::TakeGear(const unsigned minCapacity)
     gear_.erase(best);
     // Das Futter für den ganzen Gang kommt mit, was übrig bleibt, kommt zurück (PutGear)
     const civ::Fuel& fuel = content.GetTransportGear(result.ware)->fuel;
-    if(fuel.IsNeeded() && fuel_.Take(fuel, content.GetLongestTrip()))
-        result.fuelNodes = content.GetLongestTrip();
+    if(fuel.IsNeeded() && fuel_.Take(fuel, content.GetLongestTrip(isWarehouse_)))
+        result.fuelNodes = content.GetLongestTrip(isWarehouse_);
     return result;
 }
 

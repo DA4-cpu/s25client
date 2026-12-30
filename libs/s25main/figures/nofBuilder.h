@@ -23,9 +23,10 @@ private:
         FigureWork,
         WaitingFreewalk, // Bauarbeiter geht auf und ab und wartet auf Rohstoffe
         BuildFreewalk,   // Bauarbeiter geht auf und ab und baut
-        Build            // Bauarbeiter "baut" gerade (hämmert auf Gebäude ein)
+        Build,           // Bauarbeiter "baut" gerade (hämmert auf Gebäude ein)
+        OnBreak          // Zivilisationsmodus: Er macht Pause, unterwegs ist dafür nofVillager (T107 „Pendeln“)
     } state;
-    friend constexpr auto maxEnumValue(BuilderState) { return BuilderState::Build; }
+    friend constexpr auto maxEnumValue(BuilderState) { return BuilderState::OnBreak; }
 
     /// Baustelle des Bauarbeiters
     noBuildingSite* building_site;
@@ -43,6 +44,9 @@ private:
     void Walked() override;
     void AbrogateWorkplace() override;
     void HandleDerivedEvent(unsigned id) override;
+    void BreakOver() override;
+    /// Er hat gerade kein Material in der Hand: Ist es Zeit für eine Pause, geht er jetzt nach Hause
+    bool TryToRest();
 
     /// In neue Richtung laufen (Freewalk)
     void StartFreewalk();
@@ -66,6 +70,7 @@ public:
     GO_Type GetGOT() const final { return GO_Type::NofBuilder; }
 
     void Draw(DrawPoint drawPt) override;
+    noBaseBuilding* GetWorkBuilding() const override;
 
     // Wird von der Baustelle aus aufgerufen, um den Bauarbeiter zu sagen, dass er gehen kann
     void LostWork();

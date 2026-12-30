@@ -1968,6 +1968,9 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
     // Angehalten (vom Spieler oder der Gesamtverteilung): Es soll nicht arbeiten, das zählt nicht zur Soll-Arbeitszeit
     if(IsProductionStopped())
         return WorkTimeMeasure::Mode::Off;
+    // Er ist zu Hause oder auf dem Weg dorthin oder zurück (T107 „Pendeln“)
+    if(worker && worker->GetState() == nofBuildingWorker::State::OnBreak)
+        return WorkTimeMeasure::Mode::OnBreak;
     // Eine volle Fahne hält es auf, auch wenn zugleich Eingänge fehlen (es hält eine fertige Ware in der Hand)
     if(flagFull)
         return WorkTimeMeasure::Mode::FlagFull;
@@ -1980,6 +1983,12 @@ WorkTimeMeasure::Mode nobUsual::GetNotWorkingMode(const bool flagFull) const
     return WorkTimeMeasure::Mode::WaitingOther;
 }
 
+bool nobUsual::IsWorkStepRunning() const
+{
+    return workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working
+           || workMeasure_.GetMode() == WorkTimeMeasure::Mode::WorkingInVain;
+}
+
 void nobUsual::RefreshWorkMode()
 {
     if(workerSinceGF_ == NO_GF || !worker)
@@ -1988,8 +1997,7 @@ void nobUsual::RefreshWorkMode()
         return;
     }
     // Ein Arbeitsschritt läuft: Er wird zu Ende gebracht, auch wenn das Gebäude inzwischen angehalten wurde
-    if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Working
-       || workMeasure_.GetMode() == WorkTimeMeasure::Mode::WorkingInVain)
+    if(IsWorkStepRunning())
         return;
     const bool flagFull = worker->GetState() == nofBuildingWorker::State::WaitForWareSpace;
     SetWorkMode(GetNotWorkingMode(flagFull));
@@ -2329,10 +2337,21 @@ nofPorter* nobUsual::FindFreePorterFor(const int input, const int toolSlot, cons
     return isWorthIt ? porter : nullptr;
 }
 
-bool nobUsual::HasHandsFor(const int input, const int toolSlot, const GoodType good) const
+bool nobUsual::HasOwnHandsFor(const int input, const int toolSlot, const GoodType good) const
 {
     return FindStarting(nullptr, input, good) || CanWorkerFetch(input, toolSlot, good)
            || FindFreePorterFor(input, toolSlot, good);
+}
+
+bool nobUsual::HasHandsFor(const int input, const int toolSlot, const GoodType good) const
+{
+    return HasOwnHandsFor(input, toolSlot, good) || IsSuppliedByPorters();
+}
+
+bool nobUsual::IsSuppliedByPorters() const
+{
+    GamePlayer& owner = world->GetPlayer(player);
+    return owner.GetHaulage().IsSuppliedByPorters(owner, *this);
 }
 
 bool nobUsual::HasHandsForInput(const unsigned input) const
@@ -2345,6 +2364,11 @@ bool nobUsual::HasHandsForInput(const unsigned input) const
 bool nobUsual::HasHandsForOrder(const GoodType good) const
 {
     return HasHandsFor(orderingInput_, orderingToolSlot_, good);
+}
+
+bool nobUsual::HasOwnHandsForOrder(const GoodType good) const
+{
+    return HasOwnHandsFor(orderingInput_, orderingToolSlot_, good);
 }
 
 const noRoadNode* nobUsual::GetStopOfStartingTrip(const GoodType good) const
@@ -2389,7 +2413,7 @@ std::vector<GoodType> nobUsual::GetUsableGear() const
     for(const GoodType good : civ::getUsefulGear(*world, bldType_))
     {
         const civ::TransportGear& gear = *content.GetTransportGear(good);
-        if(porters_.GetFuel().HasEnough(gear.fuel, content.GetLongestTrip())
+        if(porters_.GetFuel().HasEnough(gear.fuel, content.GetLongestTrip(false))
            || civ::Haulage::HasFuelFor(world->GetPlayer(player), gear))
             result.push_back(good);
     }
@@ -2423,7 +2447,7 @@ std::vector<nobUsual::FuelNeed> nobUsual::GetFuelNeeds() const
             add(info->fuel, 1);
     }
     for(const GearItem& item : porters_.GetAllGear())
-        add(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip());
+        add(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip(false));
     return result;
 }
 

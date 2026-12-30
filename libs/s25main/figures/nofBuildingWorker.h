@@ -49,8 +49,11 @@ public:
         /// Zivilisationsmodus: Er holt selbst eine Ware. Unterwegs ist dafür eine eigene Figur (nofPorter), diese hier
         /// wartet unsichtbar im Gebäude
         Fetching,
+        /// Zivilisationsmodus: Er macht Pause. Unterwegs ist dafür eine eigene Figur (nofVillager), diese hier wartet
+        /// unsichtbar im Gebäude
+        OnBreak,
     };
-    friend constexpr auto maxEnumValue(State) { return State::Fetching; }
+    friend constexpr auto maxEnumValue(State) { return State::OnBreak; }
 
 protected:
     State state;
@@ -63,8 +66,6 @@ protected:
 
     /// Hat der Bauarbeiter bei seiner Arbeit Sounds von sich gegeben (zu Optimeriungszwecken)
     bool was_sounding;
-    /// Tool reform (civilization mode): Tools of the demolished workplace the worker brings back to a warehouse
-    std::vector<GoodType> carriedTools_;
     /// Civilization mode: All wares still to put at the flag (front = `ware`): all wares the work step made (several of
     /// one product by the output ratio, all products of a recipe). Empty while `ware` is set: only `ware`
     std::vector<GoodType> carryList_;
@@ -89,6 +90,10 @@ protected:
     /// Nur zwischen zwei Arbeitsschritten im Gebäude aufrufen. True: Er ist jetzt unterwegs (State::Fetching). Sonst
     /// wartet er (State::WaitingForWaresOrProductionStopped)
     bool TryToFetch(nobUsual::WorkerFetches fetches = nobUsual::WorkerFetches::NextStep);
+    /// Zivilisationsmodus (T107 „Pendeln“): Ist es Zeit für eine Pause, geht er jetzt nach Hause (State::OnBreak). Nur
+    /// zwischen zwei Arbeitsschritten im Gebäude aufrufen. Eine Ware, die er nicht ablegen konnte, bleibt so lange im
+    /// Gebäude
+    bool TryToRest();
     /// Returns true, when there are enough wares available for working.
     /// Note: On false, we will wait for the next ware or production change till checking again
     virtual bool AreWaresAvailable() const;
@@ -144,6 +149,9 @@ private:
     /// von noFigure aufgerufen
     void Walked() override;      // wenn man gelaufen ist
     void GoalReached() override; // wenn das Ziel erreicht wurde
+    void BreakOver() override;
+    /// Er ist mit einer Ware im Gebäude: Er trägt sie hinaus, sobald an der Fahne Platz ist
+    void WaitForSpaceAtFlag();
 
 protected:
     /// Malt den Arbeiter beim Arbeiten
@@ -176,12 +184,10 @@ protected:
     virtual void DrawOtherStates(DrawPoint drawPt);
 
 public:
-    /// Tool reform: Take the tools of the demolished workplace along
-    void TakeTools(std::vector<GoodType> tools);
-    /// Tool reform: Hand over the tools taken along (called by the warehouse he arrives at)
-    std::vector<GoodType> ReleaseTools();
     State GetState() const { return state; }
     const nobUsual* GetWorkplace() const { return workplace; }
+    noBaseBuilding* GetWorkBuilding() const override { return workplace; }
+    void TakeBreakWhileWaiting() override;
     /// Bevölkerung: Er stirbt an seinem Arbeitsplatz, das Gebäude ruft einen neuen Arbeiter. False: Das geht gerade
     /// nicht (er arbeitet oder ist unterwegs)
     bool DieAtWork();

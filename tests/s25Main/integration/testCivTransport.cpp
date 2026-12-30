@@ -82,6 +82,7 @@ constexpr unsigned STEP_GFS = WAIT_GFS + WORK_GFS + WAIT_AFTER_GFS;
 WorldDescription makeDesc(const unsigned porters)
 {
     WorldDescription desc;
+    desc.transport.porterDistance = 100;
     for(const char* name : {"Raw", "Product", "Other"})
         desc.wares.push_back(makeWare(name));
     WorkshopDesc shop;
@@ -272,7 +273,7 @@ BOOST_AUTO_TEST_CASE(TransportFromLua)
 {
     WorldDescription desc;
     BOOST_TEST_REQUIRE(loadLua(R"(
-rttr:SetTransport{ capacity = 2, maxDistance = 50, collectDelay = 10, fullFlag = 5, hireDelay = 20, lossLimit = 40,
+rttr:SetTransport{ capacity = 2, maxDistance = 50, porterDistance = 150, collectDelay = 10, fullFlag = 5, hireDelay = 20, lossLimit = 40,
     assistDelay = 90, detour = 6, helpSpeed = 10 }
 rttr:SetBuilding{ name = "Headquarters", porters = 20 }
 rttr:SetBuilding{ name = "Sawmill", porters = 0 })",
@@ -282,6 +283,7 @@ rttr:SetBuilding{ name = "Sawmill", porters = 0 })",
     // Tragkraft in Hundertsteln
     BOOST_TEST(rules.capacity == 200u);
     BOOST_TEST(rules.maxDistance == 50u);
+    BOOST_TEST(rules.porterDistance == 150u);
     // Zeiten in Lua in Sekunden, im Spiel in GFs
     BOOST_TEST(rules.collectDelay == 200u);
     BOOST_TEST(rules.fullFlag == 5u);
@@ -298,6 +300,7 @@ rttr:SetBuilding{ name = "Sawmill", porters = 0 })",
           std::string("rttr:SetTransport{ capacity = 0 }"),
           std::string("rttr:SetTransport{ capacity = 1.555 }"),
           std::string("rttr:SetTransport{ maxDistance = 5 }"),
+          std::string("rttr:SetTransport{ maxDistance = 60, porterDistance = 50 }"),
           std::string("rttr:SetTransport{ fullFlag = 9 }"),
           std::string("rttr:SetTransport{ typo = 1 }"),
           std::string("rttr:SetTransport{ }\nrttr:SetTransport{ }"),
@@ -1124,7 +1127,7 @@ BOOST_FIXTURE_TEST_CASE(WarehouseFeedsItsDonkeys, TransportFixture)
     stock(FEED, 3);
     RTTR_EXEC_TILL(500, ware.GetHauler());
     BOOST_TEST((ware.GetHauler()->GetGear().ware == DONKEY));
-    BOOST_TEST(ware.GetHauler()->GetGear().fuelNodes == civ::getActiveContent().GetLongestTrip());
+    BOOST_TEST(ware.GetHauler()->GetGear().fuelNodes == civ::getActiveContent().GetLongestTrip(true));
     // Das Lager nimmt das Futter aus seinem Bestand, es zählt gleich als verbraucht
     BOOST_TEST(inInventory(FEED) == 2u);
     BOOST_TEST(hq().GetNumRealWares(FEED) == 2u);
@@ -1441,6 +1444,30 @@ BOOST_FIXTURE_TEST_CASE(FartherThanAllowed, LongWorldFixture)
     BOOST_TEST((shop.GetFetchingCraftsman()->GetPlanned().front()->GetLocation() == &get<nobStorehouse>(whPos)));
     RTTR_EXEC_TILL(20000, inInventory(PRODUCT) == 3u);
     checkInventory(RAW);
+}
+
+BOOST_FIXTURE_TEST_CASE(PortersGoFartherThanWorkers, LongWorldFixture)
+{
+    // „Lagerträger haben mind. 200 Knoten Reichweite“ (Nutzer 2026-12-30): Die Werkstatt ist 112 Knoten vom einzigen
+    // Lager entfernt. Ihr Arbeiter geht höchstens 100, also bringt ihr ein Lagerträger das Raw
+    WorldDescription desc = makeDesc(0);
+    desc.transport.porterDistance = 200;
+    init(desc);
+    stock(RAW, 3);
+    const MapPoint pos = placeFar(SHOP, 110);
+    nobUsual& shop = get(pos);
+    RTTR_EXEC_TILL(4000, shop.HasWorker());
+    bool workerWent = false;
+    for(unsigned gf = 0; gf < 40000 && inInventory(PRODUCT) < 3u; ++gf)
+    {
+        em.ExecuteNextGF();
+        workerWent |= shop.GetFetchingCraftsman() != nullptr;
+    }
+    BOOST_TEST(inInventory(PRODUCT) == 3u);
+    BOOST_TEST(!workerWent);
+    checkInventory(RAW);
+    // Er bringt auch ihr Product ins Lager
+    RTTR_EXEC_TILL(20000, hq().GetNumRealWares(PRODUCT) == 3u);
 }
 
 namespace {

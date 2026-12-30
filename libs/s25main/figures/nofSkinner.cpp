@@ -242,6 +242,8 @@ void nofSkinner::TryStartSkinning()
 
 void nofSkinner::TryToWork()
 {
+    if(TryToRest())
+        return;
     if(!AreWaresAvailable() && TryToFetch())
         return;
     if(AreWaresAvailable())

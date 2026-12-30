@@ -1007,6 +1007,12 @@ NeedDesc::NeedDesc(const kaguya::LuaTable& luaTable)
         weight = parseHundredths(*value, 0, 100, context + ": weight");
     if(const auto value = luaData.getOptional<double>("drink"))
         drink = parseHundredths(*value, 0.01, 10, context + ": drink");
+    if(const auto value = luaData.getOptional<double>("bring"))
+    {
+        bring = parseHundredths(*value, 0.01, 10, context + ": bring");
+        if(drink == 0)
+            throw GameDataError(context + ": bring needs drink");
+    }
     if(const auto returnsTable = luaData.getOptional<kaguya::LuaTable>("returns"))
     {
         CheckedLuaTable returnsData(*returnsTable);
@@ -1112,10 +1118,15 @@ PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
     }
     effects = readEffectUses(luaData, context);
     urgency = readWholeNumber(luaData, "urgency", 1, 10, context).value_or(urgency);
-    residentsPerFetcher =
-      readWholeNumber(luaData, "residentsPerFetcher", 1, 100, context).value_or(residentsPerFetcher);
-    homeMinutes = readWholeNumber(luaData, "homeMinutes", 1, 10, context).value_or(homeMinutes);
+    workMinutes = readWholeNumber(luaData, "workMinutes", 1, 120, context).value_or(workMinutes);
+    restTime = readWholeNumber(luaData, "restTime", 0, 600, context).value_or(restTime);
+    maxErrands = readWholeNumber(luaData, "maxErrands", 0, 20, context).value_or(maxErrands);
+    homeMinutes = readWholeNumber(luaData, "homeMinutes", 1, 60, context).value_or(homeMinutes);
     drinkTime = readWholeNumber(luaData, "drinkTime", 0, 600, context).value_or(drinkTime);
+    fetchDistance = readWholeNumber(luaData, "fetchDistance", 10, 1000, context).value_or(fetchDistance);
+    soldiers = luaData.getOrDefault("soldiers", std::string());
+    if(const auto value = luaData.getOptional<double>("soldierShare"))
+        soldierShare = parseHundredths(*value, 0.01, 10, context + ": soldierShare");
     if(const auto startTable = luaData.getOptional<kaguya::LuaTable>("start"))
     {
         CheckedLuaTable startData(*startTable);

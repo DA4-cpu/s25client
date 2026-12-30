@@ -88,6 +88,11 @@ void WorkTimeMeasure::AddSpan(const Mode mode, const unsigned from, const unsign
     const unsigned first = firstMinuteOf(to / EconomyStatistics::GetGFsPerMinute());
     forEachMinute(from, to, first, [&](const unsigned minute, const unsigned gfs) {
         Minute& entry = At(minute);
+        if(mode == Mode::OnBreak)
+        {
+            entry.breakGFs += gfs;
+            return;
+        }
         entry.targetGFs += gfs;
         if(mode == Mode::Working || mode == Mode::WorkingInVain)
             entry.workedGFs += gfs;
@@ -188,6 +193,7 @@ WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
         result.inputWaitGFs += entry.inputWaitGFs;
         result.fetchGFs += entry.fetchGFs;
         result.flagFullGFs += entry.flagFullGFs;
+        result.breakGFs += entry.breakGFs;
         result.trips += entry.trips;
         for(unsigned i = 0; i < NUM_FAILURES; ++i)
             result.failures[i] += entry.failures[i];
@@ -202,6 +208,11 @@ WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
     if(mode_ != Mode::Off)
     {
         forEachMinute(since_, gf, first, [&](unsigned, const unsigned gfs) {
+            if(mode_ == Mode::OnBreak)
+            {
+                result.breakGFs += gfs;
+                return;
+            }
             result.targetGFs += gfs;
             if(mode_ == Mode::Working || mode_ == Mode::WorkingInVain)
                 result.workedGFs += gfs;
@@ -232,6 +243,7 @@ void WorkTimeMeasure::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(entry.inputWaitGFs);
         sgd.PushUnsignedInt(entry.fetchGFs);
         sgd.PushUnsignedInt(entry.flagFullGFs);
+        sgd.PushUnsignedInt(entry.breakGFs);
         sgd.PushUnsignedShort(entry.trips);
         for(const uint16_t count : entry.failures)
             sgd.PushUnsignedShort(count);
@@ -249,7 +261,7 @@ void WorkTimeMeasure::Serialize(SerializedGameData& sgd) const
 void WorkTimeMeasure::Deserialize(SerializedGameData& sgd)
 {
     const uint8_t mode = sgd.PopUnsignedChar();
-    if(mode > static_cast<uint8_t>(Mode::FlagFull))
+    if(mode > static_cast<uint8_t>(Mode::OnBreak))
         throw SerializedGameData::Error("Invalid work mode of a building");
     mode_ = static_cast<Mode>(mode);
     since_ = sgd.PopUnsignedInt();
@@ -263,6 +275,7 @@ void WorkTimeMeasure::Deserialize(SerializedGameData& sgd)
         entry.inputWaitGFs = sgd.PopUnsignedInt();
         entry.fetchGFs = sgd.PopUnsignedInt();
         entry.flagFullGFs = sgd.PopUnsignedInt();
+        entry.breakGFs = sgd.PopUnsignedInt();
         entry.trips = sgd.PopUnsignedShort();
         for(uint16_t& count : entry.failures)
             count = sgd.PopUnsignedShort();

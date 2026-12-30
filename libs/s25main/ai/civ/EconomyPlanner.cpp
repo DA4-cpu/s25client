@@ -5541,8 +5541,8 @@ bool EconomyPlanner::IsStorageFilling() const
 void EconomyPlanner::ComputePorterWays() const
 {
     const GameWorldBase& world = player_.GetGameWorld();
-    const unsigned maxDistance = civ::getActiveContent().GetTransport().maxDistance;
-    const auto tooFar = static_cast<uint8_t>(std::min(maxDistance + 1u, 255u));
+    const unsigned maxDistance = civ::getActiveContent().GetTransport().porterDistance;
+    const auto tooFar = static_cast<uint16_t>(maxDistance + 1u);
     porterWays_.assign(static_cast<std::size_t>(world.GetWidth()) * world.GetHeight(), tooFar);
     std::vector<const noRoadNode*> starts;
     for(const nobBaseWarehouse* warehouse : player_.GetBuildingRegister().GetStorehouses())
@@ -5560,10 +5560,10 @@ void EconomyPlanner::ComputePorterWays() const
         for(unsigned i = 0; i < byWay[way].size(); ++i)
         {
             const MapPoint pt = byWay[way][i];
-            uint8_t& known = porterWays_[world.GetIdx(pt)];
+            uint16_t& known = porterWays_[world.GetIdx(pt)];
             if(known <= way)
                 continue;
-            known = static_cast<uint8_t>(way);
+            known = static_cast<uint16_t>(way);
             if(way + 1u >= byWay.size())
                 continue;
             for(const MapPoint nb : world.GetNeighbours(pt))
@@ -5575,14 +5575,16 @@ void EconomyPlanner::ComputePorterWays() const
     }
 }
 
-bool EconomyPlanner::IsTooFarForPorters(const MapPoint pt) const
+bool EconomyPlanner::IsTooFarForPorters(const MapPoint pt, const BuildingType bld) const
 {
     const GameWorldBase& world = player_.GetGameWorld();
     if(!civ::usesPorters(world))
         return false;
     if(porterWays_.empty())
         ComputePorterWays();
-    return porterWays_[world.GetIdx(pt)] > civ::getActiveContent().GetTransport().maxDistance;
+    const civ::TransportRules& rules = civ::getActiveContent().GetTransport();
+    const bool isSupplied = BuildingProperties::IsMilitary(bld) || BuildingProperties::IsWareHouse(bld);
+    return porterWays_[world.GetIdx(pt)] > (isSupplied ? rules.porterDistance : rules.maxDistance);
 }
 
 bool EconomyPlanner::HasFarPlace() const
@@ -5619,7 +5621,7 @@ void EconomyPlanner::RemoveSitesOutOfReach()
         starts.push_back(warehouse);
     if(!starts.empty())
     {
-        world.GetRoadPathFinder().Explore(starts, civ::getActiveContent().GetTransport().maxDistance,
+        world.GetRoadPathFinder().Explore(starts, civ::getActiveContent().GetTransport().porterDistance,
                                           [&](const noRoadNode& node, unsigned) {
                                               reached.insert(&node);
                                               return false;
@@ -5736,7 +5738,7 @@ MapPoint EconomyPlanner::FindPlaceTowardsFarPlace() const
 {
     // Nicht ganz am Rand: Auch das Lager selbst braucht Material
     const GameWorldBase& world = player_.GetGameWorld();
-    const unsigned maxWay = civ::getActiveContent().GetTransport().maxDistance * 4u / 5u;
+    const unsigned maxWay = civ::getActiveContent().GetTransport().porterDistance * 4u / 5u;
     MapPoint best = MapPoint::Invalid();
     unsigned bestDistance = world.CalcDistance(farPlace_, player_.GetHQPos());
     std::vector<const noRoadNode*> starts;
@@ -7283,7 +7285,7 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         {
             // In reach of its woodcutter
             pos = aijh_.FindForesterPosition(anchor, avoid, order.near.isValid() ? 0u : radius);
-            if(pos.isValid() && (IsFieldPlace(pos) || IsNoRoadPlace(pos) || IsTooFarForPorters(pos)))
+            if(pos.isValid() && (IsFieldPlace(pos) || IsNoRoadPlace(pos) || IsTooFarForPorters(pos, order.building)))
                 pos = MapPoint::Invalid();
             // Walddichte: kein Förster in einen Wald, der schon dicht genug ist (er würde gleich angehalten)
             if(pos.isValid()
@@ -7357,8 +7359,8 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     // Nicht neben einer Baustelle, die eben keinen Anschluss an das Straßennetz fand
     if(IsNoRoadPlace(pt))
         return false;
-    // Nur, wohin ein Lagerträger Baumaterial bringt
-    if(IsTooFarForPorters(pt))
+    // Nur, wohin ein Lagerträger Baumaterial bringt und von wo die Leute zum nächsten Lager gehen
+    if(IsTooFarForPorters(pt, bld))
     {
         rejectedFar_ = pt;
         return false;
@@ -8525,7 +8527,7 @@ MapPoint EconomyPlanner::SearchMilitaryPlace(Order& order, bool& searchedAll)
     const auto isAllowed = [&](const MapPoint pt) {
         if(IsNoRoadPlace(pt) || isNearOtherSite(pt) || IsKnownUnconnected(pt))
             return false;
-        if(!IsTooFarForPorters(pt))
+        if(!IsTooFarForPorters(pt, order.building))
             return true;
         // Der erste zählt: Die besten Gebiete kommen zuerst
         if(!rejectedFar_.isValid())
@@ -9019,8 +9021,8 @@ MapPoint EconomyPlanner::SearchClearingPlace(bool& searchedAll)
                 ++candidate.trees;
         }
         if(candidate.trees < CLEARING_MIN_TREES || IsNearAny(keepAway, pt, GetClearingForesterDistance())
-           || IsKnownUnconnected(pt) || IsNoRoadPlace(pt) || IsTooFarForPorters(pt) || IsFieldPlace(pt)
-           || noTreesOnFoot_.find(pt) != noTreesOnFoot_.end())
+           || IsKnownUnconnected(pt) || IsNoRoadPlace(pt) || IsTooFarForPorters(pt, BuildingType::Woodcutter)
+           || IsFieldPlace(pt) || noTreesOnFoot_.find(pt) != noTreesOnFoot_.end())
             continue;
         candidate.toMilitaryPlace = std::numeric_limits<unsigned>::max();
         for(const MapPoint place : militaryPlaces)
