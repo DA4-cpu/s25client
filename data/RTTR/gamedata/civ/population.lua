@@ -15,7 +15,8 @@
 --   Jeder Arbeiter, Träger und Bauarbeiter arbeitet workMinutes lang. Dann beendet er, was er gerade tut, und geht auf der
 --   Straße nach Hause. Dort ruht er sich restTime Sekunden aus und holt danach, was seinem Haushalt fehlt (höchstens
 --   maxErrands-mal in einer Pause). Dann geht er zurück. So lange steht seine Arbeit still. Hat das Haus alles, ruht er sich
---   nur aus. Wohnt dort jemand ohne Arbeit, holt der die Waren. Soldaten bleiben in ihrem Gebäude.
+--   nur aus. Wohnt dort jemand ohne Arbeit, holt der die Waren, und die anderen helfen nur, wenn der Vorrat keine 5 Minuten
+--   mehr reicht. Soldaten bleiben in ihrem Gebäude.
 --   Beispiel: Das Haus ist 15 Knoten entfernt (15 Sekunden). Ohne Einkauf dauert die Pause 15 + 60 + 15 Sekunden.
 --   Waren holen sie auf Straßen aus dem nächsten Lager oder direkt von einer Fahne, an der sie niemandem gehören (höchstens
 --   fetchDistance Knoten weit), so viel, wie die Inputverteilung den Haushalten zuteilt. Ein Haus ohne Straße bekommt nichts.

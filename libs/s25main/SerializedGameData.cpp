@@ -180,9 +180,10 @@
 /// 60: Bis zu 200 Gruppen (recipes) je Gebäude statt 20: die Gruppen in der Inputverteilung mit Länge
 /// 61: Bevölkerung nach Kurven (T94): Vorrat je Ware, ein Zähler für neue Siedler und Tote je Haus
 /// 62: Pendeln (T107): Pausen der Arbeiter, vorgemerkte Waren an Fahnen, Werkzeug zu Fuß, Bedürfnisse der Soldaten
-static const unsigned currentGameDataVersion = 62;
+/// 63: Haushalte: Waren, die für Häuser in Not liegen bleiben
+static const unsigned currentGameDataVersion = 63;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 62;
+static const unsigned minGameDataVersion = 63;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

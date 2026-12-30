@@ -1815,7 +1815,9 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
       Haushalt los und dann zurück. Wer an seinem Arbeitsplatz wohnt, spart nur den Weg. *Beispiel:* Haus 15 Knoten entfernt,
       ein Gang zum Lager 10 Knoten daneben: 15 + 60 + 20 + 15 Sekunden = 1:50 Minuten.
    3. **Wer holt:** Bewohner ohne Arbeit, höchstens die Hälfte von ihnen zugleich, damit jemand da ist, wenn es Arbeit gibt.
-      Hat das Haus keinen, holt, wer gerade Pause macht. Ein Abholer kommt nie zu den Siedlern dazu: Er *ist* einer von ihnen.
+      Hat das Haus keinen, holt, wer gerade Pause macht. Er hilft auch, wenn der Vorrat mit allem, was unterwegs ist, keine 5
+      Minuten mehr reicht. *Beispiel:* Im Hauptquartier wohnen 68 mit und 2 ohne Arbeit: Die 2 können nicht für 70 Wasser
+      holen. In Testpartien war Water dort deshalb nur zu 20 bis 30 % erfüllt. Ein Abholer kommt nie zu den Siedlern dazu: Er *ist* einer von ihnen.
    4. **Woher:** das über die Straßen nächste Lager oder die nächste Fahne mit einer passenden Ware ohne Besitzer, höchstens 40
       Knoten weit (`fetchDistance`). Jeder trägt so viel wie sonst auch (2 Volumen). Die Waren sind beim Losgehen reserviert, an
       der Fahne mit `Ware::IsForHome`. Hin und zurück nur auf Straßen (Nutzer, 2026-12-29). Ändert sich das Straßennetz, sucht er
@@ -1833,6 +1835,11 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
       75 % lässt er das Brot für die anderen liegen. Wer unter 10 % hat, zählt im Mittel nicht mit, denn bei ihm käme die Ware
       offenbar auch so nicht an. In einer Testpartie hatten vorher 77 Häuser 100 % Nahrung und das Hauptquartier mit 63
       Bewohnern 7 %.
+      **Not geht vor** (`Population::IsKeptForOthers`): Häuser, in denen alle Arbeit haben, holen nur in ihrer Pause. Liegt bei
+      ihnen ein Bedürfnis so tief, dass Siedler sterben, und haben sie keinen Vorrat, bleibt für sie im nächsten Lager 1 Stück
+      je angefangene 4 Bewohner liegen. Andere Haushalte und Militärgebäude, bei denen es zu mindestens 75 % erfüllt ist,
+      nehmen nur, was darüber hinaus da ist, und lassen Waren an Fahnen für dieses Lager liegen. *Beispiel:* 2 Bewohner ohne
+      Water, im Lager 1 Water: Es wartet dort auf sie. In einer Testpartie waren solche Häuser bei 0 %, das Mittel bei 90 %.
    9. **Was es kostet:** Das Gebäude steht in der Pause still. Die Zeit zählt nicht zur Produktivität und steht im Fenster des
       Gebäudes als „At home 14%“. Prognose und KI rechnen damit, dass jeder 83 % der Zeit arbeitet
       (`PopulationRules::GetWorkShare`: 10 Minuten Arbeit, 1 Minute Ruhe, 1 Minute Wege).
@@ -1979,7 +1986,7 @@ Waren und Leute, die zu Beginn im Hauptquartier sind. Fehlt eine Stufe, gelten d
 | KI | `PlanGoal::Supply`, `OrderCause::Housing` (`ai/civ/EconomyPlanner.*`) |
 | Fenster | `iwHouse.*`, `iwPopulation.*`, `dwellingRows.*` |
 
-Spielstand-Version 62 (seit T107), ältere Spielstände laden nicht.
+Spielstand-Version 63 (seit T107), ältere Spielstände laden nicht.
 
 Zwei ältere Fehler, die mit der Bevölkerung zum Absturz führten und deshalb hier behoben sind:
 

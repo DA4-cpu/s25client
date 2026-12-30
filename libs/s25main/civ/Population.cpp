@@ -315,6 +315,7 @@ void Population::AddBuilding(noBaseBuilding& building)
     savedReturns_.resize(numDead_.size());
     deathPlace_.resize(numDead_.size(), MapPoint::Invalid());
     fairLimit_.resize(numDead_.size(), 100u);
+    keptWares_.resize(numDead_.size());
     auto dwelling = std::make_unique<Dwelling>();
     dwelling->building = &building;
     dwelling->estate = info->estate;
@@ -1402,6 +1403,7 @@ void Population::Run(const unsigned gf)
     }
     ReportDeaths(gf);
     UpdateFairLimits();
+    UpdateKeptWares();
     Supply();
     if(GetNumIdle() > 0)
         GetPlayer().FindWarehouseForAllJobs();
@@ -1864,7 +1866,8 @@ bool Population::KeepOwnProduct(const noBaseBuilding& building, const GoodType g
 GoodType Population::FindWareFor(const Dwelling& dwelling, const unsigned needIdx, const noRoadNode& source,
                                  const unsigned maxVolume)
 {
-    if(!NeedsMore(dwelling, needIdx) || HasMoreThanOthers(dwelling, needIdx))
+    if(!NeedsMore(dwelling, needIdx) || HasMoreThanOthers(dwelling, needIdx)
+       || IsKeptForOthers(dwelling, needIdx, source))
         return GoodType::Nothing;
     const Content& content = getActiveContent();
     const unsigned need = GetNeedsOf(dwelling)[needIdx];
@@ -1917,6 +1920,67 @@ void Population::UpdateFairLimits()
 bool Population::HasMoreThanOthers(const Dwelling& dwelling, const unsigned needIdx) const
 {
     return dwelling.needs[needIdx].GetFulfilment() > fairLimit_[GetNeedsOf(dwelling)[needIdx]];
+}
+
+void Population::UpdateKeptWares()
+{
+    /// 1 Stück je angefangene so viele Bewohner
+    constexpr unsigned RESIDENTS_PER_WARE = 4;
+    const std::vector<Need>& needs = getActiveContent().GetNeeds();
+    for(auto& kept : keptWares_)
+        kept.clear();
+    for(const auto& dwelling : dwellings_)
+    {
+        const unsigned residents = dwelling->GetNumResidents();
+        if(residents == 0 || !GetStoreDistance(*dwelling))
+            continue;
+        for(unsigned i = 0; i < dwelling->needs.size(); ++i)
+        {
+            const unsigned needId = GetNeedsOf(*dwelling)[i];
+            const Need& need = needs[needId];
+            // Wer am Ufer trinken kann, braucht kein Lager
+            if(dwelling->needs[i].GetIncoming() > 0 || GetUrgency(*dwelling, i).first > 0
+               || (need.drink > 0 && dwelling->isWaterKnown)
+               || combineEffects(need.effects, EffectKind::Population, GetMeasures(*dwelling, i)) >= Curve::ONE)
+                continue;
+            const nobBaseWarehouse* store = dwelling->GetWarehouse();
+            if(!store)
+                store = GetPlayer().GetHaulage().GetWarehouseNear(GetPlayer(), *dwelling->building->GetFlag());
+            const unsigned count = (residents + RESIDENTS_PER_WARE - 1u) / RESIDENTS_PER_WARE;
+            const auto it = helpers::find_if(keptWares_[needId],
+                                             [store](const auto& entry) { return entry.first == store->GetPos(); });
+            if(it == keptWares_[needId].end())
+                keptWares_[needId].emplace_back(store->GetPos(), count);
+            else
+                it->second += count;
+        }
+    }
+}
+
+unsigned Population::GetNumKept(const unsigned need, const nobBaseWarehouse& warehouse) const
+{
+    const auto it =
+      helpers::find_if(keptWares_[need], [&warehouse](const auto& entry) { return entry.first == warehouse.GetPos(); });
+    return it == keptWares_[need].end() ? 0u : it->second;
+}
+
+bool Population::IsKeptForOthers(const Dwelling& dwelling, const unsigned needIdx, const noRoadNode& source) const
+{
+    /// Ab dieser Erfüllung in Prozent geht es einem Haushalt gut
+    constexpr unsigned WELL_SUPPLIED = 75;
+    const unsigned needId = GetNeedsOf(dwelling)[needIdx];
+    if(keptWares_[needId].empty() || dwelling.needs[needIdx].GetFulfilment() < WELL_SUPPLIED)
+        return false;
+    const bool isFlag = source.GetGOT() == GO_Type::Flag;
+    const nobBaseWarehouse* store = isFlag ? GetPlayer().GetHaulage().GetWarehouseNear(GetPlayer(), source) :
+                                             static_cast<const nobBaseWarehouse*>(&source);
+    const unsigned kept = store ? GetNumKept(needId, *store) : 0u;
+    if(kept == 0)
+        return false;
+    unsigned available = 0;
+    for(const Need::Satisfier& entry : getActiveContent().GetNeeds()[needId].satisfiers)
+        available += getNumFreeWares(*store, entry.ware);
+    return isFlag ? available < kept : available <= kept;
 }
 
 std::vector<const noFlag*> Population::FindFlagsWithWares() const
@@ -2065,12 +2129,17 @@ void Population::SendFetcher(Dwelling& dwelling, Errand errand)
 
 std::optional<Errand> Population::TakeErrand(const nofVillager& villager)
 {
+    /// Reicht der Vorrat mit allem, was unterwegs ist, nicht so viele Minuten, schaffen es die ohne Arbeit nicht allein
+    constexpr unsigned HELP_MINUTES = 5;
     Dwelling* dwelling = FindDwelling(villager.GetHomeBuilding());
-    if(!dwelling || dwelling->GetNumIdle() > 0)
+    if(!dwelling)
         return std::nullopt;
+    const bool hasIdle = dwelling->GetNumIdle() > 0;
     std::vector<unsigned> needIdxs(dwelling->needs.size());
     std::iota(needIdxs.begin(), needIdxs.end(), 0u);
-    helpers::erase_if(needIdxs, [&](const unsigned idx) { return !NeedsMore(*dwelling, idx); });
+    helpers::erase_if(needIdxs, [&](const unsigned idx) {
+        return !NeedsMore(*dwelling, idx) || (hasIdle && GetUrgency(*dwelling, idx).first >= HELP_MINUTES);
+    });
     std::stable_sort(needIdxs.begin(), needIdxs.end(), [&](const unsigned lhs, const unsigned rhs) {
         return GetUrgency(*dwelling, lhs) < GetUrgency(*dwelling, rhs);
     });
@@ -2081,7 +2150,7 @@ std::optional<Errand> Population::TakeErrand(const nofVillager& villager)
             return errand;
     }
     // Seinem Haus fehlt nichts, was er holen könnte
-    return ChooseDelivery(*dwelling);
+    return hasIdle ? std::nullopt : ChooseDelivery(*dwelling);
 }
 
 void Population::OrderFromFar(const Dwelling& dwelling, const unsigned needIdx)
@@ -2406,6 +2475,10 @@ bool Population::OrderForGarrison(Dwelling& garrison, const unsigned needIdx)
     const unsigned needId = GetNeedsOf(garrison)[needIdx];
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     if(HasMoreThanOthers(garrison, needIdx))
+        return false;
+    const nobBaseWarehouse* store =
+      GetPlayer().GetHaulage().GetWarehouseNear(GetPlayer(), *garrison.building->GetFlag());
+    if(store && IsKeptForOthers(garrison, needIdx, *store))
         return false;
     const int missing = GetNeededSlots(garrison, needIdx) - GetCoveredSlots(garrison, needIdx);
     // Zuerst, was die fehlenden Plätze am besten füllt (wie FindWareFor)
@@ -2803,6 +2876,12 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(newDead_[i]);
         sgd.PushUnsignedInt(savedReturns_[i]);
         sgd.PushUnsignedInt(fairLimit_[i]);
+        sgd.PushVarSize(static_cast<unsigned>(keptWares_[i].size()));
+        for(const auto& [pos, count] : keptWares_[i])
+        {
+            helpers::pushPoint(sgd, pos);
+            sgd.PushUnsignedInt(count);
+        }
         helpers::pushPoint(sgd, deathPlace_[i]);
     }
 }
@@ -2876,6 +2955,7 @@ void Population::Deserialize(SerializedGameData& sgd)
     newDead_.resize(numDead_.size());
     savedReturns_.resize(numDead_.size());
     fairLimit_.resize(numDead_.size());
+    keptWares_.resize(numDead_.size());
     deathPlace_.resize(numDead_.size());
     for(unsigned i = 0; i < numDead_.size(); ++i)
     {
@@ -2883,6 +2963,12 @@ void Population::Deserialize(SerializedGameData& sgd)
         newDead_[i] = sgd.PopUnsignedInt();
         savedReturns_[i] = sgd.PopUnsignedInt();
         fairLimit_[i] = sgd.PopUnsignedInt();
+        keptWares_[i].resize(sgd.PopVarSize());
+        for(auto& [pos, count] : keptWares_[i])
+        {
+            pos = sgd.PopMapPoint();
+            count = sgd.PopUnsignedInt();
+        }
         deathPlace_[i] = sgd.PopMapPoint();
     }
 }

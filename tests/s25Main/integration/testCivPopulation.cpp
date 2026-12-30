@@ -1370,8 +1370,8 @@ BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
     const auto setFulfilment = [&](const noBaseBuilding& building, const unsigned percent) {
         auto& need = const_cast<civ::NeedState&>(home(building).needs[FOOD]);
         need.wares.clear();
-        need.needed.fill(100);
-        need.used.fill(percent);
+        need.needed.fill(100000);
+        need.used.fill(percent * 1000);
     };
     // Im Mittel 60 %: Ab 75 % holt niemand mehr
     setFulfilment(hq(), 35);
@@ -1397,6 +1397,65 @@ BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
     setFulfilment(hut, 100);
     step();
     BOOST_TEST(home(hut).needs[FOOD].GetIncoming() > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(HousesInNeedGetTheirShare, PopulationFixture)
+{
+    // Testpartie 2026-12-30: In Häusern, deren Bewohner alle Arbeit haben, starben Siedler, obwohl das Bedürfnis im
+    // Mittel zu 90 % erfüllt war. Sie holen nur in ihrer Pause, und bis dahin war alles weg. Jetzt lassen Haushalte,
+    // denen es gut geht, ihnen etwas liegen
+    init(withoutBedsInHq(makeLua()));
+    auto& poor = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(poor, 1);
+    auto& shop = place(SHOP, Position(-10, 6));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    auto& rich = place<nobHouse>(HUT, Position(10, 0));
+    moveIn(rich, 4);
+    const auto setFood = [&](const noBaseBuilding& building, const unsigned percent) {
+        auto& need = const_cast<civ::NeedState&>(home(building).needs[FOOD]);
+        need.wares.clear();
+        need.needed.fill(100000);
+        need.used.fill(percent * 1000);
+    };
+    const auto isFetching = [&]() { return home(rich).needs[FOOD].GetIncoming() > 0u; };
+    setFood(poor, 0);
+    setFood(rich, 100);
+    addWares(GoodType::Bread, 1);
+    step();
+    BOOST_TEST(!isFetching());
+    // Auch von der Fahne nicht, solange das Lager das Brot für die anderen noch nicht hat
+    hq().TakeWares(GoodType::Bread, 1, WareUse::Lost);
+    noFlag& flag = *rich.GetFlag();
+    auto bread = std::make_unique<Ware>(GoodType::Bread, nullptr, &flag);
+    bread->WaitAtFlag(&flag);
+    player().IncreaseInventoryWare(GoodType::Bread, 1, WareSource::Added);
+    flag.AddWare(std::move(bread));
+    setFood(rich, 100);
+    step();
+    BOOST_TEST(!isFetching());
+    // Wer selbst zu wenig hat, wartet nicht
+    setFood(rich, 60);
+    RTTR_EXEC_TILL(1000, isFetching());
+    RTTR_EXEC_TILL(1000, home(rich).fetchers.empty());
+
+    // Das Brot bleibt liegen, bis der Arbeiter Pause macht
+    addWares(GoodType::Bread, 1);
+    for(unsigned gf = 0; home(poor).needs[FOOD].GetIncoming() == 0u; gf += civ::Population::INTERVAL)
+    {
+        BOOST_TEST_REQUIRE(gf < 2 * GFS_10_MINUTES);
+        BOOST_TEST_REQUIRE(!isFetching());
+        setFood(rich, 100);
+        step();
+    }
+    RTTR_EXEC_TILL(2000, home(poor).needs[FOOD].GetStock() > 0u);
+    // Mehr als das nimmt, wer will
+    setFood(poor, 0);
+    setFood(rich, 100);
+    addWares(GoodType::Bread, 5);
+    step();
+    BOOST_TEST(isFetching());
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Bread) >= 1u);
+    checkSettlers();
 }
 
 BOOST_FIXTURE_TEST_CASE(WorkersRestAtHome, PopulationFixture)
@@ -1487,6 +1546,38 @@ BOOST_FIXTURE_TEST_CASE(WorkersFetchInTheirBreak, PopulationFixture)
         if(home(hut).GetNumIdle() == 0)
             break;
     }
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(WorkersHelpWhenTheIdleCannotKeepUp, PopulationFixture)
+{
+    // Testpartie 2026-12-30: Im Hauptquartier sollten 2 ohne Arbeit für 70 Bewohner Wasser holen, es war zu 27 %
+    // erfüllt. Reicht der Vorrat keine 5 Minuten mehr, holt auch, wer Pause macht
+    init(withoutBedsInHq(makeLua()));
+    makeLake(Position(-6, 6));
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 3);
+    auto& shop = place(SHOP, Position(10, 0));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    const auto helps = [&](const bool isDry) {
+        // Eine Pause lang
+        bool result = false;
+        RTTR_EXEC_TILL(2 * GFS_10_MINUTES, shop.GetWorker()->GetBreakFigure());
+        while(const nofVillager* villager = shop.GetWorker()->GetBreakFigure())
+        {
+            BOOST_TEST_REQUIRE(home(hut).GetNumIdle() == 2u);
+            result |= villager->GetState() == nofVillager::State::Errand;
+            if(isDry)
+            {
+                for(auto& ware : const_cast<civ::NeedState&>(home(hut).needs[WATER]).wares)
+                    ware.stock = 0;
+            }
+            em.ExecuteNextGF();
+        }
+        return result;
+    };
+    BOOST_TEST(!helps(false));
+    BOOST_TEST(helps(true));
     checkSettlers();
 }
 

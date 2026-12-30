@@ -238,7 +238,8 @@ public:
     /// Er ist zurück an der Arbeit oder kommt nicht zurück
     void BreakOver(nofVillager& villager);
     /// Ein Arbeiter hat sich zu Hause ausgeruht: Was holt er für den Haushalt? Nichts: Es fehlt nichts, es gibt nichts,
-    /// oder ein Bewohner ohne Arbeit holt es
+    /// oder die Bewohner ohne Arbeit schaffen es allein. Beispiel: Im Hauptquartier wohnen 68 mit und 2 ohne Arbeit,
+    /// die 2 können nicht für 70 Wasser holen: Reicht es keine 5 Minuten mehr, geht er auch
     std::optional<Errand> TakeErrand(const nofVillager& villager);
     /// Bewohner ohne Arbeit, die zu Hause sind und nicht gerade etwas holen
     unsigned GetNumAvailable(const Dwelling& dwelling, Job job) const;
@@ -457,6 +458,17 @@ private:
     bool HasMoreThanOthers(const Dwelling& dwelling, unsigned needIdx) const;
     /// Rechnet das Mittel je Bedürfnis neu aus
     void UpdateFairLimits();
+    /// Not geht vor (Testpartie 2026-12-30): Häuser, in denen alle Arbeit haben, holen nur in ihrer Pause. Bis dahin
+    /// hatten Bewohner ohne Arbeit aus anderen Häusern jedes neue Stück schon geholt, und dort starben Siedler. Deshalb
+    /// lässt ein Haushalt, dem es gut geht (Erfüllung ab 75 %), so viele Stück für sie im nächsten Lager liegen
+    /// (GetNumKept). Von einer Fahne nimmt er nichts, solange das Lager sie noch nicht hat: Der Lagerträger bringt sie
+    /// dorthin. Beispiel: Ein Haus mit 2 Bewohnern hat kein Water. Im Lager daneben bleibt 1 Water liegen
+    bool IsKeptForOthers(const Dwelling& dwelling, unsigned needIdx, const noRoadNode& source) const;
+    /// So viele Stück bleiben in diesem Lager für Häuser liegen, in denen am Mangel Siedler sterben
+    unsigned GetNumKept(unsigned need, const nobBaseWarehouse& warehouse) const;
+    /// Sucht diese Häuser: ohne Vorrat, ohne Ware auf dem Weg und mit einem Lager in Reichweite. 1 Stück je angefangene
+    /// 4 Bewohner
+    void UpdateKeptWares();
     /// Fahnen mit Waren, die niemandem gehören (F-269 „Volles Lager“)
     std::vector<const noFlag*> FindFlagsWithWares() const;
     /// Das über die Straßen nächste Lager oder die nächste Fahne in erlaubter Entfernung mit etwas für das Bedürfnis,
@@ -489,6 +501,8 @@ private:
     std::vector<unsigned> numDead_, newDead_, savedReturns_;
     /// Je Bedürfnis: Ab dieser Erfüllung in Prozent holt ein Haushalt nichts mehr (HasMoreThanOthers)
     std::vector<unsigned> fairLimit_;
+    /// Je Bedürfnis: Lager und Zahl der Waren, die dort für Häuser in Not liegen bleiben (GetNumKept)
+    std::vector<std::vector<std::pair<MapPoint, unsigned>>> keptWares_;
     std::vector<MapPoint> deathPlace_;
     unsigned lastReportGF_ = 0;
 };

@@ -161,6 +161,8 @@ public:
     void SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home);
     /// Weg über Straßen zum nächsten Lager. Nichts: keins in Reichweite der Lagerträger
     std::optional<unsigned> GetWarehouseDistance(GamePlayer& player, const noRoadNode& node);
+    /// Das über die Straßen nächste Lager, nullptr: keins in Reichweite der Lagerträger
+    const nobBaseWarehouse* GetWarehouseNear(GamePlayer& player, const noRoadNode& node);
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);
