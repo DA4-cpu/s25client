@@ -47,6 +47,7 @@
 #include "world/GameWorldView.h"
 #include "world/GameWorldViewer.h"
 #include "nodeObjs/noDeposit.h"
+#include "nodeObjs/noGranite.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameTypes/Resource.h"
 #include "gameData/BuildingConsts.h"
@@ -271,6 +272,50 @@ BOOST_FIXTURE_TEST_CASE(CollectorTakesTheWantedDeposit, SeveralSourcesFixture)
     setPaused(TIN_ORE, true);
     setPaused(COPPER_ORE, true);
     BOOST_TEST(loaded.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(QuarryTakesStonePilesAndDeposits, SeveralSourcesFixture)
+{
+    // Wie der Quarryy: die Steinhaufen der Karte und Vorkommen aus Lua in einem Gebäude (Nutzer 2026-12-29)
+    init(shopLua("Quarryy", R"(size = "small", collect = { radius = 5 }, recipes = {
+    { object = "stones", outputs = { "Stones" } },
+    { object = "TinDeposit", outputs = { "TinOre" } } })"));
+    const civ::LuaWork& work = *civ::getActiveContent().GetLuaWork(SHOP);
+    BOOST_TEST(work.HasSeveralSources());
+    BOOST_TEST(work.GetCollectObject(0) == civ::STONE_PILES);
+    const MapPoint stonePt = world.MakeMapPoint(Position(shopPos()) + Position(3, 0));
+    world.DestroyNO(stonePt, false);
+    world.SetNO(stonePt, new noGranite(GraniteType::One, 2)); // 3 Steine
+    placeDeposit(Position(2, 2), TIN_DEPOSIT, 1);             // 2 Einheiten
+    // Beide Quellen kennt auch die KI
+    const civai::EconomyGraph graph(world);
+    BOOST_TEST(graph.HasSeveralSources(SHOP));
+    BOOST_TEST((graph.GetRecipes()[graph.GetRecipesOf(SHOP)[0]].source.kind == civai::SourceKind::StonePiles));
+    const unsigned numStones = countInHQ(GoodType::Stones);
+    nobUsual& shop = placeShop();
+    RTTR_EXEC_TILL(20000, countInHQ(GoodType::Stones) == numStones + 3u && countInHQ(TIN_ORE) == 2u);
+    // Der Haufen ist ganz abgebaut, das Gebäude meldet sich ohne Rohstoffe
+    BOOST_TEST(!world.GetSpecObj<noGranite>(stonePt));
+    RTTR_SKIP_GFS(2000);
+    BOOST_TEST(countInHQ(GoodType::Stones) == numStones + 3u);
+    BOOST_TEST(shop.HasWorker());
+}
+
+BOOST_AUTO_TEST_CASE(ManyRecipesInOneBuilding)
+{
+    // Mehr als 20 Gruppen (Nutzer 2026-12-29), auch mit verschiedenen Quellen: Jede hat ihr Bit (RecipeMask)
+    std::string wares, recipes;
+    for(unsigned i = 0; i < 70; ++i)
+    {
+        const std::string number = std::to_string(i);
+        wares += "rttr:AddWare{ name = \"Ore" + number + "\", look = \"Stones\", transport = \"Stones\" }\n";
+        wares += "rttr:AddMapObject{ name = \"Deposit" + number + "\", sizes = 8, look = \"Granite1\" }\n";
+        recipes += "{ object = \"Deposit" + number + "\", outputs = { \"Ore" + number + "\" } }, ";
+    }
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(
+      wares + shopLua("Shop", "size = \"small\", collect = { radius = 5 }, recipes = { " + recipes + "}"), desc));
+    BOOST_TEST(civ::Content(desc).GetProducts(SHOP)->recipes.size() == 70u);
 }
 
 BOOST_FIXTURE_TEST_CASE(FarmPlantsAndHarvestsTheWantedPlant, SeveralSourcesFixture)

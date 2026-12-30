@@ -49,7 +49,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
       nur cost, knowledge, tools, outputRatio, aiNearBorder, enabled, porters, dwelling, jobGroup. Ihre Arbeitsweise, Eingänge und Produkte bleiben vorerst
       wie im Originalspiel.
     Alle anderen (Produktionsgebäude): title, description, size, cost, look, worker, inputs, storage, outputs,
-      recipes, inheritProperties, outputChoice, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
+      recipes, inheritProperties, knowledge, tools, outputRatio, workTime, waitTime, waitAfterTime, aiNearBorder
       und höchstens eins von collect, plant und mine (die Arbeitsweise, siehe unten). Dazu capture (Tierzucht), wenn der
       Arbeiter im Gebäude arbeitet.
       Welche davon ein Gebäude hat, hängt von seiner Arbeitsweise ab:
@@ -60,8 +60,8 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
         Arbeiter im Gebäude (Werkstatt, Mine): inputs, outputs (eine Mine genau eins) oder recipes, waitAfterTime.
       Ausnahmen: Der Brunnen (Well) hat kein worker (sein Arbeiter ist der Gehilfe). Der Jäger (Hunter) hat in der
       Arbeitsweise des Originals kein workTime, in jeder anderen braucht er eins. storage haben nur Gebäude mit
-      Eingängen. Der Förster (Forester) hat in der Arbeitsweise des Originals keine outputs, inheritProperties und
-      outputChoice (er pflanzt nur Bäume).
+      Eingängen. Der Förster (Forester) hat in der Arbeitsweise des Originals keine outputs und kein
+      inheritProperties (er pflanzt nur Bäume).
 
   Felder, die es nur hier gibt oder die hier anders sind:
     worker     stellt den Beruf des Gebäudes ein: worker = { title = "Holzfäller", look = "Woodcutter" }.
@@ -139,7 +139,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
     outputs    Produkte wie bei rttr:AddWorkshop (mit steps je Produkt), z.B. outputs = { "Boards" }. Ersetzen die
                Produkte des Originalspiels. Ohne outputs bleiben die des Originalspiels. Sammler, Plantagen und Minen
                haben genau ein Produkt. Mehrere Produkte (z.B. Schlosserei, Waffenschmiede) wählt die
-               Gesamtverteilung, auch die Art eines Wissensmediums (outputChoice = "knowledge"). "IronShield" ergibt das Schild des
+               Gesamtverteilung, auch die Art eines Wissensmediums. "IronShield" ergibt das Schild des
                eigenen Volkes. Ein anderes Produkt als das des Originalspiels trägt der Arbeiter wie ein Träger (die
                Grafik der Ware).
                Wichtig: Jeder Eintrag ist eine Tag-Abfrage. Deshalb tragen die eingebauten Waren, deren Name auch eine
@@ -148,8 +148,7 @@ rttr:SetBuilding{...}: stellt ein eingebautes Gebäude ein
                "Axe" auch die Kupfer-, Bronze- und Obsidianäxte.
     recipes    Gruppen aus Eingängen und Produkten wie bei rttr:AddWorkshop (dort beschrieben), statt inputs und
                outputs. Ersetzen Eingänge und Produkte des Originalspiels.
-    inheritProperties, outputChoice  wie bei rttr:AddWorkshop, nur zusammen mit outputs (outputChoice auch mit
-               recipes) im selben Eintrag.
+    inheritProperties  wie bei rttr:AddWorkshop, nur zusammen mit outputs im selben Eintrag.
     outputRatio Standard 1. Bedeutung wie bei rttr:AddWorkshop. Ein Holzfäller mit 2 bringt 2 Holz je Baum. Minen und
                Sammler nehmen je Arbeitsschritt genau 1 Einheit ihres Vorkommens, egal wie viele Waren herauskommen:
                Ein Steinbruch mit 2 nimmt 1 Stück vom Steinhaufen und bringt 2 Steine, ein Fischer mit 2 fängt 1 Fisch
@@ -287,8 +286,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               inputs   wie oben beschrieben (Tag-Abfragen, amount, amounts, storage, surplusOnly), auch ganz ohne.
                        Gruppen mit denselben Waren teilen sich einen Platz (im Beispiel Grain). Überschneiden sich die
                        Waren nur zum Teil, gehört eine Ware der ersten Gruppe, die sie nennt: Steht erst eine Gruppe mit
-                       "Cow" und dann eine mit "Animal", nimmt die zweite alle Tiere außer Kühen. Höchstens 20
-                       verschiedene Eingänge und höchstens 20 Gruppen je Gebäude.
+                       "Cow" und dann eine mit "Animal", nimmt die zweite alle Tiere außer Kühen. Höchstens 100
+                       verschiedene Eingänge und höchstens 200 Gruppen je Gebäude.
                        separate = true  gibt einem Eingang einen eigenen Platz: Er nimmt auch Waren, die eine frühere
                        Gruppe in einem anderen Eingang nimmt. Beispiel WoodWorkshop: Werkzeuge brauchen "fastener"
                        (Seil, Harz, Pech ...), die Fackel { tags = "flammable", separate = true } (Harz, Pech,
@@ -338,7 +337,7 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                 technology in der Gruppe gilt für jedes ihrer Produkte ohne eigene technology.
               Sonst haben Sammler und Plantagen genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
               die Eingänge, das Ernten bringt die Produkte. Beim Sammler verbraucht das Einsammeln die Eingänge.
-              Mit outputChoice = "knowledge" darf je Gruppe ein Eintrag mehrere Wissensmedien treffen
+              Ein Eintrag je Gruppe darf mehrere Wissensmedien treffen
               ({ "Scroll", "Papyrus", steps = 4 }): Der Schritt macht das, was gerade am meisten fehlt, dazu die
               anderen Produkte der Gruppe.
               Wann recipes, wann outputs: Mit outputs wählt das Gebäude je Arbeitsschritt EINS seiner Produkte (die
@@ -364,12 +363,11 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               genau 1 Einheit ihres Erzes bzw. Objekts, egal wie viele Waren herauskommen. Der Arbeiter legt alle
               zusammen an die Fahne, mehr als 8 nacheinander.
               Eingebaute Gebäude: outputRatio in rttr:SetBuilding.
-  outputChoice optional, nur "knowledge": Die Produkte (mehrere) sind Wissensmedien (z.B. geritzte Knochen für LWP,
-              IWP und MWP). Die Werkstatt macht das, wovon der laufenden Forschung am meisten fehlt (Spalte "Needed" im
-              Fenster "Ware distribution"). Jedes Produkt braucht knowledge in wares.lua (genau eine Art).
-              Ohne outputChoice: Hat die Werkstatt mehrere Produkte, steuert sie die Gesamtverteilung (Fenster
-              "Gesamtverteilung"): Zu Beginn jedes Arbeitsschritts wählt sie gewichtet nach den Werten ihrer Produkte,
-              Bestelltes zuerst (siehe outputRatio).
+  Mehrere Produkte in outputs: Zu Beginn jedes Arbeitsschritts wählt die Gesamtverteilung (Fenster "Ware distribution")
+              eins, gewichtet nach den Werten der Produkte, Bestelltes zuerst (siehe outputRatio).
+              Sind alle Produkte Wissensmedien (knowledge in wares.lua mit genau einer Art, z.B. geritzte Knochen für
+              LWP, IWP und MWP), macht sie das, wovon der laufenden Forschung am meisten fehlt (Spalte "Needed"). Das
+              erkennt das Spiel selbst, outputChoice gibt es nicht mehr.
   inheritProperties  optional (Standard false): Das Produkt hat dieselben Eigenschaften wie die Ware, die zuletzt aus dem
               ersten Eingang verbraucht wurde (z.B. Nadelholz -> Nadelholzbretter). Zu jeder Ware des ersten Eingangs
               muss es genau ein passendes Produkt geben.
@@ -390,6 +388,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
   collect     optional: macht die Werkstatt zum Sammler wie den Steinbruch. Der Arbeiter geht zu Objekten auf der Karte
               (mapobjects.lua) im Umkreis radius, arbeitet dort workTime Frames und bringt sein Produkt (outputs) nach Hause:
               collect = { object = "LoamDeposit", radius = 8 }.
+              object = "stones" sind die Steinhaufen der Karte (wie in world/mapgen.lua), auch in recipes neben anderen
+              Vorkommen: recipes = { { object = "stones", outputs = { "Cobblestones" } }, { object = "FlintDeposit", ... } }.
               Mit inputs geht er nur los, wenn die Waren im Gebäude liegen. Verbraucht werden sie, wenn er etwas
               eingesammelt hat (ist das Objekt inzwischen weg, bleiben sie liegen). Beispiel: Der AsphaltDrawer braucht
               je Asphalt einen Eimer, inputs = { "Bucket" }.
@@ -498,6 +498,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               z.B. tools = { baseSpeed = 25, tools = { "Scythe", "Plough" } }. baseSpeed in Prozent (Standard 0 = ohne
               Werkzeug keine Arbeit), tools = Werkzeugtypen als Tag-Abfragen (höchstens 4). Von jedem Typ liegt
               höchstens ein Werkzeug in Gebrauch im Gebäude, dazu höchstens ein Ersatz.
+              Eine Ware mit mehreren Werkzeugtypen darf in mehrere Plätze passen: Bei tools = { "Hammer", "Knife" }
+              nimmt jeder der beiden Plätze ein eigenes Stück BoneWedge.
               Ohne diese Angabe braucht die Werkstatt kein Werkzeug und arbeitet mit Tempo 100.
   aiNearBorder optional (Standard false): true erlaubt der KI, die Werkstatt in Grenznähe zu bauen (höchstens 4 Knoten
               von einer Landgrenze entfernt). Sonst hält die KI diesen Platz für Militärgebäude frei
@@ -716,8 +718,8 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "Quarry", -- Steinbruch
-    enabled = true,
+    name = "Quarry", -- Steinbruch: ersetzt durch Quarryy
+    enabled = false,
 }
 
 rttr:AddWorkshop{
@@ -730,7 +732,7 @@ rttr:AddWorkshop{
     worker = { title = "Stonemason", look = "Stonemason" },
     collect = { radius = 9 },
     recipes = { 
-        --{ object = "stones", outputs = { "Cobblestones"} }, --funktoniert nicht, bitte beheben. 
+        { object = "stones", outputs = { "Cobblestones" } }, -- die Steinhaufen der Karte
         { object = "LimeDeposit", outputs = { "Limestone" } },
         { object = "FlintDeposit",outputs = { {"Flint", steps = 1.2} } },
         { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 1.5 } } },
@@ -1141,7 +1143,6 @@ rttr:SetBuilding{
         { inputs = { "Skins", "Boards" }, outputs = { "Leather" } },
         { inputs = { "Skins", "Boards", { tags = "Quicklime", amount = 0.5 } }, outputs = { { "Parchment", technology = "parchment" } } },
     },
-    outputChoice = "knowledge",
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Saw" } },
     workTime = 470,
@@ -1202,7 +1203,6 @@ rttr:AddWorkshop{
         { inputs = { "Clay", "Firewood" }, outputs = { "ClayCrucible" } },
         { inputs = { "Clay" }, outputs = { "ClayTablet" } }, -- Tontafel: das Wissensmedium, das am meisten fehlt
     },
-    outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 740,
 }
@@ -1231,7 +1231,6 @@ rttr:AddWorkshop{
         { inputs = { { tags = "Bones", amount = 0.7, separate = true  } }, outputs = { { "BoneAwl" } } },
         { inputs = { { tags = "Bones", amount = 0.5, separate = true  } }, outputs = { { "BoneHook", steps = 2 } } },
     },
-    outputChoice = "knowledge", -- das ist doch längst veraltet oder nicht?
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
     workTime = 1000,         
 }
@@ -1249,7 +1248,6 @@ rttr:AddWorkshop{
         { inputs = { "PapyrusPlant", "Water" },
           outputs = { { "Scroll", "Papyrus", steps = 4 }, { "WoodenBucket", amount = 0.9 } } },
     },
-    outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 120,
     waitTime = 300,
@@ -1564,7 +1562,6 @@ rttr:AddWorkshop{
         { inputs = { { tags = "Yarn", amount = 2 } }, outputs = { "FishingNet" } },
         { inputs = { { tags = "Yarn", amount = 2 } }, outputs = { { "Quipu", technology = "knotted_records" } } }, -- Knotenschnurbündel
     },
-    outputChoice = "knowledge",
     outputRatio = 1,
     workTime = 120,
     waitTime = 200,
@@ -1636,11 +1633,11 @@ rttr:AddWorkshop{
     worker = { title = "Metalworker", look = "Metalworker" },
     recipes = {
         { inputs = { { tags = "Cobblestones", amount = 0.8 } }, outputs = { "RockWedge" } },
-        --{ inputs = { { tags = "Cobblestones", amount = 0.5 }, {tags = "Wood", amount = 0.5} }, outputs = { "RockSpear" } },
+        { inputs = { { tags = "Cobblestones", amount = 0.5 }, {tags = "Wood", amount = 0.5} }, outputs = { "RockSpear" } },
         { inputs = { { tags = "Cobblestones", amount = 1 }, {tags = "Wood", amount = 0.5}, {tags = "Feathers", amount = 1}}, outputs = { {"RockArrow", steps = 0.25} } },
         { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2}}, outputs = { "RockScythe"} },
         { inputs = { { tags = "Cobblestones", amount = 0.8 }, {tags="Wood", amount=0.25 }, {tags="fastener", amount=0.4}}, outputs = { "RockAxe"} },
-        --{ inputs = { { tags = "Cobblestones", amount = 2 }}, outputs = { "Grindstone"} },
+        { inputs = { { tags = "Cobblestones", amount = 2 }}, outputs = { "Grindstone"} },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianAxe" } },
         { inputs = { { tags = "Obsidian", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "ObsidianSaw" } },
         { inputs = { { tags = "Obsidian", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "ObsidianScythe" } },
@@ -1653,13 +1650,13 @@ rttr:AddWorkshop{
         { inputs = { { tags = "Flint", amount = 2 } }, outputs = { {"FlintWedge", steps = 0.5} } },
         { inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "FlintAxe" } },
         { inputs = { { tags = "Flint", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "FlintScythe" } },
-        --{ inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "FlintSpear" } },
+        { inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "FlintSpear" } },
         { inputs = { { tags = "Flint", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"FlintArrow", steps = 0.25} } },
 
         { inputs = { { tags = "Quartzite", amount = 2 } }, outputs = { {"QuartziteWedge", steps = 0.5} } },
         { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteAxe" } },
         { inputs = { { tags = "Quartzite", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "QuartziteScythe" } },
-        --{ inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteSpear" } }, -- es sind nur maximal 20 Rezepte möglich, bitte Grenze erhöhen
+        { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteSpear" } },
         { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"QuartziteArrow", steps = 0.25} } },
     },
     outputRatio = 1,

@@ -1242,16 +1242,16 @@ Ware* nobUsual::OrderSeed()
     return nullptr;
 }
 
-uint32_t nobUsual::GetSourcesMask() const
+civ::RecipeMask nobUsual::GetSourcesMask() const
 {
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
     if(!work || !work->HasSeveralSources())
-        return 0;
-    uint32_t result = 0;
+        return {};
+    civ::RecipeMask result;
     for(unsigned recipe = 0; recipe < GetNumRecipes(); ++recipe)
     {
         if(HasSourceForRecipe(recipe))
-            result |= uint32_t(1) << recipe;
+            result.set(recipe);
     }
     return result;
 }
@@ -1896,11 +1896,10 @@ void nobUsual::OnOutOfResources()
         std::string names;
         for(const unsigned objIdx : luaWork->collectObjects)
         {
-            const civ::CustomMapObject* obj = civ::getActiveContent().GetMapObject(objIdx);
-            if(!obj || helpers::contains(objects, objIdx))
+            if(helpers::contains(objects, objIdx))
                 continue;
             objects.push_back(objIdx);
-            names += (names.empty() ? "" : ", ") + obj->title;
+            names += (names.empty() ? "" : ", ") + civ::getActiveContent().GetCollectableTitle(objIdx);
         }
         error = helpers::format(_("No more %1% in range"), names);
     } else if(luaWork && luaWork->capture && GetNumMissingBreeders() > 0)

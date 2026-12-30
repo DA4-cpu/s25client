@@ -289,7 +289,11 @@ namespace {
     Source getLuaWorkSource(const civ::LuaWork& work, const unsigned recipe)
     {
         if(work.IsCollector())
-            return {SourceKind::MapObject, work.GetCollectObject(recipe)};
+        {
+            const unsigned object = work.GetCollectObject(recipe);
+            return object == civ::STONE_PILES ? Source{SourceKind::StonePiles, 0} :
+                                                Source{SourceKind::MapObject, object};
+        }
         if(work.IsPlanter())
             return {SourceKind::Plantable, work.GetPlantObject(recipe)};
         if(work.IsMine())

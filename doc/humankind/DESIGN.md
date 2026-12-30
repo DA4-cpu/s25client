@@ -374,11 +374,12 @@ rttr:AddWorkshop{ name = "CowFarm", ...,
    genau eine Gruppe, ebenso Sammler und Plantagen, die nur ein Vorkommen oder eine Pflanze nutzen. Mehrere Gruppen sind dort
    möglich, wenn jede ihr eigenes `object` hat (Abschnitt „Mehrere Vorkommen, Pflanzen oder Erze in einem Gebäude“). Bei Plantagen und der Farm verbraucht das Pflanzen die Eingänge, das Ernten bringt die
    Produkte. `tree = "Birch"` (nur Woodcutter): Das Produkt entsteht nur, wenn er einen Baum dieser Art gefällt hat.
-   Mit `outputChoice = "knowledge"` darf ein Eintrag je Gruppe mehrere Wissensmedien treffen; der Bedarf wählt
+   Ein Eintrag je Gruppe darf mehrere Wissensmedien treffen; der Bedarf wählt
    eins davon, die anderen Produkte der Gruppe entstehen dazu (PapyrusPress).
 8. **`outputs` ohne Gruppen** heißt weiter: Das Gebäude **wählt** je Schritt **eins** seiner Produkte (Metalworks: eine Axt
    oder eine Säge, WoodWorkshop). `inputs`, `outputs` oder `inheritProperties` neben `recipes` ist ein Ladefehler.
-   Grenzen: 20 Gruppen und 20 verschiedene Eingänge je Gebäude (seit 2026-12-23, vorher je 10).
+   Grenzen: 200 Gruppen und 100 verschiedene Eingänge je Gebäude (seit 2026-12-29, vorher je 20). Welche Gruppen an
+   einem Platz möglich sind, merkt sich die Inputverteilung in `civ::RecipeMask`, je Gruppe ein Bit.
 9. **Eigener Platz** (`separate = true` an einem Eingang, 2026-12-23): Überschneiden sich die Waren zweier Gruppen nur zum
    Teil, gehört eine Ware sonst der ersten Gruppe, die sie nennt (Slaughterhouse: erst Cow, dann alle anderen Tiere).
    Ein Eingang mit eigenem Platz nimmt sie trotzdem. Beispiel WoodWorkshop: Die Werkzeuge brauchen `fastener` (Rope,
@@ -415,11 +416,12 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
   Eintrag trifft genau eine Ware, höchstens 16; nicht für Sammler, Plantagen, Minen und nicht mit `inheritProperties`).
   Aufgelöst in `civ::Content` (`CustomBuilding::productChoice`,
   `productChoices`).
-- `outputChoice = "knowledge"`: Wissensmedien, nach dem Bedarf der Forschung; jedes Produkt braucht `knowledge` in `wares.lua` (genau eine
-  Art).
-- Mehr als ein Produkt ohne `outputChoice`: die Gesamtverteilung wählt (`ProductChoice::Distribution`, Abschnitt
-  „Gesamtverteilung“). `outputChoice = "tools"` und eigene Regler (`rttr:AddRegulator`) gibt es seit 2026-11-21 nicht
-  mehr.
+- **`outputChoice` gibt es seit 2026-12-29 nicht mehr** (Nutzer: „das ist doch längst veraltet oder nicht?“), in Lua ist es
+  ein Ladefehler mit Hinweis. Sind alle Produkte Wissensmedien mit `knowledge` genau einer Art, erkennt das Spiel das
+  selbst (`Content::FindMediaTypes`) und wählt nach dem Bedarf der Forschung (`ProductChoice::Knowledge`). Wissensmedien
+  und andere Waren zusammen in `outputs` sind ein Ladefehler, dafür gibt es `recipes`.
+- Mehrere andere Produkte: die Gesamtverteilung wählt (`ProductChoice::Distribution`, Abschnitt „Gesamtverteilung“).
+  Eigene Regler (`rttr:AddRegulator`) gibt es seit 2026-11-21 nicht mehr.
 - Spielstand Version 23: Reglerwerte (nach Name; unbekannte Regler fallen weg, neue Einträge bekommen den Startwert)
   und das gewählte Werkzeug des Arbeiters.
 
@@ -934,6 +936,11 @@ rttr:AddWorkshop{ name = "Mine", size = "mine", mine = { }, recipes = { { resour
 rttr:SetBuilding{ name = "Farm", enabled = false }
 ```
 
+**Steinhaufen** (Nutzer, 2026-12-29): `object = "stones"` in `collect` oder in einer Gruppe sind die Steinhaufen der Karte, wie
+in `mapgen.lua`. Sie sind kein Kartenobjekt aus Lua, im Code steht dafür `civ::STONE_PILES`. So nimmt der `Quarryy`
+Steinhaufen, Kalk, Feuerstein, Obsidian und Quarzit, und der eingebaute `Quarry` ist aus. Test:
+`QuarryTakesStonePilesAndDeposits`.
+
 **Datenformat**
 
 - `object` in einer Gruppe: das Kartenobjekt dieser Gruppe. Möglich bei Sammlern (`collect`) und Plantagen (`plant`).
@@ -1082,6 +1089,10 @@ sonst gilt das alte System.
   Werkzeugreform kein Werkzeug (`worker.tool` gibt es nicht mehr); eine Werkstatt ohne `tools` arbeitet mit Tempo 100.
 - **Spielstart:** Die Arbeiter im Lager werden zu Helfern, ihre Werkzeuge kommen als Waren ins Lager
   (`civ::startNewGame`, nur bei neuem Spiel).
+- **Grenze:** 1000 Werkzeugmaterialien (seit 2026-12-29, vorher 8).
+- **Ein Werkzeug für mehrere Plätze** (seit 2026-12-29): BoneWedge ist Cleaver, Shovel, Knife und Hammer. In einem Gebäude mit
+  Plätzen für Hammer und Knife nimmt jeder Platz ein eigenes Stück. Zwei Plätze für dieselben Werkzeuge bleiben ein
+  Ladefehler. Test: `AToolFitsIntoSeveralSlots`.
 - **Werkzeugplätze:** Jedes Gebäude hat je Werkzeugtyp einen Platz (`nobUsual::ToolSlot`: Werkzeug in Gebrauch,
   verbleibende Schritte, Ersatz, bestelltes Werkzeug). Höchstens 4 Typen je Gebäude.
 - **Werkzeugtyp** = Tag-Abfrage wie bei Eingängen. `"Axe"` trifft die eingebaute Axt (Name-Tag) und jede neue Ware mit
@@ -3841,7 +3852,8 @@ Zulieferer, auch wenn diese keinen Platz fanden, auf Material warteten oder gar 
 2. er ist Überschuss,
 3. das Lager reicht für ein weiteres Gebäude (Prognose minus 10 Minuten Verbrauch des neuen Gebäudes bleibt bei 0 oder
    darüber), oder
-4. ein Erzeuger ist im Bau (Baustelle, bestellte Baustelle oder in diesem Schritt platziert).
+4. ein Erzeuger ist im Bau (Baustelle, bestellte Baustelle oder in diesem Schritt platziert) **und liefert bald**
+   (`WillBeMadeSoon`, seit 2026-12-29, siehe „Keine Gebäude ohne Eingänge“).
 
 Ein Eingang, den das Gebäude selbst herstellt (Saatgut der Plantagen), zählt nicht. Zusätzlich: Wartet schon ein Gebäude
 desselben Typs auf Eingänge (gemessen über 10 Minuten: unter 50 % gearbeitet und mindestens die Hälfte der fehlenden
@@ -3853,7 +3865,31 @@ Erzeuger im Bau` bzw. `Eingang Grain: ein Brewery wartet schon auf Eingänge`.
 
 Beispiel: Soldaten brauchen Bier. Die Zielwirtschaft will eine Brauerei, zwei Getreidefarmen und einen Brunnen. Die
 Farmen und der Brunnen stehen weiter oben in der Liste. Solange keine Farm im Bau ist (z. B. weil Bretter fehlen), wartet
-die Brauerei. Sobald die Baustelle der ersten Farm und die des Brunnens stehen, kommt auch die Brauerei.
+die Brauerei. Seit 2026-12-29 kommt sie erst, wenn die Farm geerntet hat: Getreide muss wachsen.
+
+#### Keine Gebäude ohne Eingänge (F-256, Nutzer 2026-12-29: „Ja“)
+
+Anlass: Ein AdobeProducer stand die halbe Partie ohne Fibers da. Die KI hielt sie für gesichert, weil ein Woodcutter im
+Bau war, der LindenBast bringen *kann*. Fünf Regeln:
+
+1. **Eine Ware zählt nur mit ihrer Quelle** (`CanMakeAt`). Bringt ein Woodcutter eine Ware nur von bestimmten Bäumen, müssen
+   an seinem Platz mindestens `MIN_TREES_FOR_WARE` = 6 davon stehen. Beim Hunter muss ein passendes Tier in der Nähe sein.
+2. **Ohne möglichen Zulieferer kein Gebäude** (`IsOutOfReach`). Früher kostete so ein Eingang 100 000 Arbeitsminuten, und
+   das Gebäude kam trotzdem, wenn es das einzige war. Jetzt scheidet es aus, und die KI sucht den Weg zum Eingang (Land,
+   Forschung). Ausnahme: Das Lager reicht für `SUPPLY_FROM_STOCK_MINUTES` = 10 Minuten.
+3. **Der Abnehmer wartet auf langsame Zulieferer** (`WillBeMadeSoon`). Ein Woodcutter oder ein DiggingPit im Bau reicht
+   weiter: Er liefert sofort. Eine Plantage und eine Zucht müssen erst geliefert haben, ebenso ein Zulieferer, dem selbst
+   noch etwas fehlt. *Beispiel:* FiberFarm und AdobeProducer kommen nicht mehr zusammen. Der AdobeProducer kommt, wenn
+   die ersten Fibers da sind, statt 10 bis 20 Minuten leer zu stehen.
+4. **Nur bauen, was auch beliefert wird** (`IsOutbid`). Sind die Eingänge nach den Preisen der Inputverteilung woanders viel
+   mehr wert (ein Schritt bringt weniger als `OUTBID_SHARE` = 75 % ihres Preises) und bekommt der Typ noch nichts, wartet der
+   Auftrag. Nicht für Nahrung, Wasser und Wärme der Siedler und nicht für Gebäude, die nur Wissen bringen sollen.
+5. **Aufräumen** (`TearDownStarvedWorkshops`). Eine Werkstatt, die `STARVED_MINUTES` = 20 Minuten wegen fehlender Eingänge
+   nichts hergestellt hat und deren Eingänge niemand mehr herstellt, reißt die KI ab. Nicht, wenn der Forschung sonst
+   Wissenspunkte fehlen.
+
+Tests: `NoBuildingWithoutAPossibleSupplier`, `OnlyAQuickSupplierCountsWhileItIsBuilt`, `StarvedWorkshopIsTornDown`,
+`NobodyBuildsAConsumerThatWouldGetNothing`.
 
 #### Überschuss verwerten (Composter)
 
@@ -4205,7 +4241,7 @@ outputRatio und inputRatio der Werkzeuge als Zahl für alles oder je Tag („Coa
   `output = "GeritzterKnochen"`), `outputs = { { "Saw", "Copper" } }` = die Ware mit beiden Tags (früher
   `output = { "Saw", "Copper" }`). Trifft ein Eintrag keine Ware oder kommt eine Ware zweimal vor, ist das ein
   Ladefehler. `outputs` geht jetzt auch für Sammler, Plantagen und Minen (genau ein Produkt) und mit `inheritProperties`
-  und `outputChoice`. Ohne `outputs`: Bibliothek oder Plantage, die nur pflanzt. `output` in Lua ist ein Ladefehler mit
+  Ohne `outputs`: Bibliothek oder Plantage, die nur pflanzt. `output` in Lua ist ein Ladefehler mit
   Hinweis auf `outputs`. Code: `WorkshopDesc::outputs` (Feld `output` entfernt), `Content` (alle Treffer jedes
   Eintrags). Alle Werkstätten in `workshops.lua` umgestellt.
 - **Lua, Werkzeug:** `outputRatio` und `inputRatio` in `rttr:AddTool` sind eine Zahl (gilt für alle Produkte bzw. alle
@@ -4426,12 +4462,12 @@ Entscheidungen des Nutzers (25.11.):
 
 Regeln:
 - `rttr:SetBuilding` hat bei den Produktionsgebäuden zusätzlich `inputs`, `outputs` (mit `steps`), `inheritProperties`,
-  `outputChoice`, Bedeutung wie bei `rttr:AddWorkshop`. Ohne `inputs`/`outputs` gilt das Originalspiel; `inputs = { }`
-  heißt: keine Eingänge. `inheritProperties` und `outputChoice` nur mit `outputs` im selben Eintrag (Ladefehler).
+  Bedeutung wie bei `rttr:AddWorkshop`. Ohne `inputs`/`outputs` gilt das Originalspiel; `inputs = { }`
+  heißt: keine Eingänge. `inheritProperties` nur mit `outputs` im selben Eintrag (Ladefehler).
 - Sammler (Holzfäller, Steinbruch, Fischer, Jäger): genau 1 Produkt, `inputs` seit 2026-12-23 erlaubt (vorher nicht). Förster: `inputs` (je Pflanzen
   verbraucht), keine `outputs`. Bauernhof, Weinberg: `inputs` je Pflanzen verbraucht, Ernten braucht nichts, genau 1
   Produkt. Köhler: siehe oben, genau 1 Produkt. Minen: genau 1 Produkt. Alle anderen: bis zu 10 Eingänge, beliebig
-  viele Produkte (Gesamtverteilung, `outputChoice = "knowledge"` nach dem Bedarf der Forschung).
+  viele Produkte (Gesamtverteilung, Wissensmedien nach dem Bedarf der Forschung).
 - Eselzucht, Werft, Katapult, Spähturm, Tempel, Lager und Militärgebäude haben keine dieser Felder.
 - Ein Eingang aus Lua: jeder Arbeitsschritt braucht von jedem Eingang seine Menge (`useOneWareEach`); Plätze `storage`
   des Eingangs, sonst `storage` des Eintrags, sonst die Zahl des Originalspiels.

@@ -48,12 +48,12 @@ Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 /// Wert zu vernichten
 Worth getInputPrice(const WareDistribution& distribution, GoodType good);
 
-/// Wissensmedien, von denen ein Arbeitsschritt eins macht (outputChoice = "knowledge", T90 „Wissensmedien nach Bedarf“,
-/// Nutzer 2026-12-26): Gewicht je Medium. Es gilt dieselbe Regel wie bei jeder Werkstatt mit mehreren Produkten
-/// (chooseProduct): bestellte zuerst, dann gebrauchte (nicht IsUnwanted), gewichtet nach dem Bedarf (GetScarcity).
-/// Beispiel: Der Forschung fehlen 12 IWP und 0 LWP: nur IWP-Medien. Haben alle denselben Bedarf, zählen die Punkte, die
-/// für alle noch offenen Technologien fehlen. canMake: Das Gebäude kann das Medium mit seinen Werkzeugen machen. types:
-/// die Wissensarten in derselben Reihenfolge
+/// Wissensmedien, von denen ein Arbeitsschritt eins macht (ein Eintrag von outputs trifft mehrere, T90 „Wissensmedien
+/// nach Bedarf“, Nutzer 2026-12-26): Gewicht je Medium. Es gilt dieselbe Regel wie bei jeder Werkstatt mit mehreren
+/// Produkten (chooseProduct): bestellte zuerst, dann gebrauchte (nicht IsUnwanted), gewichtet nach dem Bedarf
+/// (GetScarcity). Beispiel: Der Forschung fehlen 12 IWP und 0 LWP: nur IWP-Medien. Haben alle denselben Bedarf, zählen
+/// die Punkte, die für alle noch offenen Technologien fehlen. canMake: Das Gebäude kann das Medium mit seinen
+/// Werkzeugen machen. types: die Wissensarten in derselben Reihenfolge
 std::vector<unsigned> getMediaWeights(const GameWorldBase& world, unsigned playerId, const std::vector<GoodType>& media,
                                       const std::vector<KnowledgeType>& types,
                                       const std::function<bool(GoodType)>& canMake);

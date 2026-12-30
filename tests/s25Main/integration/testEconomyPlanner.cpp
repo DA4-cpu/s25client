@@ -13,6 +13,7 @@
 #include "ai/AIPlayer.h"
 #include "ai/aijh/AIConstruction.h"
 #include "ai/aijh/AIPlayerJH.h"
+#include "ai/civ/EconomyGraph.h"
 #include "ai/civ/EconomyPlanner.h"
 #include "buildings/PorterCrew.h"
 #include "buildings/WorkTimeMeasure.h"
@@ -20,7 +21,9 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
+#include "civ/Content.h"
 #include "civ/EconomyForecast.h"
+#include "civ/InputDistribution.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -1125,7 +1128,6 @@ WorldDescription makeMediaDesc(const KnowledgeValues& points)
     WorkshopDesc scribe = makeWorkshop("Scribe");
     scribe.inputs = {InputDesc{{"Loam"}}};
     scribe.outputs = {{"Tablet"}};
-    scribe.outputChoice = "knowledge";
     scribe.workTime = 1000;
     desc.workshops.push_back(scribe);
     desc.technologies.getMutable(desc.technologies.getIndex("kilns")).knowledge = points;
@@ -1917,6 +1919,140 @@ BOOST_FIXTURE_TEST_CASE(ConsumerWaitsForItsInput, PlannerFixture)
     BOOST_TEST_INFO(planner()->GetReport());
     BOOST_TEST(!findSite(PIT).isValid());
     BOOST_TEST(!findSite(KILN).isValid());
+}
+
+BOOST_FIXTURE_TEST_CASE(NoBuildingWithoutAPossibleSupplier, PlannerFixture)
+{
+    // F-256, Regel 2 (Nutzer 2026-12-29): Nirgends gibt es Lehm, der Brennofen bekäme also keinen. Früher kostete er
+    // dann 100 000 Minuten und wurde trotzdem gebaut, wenn es nichts anderes gab. Er ist nur möglich, solange das Lager
+    // für 10 Minuten reicht
+    WorldDescription desc = makeDesc();
+    const BuildingType hut = addHut(desc);
+    startGame(desc);
+    BOOST_TEST_REQUIRE(placeSite(hut).isValid());
+    hq().AddToInventory(GoodCounts::make(LOAM, 1), true);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!planLine(KILN));
+    hq().AddToInventory(GoodCounts::make(LOAM, 60), true);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planLine(KILN));
+}
+
+BOOST_FIXTURE_TEST_CASE(OnlyAQuickSupplierCountsWhileItIsBuilt, PlannerFixture)
+{
+    // F-256, Regel 1 und 3 (Nutzer 2026-12-29). Bast bringt der Holzfäller nur von Birken, Rüben wachsen auf einem Feld
+    WorldDescription desc = makeDesc();
+    desc.wares.push_back(makeWare("Bast"));
+    desc.wares.push_back(makeWare("Turnip"));
+    const GoodType bast = getCustomGood(2), turnip = getCustomGood(3);
+    BuiltinBuildingDesc woodcutter;
+    woodcutter.name = "Woodcutter";
+    woodcutter.fields = {"recipes"};
+    RecipeDesc felling;
+    felling.outputs = {civTest::makeOutput({"Wood"}), civTest::makeOutput({"Bast"})};
+    felling.outputs[1].trees = {"Birch"};
+    woodcutter.recipes = std::vector<RecipeDesc>{felling};
+    desc.builtinBuildings.push_back(woodcutter);
+    MapObjectDesc field = desc.mapObjects.front();
+    field.name = field.title = "TurnipField";
+    field.growTime = 100;
+    desc.mapObjects.push_back(field);
+    WorkshopDesc farm = makeWorkshop("Farm2");
+    farm.plantObject = "TurnipField";
+    farm.plantRadius = 2;
+    farm.outputs = {{"Turnip"}};
+    desc.workshops.push_back(farm);
+    startGame(desc);
+    const MapPoint woodcutterPos = placeSite(BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(woodcutterPos.isValid());
+    BOOST_TEST_REQUIRE(placeSite(PIT).isValid());
+    BOOST_TEST_REQUIRE(placeSite(KILN).isValid());
+    BOOST_TEST_REQUIRE(placeSite(getCustomBuilding(2)).isValid());
+    // Kiefern: Holz kommt, Bast nie
+    BOOST_TEST_REQUIRE(placeTreesAround(woodcutterPos, 5, 10) == 10u);
+    startAI();
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(planner()->WillBeMadeSoon(GoodType::Wood));
+    BOOST_TEST(!planner()->WillBeMadeSoon(bast));
+    // Die Grube liefert sofort. Der Brennofen im Bau liefert nichts, denn sein Lehm ist noch nicht da
+    BOOST_TEST(planner()->WillBeMadeSoon(LOAM));
+    BOOST_TEST(!planner()->WillBeMadeSoon(CLAY));
+    // Die Rüben müssen erst wachsen
+    BOOST_TEST(!planner()->WillBeMadeSoon(turnip));
+    // 5 Birken reichen nicht, 6 schon
+    const std::optional<unsigned> birch = civ::getActiveContent().FindTreeSpecies("Birch");
+    BOOST_TEST_REQUIRE(birch.has_value());
+    unsigned numBirches = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(woodcutterPos, 5))
+    {
+        if(numBirches == 6u || !world.GetSpecObj<noTree>(pt))
+            continue;
+        world.DestroyNO(pt, false);
+        world.SetNO(pt, new noTree(pt, *birch, 3));
+        ++numBirches;
+        BOOST_TEST(planner()->WillBeMadeSoon(bast) == (numBirches >= 6u));
+    }
+    BOOST_TEST(numBirches == 6u);
+}
+
+BOOST_FIXTURE_TEST_CASE(StarvedWorkshopIsTornDown, PlannerFixture)
+{
+    // F-256, Regel 5 (Nutzer 2026-12-29): Der Brennofen bekommt 20 Minuten lang keinen Lehm, und niemand wird welchen
+    // herstellen. Die KI reißt ihn ab, Arbeiter und Bauplatz sind frei
+    startGame(makeDesc());
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    BuildingFactory::CreateBuilding(world, KILN, pos, curPlayer, Nation::Romans);
+    this->BuildRoadForBlds(pos, hqPos);
+    startAI();
+    const unsigned minute = EconomyStatistics::GetGFsPerMinute();
+    for(unsigned i = 0; i < 19; ++i)
+    {
+        RTTR_SKIP_GFS(minute);
+        step();
+    }
+    BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+    for(unsigned i = 0; i < 6; ++i)
+    {
+        RTTR_SKIP_GFS(minute);
+        step();
+    }
+    BOOST_TEST_INFO(planner()->GetReport());
+    BOOST_TEST(!world.GetSpecObj<nobUsual>(pos));
+}
+
+BOOST_FIXTURE_TEST_CASE(NobodyBuildsAConsumerThatWouldGetNothing, PlannerFixture)
+{
+    // F-256, Regel 4 (Nutzer 2026-12-29): Lehm ist knapp, und der Töpfer macht daraus Krüge, die dringend gebraucht
+    // werden. Ton braucht niemand: Die Inputverteilung gäbe einem Brennofen nichts
+    WorldDescription desc = makeDesc({{{"Jug"}, 60}});
+    desc.wares.push_back(makeWare("Jug"));
+    WorkshopDesc potter = makeWorkshop("Potter");
+    potter.inputs = {InputDesc{{"Loam"}}};
+    potter.outputs = {{"Jug"}};
+    desc.workshops.push_back(potter);
+    const BuildingType potterType = getCustomBuilding(2);
+    startGame(desc);
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    BuildingFactory::CreateBuilding(world, potterType, pos, curPlayer, Nation::Romans);
+    this->BuildRoadForBlds(pos, hqPos);
+    hq().AddToInventory(GoodCounts::make(LOAM, 5), true);
+    hq().AddToInventory(GoodCounts::make(CLAY, 200), true);
+    world.GetPlayer(curPlayer).GetResearch().SetCurrent(0);
+    RTTR_SKIP_GFS(200);
+    startAI();
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, curPlayer, true);
+    step();
+    BOOST_TEST_INFO(planner()->GetReport());
+    const civai::EconomyGraph graph(world);
+    const auto getRecipe = [&](const BuildingType bld) { return graph.GetRecipes()[graph.GetRecipesOf(bld)[0]]; };
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).GetWareDistribution().GetInputs().GetCost(LOAM).value_or(0) > 0);
+    BOOST_TEST(planner()->IsOutbid(getRecipe(KILN)));
+    BOOST_TEST(!planner()->IsOutbid(getRecipe(potterType)));
 }
 
 BOOST_FIXTURE_TEST_CASE(SurplusIsComposted, PlannerFixture)

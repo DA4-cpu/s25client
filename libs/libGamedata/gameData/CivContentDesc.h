@@ -539,9 +539,6 @@ struct WorkshopDesc
     std::vector<RecipeDesc> recipes;
     /// True: the product gets the properties of the consumed input ware
     bool inheritProperties = false;
-    /// "knowledge": the products (several) are knowledge media, chosen by what the research needs. Empty: one product,
-    /// or several chosen by the distribution of all wares (Gesamtverteilung)
-    std::string outputChoice;
     /// Library: Orders and stores up to this many knowledge media (all wares with knowledge points) and produces
     /// nothing. 0: normal workshop
     unsigned libraryCapacity = 0;
@@ -668,7 +665,6 @@ struct BuiltinBuildingDesc
     /// Gruppen aus Eingängen und Produkten statt inputs und outputs
     std::optional<std::vector<RecipeDesc>> recipes;
     std::optional<bool> inheritProperties;
-    std::optional<std::string> outputChoice;
 
     BuiltinBuildingDesc() = default;
     explicit BuiltinBuildingDesc(const kaguya::LuaTable& luaData);
@@ -696,8 +692,8 @@ constexpr unsigned MAX_BEDS = 1000;
 constexpr unsigned MAX_NEEDS = 32, MAX_ESTATES = 32;
 /// Maximum number of tool slots of a building
 constexpr unsigned MAX_BUILDING_TOOLS = 4;
-/// Maximum number of tool materials
-constexpr unsigned MAX_TOOL_MATERIALS = 8;
+/// Höchste Zahl der Werkzeugmaterialien. Sie sind nur eine Nummer am Werkzeug, die Grenze fängt nur Tippfehler ab
+constexpr unsigned MAX_TOOL_MATERIALS = 1000;
 /// Maximum output ratio (wares per work step) in hundredths, also for the sum with the tool bonus
 constexpr unsigned MAX_OUTPUT_RATIO = 800;
 /// Maximum number of construction materials of a building and maximum sum of their amounts
@@ -706,8 +702,8 @@ constexpr unsigned MAX_TOTAL_COST = 31;
 /// Maximum number of entries in outputs of a workshop
 constexpr unsigned MAX_WORKSHOP_OUTPUTS = 40;
 /// Maximum number of inputs of a workshop (rows in the building window)
-constexpr unsigned MAX_WORKSHOP_INPUTS = 20;
-/// Höchste Zahl der Gruppen eines Gebäudes (recipes)
-constexpr unsigned MAX_RECIPES = 20;
+constexpr unsigned MAX_WORKSHOP_INPUTS = 100;
+/// Höchste Zahl der Gruppen eines Gebäudes (recipes). Ein Gebäude merkt sich die Nummer einer Gruppe in einem Byte
+constexpr unsigned MAX_RECIPES = 200;
 /// Höchste feste Menge eines Produkts je Arbeitsschritt (amount in recipes) in Hundertsteln
 constexpr unsigned MAX_FIXED_AMOUNT = 800;

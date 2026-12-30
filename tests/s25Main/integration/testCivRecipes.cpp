@@ -266,9 +266,6 @@ BOOST_AUTO_TEST_CASE(InvalidRecipes)
           std::string(R"(recipes = { { outputs = { "Milk", { "Milk", steps = 2 } } } })"),
           std::string(R"(recipes = { { outputs = { { "Milk", technology = "unknown" } } } })"),
           std::string(R"(outputs = { { "Milk", technology = "unknown" } })"),
-          // Mehrere Wissensmedien nur mit outputChoice, und outputChoice braucht sie
-          std::string(R"(recipes = { { outputs = { "Scroll" } } })"),
-          std::string(R"(recipes = { { outputs = { "Milk" } } }, outputChoice = "knowledge")"),
           // Sammler und Plantagen haben genau eine Gruppe
           std::string(R"(plant = { object = "Bush", radius = 3 },
     recipes = { { outputs = { "Milk" } }, { outputs = { "Cattle" } } })"),
@@ -410,8 +407,7 @@ BOOST_FIXTURE_TEST_CASE(NoInputsForUnwantedRecipes, RecipeFixture)
 BOOST_FIXTURE_TEST_CASE(MediumOfTheRegulatorAndTheOtherProducts, RecipeFixture)
 {
     // Wie die PapyrusPress: je Schritt eins der Medien nach dem Regler "Wissen", dazu 0,5 Eimer
-    init(R"(outputChoice = "knowledge",
-    recipes = { { inputs = { "Feed" }, outputs = { "Scroll", { "Pail", amount = 0.5 } } } })");
+    init(R"(recipes = { { inputs = { "Feed" }, outputs = { "Scroll", { "Pail", amount = 0.5 } } } })");
     add(FEED, 12);
     nobUsual& shop = placeShop();
     RTTR_EXEC_TILL(30000, inInventory(FEED) == 0u && isWaiting(shop));
@@ -425,7 +421,7 @@ BOOST_FIXTURE_TEST_CASE(MediaStopWhenAllTechnologiesAreCovered, RecipeFixture)
 {
     // F-152 „Wissensmedien als Überschuss“ (Nutzer 2026-12-23): Die einzige offene Technologie kostet 3 IWP. Medien mit
     // LWP braucht niemand, Medien mit IWP nur, bis die Punkte reichen. Ein Medium zählt im Hauptquartier halb
-    init(R"(outputChoice = "knowledge", recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } } })",
+    init(R"(recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } } })",
          "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 3 } }\n");
     const civ::KnowledgePoints open = civ::getOpenKnowledge(world, 0);
     BOOST_TEST(open[civ::KnowledgeType::Industry] == 30);
@@ -456,9 +452,9 @@ BOOST_FIXTURE_TEST_CASE(MediaAreWorthMoreWhileKnowledgeIsMissing, RecipeFixture)
 {
     // F-157 „Wert der Wissensmedien“ (Nutzer 2026-12-23): Die Werkstatt macht aus Feed Hide oder ein Medium. Solange
     // der laufenden Forschung IWP fehlen, ist das Medium knapp und viel wert, sonst fast nichts
-    init(R"(outputChoice = "knowledge",
-    recipes = { { inputs = { "Feed" }, outputs = { "Hide" } }, { inputs = { "Feed" }, outputs = { "Scroll" } } })",
-         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n");
+    init(
+      R"(recipes = { { inputs = { "Feed" }, outputs = { "Hide" } }, { inputs = { "Feed" }, outputs = { "Scroll" } } })",
+      "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n");
     const auto update = [&]() {
         // Die Knappheit ist das Mittel der letzten Rechnungen
         for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
@@ -497,7 +493,7 @@ BOOST_FIXTURE_TEST_CASE(MediaAreWorthMoreWhileKnowledgeIsMissing, RecipeFixture)
 BOOST_FIXTURE_TEST_CASE(ScarcityOfKnowledgePoints, RecipeFixture)
 {
     // Punkte der Baustellen kommen dazu: 12 IWP fehlen, 1 Baustelle bringt 4 → 3
-    init(R"(knowledge = { IWP = 4 }, outputChoice = "knowledge", outputs = { "Scroll" }, inputs = { "Feed" })",
+    init(R"(knowledge = { IWP = 4 }, outputs = { "Scroll" }, inputs = { "Feed" })",
          "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
            + shopLua("House", "knowledge = { IWP = 4 }, outputs = { \"Goat\" }"));
     world.GetPlayer(0).GetResearch().SetCurrent(*world.GetTechTree().find("writing"));
@@ -516,10 +512,10 @@ BOOST_FIXTURE_TEST_CASE(ScarcityOfKnowledgePoints, RecipeFixture)
 BOOST_FIXTURE_TEST_CASE(MediaFollowTheMissingPoints, RecipeFixture)
 {
     // T90 „Wissensmedien nach Bedarf“ (Nutzer 2026-12-26): Der laufenden Forschung fehlen nur IWP
-    init(R"(outputChoice = "knowledge",
-    recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } }, { inputs = { "Feed" }, outputs = { "Hide" } } })",
-         "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
-         "rttr:AddTechnology{ name = \"farming\", title = \"Farming\", knowledge = { LWP = 36 } }\n");
+    init(
+      R"(recipes = { { inputs = { "Feed" }, outputs = { "Scroll" } }, { inputs = { "Feed" }, outputs = { "Hide" } } })",
+      "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12 } }\n"
+      "rttr:AddTechnology{ name = \"farming\", title = \"Farming\", knowledge = { LWP = 36 } }\n");
     nobUsual& shop = placeShop();
     const auto updateAll = [this]() {
         for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
@@ -566,7 +562,7 @@ BOOST_FIXTURE_TEST_CASE(MediaOnlyFromSpareInputs, RecipeFixture)
 {
     // T90: Fehlen der Forschung keine Punkte, entsteht ein Medium nur aus Eingängen, die niemand anderem fehlen, wie
     // der Werkzeugvorrat (F-210). Hier fehlt dem Eater Feed
-    init(R"(outputChoice = "knowledge", outputs = { "Scroll" }, inputs = { "Feed" })",
+    init(R"(outputs = { "Scroll" }, inputs = { "Feed" })",
          "rttr:AddTechnology{ name = \"writing\", title = \"Writing\", knowledge = { IWP = 12, LWP = 12 } }\n"
            + shopLua("Eater", "inputs = { \"Feed\" }, outputs = { \"Goat\" }"));
     placeShop();

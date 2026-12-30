@@ -29,7 +29,7 @@
 namespace civ {
 
 namespace {
-    /// Die Kartenobjekte im Umkreis (Vorkommen und, für Sammler, Gäste), jedes einmal
+    /// Die Kartenobjekte im Umkreis (Vorkommen und, für Sammler, Gäste und Steinhaufen), jedes einmal
     std::vector<unsigned> findObjectsAround(const GameWorldBase& world, const MapPoint pos, const unsigned radius,
                                             const bool withGuests)
     {
@@ -49,6 +49,8 @@ namespace {
               }
               if(withGuests)
               {
+                  if(world.GetNO(pt)->GetType() == NodalObjectType::Granite)
+                      add(STONE_PILES);
                   if(const GuestList* guests = getHostGuests(world, pt))
                   {
                       for(const GuestList::Guest& guest : guests->Get())

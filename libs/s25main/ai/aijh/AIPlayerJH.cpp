@@ -44,6 +44,7 @@
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noFlag.h"
+#include "nodeObjs/noGranite.h"
 #include "nodeObjs/noShip.h"
 #include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
@@ -1331,6 +1332,9 @@ MapPoint AIPlayerJH::FindCollectorPosition(const MapPoint& around, BuildingType 
             const auto* deposit = gwb.GetSpecObj<noDeposit>(pt);
             if(deposit && helpers::contains(building.collectObjects, deposit->GetObjectIdx()))
                 numObjects += deposit->GetLastingAmount();
+            const auto* granite = gwb.GetSpecObj<noGranite>(pt);
+            if(granite && helpers::contains(building.collectObjects, civ::STONE_PILES))
+                numObjects += granite->GetSize() + 1u;
         }
         if(numObjects > bestNumObjects)
         {

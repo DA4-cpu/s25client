@@ -15,6 +15,7 @@
 #include "civ/Recipes.h"
 #include "helpers/containerUtils.h"
 #include "network/GameClient.h"
+#include "nofStonemason.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "ogl/glSmartBitmap.h"
 #include "world/GameWorld.h"
@@ -79,6 +80,9 @@ MapPoint nofCustomCollector::FindWorkPoint(bool& wait)
         wait = world->CheckPointsInRadius(
           pos, work.collectRadius,
           [&](const MapPoint pt, unsigned) {
+              if(world->GetNO(pt)->GetType() == NodalObjectType::Granite
+                 && helpers::contains(work.collectObjects, civ::STONE_PILES))
+                  return true;
               const auto* deposit = world->GetSpecObj<noDeposit>(pt);
               if(deposit && helpers::contains(work.collectObjects, deposit->GetObjectIdx()))
                   return true;
@@ -134,6 +138,8 @@ bool nofCustomCollector::CollectsGuest() const
 
 bool nofCustomCollector::CollectPiece()
 {
+    if(GetObjectIdx() == civ::STONE_PILES)
+        return nofStonemason::HewStoneAt(*world, pos);
     if(CollectsGuest())
     {
         civ::GuestList* guests = civ::getHostGuests(*world, pos);
@@ -157,6 +163,11 @@ bool nofCustomCollector::CollectPiece()
 nofFarmhand::PointQuality nofCustomCollector::GetPointQuality(const MapPoint pt, bool /* isBeforeWork */) const
 {
     const civ::LuaWork& work = GetWork();
+    if(GetObjectIdx() == civ::STONE_PILES)
+    {
+        return world->GetNO(pt)->GetType() == NodalObjectType::Granite ? PointQuality::Class1 :
+                                                                         PointQuality::NotPossible;
+    }
     if(CollectsGuest())
     {
         // Ein Wirt, dessen Gast gerade mindestens eine Einheit hat

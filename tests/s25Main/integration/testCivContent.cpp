@@ -159,7 +159,6 @@ WorldDescription makeKnowledgeChoiceDesc()
         desc.wares.push_back(medium);
     }
     auto carver = makeWorkshop("Carver", {{"Bones"}}, {"Carved"});
-    carver.outputChoice = "knowledge";
     desc.workshops.push_back(carver);
     return desc;
 }
@@ -759,9 +758,9 @@ BOOST_AUTO_TEST_CASE(OutputChoiceByKnowledge)
         BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
     {
-        // Knowledge media need outputChoice = "knowledge" (they are not part of the distribution of all wares)
+        // Wissensmedien und andere Waren zusammen in outputs: Wonach sollte das Gebäude wählen?
         WorldDescription desc = makeKnowledgeChoiceDesc();
-        desc.workshops.front().outputChoice.clear();
+        desc.workshops.front().outputs.push_back({"Boards"});
         BOOST_CHECK_THROW(civ::Content{desc}, GameDataError);
     }
 }
@@ -784,15 +783,16 @@ rttr:AddWare{ name = "CarvedL", kind = "Carved", properties = { "LWP" }, look = 
 rttr:AddWare{ name = "CarvedI", kind = "Carved", properties = { "IWP" }, look = "Stones", transport = "Stones",
               knowledge = { IWP = 1 } }
 rttr:AddWorkshop{ name = "Carver", size = "small", cost = { Boards = 2 }, look = "Hunter",
-                  worker = { look = "Butcher" }, inputs = { "Bones" }, outputs = { "Carved" },
-                  outputChoice = "knowledge", workTime = 600 }
+                  worker = { look = "Butcher" }, inputs = { "Bones" }, outputs = { "Carved" }, workTime = 600 }
 rttr:AddTechnology{ name = "bones", title = "Bones", knowledge = { LWP = 1 }, unlocks = { buildings = { "Carver" } } }
 )";
     {
         WorldDescription desc;
         BOOST_TEST_REQUIRE(load(wares, desc));
-        BOOST_TEST(desc.workshops.front().outputChoice == "knowledge");
         const civ::TechTree tree(desc);
+        // Das Spiel erkennt die Medien selbst
+        BOOST_TEST(
+          (tree.GetContent().GetBuilding(BuildingType::Custom0)->productChoice == civ::ProductChoice::Knowledge));
         BOOST_TEST(tree.GetContent().GetBuilding(BuildingType::Custom0)->productChoices.size() == 2u);
     }
     {
@@ -801,10 +801,10 @@ rttr:AddTechnology{ name = "bones", title = "Bones", knowledge = { LWP = 1 }, un
         BOOST_TEST(!load(wares + R"(rttr:AddByproduct{ building = "Hunter", ware = "Bones" })", desc));
     }
     {
-        // outputChoice: only "knowledge"
+        // outputChoice gibt es nicht mehr
         WorldDescription desc;
         std::string script = wares;
-        script.replace(script.find("outputChoice = \"knowledge\""), 26, "outputChoice = \"tools\"");
+        script.insert(script.find("workTime = 600"), "outputChoice = \"knowledge\", ");
         BOOST_TEST(!load(script, desc));
     }
 }

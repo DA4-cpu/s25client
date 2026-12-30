@@ -51,23 +51,23 @@ void nofStonemason::WorkFinished()
     ware = TakeStepProduct(GoodType::Stones);
 }
 
-bool nofStonemason::HewStone()
+bool nofStonemason::HewStoneAt(GameWorld& world, const MapPoint pt)
 {
-    auto* granite = world->GetSpecObj<noGranite>(pos);
+    auto* granite = world.GetSpecObj<noGranite>(pt);
     if(!granite)
         return false;
     // Stein abhauen (wenn er nur noch ganz klein ist, dann wird er von der Landkarte getilgt)
     if(granite->IsSmall())
     {
         // Granitklötzchen löschen
-        world->DestroyNO(pos);
+        world.DestroyNO(pt);
 
         // Minimap Bescheid geben (Granitglötzchen muss weg)
-        if(world->GetGameInterface())
-            world->GetGameInterface()->GI_UpdateMinimap(pos);
+        if(world.GetGameInterface())
+            world.GetGameInterface()->GI_UpdateMinimap(pt);
 
         // Drumherum BQ neu berechnen, da diese sich ja jetzt hätten ändern können
-        world->RecalcBQAroundPoint(pos);
+        world.RecalcBQAroundPoint(pt);
     } else
         // ansonsten wird er um 1 kleiner
         granite->Hew();

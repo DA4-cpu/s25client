@@ -488,8 +488,8 @@ public:
     /// Waits for construction material, a builder, a tool, helpers or soldiers (state Blocked with that retry
     /// condition): it is built when they are there, it counts like a waiting order ("wartet" in the report)
     static bool WaitsForResources(const Order& order);
-    /// The old AI tears down a building of the player with nothing left in reach (for the report)
-    void OnTornDown(MapPoint pt, BuildingType bld);
+    /// Ein Gebäude wird abgerissen (für den Bericht). reason: warum
+    void OnTornDown(MapPoint pt, BuildingType bld, const std::string& reason = "nichts mehr in Reichweite");
     /// Eine Baustelle des Planers fand keinen Anschluss an das Straßennetz und wurde abgerissen: Plätze im Umkreis
     /// NO_ROAD_RADIUS sind für NO_ROAD_GFS gesperrt (IsNoRoadPlace)
     void OnSiteNotConnected(BuildingType bld, MapPoint pt);
@@ -568,6 +568,14 @@ public:
     /// hergestellt oder ist nur von der Gesamtverteilung angehalten. Ein Nebenprodukt, wenn sein Gebäude so Waren
     /// herstellen kann
     bool IsProducible(GoodType good) const { return producible_[good]; }
+    /// F-256 „KI-Regeln gegen Gebäude ohne Eingänge“ (Nutzer 2026-12-29), Regel 3: Ein Erzeuger ist im Bau, der die
+    /// Ware kurz nach seiner Fertigstellung liefert. Dafür liegen seine eigenen Eingänge schon bereit, an seinem Platz
+    /// gibt es die Quelle (CanMakeAt), und er muss nichts wachsen lassen. Beispiel: Ein Woodcutter liefert sofort Holz.
+    /// Eine FiberFarm liefert erst 10 bis 20 Minuten später: Ihr Abnehmer wartet, bis die ersten Fasern da sind
+    bool WillBeMadeSoon(GoodType good) const;
+    /// F-256, Regel 4: Nach den Preisen der Inputverteilung sind die Eingänge woanders mehr wert als das, was dieses
+    /// Gebäude daraus macht. Es stünde da und bekäme nichts
+    bool IsOutbid(const Recipe& recipe) const;
 
     /// Trees (any size) in the radius around the point
     static unsigned CountTrees(const GamePlayer& player, MapPoint pt, unsigned radius);
@@ -750,6 +758,11 @@ private:
     /// So viele Waren je Minute kann die Möglichkeit mit Eingängen herstellen, die vorhandene Gebäude noch frei haben
     /// (oder die Überschuss sind)
     double GetSuppliedAmount(const PlanOption& option);
+    /// F-256, Regel 2: Die Waren je Minute sind auf keinem Weg zu bekommen, der jetzt möglich ist. Liegt genug für
+    /// SUPPLY_FROM_STOCK_MINUTES im Lager, zählen sie als vorhanden
+    bool IsOutOfReach(const std::vector<GoodType>& wares, double rate);
+    /// Eingänge der Möglichkeit, die für `amount` Waren je Minute nicht zu bekommen sind, mit der fehlenden Menge
+    std::vector<std::pair<const RecipeInput*, double>> FindInputsOutOfReach(const PlanOption& option, double amount);
     /// Wert einer Ware für einen Bedarf, der jede der Waren nimmt: mindestens der Grundwert
     double GetDemandValue(const std::vector<GoodType>& wares) const;
     /// Preis eines Eingangs: höchstens der Grundwert (fehlt er, kommen seine Erzeuger dazu: GetChainCost)
@@ -1015,6 +1028,17 @@ private:
     bool IsMadeOrComing(GoodType good) const;
     /// Ein Erzeuger der Ware ist im Bau: Baustelle, bestellte Baustelle oder in diesem Schritt platziert
     bool IsProducerComing(GoodType good) const;
+    /// F-256, Regel 1: Manche Waren gibt es nur von bestimmten Bäumen oder Tieren. Beispiel: LindenBast bringt ein
+    /// Woodcutter nur, wenn an diesem Platz mindestens MIN_TREES_FOR_WARE Linden in Reichweite stehen
+    bool CanMakeAt(const Recipe& recipe, GoodType good, MapPoint pt) const;
+    /// F-256, Regel 5: reißt Werkstätten ab, die STARVED_MINUTES nichts hergestellt haben, weil ihre Eingänge fehlen,
+    /// und deren Eingänge auch nicht mehr kommen
+    void TearDownStarvedWorkshops();
+    /// Mindestens ein Eingang jeder Gruppe fehlt, und kein Gebäude, keine Baustelle und kein Auftrag wird ihn
+    /// herstellen
+    bool IsWithoutHope(const Recipe& recipe) const;
+    /// Seine Wissenspunkte werden gebraucht: Ohne sie fehlte der Forschung etwas
+    bool IsNeededForKnowledge(BuildingType bld) const;
     /// Die Sammler der Quelle und ihre Reichweite: Gebäude, Baustellen und vom Planer bestellte Baustellen
     std::vector<std::pair<MapPoint, unsigned>> GetHarvesters(const Source& source) const;
     /// L2: Kann ein weiterer Sammler des Rezepts im Gebiet etwas von seiner Quelle bekommen? Notwendige Bedingung der
@@ -1166,10 +1190,10 @@ private:
     /// Checks the rules. Returns the reason of the first rule not met (empty: all met) and sets the retry condition
     std::string CheckRules(const Order& order, RetryCondition& retry) const;
     /// Zielplanung (2026-12-16): Ein Gebäude wird nur gebaut, wenn jeder Eingang verfügbar ist: Ein Gebäude stellt ihn
-    /// her (herstellbar), ein Erzeuger ist im Bau, oder das Lager reicht für ein weiteres Gebäude (InputSlotSuffices);
-    /// ein Eingang, den es selbst herstellt (Saatgut der Plantagen), zählt nicht. Wartet schon ein Gebäude dieses Typs
-    /// auf einen Eingang (gemessen, WaitsForInput), kommt kein weiteres, solange der Eingang kein Überschuss ist.
-    /// Leer: alle verfügbar, sonst der Grund
+    /// her (herstellbar), ein Erzeuger liefert ihn bald (WillBeMadeSoon), oder das Lager reicht für ein weiteres
+    /// Gebäude (InputSlotSuffices); ein Eingang, den es selbst herstellt (Saatgut der Plantagen), zählt nicht. Wartet
+    /// schon ein Gebäude dieses Typs auf einen Eingang (gemessen, WaitsForInput), kommt kein weiteres, solange der
+    /// Eingang kein Überschuss ist. Leer: alle verfügbar, sonst der Grund
     std::string CheckInputs(const Order& order) const;
     /// Ziel „Überschuss verwerten“: Gebäude mit einem Eingang „nur Überschuss“ (Recipe::surplusInputs, z. B. der
     /// Composter) für Waren, die sich im Lager stauen
@@ -1333,6 +1357,8 @@ private:
     std::map<MapPoint, Placement, MapPointLess> placements_;
     /// The last buildings torn down because nothing was left in their reach (for the report)
     std::vector<std::string> tornDown_;
+    /// Werkstätten, die gerade wegen fehlender Eingänge nichts herstellen: seit welchem GF (TearDownStarvedWorkshops)
+    std::map<MapPoint, unsigned, MapPointLess> starvedSince_;
     /// Gesperrte Plätze: Mitte und GF, bis zu dem die Sperre gilt (OnSiteNotConnected)
     std::vector<std::pair<MapPoint, unsigned>> noRoadPlaces_;
     /// Plätze ohne Anschluss an das Straßennetz (CanConnect) und der GF, ab dem sie wieder geprüft werden

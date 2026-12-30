@@ -177,9 +177,10 @@
 /// 10 Minuten
 /// 59: Je Gebäude: vergebliche Arbeitszeit, Gänge und warum sie misslangen, Zeit mit voller Fahne, Beginn des
 /// Arbeitsschritts. Abholer der Haushalte gehen auf Straßen (T95 und T97)
-static const unsigned currentGameDataVersion = 59;
+/// 60: Bis zu 200 Gruppen (recipes) je Gebäude statt 20: die Gruppen in der Inputverteilung mit Länge
+static const unsigned currentGameDataVersion = 60;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 59;
+static const unsigned minGameDataVersion = 60;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

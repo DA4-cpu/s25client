@@ -34,6 +34,41 @@
 namespace civ {
 
 namespace {
+    /// Spielstand: erst die Zahl der Bits bis zum letzten gesetzten, dann je 32 davon eine Zahl
+    void pushMask(SerializedGameData& sgd, const RecipeMask& mask)
+    {
+        unsigned numBits = MAX_RECIPES;
+        while(numBits > 0 && !mask[numBits - 1u])
+            --numBits;
+        sgd.PushUnsignedChar(static_cast<uint8_t>(numBits));
+        for(unsigned first = 0; first < numBits; first += 32u)
+        {
+            uint32_t part = 0;
+            for(unsigned bit = 0; bit < 32u && first + bit < numBits; ++bit)
+            {
+                if(mask[first + bit])
+                    part |= uint32_t(1) << bit;
+            }
+            sgd.PushUnsignedInt(part);
+        }
+    }
+
+    RecipeMask popMask(SerializedGameData& sgd)
+    {
+        RecipeMask result;
+        const unsigned numBits = std::min<unsigned>(sgd.PopUnsignedChar(), MAX_RECIPES);
+        for(unsigned first = 0; first < numBits; first += 32u)
+        {
+            const uint32_t part = sgd.PopUnsignedInt();
+            for(unsigned bit = 0; bit < 32u && first + bit < numBits; ++bit)
+            {
+                if(part & (uint32_t(1) << bit))
+                    result.set(first + bit);
+            }
+        }
+        return result;
+    }
+
     /// Neue Menge = (SMOOTHING - 1 Teile alte + 1 Teil frisch gerechnete) / SMOOTHING: Ohne Glättung springen die
     /// Mengen von Rechnung zu Rechnung
     constexpr Amount SMOOTHING = 6;
@@ -295,7 +330,7 @@ private:
             {
                 if(!canWork(player_, *building))
                     continue;
-                const uint32_t sources = building->GetSourcesMask();
+                const RecipeMask sources = building->GetSourcesMask();
                 auto it = std::find_if(groups_.begin(), groups_.end(), [&](const GroupInfo& group) {
                     return group.desc.building == bld && group.desc.sources == sources;
                 });
@@ -933,7 +968,7 @@ private:
     struct Building
     {
         nobUsual* building;
-        uint32_t sources;
+        RecipeMask sources;
         unsigned network;
         /// Waren, die gerade nicht kommen können (letztes Baumaterial, Notfallprogramm)
         std::vector<GoodType> refused;
@@ -1236,7 +1271,7 @@ void InputDistribution::DeliverTo(GamePlayer& player, nobUsual& building)
         return;
     const BuildingType bld = building.GetBuildingType();
     const std::vector<InputSlot>& inputs = BLD_WORK_DESC[bld].inputs;
-    const uint32_t sources = building.GetSourcesMask();
+    const RecipeMask sources = building.GetSourcesMask();
     std::vector<std::pair<unsigned, GoodType>> refused;
     while(true)
     {
@@ -1403,8 +1438,8 @@ noBaseBuilding* InputDistribution::FindClient(GameWorld& world, const GamePlayer
         return world.FindPathForWareOnRoads(start, goal) != RoadPathDirection::None;
     };
     // Das beste Gebäude des Typs, das den Eingang noch füllen kann und zu dem ein Weg führt
-    const auto findBuilding = [&](const BuildingType bld, const std::optional<uint32_t> sources, const unsigned input,
-                                  const bool onlyLow) -> nobUsual* {
+    const auto findBuilding = [&](const BuildingType bld, const std::optional<RecipeMask>& sources,
+                                  const unsigned input, const bool onlyLow) -> nobUsual* {
         std::vector<std::pair<BuildingRank, nobUsual*>> candidates;
         for(nobUsual* building : buildings.GetBuildings(bld))
         {
@@ -1531,7 +1566,7 @@ void InputDistribution::Serialize(SerializedGameData& sgd) const
     for(const InputShare& share : shares_)
     {
         helpers::pushEnum<uint8_t>(sgd, share.target.building);
-        sgd.PushUnsignedInt(share.target.sources);
+        pushMask(sgd, share.target.sources);
         sgd.PushUnsignedShort(share.target.slot);
         helpers::pushEnum<uint16_t>(sgd, share.good);
         sgd.PushUnsignedInt(static_cast<uint32_t>(share.amount));
@@ -1542,7 +1577,7 @@ void InputDistribution::Serialize(SerializedGameData& sgd) const
     for(const Group& group : groups_)
     {
         helpers::pushEnum<uint8_t>(sgd, group.building);
-        sgd.PushUnsignedInt(group.sources);
+        pushMask(sgd, group.sources);
         sgd.PushUnsignedInt(static_cast<uint32_t>(group.capacity));
     }
     sgd.PushVarSize(static_cast<unsigned>(settings_.size()));
@@ -1572,7 +1607,7 @@ void InputDistribution::Deserialize(SerializedGameData& sgd)
     for(InputShare& share : shares_)
     {
         share.target.building = helpers::popEnum<BuildingType>(sgd);
-        share.target.sources = sgd.PopUnsignedInt();
+        share.target.sources = popMask(sgd);
         share.target.slot = sgd.PopUnsignedShort();
         share.good = helpers::popEnum<GoodType>(sgd);
         share.amount = sgd.PopUnsignedInt();
@@ -1583,7 +1618,7 @@ void InputDistribution::Deserialize(SerializedGameData& sgd)
     for(Group& group : groups_)
     {
         group.building = helpers::popEnum<BuildingType>(sgd);
-        group.sources = sgd.PopUnsignedInt();
+        group.sources = popMask(sgd);
         group.capacity = sgd.PopUnsignedInt();
     }
     settings_.resize(sgd.PopVarSize());

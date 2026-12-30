@@ -6,6 +6,7 @@
 
 #include "PorterCrew.h"
 #include "WorkTimeMeasure.h"
+#include "civ/RecipeMask.h"
 #include "helpers/OptionalEnum.h"
 #include "noBuilding.h"
 #include "gameTypes/GoodTypes.h"
@@ -265,8 +266,8 @@ public:
     helpers::OptionalEnum<GoodType> GetLastConsumedWare() const { return lastConsumedWare_; }
 
     /// Inputverteilung: Die Gruppen, die an diesem Platz möglich sind (HasSourceForRecipe), je Gruppe ein Bit. Gebäude,
-    /// deren Gruppen alle dasselbe nehmen: 0
-    uint32_t GetSourcesMask() const;
+    /// deren Gruppen alle dasselbe nehmen: keine
+    civ::RecipeMask GetSourcesMask() const;
     /// Waren je Arbeitsschritt der Gruppe in Hundertsteln für die Ware des Eingangs (Index in InputSlot::wares) mit den
     /// Werkzeugen in Gebrauch
     unsigned GetWareAmount(unsigned input, unsigned wareIdx, unsigned recipe) const;

@@ -163,7 +163,6 @@ rttr:AddWorkshop{ name = "Single", size = "small", cost = { Boards = 2 }, look =
     BOOST_TEST_REQUIRE(loadLua(base, desc));
     BOOST_TEST_REQUIRE(desc.workshops.size() == 2u);
     BOOST_TEST((desc.workshops[0].outputs[1] == TagQuery{"Saw", "Copper"}));
-    BOOST_TEST(desc.workshops[0].outputChoice.empty());
 
     const civ::Content content(desc);
     BOOST_TEST((content.GetToolTypeOf(COPPER_AXE) == Tool::Axe));
@@ -179,10 +178,9 @@ rttr:AddWorkshop{ name = "Single", size = "small", cost = { Boards = 2 }, look =
         BOOST_TEST_REQUIRE(pos != std::string::npos);
         return result.replace(pos, from.size(), to);
     };
-    // Only "knowledge" is left as outputChoice, own regulators are gone
+    // outputChoice and own regulators are gone
     for(const std::string& invalid :
-        {replaced("\"Bow\" }, workTime = 2400", "\"Bow\" }, outputChoice = \"tools\", workTime = 2400"),
-         replaced("\"Bow\" }, workTime = 2400", "\"Bow\" }, outputChoice = \"Pottery\", workTime = 2400"),
+        {replaced("\"Bow\" }, workTime = 2400", "\"Bow\" }, outputChoice = \"knowledge\", workTime = 2400"),
          base + "rttr:AddRegulator{ name = \"Pottery\", entries = { { tags = \"Jug\" } } }"})
     {
         WorldDescription invalidDesc;

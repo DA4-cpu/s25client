@@ -21,12 +21,14 @@ private:
     /// Abgeleitete Klasse informieren, wenn fertig ist mit Arbeiten
     void WorkFinished() override;
     /// Hew a piece off the stone pile at the current position. False if there is none (anymore)
-    bool HewStone();
+    bool HewStone() { return HewStoneAt(*world, pos); }
 
     /// Returns the quality of this working point or determines if the worker can work here at all
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
 
 public:
+    /// Schlägt 1 Stein vom Steinhaufen an dem Knoten ab, der letzte lässt ihn verschwinden. false: dort liegt keiner
+    static bool HewStoneAt(GameWorld& world, MapPoint pt);
     nofStonemason(MapPoint pos, unsigned char player, nobUsual* workplace);
     nofStonemason(SerializedGameData& sgd, unsigned obj_id);
 

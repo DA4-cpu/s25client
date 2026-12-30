@@ -651,6 +651,18 @@ void splitOutputs(const std::vector<OutputDesc>& entries, std::vector<TagQuery>&
     }
 }
 
+/// outputChoice gibt es seit dem 2026-12-29 nicht mehr: Das Spiel erkennt Wissensmedien an ihrem knowledge in wares.lua
+/// und macht das, das der Forschung am meisten fehlt
+void checkNoOutputChoice(CheckedLuaTable& luaData, const std::string& context)
+{
+    if(luaData.getOptional<kaguya::LuaRef>("outputChoice"))
+    {
+        throw GameDataError(context
+                            + ": outputChoice does not exist anymore, delete the line. The game recognizes knowledge "
+                              "media by their knowledge in wares.lua and makes the one the research lacks most");
+    }
+}
+
 /// recipes ersetzt inputs und outputs. Eine Liste mit beidem ist ein Fehler
 void checkNoFieldsBesideRecipes(CheckedLuaTable& luaData, const std::string& context)
 {
@@ -1097,11 +1109,10 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         military = parseMilitary(*militaryTable, context);
         if(size == "mine")
             throw GameDataError(context + ": a military building can not stand on a mine place (size = \"mine\")");
-        for(const char* key :
-            {"worker",       "inputs",       "consume",  "library",  "collect",       "plant",
-             "mine",         "warehouse",    "output",   "outputs",  "recipes",       "inheritProperties",
-             "outputChoice", "storage",      "workTime", "waitTime", "waitAfterTime", "tools",
-             "outputRatio",  "aiNearBorder", "capture",  "porters",  "dwelling",      "jobGroup"})
+        for(const char* key : {"worker",       "inputs",    "consume",  "library",       "collect", "plant",
+                               "mine",         "warehouse", "output",   "outputs",       "recipes", "inheritProperties",
+                               "storage",      "workTime",  "waitTime", "waitAfterTime", "tools",   "outputRatio",
+                               "aiNearBorder", "capture",   "porters",  "dwelling",      "jobGroup"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
             {
@@ -1133,10 +1144,9 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         porters = readPorters(luaData, context);
         if(size == "mine")
             throw GameDataError(context + ": a warehouse is no mine");
-        for(const char* key :
-            {"worker",        "inputs",  "consume",           "library",      "collect",  "plant",    "mine",
-             "outputs",       "recipes", "inheritProperties", "outputChoice", "storage",  "workTime", "waitTime",
-             "waitAfterTime", "tools",   "outputRatio",       "capture",      "dwelling", "jobGroup"})
+        for(const char* key : {"worker", "inputs", "consume", "library", "collect", "plant", "mine", "outputs",
+                               "recipes", "inheritProperties", "storage", "workTime", "waitTime", "waitAfterTime",
+                               "tools", "outputRatio", "capture", "dwelling", "jobGroup"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
                 throw GameDataError(context + ": a warehouse has no '" + key + "' (it only stores wares)");
@@ -1156,8 +1166,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
         if(size == "mine")
             throw GameDataError(context + ": a house can not stand on a mine place (size = \"mine\")");
         for(const char* key : {"inputs", "consume", "library", "collect", "plant", "mine", "outputs", "recipes",
-                               "inheritProperties", "outputChoice", "storage", "workTime", "waitTime", "waitAfterTime",
-                               "tools", "outputRatio", "capture", "porters", "jobGroup"})
+                               "inheritProperties", "storage", "workTime", "waitTime", "waitAfterTime", "tools",
+                               "outputRatio", "capture", "porters", "jobGroup"})
         {
             if(luaData.getOptional<kaguya::LuaRef>(key))
                 throw GameDataError(context + ": a house has no '" + key + "' (settlers only live there)");
@@ -1274,15 +1284,7 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
     else if(recipes.empty() && !IsPlanter())
         throw GameDataError(context + ": outputs is missing (only a plantation may have none: then it only plants)");
     inheritProperties = luaData.getOrDefault("inheritProperties", false);
-    outputChoice = luaData.getOrDefault("outputChoice", std::string());
-    if(!outputChoice.empty() && outputChoice != "knowledge")
-    {
-        throw GameDataError(context
-                            + ": outputChoice can only be \"knowledge\". A workshop with several products is steered "
-                              "by the distribution of all wares (Gesamtverteilung)");
-    }
-    if(!outputChoice.empty() && inheritProperties)
-        throw GameDataError(context + ": outputChoice and inheritProperties can not be combined");
+    checkNoOutputChoice(luaData, context);
     porters = readPorters(luaData, context);
     storage = luaData.getOrDefault("storage", 6u);
     if(storage == 0 || storage > 99)
@@ -1416,9 +1418,8 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
         outputs = std::move(parsed);
     }
     inheritProperties = luaData.getOptional<bool>("inheritProperties");
-    outputChoice = luaData.getOptional<std::string>("outputChoice");
-    if((inheritProperties || outputChoice) && !outputs && !recipes)
-        throw GameDataError(context + ": inheritProperties and outputChoice need outputs in the same entry");
+    if(inheritProperties && !outputs && !recipes)
+        throw GameDataError(context + ": inheritProperties needs outputs in the same entry");
     luaData.checkUnused();
 }
 

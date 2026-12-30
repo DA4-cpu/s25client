@@ -357,8 +357,11 @@ PlaceReport PlaceSurvey::DescribeCollector(const BuildingType bld) const
     {
         const auto* deposit = world_.GetSpecObj<noDeposit>(pt);
         const GuestList* guests = getHostGuests(world_, pt);
+        const auto* granite = world_.GetSpecObj<noGranite>(pt);
         for(unsigned i = 0; i < objects.size(); ++i)
         {
+            if(granite && objects[i] == STONE_PILES)
+                amounts[i] += granite->GetSize() + 1u;
             if(deposit && deposit->GetObjectIdx() == objects[i])
             {
                 amounts[i] += deposit->GetAmount();
@@ -376,8 +379,7 @@ PlaceReport PlaceSurvey::DescribeCollector(const BuildingType bld) const
     for(unsigned i = 0; i < objects.size(); ++i)
     {
         total += amounts[i];
-        const CustomMapObject* object = content.GetMapObject(objects[i]);
-        named.emplace_back(object ? object->title : _("Map object"), amounts[i]);
+        named.emplace_back(content.GetCollectableTitle(objects[i]), amounts[i]);
     }
     PlaceReport report{makeText(total, _("wares")), describeAmounts(std::move(named)), total > 0 || recovers};
     if(recovers)

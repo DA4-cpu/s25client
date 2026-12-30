@@ -19,7 +19,7 @@ Ohne Material in dieser Datei bleibt alles beim alten Werkzeugsystem.
 rttr:AddToolMaterial{...}: Material der Werkzeuge
   name      Bezeichner. Nur A-Z, a-z, 0-9 und _.
   title     Anzeigename
-  Höchstens 8 Materialien. Neue Materialien immer hinten anfügen (Spielstände). Das Material hat keine Wirkung im Spiel:
+  Höchstens 1000 Materialien, die Reihenfolge ist egal. Das Material hat keine Wirkung im Spiel:
   Ein Gebäude bestellt von den Werkzeugen im Lager immer das, mit dem es am meisten Warenwert je Minute herstellt, bei
   gleichem Nutzen das haltbarere (DESIGN.md "Werkzeuge nach Nutzen").
 
@@ -73,14 +73,14 @@ rttr:AddTool{ ware = "WoodenArrow", material = "Wood", durability = 25, speed = 
 rttr:AddTool{ ware = "Torch",       material = "Wood", durability = 25, speed = 20 } -- Licht der Minen
 rttr:AddTool{ ware = "Bellows",     material = "Wood", durability = 100, speed = 0, outputRatio = 0.35 } -- kommt in die Antike
 
---[[rttr:AddToolMaterial{ name = "Bone", title = "Bone" }
+rttr:AddToolMaterial{ name = "Bone", title = "Bone" }
 
 rttr:AddTool{ ware = "BoneWedge",  material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 }  
 rttr:AddTool{ ware = "BoneSpear", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
 rttr:AddTool{ ware = "BoneArrow", material = "Bone", durability = 25, speed = 11, outputRatio = 0 } 
 rttr:AddTool{ ware = "BoneAwl", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
 rttr:AddTool{ ware = "BoneLissoirs", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
-rttr:AddTool{ ware = "BonePickAxe", material = "Bone PickAxe", durability = 50, speed = 11, outputRatio = 0.11 } 
+rttr:AddTool{ ware = "BonePickAxe", material = "Bone", durability = 50, speed = 11, outputRatio = 0.11 } 
 
 rttr:AddToolMaterial{ name = "Flint", title = "Flint" }
 
@@ -106,7 +106,7 @@ rttr:AddTool{ ware = "RockArrow", material = "Rock", durability = 50, speed = 12
 rttr:AddTool{ ware = "RockScythe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
 rttr:AddTool{ ware = "RockAxe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
 rttr:AddTool{ ware = "Grindstone", material = "Rock", durability = 100, speed = 25, outputRatio = 0 } 
-maximal 8 Werkzeugmaterialien erlaubt. Bitte anheben, sodass ich nie mehr Probleme damit haben werde]]
+
 -- Kupferzeit
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
 

@@ -6,6 +6,7 @@
 
 #include "civ/EconomyForecast.h"
 #include "civ/InputPlan.h"
+#include "civ/RecipeMask.h"
 #include "civ/WareValues.h"
 #include "helpers/EnumArray.h"
 #include "gameTypes/BuildingType.h"
@@ -44,7 +45,7 @@ struct InputTarget
     /// Haushalte: Nummer des Standes (Content::GetEstates).
     /// Gebäude, deren Gruppen Verschiedenes nehmen (Mine): die Gruppen, die an ihrem Platz möglich sind, je Gruppe ein
     /// Bit. So bekommt eine Goldmine einen anderen Anteil an der Nahrung als eine Kohlemine. Andere Gebäude: 0
-    uint32_t sources = 0;
+    RecipeMask sources;
     /// Eingang des Gebäudes. Baustellen: Nummer des Baukosten-Eintrags in DistributionData::consumers. Haushalte:
     /// Nummer des Bedürfnisses (Content::GetNeeds)
     uint16_t slot = 0;
@@ -143,7 +144,7 @@ private:
     struct Group
     {
         BuildingType building = BuildingType::Headquarters;
-        uint32_t sources = 0;
+        RecipeMask sources;
         Amount capacity = 0;
     };
 

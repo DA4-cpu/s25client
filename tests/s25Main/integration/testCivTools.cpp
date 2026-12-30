@@ -256,6 +256,33 @@ rttr:AddWorkshop{ name = "Thresher", size = "small", cost = { Boards = 2 }, look
     }
 }
 
+BOOST_AUTO_TEST_CASE(AToolFitsIntoSeveralSlots)
+{
+    // Bone Wedge ist Hammer und Messer: Jeder der beiden Plätze nimmt es
+    std::string lua;
+    // Mehr als 8 Werkzeugmaterialien (Nutzer 2026-12-29)
+    for(unsigned i = 0; i < 40; ++i)
+        lua += "rttr:AddToolMaterial{ name = \"M" + std::to_string(i) + "\" }\n";
+    lua += R"(
+rttr:AddWare{ name = "Wedge", kind = { "Hammer", "Knife" }, look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "IronKnife", kind = "Knife", look = "Stones", transport = "Stones" }
+rttr:AddTool{ ware = "Hammer", material = "M0", durability = 10, speed = 10 }
+rttr:AddTool{ ware = "IronKnife", material = "M0", durability = 10, speed = 10 }
+rttr:AddTool{ ware = "Wedge", material = "M39", durability = 10, speed = 10 }
+rttr:AddWorkshop{ name = "Shop", size = "small", cost = { Boards = 2 }, look = "Bakery", worker = { look = "Baker" },
+    inputs = { "Stones" }, outputs = { "Bread" }, workTime = 100, tools = { baseSpeed = 100, tools = { "Hammer", "Knife" } } }
+)";
+    WorldDescription desc;
+    BOOST_TEST_REQUIRE(loadLua(lua, desc));
+    const civ::Content content(desc);
+    const GoodType wedge = getCustomGood(0);
+    const civ::BuildingTools& tools = content.GetBuildingTools(BuildingType::Custom0);
+    BOOST_TEST_REQUIRE(tools.slots.size() == 2u);
+    for(const civ::BuildingTools::Slot& slot : tools.slots)
+        BOOST_TEST((std::find(slot.wares.begin(), slot.wares.end(), wedge) != slot.wares.end()));
+    BOOST_TEST(content.GetToolMaterials()[content.GetTool(wedge)->material].name == "M39");
+}
+
 BOOST_AUTO_TEST_CASE(EmptyToolSlotIsNoTool)
 {
     // GoodType::Nothing (leerer Werkzeugplatz) ist kein Werkzeug. Vorher las GetTool dafür Speicher hinter dem Feld der

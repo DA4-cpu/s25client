@@ -343,9 +343,6 @@ BOOST_AUTO_TEST_CASE(InvalidBuildings)
          std::string(R"(rttr:SetBuilding{ name = "Quarry", outputs = { "Stones", "Wood" } })"),
          std::string(R"(rttr:SetBuilding{ name = "IronMine", outputs = { "IronOre", "Coal" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Farm", outputs = { "Grain", "Wood" } })"),
-         std::string(R"(rttr:SetBuilding{ name = "Mill", outputs = { "Flour" }, outputChoice = "tools" })"),
-         std::string(
-           R"(rttr:SetBuilding{ name = "Mill", outputs = { "Flour", "Bread" }, outputChoice = "knowledge" })"),
          std::string(R"(rttr:SetBuilding{ name = "Mill", outputs = { "Flour", "Flour" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Mill", outputs = { "Nothing2" } })"),
          std::string(R"(rttr:SetBuilding{ name = "Mill", inputs = { "Nothing2" } })"),

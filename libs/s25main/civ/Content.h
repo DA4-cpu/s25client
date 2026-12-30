@@ -148,7 +148,8 @@ enum class ProductChoice : uint8_t
 {
     /// Exactly one product (or one per input with inheritProperties)
     None,
-    /// Wissensmedien (outputChoice = "knowledge"): das, von dem der Forschung am meisten fehlt (civ::getMediaWeights)
+    /// Wissensmedien (mehrere in einem Eintrag von outputs): das, von dem der Forschung am meisten fehlt
+    /// (civ::getMediaWeights)
     Knowledge,
     /// By the distribution of all wares (civ::WareDistribution): every workshop with several products
     Distribution
@@ -320,8 +321,8 @@ struct WorkTimes
 struct RecipeProduct
 {
     GoodType ware = GoodType::Nothing;
-    /// outputChoice = "knowledge": die Wissensmedien, von denen der Arbeitsschritt eins macht (das, das am
-    /// meisten fehlt), und ihre Wissensart. ware ist dann das erste. Sonst leer
+    /// Trifft der Eintrag mehrere Wissensmedien: Der Arbeitsschritt macht eins davon (das, das am meisten fehlt).
+    /// Dazu ihre Wissensart. ware ist dann das erste. Sonst leer
     std::vector<GoodType> media;
     std::vector<KnowledgeType> mediaTypes;
     /// Arbeitsschritte je Stück in Hundertsteln. Jeder Schritt spart die Ausbeute des Gebäudes (outputRatio) dafür an
@@ -351,7 +352,7 @@ struct ProductionRecipe
 };
 
 /// Workshop defined in lua (rttr:AddWorkshop)
-/// Produkte eines Gebäudes (outputs, steps, inheritProperties, outputChoice, recipes): Werkstätten aus
+/// Produkte eines Gebäudes (outputs, steps, inheritProperties, recipes): Werkstätten aus
 /// rttr:AddWorkshop und eingebaute Gebäude aus rttr:SetBuilding (ohne Angabe die Produkte des Originalspiels)
 struct Products
 {
@@ -402,6 +403,10 @@ struct Capture
     unsigned radius = 0;
 };
 
+/// Steht in LuaWork::collectObjects für die Steinhaufen der Karte (noGranite, in Lua object = "stones" wie in
+/// mapgen.lua). Sie sind kein Kartenobjekt aus Lua: Content::GetMapObject gibt dafür nichts zurück
+constexpr unsigned STONE_PILES = 0xFFFFFFFE;
+
 /// Arbeitsweise aus Lua: Sammler (collect), Plantage (plant), Mine (mine) oder Werkstatt (Arbeiter im Gebäude, alle
 /// drei leer). Gilt für jede Werkstatt aus rttr:AddWorkshop und für ein eingebautes Gebäude, dem rttr:SetBuilding eine
 /// andere Arbeitsweise als im Original gibt (Content::GetLuaWork). Der Arbeiter ist dann einer der Arbeiter der
@@ -411,6 +416,7 @@ struct LuaWork
     /// Sammler: je Gruppe (Products::recipes; ohne Gruppen ein Eintrag) der Index des Kartenobjekts
     /// (Content::GetMapObject), das er wie der Steinmetz abbaut. Leer: kein Sammler. Haben die Gruppen verschiedene
     /// Objekte, nimmt ein Gebäude mehrere Vorkommen (T52, Nutzer 2026-12-23), z. B. Kupfer und Zinn
+    /// STONE_PILES: die Steinhaufen
     std::vector<unsigned> collectObjects;
     /// Collector: Maximum distance of the map objects
     unsigned collectRadius = 0;
@@ -582,6 +588,10 @@ public:
     {
         return idx < mapObjects_.size() ? &mapObjects_[idx] : nullptr;
     }
+    /// Was ein Sammler nimmt: ein Kartenobjekt oder mit "stones" die Steinhaufen (STONE_PILES)
+    std::optional<unsigned> FindCollectable(const std::string& identifier) const;
+    /// Anzeigename von etwas, das ein Sammler nimmt
+    std::string GetCollectableTitle(unsigned objIdx) const;
     /// Index of the map object with the given identifier
     std::optional<unsigned> FindMapObject(const std::string& identifier) const;
     /// Alle Baumarten: die 9 eingebauten, dann die aus rttr:AddTree
@@ -799,6 +809,9 @@ private:
     /// Original costs of a built-in building (boards and stones)
     BuildingCosts makeBuiltinCost(BuildingType bld) const;
     BuildingCosts resolveCost(const std::vector<CostDesc>& desc, const std::string& context) const;
+    /// Die Wissensart jeder Ware, wenn alle Wissensmedien mit Punkten genau einer Art sind (Carved Bone für LWP, IWP
+    /// und MWP). Sonst nichts
+    std::optional<std::vector<KnowledgeType>> FindMediaTypes(const std::vector<GoodType>& wares) const;
     /// Gruppen aus Lua (recipes): legt die Produkte in result und die Eingänge aller Gruppen in inputs an. Gruppen mit
     /// denselben Waren teilen sich einen Eingang; überschneiden sich die Waren nur zum Teil, gehört eine Ware der
     /// ersten Gruppe, die sie nennt. singleRecipe: Sammler und Plantagen (genau eine Gruppe). prey: was der Arbeiter
@@ -810,8 +823,8 @@ private:
         Animals
     };
     void resolveRecipes(Products& result, std::vector<InputSlot>& inputs, const std::vector<RecipeDesc>& recipes,
-                        unsigned defaultStorage, const std::string& outputChoice, bool singleRecipe, Prey prey,
-                        const WorldDescription& desc, const std::string& context) const;
+                        unsigned defaultStorage, bool singleRecipe, Prey prey, const WorldDescription& desc,
+                        const std::string& context) const;
     /// Nummern der Tierarten einer Liste von Bezeichnern. Unbekannte sind ein Fehler
     std::vector<unsigned> resolveAnimals(const std::vector<std::string>& names, const std::string& context) const;
     /// Zucht aus Lua (capture): trägt sie ein und legt den Eingang für die Zuchttiere an
@@ -821,12 +834,12 @@ private:
     /// Eingangs ohne eigenes storage
     std::vector<InputSlot> resolveInputs(const std::vector<InputDesc>& inputs, unsigned defaultStorage,
                                          const std::string& context) const;
-    /// Produkte aus Lua (outputs mit steps, inheritProperties, outputChoice). inputs: die Eingänge des Gebäudes (für
+    /// Produkte aus Lua (outputs mit steps, inheritProperties). inputs: die Eingänge des Gebäudes (für
     /// inheritProperties). singleProduct: Sammler, Plantagen und Minen (genau ein Produkt, keine Wahl)
     void resolveProducts(Products& result, const std::vector<TagQuery>& outputs,
                          const std::vector<unsigned>& outputSteps, const std::vector<std::string>& outputTechs,
-                         bool inheritProperties, const std::string& outputChoice, const std::vector<InputSlot>& inputs,
-                         bool singleProduct, const WorldDescription& desc, const std::string& context) const;
+                         bool inheritProperties, const std::vector<InputSlot>& inputs, bool singleProduct,
+                         const WorldDescription& desc, const std::string& context) const;
     /// Dünger aus rttr:SetFertilizer: Jede Plantage (plant mit object) bekommt einen Eingang dafür
     void applyFertilizer(const WorldDescription& desc);
     /// Wissenspunktefaktoren der Lager, Bibliotheken und Waren (mediaFactor)

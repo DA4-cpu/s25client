@@ -285,7 +285,6 @@ rttr:SetBuilding{ name = "Storehouse", warehouse = { capacity = 300 } }
     BOOST_TEST(((*sawmill.outputs)[1] == TagQuery{"Planks"}));
     BOOST_TEST((sawmill.outputSteps == std::vector<unsigned>{100u, 200u}));
     BOOST_TEST(*sawmill.inheritProperties);
-    BOOST_TEST(!sawmill.outputChoice);
     BOOST_TEST(!woodcutter.inputs);
     BOOST_TEST(!woodcutter.outputs);
     BOOST_TEST(*desc.builtinBuildings[2].mineResource == "Gold");
