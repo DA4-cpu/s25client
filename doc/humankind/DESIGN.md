@@ -5786,9 +5786,18 @@ Am Anfang stehen Klima, Höhen und Bauplätze der Karte, am Ende Zeilen `AUFFÄL
 - Mehr als ein Fünftel der Fisheries hat weniger als 3 Fischgründe für sich (jeder Fischgrund geteilt durch die, die ihn erreichen).
 
 **Offen: Bremse des Wachstums (F-292).** Arbeitslose und fehlende Betten bremsen das Wachstum zusammen um höchstens 36 % (je 20 %, F-265).
-Solange die Nahrung reicht, wächst die Bevölkerung deshalb weiter, bis die Nahrung nicht mehr reicht. Gemessen (Karte 5, 8 KI, 3
-Stunden, Mittel je KI) heute gegen einen Versuch, in dem 50 % Arbeitslose oder 20 % Siedler ohne Bett das Wachstum ganz anhalten:
-1 201 gegen 628 Siedler, davon Arbeitende 433 gegen 420, ohne Arbeit 767 gegen 207, Food 79 % gegen 92 %, Tote aller KI 33 gegen 13.
+Solange die Nahrung reicht, wächst die Bevölkerung deshalb weiter, bis die Nahrung nicht mehr reicht. Gemessen wurde heute gegen einen
+Versuch, in dem 50 % Arbeitslose oder 20 % Siedler ohne Bett das Wachstum ganz anhalten (`population.lua`: `unemployed = { [5] = 1,
+[50] = 0 }`, `homeless = { [0] = 1, [20] = 0 }`), Mittel je KI nach 3 Stunden:
+
+| | Karte 5, 8 KI, heute | Versuch | Karte 3, 4 KI, heute | Versuch |
+|---|---|---|---|---|
+| Siedler | 906 | 649 | 1 260 | 821 |
+| davon arbeiten | 469 | 460 | 673 | 673 |
+| ohne Arbeit | 436 | 188 | 587 | 148 |
+| Land | 7 960 | 8 088 | 13 275 | 12 651 |
+| Tote aller KI | 277 | 39 | 117 | 75 |
+
 Der Versuch ist nicht im Spiel, der Nutzer entscheidet.
 
 Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und speichern, um sie im Spiel anzusehen:
