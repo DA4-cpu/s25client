@@ -6689,22 +6689,19 @@ std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const Build
         if(it == groupIndex_.end())
             return std::string();
         const WareStatus& status = groups_[it->second].status;
-        // The stock of TOOLS_IN_STOCK per kind is there to be used by new buildings: it makes the makers work ahead,
-        // but it does not keep a building from taking the tools
-        const unsigned reserve = helpers::contains(toolKindGroup_, it->second) ? TOOLS_IN_STOCK : 0u;
         // Ein Hersteller des Werkzeugs rechnet nicht mit, was er selbst machen würde: Er wartet hier nur auf Werkzeuge,
         // ohne die er gar nicht arbeitet, also auch keine herstellt (Kreis, Konzept „Problemlösung" vom 05.12.,
         // Beispiel 4: die Metalworks ohne Zange). Kommt das Werkzeug nicht, erkennt die Sackgassen-Analyse den Kreis,
         // und der Mangel weicht auf ein Werkzeug aus einem anderen Material aus
         const double byOrders = withList ? status.plannedByOrders : 0.;
         const unsigned claimed = withList && it->second < toolsClaimed_.size() ? toolsClaimed_[it->second] : 0u;
-        const double available = status.forecast + reserve + byOrders - claimed;
+        const double available = status.forecast + byOrders - claimed;
         // Its own tools are in the forecast if it is planned (all planned ones) or added back (rules of the list)
         const double own = (counted && !withList) ? 0. : static_cast<double>(amount);
         if(available - own >= 0)
             return std::string();
         std::ostringstream out;
-        out << wareNames(groups_[it->second].wares) << " (Prognose " << num(status.forecast) << ", Vorrat " << reserve;
+        out << wareNames(groups_[it->second].wares) << " (Prognose " << num(status.forecast);
         if(withList)
             out << ", für Aufträge " << num(byOrders) << ", davon darüber " << claimed;
         out << ")";
@@ -9112,7 +9109,7 @@ MapPoint EconomyPlanner::SearchClearingPlace(bool& searchedAll)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tools: only orders, at least TOOLS_IN_STOCK of each kind beyond what is asked for
+// Tools: only orders
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -9320,6 +9317,7 @@ std::string EconomyPlanner::GetReport() const
                 case civ::WareDistState::Paused: state = " angehalten"; break;
                 case civ::WareDistState::SavesInputs: state = " wartet auf übrige Eingänge"; break;
                 case civ::WareDistState::MakesLoss: state = " Verlust"; break;
+                case civ::WareDistState::NotNeeded: state = " nicht gebraucht"; break;
             }
             out << " " << wareName(good) << " "
                 << num(static_cast<double>(distribution.GetScarcity(good)) / civ::SCARCITY_UNIT) << " ("

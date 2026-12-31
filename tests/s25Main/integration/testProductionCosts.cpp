@@ -40,22 +40,23 @@
 BOOST_AUTO_TEST_SUITE(ProductionCostsSuite)
 
 namespace {
-/// Der Baker macht aus nichts Bread, der Carver Toys. Jeder Siedler isst in 10 Minuten 0,2 Bread. Im Hut wohnen 8
+/// Der Baker macht aus nichts Bread, der Carver Toys. Jeder Siedler isst in 10 Minuten 2 Bread. Im Hut wohnen 8.
+/// Das Hauptquartier hat 1 Träger, sonst blieben die Toys liegen, und der Carver hörte bei voller Fahne auf
 const char* const testLua = R"(
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 rttr:AddWare{ name = "Toys", title = "Toys", look = "Stones", transport = "Stones" }
 rttr:AddEffect{ name = "popgrowth", title = "Growth", kind = "population" }
-rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 0.2, weight = 1, priceRise = 2.5, deathText = "died of hunger",
+rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 2, weight = 1, priceRise = 2.5, deathText = "died of hunger",
     effects = { popgrowth = { fulfilment = { [0] = 0.75, [50] = 1, [100] = 1.01 } } } }
 rttr:AddEstate{ name = "Folk", rank = "lower", needs = { "Food" }, jobs = "all" }
 rttr:SetPopulation{ urgency = 3, workMinutes = 10, restTime = 60, maxErrands = 3, fetchDistance = 40,
     homeMinutes = 5, drinkTime = 5, start = { verylow = 30, low = 40, normal = 50, alot = 70 } }
-rttr:SetBuilding{ name = "Headquarters", porters = 0, dwelling = { estate = "Folk" } }
+rttr:SetBuilding{ name = "Headquarters", porters = 1, dwelling = { estate = "Folk" } }
 rttr:AddWorkshop{ name = "Baker", title = "Baker", size = "small", cost = { Boards = 1 }, look = "Sawmill",
     worker = { title = "BakerWorker", look = "Carpenter" }, porters = 0, outputs = { "Bread" }, workTime = 600 }
 rttr:AddWorkshop{ name = "Carver", title = "Carver", size = "small", cost = { Boards = 1 }, look = "Sawmill",
     worker = { title = "CarverWorker", look = "Carpenter" }, porters = 0, outputs = { "Toys" }, workTime = 600 }
-rttr:AddWorkshop{ name = "Hut", title = "Hut", size = "small", cost = { Boards = 2 }, look = "Woodcutter",
+rttr:AddWorkshop{ name = "Hut", title = "Hut", size = "small", cost = { Boards = 20 }, look = "Woodcutter",
     dwelling = { beds = 8, estate = "Folk" } }
 )";
 
@@ -147,13 +148,80 @@ BOOST_FIXTURE_TEST_CASE(IdleSettlersWorkForTheirLiving, CostsFixture)
     for(unsigned i = 0; i < 20; ++i)
         civ::updateDistribution(world, 0);
     BOOST_TEST(costs().GetGoodsPerSettler() > 0);
-    // In 10 Minuten 0,2 Bread, also je Minute ein Fünfzigstel davon
-    BOOST_TEST(std::abs(costs().GetGoodsPerSettler() - worths().GetBase(GoodType::Bread) / 50) <= 2);
+    // In 10 Minuten 2 Bread, also je Minute ein Fünftel davon, zum Preis von heute: Es liegt viel zu viel da
+    BOOST_TEST(worths().GetWorth(GoodType::Bread) < worths().GetBase(GoodType::Bread));
+    BOOST_TEST(std::abs(costs().GetGoodsPerSettler() - worths().GetWorth(GoodType::Bread) / 5) <= 2);
+    BOOST_TEST(std::abs(costs().GetNormalGoodsPerSettler() - worths().GetBase(GoodType::Bread) / 5) <= 2);
     // Ein Bett kostet seinen Teil des Huts, je Minute den Ertrag, den jedes Gebäude bringen muss
     BOOST_TEST(costs().GetLivingCosts() > costs().GetGoodsPerSettler());
-    BOOST_TEST(
-      std::abs(costs().GetLivingCosts() - costs().GetGoodsPerSettler() - costs().GetYieldOf(worths().GetBed().base))
-      <= 2);
+    BOOST_TEST(std::abs(costs().GetLivingCosts() - costs().GetGoodsPerSettler()
+                        - costs().GetYieldOf(worths().GetBed().GetWorth()))
+               <= 2);
+}
+
+BOOST_FIXTURE_TEST_CASE(HungerRaisesTheWage, CostsFixture)
+{
+    // Nutzer 2026-12-31: „Ist das nicht genau der realistischste Effekt“. Brot wird knapp und teuer: Wer arbeitet, muss
+    // mehr verdienen, auch wenn es Siedler ohne Arbeit gibt
+    addSettlers(20);
+    place(HUT, Position(6, 0));
+    place(CARVER, Position(-6, 0));
+    for(unsigned i = 0; i < 20; ++i)
+        civ::updateDistribution(world, 0);
+    const civ::Worth wage = costs().GetWage(), living = costs().GetLivingCosts();
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = {GoodType::Bread};
+    planned[0].amount = 2000;
+    this->SetPlannedDemand(planned);
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    BOOST_TEST(worths().GetWorth(GoodType::Bread) > worths().GetBase(GoodType::Bread));
+    BOOST_TEST(costs().GetLivingCosts() > living);
+    // Der Lohn folgt in 10 Minuten
+    const civ::Worth soon = costs().GetWage();
+    BOOST_TEST(soon < costs().GetLivingCosts());
+    for(unsigned i = 0; i < 60; ++i)
+        civ::updateDistribution(world, 0);
+    BOOST_TEST(costs().GetWage() > soon);
+    BOOST_TEST(costs().GetWage() > wage);
+    BOOST_TEST(costs().GetWage() <= civ::WORTH_UNIT);
+}
+
+BOOST_FIXTURE_TEST_CASE(BuildingsHaveAStartUpTime, CostsFixture)
+{
+    // Nutzer 2026-12-31: „Lieber sollten die Gebäude eine Anlaufzeit bekommen.“ Bis dahin zählt nichts, was das Gebäude
+    // tut
+    addSettlers(20);
+    const auto& carver = static_cast<const nobUsual&>(place(CARVER, Position(-6, 0)));
+    planToys(500);
+    RTTR_SKIP_GFS(civ::START_UP_MINUTES * 1200u - 200u);
+    BOOST_TEST_REQUIRE(carver.GetWorkTotals().workedGFs > 1200u);
+    BOOST_TEST(civ::measureWork(player())[CARVER].workedGFs == 0u);
+    BOOST_TEST(civ::measureWork(player())[CARVER].made.empty());
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(costs().GetYield() > 0);
+    // Danach zählt es nur mit der Zeit, die es seitdem gearbeitet hat
+    constexpr unsigned skippedGFs = 9000;
+    RTTR_SKIP_GFS(skippedGFs);
+    const civ::TypeWork work = civ::measureWork(player())[CARVER];
+    BOOST_TEST_REQUIRE(work.IsMeasured());
+    BOOST_TEST(work.workedGFs < carver.GetWorkTotals().workedGFs);
+    BOOST_TEST(work.workedGFs <= skippedGFs);
+    BOOST_TEST(work.GetMade(TOYS) > 0u);
+    // Der Ertrag ist genau das, was die Leute nach ihrem Lohn übrig lassen, durch den Wert der Gebäude. Kein weiteres
+    // Gebäude zählt mit
+    for(unsigned i = 0; i < 20; ++i)
+        civ::updateDistribution(world, 0);
+    // Dazu die Zeit des Lagerträgers mit seinen Pausen
+    const double porter = player().GetEconomyStatistics().GetPorterGFs(civ::BALANCE_MINUTES, em.GetCurrentGF())
+                          * (1. + static_cast<double>(work.breakGFs) / static_cast<double>(work.targetGFs));
+    const double workers = static_cast<double>(work.workedGFs) * costs().GetLabour(CARVER) / 1000. + porter;
+    // Gemessen wird über die laufende Minute und die 9 davor
+    const double window = em.GetCurrentGF() % 1200u + 9u * 1200u;
+    const double value = static_cast<double>(work.workedGFs * worths().GetBuildingWorth(CARVER, true))
+                         + window * static_cast<double>(worths().GetBuildingWorth(BuildingType::Headquarters, true));
+    const double rest = workers * static_cast<double>(civ::WORTH_UNIT - costs().GetWage());
+    BOOST_TEST(static_cast<double>(costs().GetYield()) == rest * 1000000. / value, boost::test_tools::tolerance(0.1));
 }
 
 BOOST_FIXTURE_TEST_CASE(WaresPayTheWorkAndTheBuilding, CostsFixture)
@@ -176,19 +244,25 @@ BOOST_FIXTURE_TEST_CASE(WaresPayTheWorkAndTheBuilding, CostsFixture)
 
 BOOST_FIXTURE_TEST_CASE(WagesRiseWhenSettlersAreMissing, CostsFixture)
 {
-    // 4 Carver, aber nur 2 Siedler, und die Toys werden gebraucht
+    // 4 Carver, aber nur 2 Siedler dafür, und die Toys werden gebraucht
     addSettlers(2);
     for(const Position offset : {Position(-6, 0), Position(6, 0), Position(-6, 6), Position(6, 6)})
         place(CARVER, offset);
-    planToys(200);
-    civ::updateDistribution(world, 0);
+    planToys(500);
+    // Bestellt: Auch wenn schon viele da sind, machen die Carver weiter
+    this->ChangeWareOrders(TOYS, 100);
+    // Solange die Carver anlaufen, ist nicht gemessen, was ihre Arbeit einbringt: Es gilt, was die Siedler zum Leben
+    // brauchen. Der dritte Siedler wird Träger, denn an den Fahnen liegen schon Toys
+    run(2);
+    addSettlers(1);
+    run(civ::START_UP_MINUTES - 2u);
     const civ::Worth firstWage = costs().GetWage();
     const int64_t firstYield = costs().GetYield();
-    BOOST_TEST(std::abs(firstWage - costs().GetLivingCosts()) <= 2);
-    // Der Lohn steigt nach und nach, sobald gemessen ist, was die Arbeit einbringt
-    run(5);
+    // Danach steigt der Lohn nach und nach
+    run(7);
     const civ::Worth middleWage = costs().GetWage();
-    BOOST_TEST(middleWage > 2 * costs().GetLivingCosts());
+    BOOST_TEST(middleWage > firstWage);
+    BOOST_TEST(middleWage > costs().GetLivingCosts());
     run(5);
     const civ::Worth highWage = costs().GetWage();
     BOOST_TEST(highWage > middleWage);
@@ -211,7 +285,11 @@ BOOST_FIXTURE_TEST_CASE(ABuildingStopsAfterTenMinutesOfLoss, CostsFixture)
         for(unsigned i = 0; i < rounds; ++i)
             civ::updateDistribution(world, 0);
     };
-    // In der ersten Rechnung rechnet er zweimal
+    // In der Anlaufzeit zählt kein Verlust
+    updateFor(civ::LOSS_ROUNDS);
+    BOOST_TEST(!carver.IsPausedByDistribution());
+    // Sie beginnt, wenn der Arbeiter da ist
+    RTTR_SKIP_GFS((civ::START_UP_MINUTES + 1u) * 1200u);
     updateFor(civ::LOSS_ROUNDS - 1u);
     BOOST_TEST(!carver.IsPausedByDistribution());
     BOOST_TEST((distribution.GetState(TOYS) == civ::WareDistState::Valued));

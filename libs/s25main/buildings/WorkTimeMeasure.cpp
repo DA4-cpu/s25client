@@ -17,6 +17,12 @@ unsigned firstMinuteOf(const unsigned minute)
 {
     return minute + 1 > WorkTimeMeasure::NUM_MINUTES ? minute + 1 - WorkTimeMeasure::NUM_MINUTES : 0u;
 }
+/// Dasselbe, aber keine Minute, die vor dem GF `since` beginnt
+unsigned firstMinuteOf(const unsigned minute, const unsigned since)
+{
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    return std::max(firstMinuteOf(minute), (since + gfsPerMinute - 1u) / gfsPerMinute);
+}
 
 /// Ruft `func(minute, gfs)` für jede Minute auf, in die die Zeit von `from` bis `to` (ohne `to`) fällt, ab der Minute
 /// `first`
@@ -158,13 +164,15 @@ void WorkTimeMeasure::AddWare(const WareFlow flow, const GoodType good, const un
         it->count = addCapped(it->count, 1);
 }
 
-std::vector<std::pair<GoodType, unsigned>> WorkTimeMeasure::GetWares(const WareFlow flow, const unsigned gf) const
+std::vector<std::pair<GoodType, unsigned>> WorkTimeMeasure::GetWares(const WareFlow flow, const unsigned gf,
+                                                                     const unsigned since) const
 {
     const unsigned current = gf / EconomyStatistics::GetGFsPerMinute();
+    const unsigned first = firstMinuteOf(current, since);
     std::map<GoodType, unsigned> sums;
     for(const Minute& entry : minutes_)
     {
-        if(entry.minute == NO_MINUTE || entry.minute < firstMinuteOf(current) || entry.minute > current)
+        if(entry.minute == NO_MINUTE || entry.minute < first || entry.minute > current)
             continue;
         for(const WareCount& ware : entry.wares)
         {
@@ -178,11 +186,11 @@ std::vector<std::pair<GoodType, unsigned>> WorkTimeMeasure::GetWares(const WareF
     return result;
 }
 
-WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf) const
+WorkTimeMeasure::Totals WorkTimeMeasure::Get(const unsigned gf, const unsigned since) const
 {
     Totals result;
     const unsigned current = gf / EconomyStatistics::GetGFsPerMinute();
-    const unsigned first = firstMinuteOf(current);
+    const unsigned first = firstMinuteOf(current, since);
     for(const Minute& entry : minutes_)
     {
         if(entry.minute == NO_MINUTE || entry.minute < first || entry.minute > current)

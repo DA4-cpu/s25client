@@ -196,6 +196,14 @@ struct WareGroup
     unsigned idx = 0;
 };
 
+/// Was alle fehlenden Stück zusammen wert sind: Preis mal fehlende Menge (in Hundertsteln)
+inline Worth calcShortage(const Worth worth, const Amount missing)
+{
+    return missing > 0 ? worth * missing / AMOUNT_UNIT : 0;
+}
+/// Kurz für schmale Spalten: ab 100 ohne Nachkommastelle, "-" wenn nichts fehlt
+std::string formatShortage(Worth shortage);
+
 /// Die Zahlen einer Ware oder einer Warengruppe, die der Spieler sieht. Alle Fenster und die Warenleiste nehmen sie von
 /// hier (WareGuide::CalcValues), damit überall dieselben stehen (Nutzer 2026-12-27: Mit „Tags“ standen Arrows auf x10,
 /// ohne auf x2.6)
@@ -208,8 +216,14 @@ struct WareNumbers
     /// Übrig nach allen Anfragen in Hundertsteln. Negativ: So viele fehlen jetzt (WareDistribution::GetNumber,
     /// GetGroupNumber)
     Amount free = 0;
-    /// Wert eines Stücks, bei einer Gruppe der wertvollsten Ware
+    /// Wert eines Stücks, bei einer Gruppe der billigsten Ware, die der Spieler gezielt herstellen kann
+    /// (WareValues::GetGroupWorth): Wer jede davon nimmt, gibt für keine mehr
     Worth worth = 0;
+    /// So viele Stück fehlen in den nächsten 10 Minuten (Bedarf - Angebot), in Hundertsteln. 0: Es ist genug da
+    Amount missing = 0;
+    /// Was alles wert ist, was fehlt (Nutzer 2026-12-31: „den Preis mit der fehlenden Menge multipliziert“). Je höher,
+    /// desto mehr bringt es der Wirtschaft, die Lücke zu schließen. Beispiel: 20 Fibers fehlen, eine ist 1,9 wert: 38
+    Worth GetShortage() const { return calcShortage(worth, missing); }
     /// Nur bei einer einzelnen Ware: ihr normaler Preis und woraus er besteht
     Worth normalWorth = 0;
     PriceParts parts;
@@ -332,7 +346,12 @@ private:
         std::unique_ptr<EconomyForecast> forecast;
         std::vector<ForecastStatus> groups;
         PopulationBalance balance;
+        /// Was in den nächsten 10 Minuten fehlt, je Ware und je Gruppe (WareNumbers::missing)
+        helpers::EnumArray<Amount, GoodType> missing{};
+        std::vector<Amount> groupMissing;
     };
+    /// Rechnet missing und groupMissing
+    void FindMissing(const GamePlayer& player, Calculation& calculation) const;
     const Calculation& GetCalculation(const GamePlayer& player) const;
     /// Bedarf und Angebot jeder Ware und Gruppe, nach der gerade jemand fragt, ohne Titel
     std::vector<WareNeed> FindDemands(const GamePlayer& player) const;

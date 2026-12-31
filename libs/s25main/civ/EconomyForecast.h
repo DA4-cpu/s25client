@@ -34,8 +34,6 @@ constexpr unsigned BALANCE_MINUTES = 10;
 /// Surplus: the forecast is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK
 constexpr unsigned SURPLUS_FACTOR = 10;
 constexpr unsigned MIN_STOCK = 16;
-/// Tools kept in stock per tool kind (asked for as planned, so they are made before they are missing)
-constexpr unsigned TOOLS_IN_STOCK = 2;
 
 /// The first problem of a building (DESIGN.md "Diagnose jedes Gebäudes")
 enum class Diagnosis : uint8_t
@@ -120,10 +118,9 @@ struct ForecastStatus
     /// On their way to the building that asked for them (only shown)
     unsigned inTransit = 0;
     /// Forecast: requested, open (asked for by the game, not sent yet) and planned (tools and workers of building
-    /// sites, sites ordered, orders of the AI, tools kept in stock), and the part of the AI orders not placed yet
+    /// sites, sites ordered, orders of the AI, the tool of the next geologist and scout), and the part of the AI orders
+    /// not placed yet
     Amount openDemand = 0, planned = 0, plannedByOrders = 0;
-    /// Der Teil von planned, der nur der Werkzeugvorrat ist (TOOLS_IN_STOCK): Niemand braucht ihn (F-96)
-    Amount reserve = 0;
     /// stock + onTheWay - openDemand - planned
     Amount free = 0;
     /// Of open, planned and consumption: what the entries asking for exactly these wares get from none of them
@@ -269,6 +266,8 @@ public:
     /// Arbeitsschritte, die in den Waren stecken, die der Gebäudetyp in der Bilanzlänge hergestellt hat, in
     /// Hundertsteln: je Gruppe Stück × Arbeitsschritte je Stück. outputRatio: Ausbeute je Schritt in Hundertsteln
     Amount GetMadeSteps(BuildingType bld, Amount outputRatio) const;
+    /// Dasselbe für die Waren, die getMade nennt (Stück)
+    Amount GetMadeSteps(BuildingType bld, Amount outputRatio, const std::function<Amount(GoodType)>& getMade) const;
     /// Minutes of the balance length measured so far (at least one), in GFs
     unsigned GetMeasuredGFs() const { return measuredGFs_; }
 
@@ -316,7 +315,7 @@ private:
 
     struct Shares
     {
-        Amount open = 0, consumption = 0, planned = 0, plannedByOrders = 0, reserve = 0;
+        Amount open = 0, consumption = 0, planned = 0, plannedByOrders = 0;
     };
     helpers::EnumArray<ForecastStatus, GoodType> wares_;
     /// Per ware: what the entries gave it (forecast) and what the open requests gave it (number of wares)

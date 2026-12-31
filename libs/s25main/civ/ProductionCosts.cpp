@@ -41,8 +41,8 @@ namespace {
     constexpr unsigned GFS_PER_NODE = 20;
     /// Der Bauarbeiter baut jede Ware in 8 Schritten ein (nofBuilder: 40 GFs Arbeit und 17 GFs Weg)
     constexpr Worth BUILDING_GFS_PER_WARE = 8 * (40 + 17);
-    /// So viele Gänge der Lagerträger über den üblichen Weg zählen immer mit. Damit springt der Preis der Wege nicht,
-    /// wenn zu Beginn erst wenige unterwegs waren
+    /// Solange die Lagerträger in der Bilanzlänge weniger gelaufen sind als so viele Gänge über den üblichen Weg, ist
+    /// der Preis der Wege noch nicht zu messen. Bis dahin gelten diese Gänge
     constexpr int64_t USUAL_TRIPS = 20;
     /// Der Lohn nähert sich dem Markt in so vielen Rechnungen: 60 mal 200 GFs sind 10 Spielminuten
     constexpr Worth WAGE_STEPS = 60;
@@ -90,6 +90,60 @@ namespace {
     }
 } // namespace
 
+unsigned getStartUpEnd(const nobUsual& building)
+{
+    const unsigned started = building.GetStartedGF();
+    return started == nobUsual::NO_GF ? started : started + START_UP_MINUTES * EconomyStatistics::GetGFsPerMinute();
+}
+
+bool TypeWork::IsMeasured() const
+{
+    return workedGFs >= MIN_MEASURED_MINUTES * EconomyStatistics::GetGFsPerMinute();
+}
+
+unsigned TypeWork::GetNum(const std::vector<std::pair<GoodType, unsigned>>& wares, const GoodType good)
+{
+    const auto it = helpers::find_if(wares, [good](const auto& entry) { return entry.first == good; });
+    return it == wares.end() ? 0u : it->second;
+}
+
+WorkOfTypes measureWork(const GamePlayer& player)
+{
+    WorkOfTypes result;
+    const auto addWares = [](std::vector<std::pair<GoodType, unsigned>>& sums,
+                             const std::vector<std::pair<GoodType, unsigned>>& wares) {
+        for(const auto& [good, num] : wares)
+        {
+            const GoodType cur = good;
+            const auto it = helpers::find_if(sums, [cur](const auto& entry) { return entry.first == cur; });
+            if(it == sums.end())
+                sums.emplace_back(good, num);
+            else
+                it->second += num;
+        }
+    };
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        TypeWork& work = result[bld];
+        for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
+        {
+            const unsigned since = getStartUpEnd(*building);
+            if(since == nobUsual::NO_GF)
+                continue;
+            const WorkTimeMeasure::Totals totals = building->GetWorkTotals(since);
+            work.workedGFs += totals.workedGFs;
+            work.fetchGFs += totals.fetchGFs;
+            work.breakGFs += totals.breakGFs;
+            work.targetGFs += totals.targetGFs;
+            addWares(work.made, building->GetRecentWares(WorkTimeMeasure::WareFlow::Made, since));
+            addWares(work.used, building->GetRecentWares(WorkTimeMeasure::WareFlow::Used, since));
+        }
+    }
+    return result;
+}
+
 struct ProductionCosts::Activity
 {
     /// Stellen je Gebäude (der Arbeiter und seine Träger)
@@ -97,18 +151,10 @@ struct ProductionCosts::Activity
     unsigned numBuildings = 0;
     /// Gebäude, die weder der Spieler noch die Gesamtverteilung angehalten hat
     unsigned numRunning = 0;
-    uint64_t workedGFs = 0, fetchGFs = 0, breakGFs = 0, targetGFs = 0;
+    /// Zeit, in der seine Leute für die Herstellung da waren: Arbeit, Holen und der Teil der Pausen, der dazugehört
+    uint64_t activeGFs = 0;
     /// Wert des Gebäudes mit Bauplatz und eigener Fläche
     Worth value = 0;
-
-    bool IsMeasured() const { return workedGFs >= MIN_MEASURED_MINUTES * EconomyStatistics::GetGFsPerMinute(); }
-    /// Zeit, in der seine Leute für die Herstellung da waren: Arbeit, Holen und der Teil der Pausen, der dazugehört
-    uint64_t GetActiveGFs() const
-    {
-        const uint64_t active = workedGFs + std::min(fetchGFs, MAX_FETCHING * workedGFs);
-        const uint64_t target = std::max({targetGFs, active, uint64_t(1)});
-        return active + breakGFs * active / target;
-    }
 };
 
 Worth ProductionCosts::GetTransportCost(const GoodType good, const unsigned distance) const
@@ -126,8 +172,12 @@ Worth ProductionCosts::GetBuildingWork(const std::vector<std::pair<GoodType, uns
     return result;
 }
 
-Worth ProductionCosts::CalcGoodsPerSettler(const GamePlayer& player, const WareValues& values, const unsigned gf) const
+Worth ProductionCosts::CalcGoodsPerSettler(const GamePlayer& player, const WareValues& values,
+                                           const bool atNormalPrices, const unsigned gf) const
 {
+    const auto getPrice = [&](const GoodType good) {
+        return atNormalPrices ? values.GetBase(good) : values.GetWorth(good);
+    };
     const EconomyStatistics& stats = player.GetEconomyStatistics();
     const std::vector<Need>& needs = getActiveContent().GetNeeds();
     // Was die Haushalte in 10 Minuten brauchen, in Hundertsteln einer Einheit je Siedler, mal 1000. Kalte Orte brauchen
@@ -141,6 +191,24 @@ Worth ProductionCosts::CalcGoodsPerSettler(const GamePlayer& player, const WareV
     }
     for(unsigned i = 0; i < needs.size(); ++i)
         amounts[i] = residents > 0 ? amounts[i] / residents : static_cast<Worth>(needs[i].amount) * 1000;
+    // Zu den Preisen von heute zählt nur, was es zu kaufen gibt: Fehlt die Hälfte, isst jeder nur halb so viel.
+    // Beispiel: Die Hälfte der Nahrung fehlt, sie kostet das 5,7-Fache. Ein Siedler gibt für sein halbes Essen 2,8-mal
+    // so viel aus wie sonst. Fehlt noch mehr, endet der Preis beim Zehnfachen. Dann sinkt auch die Menge hier nicht
+    // weiter: Sonst kostete das Leben bei großem Hunger wieder weniger als bei kleinem
+    const DistributionData& data = player.GetGameWorld().GetDistributionData();
+    const auto getBought = [&](const Need& need, const Worth amount) {
+        const std::optional<unsigned> group = data.FindGroup(need.wares);
+        const unsigned scarcity = need.wares.size() == 1u ? values.GetScarcity(need.wares.front()) :
+                                  group                   ? values.GetGroupScarcity(*group) :
+                                                            SCARCITY_UNIT;
+        if(atNormalPrices || scarcity <= SCARCITY_UNIT)
+            return amount;
+        constexpr unsigned step = SCARCITY_UNIT / 100;
+        unsigned counted = SCARCITY_UNIT;
+        while(counted < scarcity && calcPriceRise(counted, need.priceRise) < MAX_SCARCITY)
+            counted += step;
+        return amount * SCARCITY_UNIT / counted;
+    };
     Worth result = 0;
     for(unsigned i = 0; i < needs.size(); ++i)
     {
@@ -149,14 +217,13 @@ Worth ProductionCosts::CalcGoodsPerSettler(const GamePlayer& player, const WareV
         // die billigste, die der Spieler bekommen kann
         Worth spent = 0, units = 0, cheapest = -1;
         // Der leere Eimer kommt zurück und zählt nicht als verbraucht
-        const Worth returned = need.returns != GoodType::Nothing ?
-                                 values.GetBase(need.returns) * static_cast<Worth>(need.returnAmount) / 100 :
-                                 0;
+        const Worth returned =
+          need.returns != GoodType::Nothing ? getPrice(need.returns) * static_cast<Worth>(need.returnAmount) / 100 : 0;
         for(const Need::Satisfier& entry : need.satisfiers)
         {
             if(values.GetBase(entry.ware) <= 0 || entry.gives == 0)
                 continue;
-            const Worth price = std::max<Worth>(0, values.GetBase(entry.ware) - returned);
+            const Worth price = std::max<Worth>(0, getPrice(entry.ware) - returned);
             const auto used = static_cast<Worth>(stats.GetUsed(entry.ware, WareUse::Household, BALANCE_MINUTES, gf));
             spent += used * price * 100;
             units += used * static_cast<Worth>(entry.gives);
@@ -166,22 +233,20 @@ Worth ProductionCosts::CalcGoodsPerSettler(const GamePlayer& player, const WareV
         }
         const Worth perUnit = units > 0 ? spent / units : std::max<Worth>(0, cheapest);
         // Hundertstel mal 1000 in 10 Minuten: durch 100 * 1000 * 10
-        result += amounts[i] * perUnit / 1000000;
+        result += getBought(need, amounts[i]) * perUnit / 1000000;
     }
     return result;
 }
 
 Worth ProductionCosts::FindMarketWage(const GamePlayer& player, const EconomySnapshot& snapshot,
-                                      const WareValues& values,
-                                      const helpers::EnumArray<Activity, BuildingType>& activities,
-                                      const unsigned gf) const
+                                      const WareValues& values, const WorkOfTypes& work,
+                                      const helpers::EnumArray<Activity, BuildingType>& activities) const
 {
     const PopulationBalance balance = player.GetPopulation().CalcBalance(snapshot);
     int64_t missing = balance.GetSettlersNeeded() - balance.GetSettlersAvailable();
     if(missing <= 0)
         return living_;
     // Was eine Minute in jedem Gebäudetyp einbringt: seine Waren minus die verbrauchten, durch die Arbeitszeit
-    const EconomyStatistics& stats = player.GetEconomyStatistics();
     const DistributionData& data = player.GetGameWorld().GetDistributionData();
     struct Jobs
     {
@@ -192,7 +257,7 @@ Worth ProductionCosts::FindMarketWage(const GamePlayer& player, const EconomySna
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         const Activity& activity = activities[bld];
-        if(!activity.IsMeasured() || activity.numRunning == 0 || data.products[bld].products.empty())
+        if(!work[bld].IsMeasured() || activity.numRunning == 0 || data.products[bld].products.empty())
             continue;
         Worth income = 0;
         std::vector<GoodType> counted;
@@ -201,7 +266,7 @@ Worth ProductionCosts::FindMarketWage(const GamePlayer& player, const EconomySna
             if(helpers::contains(counted, good))
                 continue;
             counted.push_back(good);
-            income += static_cast<Worth>(stats.GetProducedBy(bld, good, BALANCE_MINUTES, gf)) * values.GetWorth(good);
+            income += static_cast<Worth>(work[bld].GetMade(good)) * values.GetWorth(good);
         }
         counted.clear();
         for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
@@ -211,10 +276,10 @@ Worth ProductionCosts::FindMarketWage(const GamePlayer& player, const EconomySna
                 if(helpers::contains(counted, good))
                     continue;
                 counted.push_back(good);
-                income -= static_cast<Worth>(stats.GetUsedBy(bld, good, BALANCE_MINUTES, gf)) * values.GetWorth(good);
+                income -= static_cast<Worth>(work[bld].GetUsed(good)) * values.GetWorth(good);
             }
         }
-        const auto minutes = static_cast<Worth>(activity.GetActiveGFs() * activity.people);
+        const auto minutes = static_cast<Worth>(activity.activeGFs * activity.people);
         jobs.push_back({income * static_cast<Worth>(EconomyStatistics::GetGFsPerMinute()) / std::max<Worth>(1, minutes),
                         static_cast<int64_t>(activity.numRunning) * activity.people * 100});
     }
@@ -230,8 +295,8 @@ Worth ProductionCosts::FindMarketWage(const GamePlayer& player, const EconomySna
 }
 
 void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
-                             const WareValues& values, const WarehouseDistances& distances, const unsigned gf,
-                             const unsigned round, const unsigned numFirst)
+                             const WareValues& values, const WorkOfTypes& work, const WarehouseDistances& distances,
+                             const unsigned gf, const unsigned round, const unsigned numFirst)
 {
     const GameWorldBase& world = player.GetGameWorld();
     const BuildingRegister& buildings = player.GetBuildingRegister();
@@ -252,18 +317,16 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
         activity.people = 1u + getNumPorterPlaces(world, bld);
         for(const nobUsual* building : buildings.GetBuildings(bld))
         {
-            const WorkTimeMeasure::Totals totals = building->GetWorkTotals();
             ++activity.numBuildings;
             activity.numRunning += building->IsProductionStopped() ? 0u : 1u;
-            activity.workedGFs += totals.workedGFs;
-            activity.fetchGFs += totals.fetchGFs;
-            activity.breakGFs += totals.breakGFs;
-            activity.targetGFs += totals.targetGFs;
         }
-        allWorked += activity.workedGFs;
-        allActive += activity.GetActiveGFs();
-        allTargets += activity.targetGFs;
-        allBreaks += activity.breakGFs;
+        const TypeWork& own = work[bld];
+        const uint64_t active = own.workedGFs + std::min(own.fetchGFs, MAX_FETCHING * own.workedGFs);
+        activity.activeGFs = active + own.breakGFs * active / std::max({own.targetGFs, active, uint64_t(1)});
+        allWorked += own.workedGFs;
+        allActive += activity.activeGFs;
+        allTargets += own.targetGFs;
+        allBreaks += own.breakGFs;
         distances_[bld] = distances[bld];
         if(distances[bld] > 0)
         {
@@ -273,33 +336,37 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
     }
     typicalDistance_ = static_cast<uint16_t>(numDistances > 0 ? std::max<uint64_t>(1, distanceSum / numDistances) :
                                                                 uint64_t(USUAL_DISTANCE));
-    const uint64_t usualLabour = allWorked >= static_cast<uint64_t>(MIN_MEASURED_MINUTES * gfsPerMinute) ?
-                                   allActive * 1000 / allWorked :
-                                   USUAL_LABOUR;
+    const bool isMeasured = allWorked >= static_cast<uint64_t>(MIN_MEASURED_MINUTES * gfsPerMinute);
+    const uint64_t usualLabour = isMeasured ? allActive * 1000 / allWorked : USUAL_LABOUR;
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         const Activity& activity = activities[bld];
         labour_[bld] = static_cast<uint32_t>(
           !BuildingProperties::IsUsual(bld) ?
             0u :
-            activity.people
-              * (activity.IsMeasured() ? activity.GetActiveGFs() * 1000 / activity.workedGFs : usualLabour));
+            activity.people * (work[bld].IsMeasured() ? activity.activeGFs * 1000 / work[bld].workedGFs : usualLabour));
     }
 
     // 2. Der Lohn. Ohne Bevölkerung gibt es keinen Arbeitsmarkt: Es zählt nur die Arbeit
     const bool hasWages = usesPopulation(world) && round > 0;
     if(hasWages)
     {
-        goodsPerSettler_ = CalcGoodsPerSettler(player, values, gf);
-        living_ = std::max<Worth>(1, goodsPerSettler_ + GetYieldOf(values.GetBed().base));
+        // Alles zu den Preisen von heute: Wer hungert, muss für sein Essen mehr verdienen
+        goodsPerSettler_ = CalcGoodsPerSettler(player, values, false, gf);
+        normalGoodsPerSettler_ = CalcGoodsPerSettler(player, values, true, gf);
+        // Ebenso die Miete. Wer kein Bett bekommt, zahlt keine. Beispiel: Halb so viele Betten wie Siedler, jedes
+        // kostet das Doppelte: Im Mittel zahlt ein Siedler so viel wie sonst
+        const ValueEntry& bed = values.GetBed();
+        const Worth rent = GetYieldOf(bed.GetWorth()) * SCARCITY_UNIT / std::max(SCARCITY_UNIT, bed.scarcity.Get());
+        living_ = std::max<Worth>(1, goodsPerSettler_ + rent);
         // Mehr, als die Arbeit im Mittel einbringt, kann im Mittel niemand bekommen
         const Worth market =
-          std::min(WORTH_UNIT, FindMarketWage(player, snapshot, values, activities, gf)) * WAGE_SCALE;
+          std::min(WORTH_UNIT, FindMarketWage(player, snapshot, values, work, activities)) * WAGE_SCALE;
         const Worth step = (market - wage_) / WAGE_STEPS;
         wage_ = round < numFirst || step == 0 ? market : wage_ + step;
     } else
     {
-        goodsPerSettler_ = living_ = 0;
+        goodsPerSettler_ = normalGoodsPerSettler_ = living_ = 0;
         wage_ = WORTH_UNIT * WAGE_SCALE;
     }
 
@@ -345,9 +412,10 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
         ++numUsual;
     }
 
-    // 4. Der Ertrag der Gebäude: was von der Arbeit nach dem Lohn bleibt, durch den Wert aller arbeitenden Gebäude. Ein
-    // durchschnittliches Gebäude, das die ganze Zeit arbeitet, zählt immer mit. Damit springt der Ertrag nicht, solange
-    // es erst wenige gibt
+    // 4. Der Ertrag der Gebäude: was von der Arbeit nach dem Lohn bleibt, durch den Wert aller arbeitenden Gebäude.
+    // Jedes zählt nach seiner Anlaufzeit mit der Zeit, die es gearbeitet hat. Hat zu Beginn der Partie noch keins seine
+    // Anlaufzeit hinter sich, ist nichts zu messen: Dann gilt ein durchschnittliches Gebäude nach den Spieldaten, das
+    // die ganze Zeit arbeitet
     const Worth breaks = allTargets > 0 ? static_cast<Worth>(allBreaks * 1000 / allTargets) : 0;
     const Worth porterGFs = static_cast<Worth>(stats.GetPorterGFs(BALANCE_MINUTES, gf)) * (1000 + breaks) / 1000;
     Worth warehouses = 0;
@@ -357,13 +425,20 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
     if(hasWages && numUsual > 0)
     {
         // Leute, die im Mittel gleichzeitig arbeiten, in Tausendsteln, und der Wert der Gebäude, in denen sie es tun
-        Worth workers = usualPeople * static_cast<Worth>(usualLabour) / numUsual + porterGFs * 1000 / windowGFs;
-        Worth value = usualValue / numUsual + warehouses;
-        for(const auto bld : helpers::enumRange<BuildingType>())
+        Worth workers = porterGFs * 1000 / windowGFs;
+        Worth value = warehouses;
+        if(!isMeasured)
         {
-            const Activity& activity = activities[bld];
-            workers += static_cast<Worth>(activity.workedGFs) * static_cast<Worth>(labour_[bld]) / windowGFs;
-            value += activity.value * static_cast<Worth>(activity.workedGFs) / windowGFs;
+            workers += usualPeople * static_cast<Worth>(usualLabour) / numUsual;
+            value += usualValue / numUsual;
+        } else
+        {
+            for(const auto bld : helpers::enumRange<BuildingType>())
+            {
+                const auto worked = static_cast<Worth>(work[bld].workedGFs);
+                workers += worked * static_cast<Worth>(labour_[bld]) / windowGFs;
+                value += activities[bld].value * worked / windowGFs;
+            }
         }
         const Worth rest = (WORTH_UNIT - std::min(WORTH_UNIT, GetWage())) * workers / 1000;
         yield_ = std::min<int64_t>(MAX_YIELD, rest * YIELD_UNIT / std::max<Worth>(1, value));
@@ -374,17 +449,18 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
     uint64_t harvestGFs = 0;
     for(const civai::Renewer& renewer : forecast.GetGraph().GetRenewers())
     {
-        const Activity& activity = activities[renewer.building];
         if(renewer.source.kind == civai::SourceKind::Trees)
-            forestry +=
-              static_cast<Worth>(activity.workedGFs) * (GetMinuteWage(renewer.building) + GetYieldOf(activity.value));
+        {
+            forestry += static_cast<Worth>(work[renewer.building].workedGFs)
+                        * (GetMinuteWage(renewer.building) + GetYieldOf(activities[renewer.building].value));
+        }
     }
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(numRecipes[bld] > 0 && helpers::contains_if(recipes, [bld](const civai::Recipe& recipe) {
                return recipe.building == bld && recipe.source.kind == civai::SourceKind::Trees;
            }))
-            harvestGFs += activities[bld].workedGFs;
+            harvestGFs += work[bld].workedGFs;
     }
     const Worth forestryPerMinute = harvestGFs >= static_cast<uint64_t>(MIN_MEASURED_MINUTES * gfsPerMinute) ?
                                       forestry / static_cast<Worth>(harvestGFs) :
@@ -402,7 +478,7 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
     }
 
     // 7. Die Wege: Arbeitszeit der Lagerträger und Ertrag der Lagerhäuser, verteilt nach Volumen mal Weg
-    int64_t hauled = USUAL_TRIPS * static_cast<int64_t>(getActiveContent().GetTransport().capacity) * USUAL_DISTANCE;
+    int64_t hauled = 0;
     const DistributionData& data = world.GetDistributionData();
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -416,9 +492,15 @@ void ProductionCosts::Update(const GamePlayer& player, const EconomyForecast& fo
                       * getActiveContent().GetVolume(good) * GetDistance(bld);
         }
     }
-    const Worth haulage = GetWage() * (porterGFs + USUAL_TRIPS * 2 * USUAL_DISTANCE * GFS_PER_NODE) / gfsPerMinute
-                          + GetYieldOf(warehouses) * windowGFs / gfsPerMinute;
-    transportRate_ = usesPorters(world) ? haulage * YIELD_UNIT / hauled : 0;
+    // Zu Beginn der Partie waren erst wenige unterwegs: Dann gelten die üblichen Gänge
+    constexpr Worth usualGFs = USUAL_TRIPS * 2 * USUAL_DISTANCE * GFS_PER_NODE;
+    const int64_t usualHauled =
+      USUAL_TRIPS * static_cast<int64_t>(getActiveContent().GetTransport().capacity) * USUAL_DISTANCE;
+    const bool isHaulageMeasured = porterGFs >= usualGFs && hauled >= usualHauled;
+    const Worth haulage = GetWage() * (isHaulageMeasured ? porterGFs : usualGFs) / gfsPerMinute
+                          + (isHaulageMeasured ? GetYieldOf(warehouses) * windowGFs / gfsPerMinute : 0);
+    transportRate_ =
+      usesPorters(world) ? haulage * YIELD_UNIT / std::max<int64_t>(1, isHaulageMeasured ? hauled : usualHauled) : 0;
 }
 
 void ProductionCosts::Serialize(SerializedGameData& sgd) const
@@ -426,6 +508,7 @@ void ProductionCosts::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(static_cast<uint32_t>(wage_));
     sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(living_, 0, UINT32_MAX)));
     sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(goodsPerSettler_, 0, UINT32_MAX)));
+    sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<Worth>(normalGoodsPerSettler_, 0, UINT32_MAX)));
     sgd.PushUnsignedInt(static_cast<uint32_t>(yield_));
     sgd.PushUnsignedInt(static_cast<uint32_t>(std::clamp<int64_t>(transportRate_, 0, UINT32_MAX)));
     sgd.PushUnsignedShort(typicalDistance_);
@@ -441,6 +524,7 @@ void ProductionCosts::Deserialize(SerializedGameData& sgd)
     wage_ = sgd.PopUnsignedInt();
     living_ = sgd.PopUnsignedInt();
     goodsPerSettler_ = sgd.PopUnsignedInt();
+    normalGoodsPerSettler_ = sgd.PopUnsignedInt();
     yield_ = sgd.PopUnsignedInt();
     transportRate_ = sgd.PopUnsignedInt();
     typicalDistance_ = sgd.PopUnsignedShort();

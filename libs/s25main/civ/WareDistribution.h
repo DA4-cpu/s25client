@@ -62,15 +62,17 @@ enum class WareDistState : uint8_t
     Surplus,
     /// Stopped by the player (manual stop)
     Paused,
-    /// Ein Werkzeug oder Wissensmedium, das gerade niemand braucht, und seine Eingänge fehlen anderen (F-210): Es wird
-    /// erst wieder hergestellt, wenn sie reichen oder jemand es braucht
+    /// Ein Wissensmedium, dessen Punkte der laufenden Forschung nicht fehlen, und seine Eingänge fehlen anderen
+    /// (F-210): Es wird erst wieder hergestellt, wenn sie reichen oder die Forschung es braucht
     SavesInputs,
     /// Jedes Gebäude, das sie herstellt, macht damit Verlust (isMakingLoss in Recipes.h) und hat angehalten
-    MakesLoss
+    MakesLoss,
+    /// Ein Werkzeug oder Transportmittel, das gerade niemand braucht (findNeededEquipment in WareValues.h)
+    NotNeeded
 };
 constexpr auto maxEnumValue(WareDistState)
 {
-    return WareDistState::MakesLoss;
+    return WareDistState::NotNeeded;
 }
 
 /// What the player sets for a ware
@@ -186,9 +188,8 @@ public:
 
 private:
     void UpdateValues(const GameWorldBase& world, unsigned playerId, const EconomyForecast& forecast);
-    /// Werkzeuge und Wissensmedien, die gerade niemand braucht und deren Eingänge anderen fehlen (F-210)
-    helpers::EnumArray<bool, GoodType> GetWaresWaitingForInputs(const GameWorldBase& world, unsigned playerId,
-                                                                const EconomyForecast& forecast) const;
+    /// Wissensmedien, die gerade niemand braucht und deren Eingänge anderen fehlen (F-210)
+    helpers::EnumArray<bool, GoodType> GetMediaWaitingForInputs(const GameWorldBase& world, unsigned playerId) const;
 
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "civ/WareGuide.h"
 #include "civ/WareValues.h"
 #include "controls/flatStyle.h"
 #include "iwFlat.h"
@@ -19,8 +20,10 @@ class GameCommandFactory;
 /// Gesamtverteilung (Nutzer 2026-12-25: „super unübersichtlich“, deshalb neu): eine Zeile je Ware, die ein Gebäude der
 /// Spieldaten herstellt. Links die Kategorien, oben Suche und Filter nach Zustand, ein Klick auf eine
 /// Spaltenüberschrift sortiert.
-/// Spalten: Ware, Bestand, was frei ist oder fehlt, Bedarf ÷ Angebot der nächsten 10 Minuten als Faktor (F-204; Balken
-/// verschieben: von Hand), automatisch oder von Hand, Bestellungen, Zustand (anhalten automatisch oder vom Spieler).
+/// Spalten: Ware, Bestand, was frei ist oder fehlt, Preis, Bedarf ÷ Angebot der nächsten 10 Minuten als Faktor (F-204;
+/// Balken verschieben: von Hand), Preis mal fehlende Menge („Shortage“, Nutzer 2026-12-31: „damit ich weiß, was am
+/// meisten für die Wirtschaft bringt“), automatisch oder von Hand, Bestellungen, Zustand (anhalten automatisch oder vom
+/// Spieler).
 /// Siedler, Wohnraum, Soldaten und Bauplätze stehen mit denselben Spalten unter den Waren (Nutzer 2026-12-27:
 /// „vergleichbar mit Waren und diese auch in allen Waren anzeigen“), dazu die eigene Kategorie „Land and people“.
 /// Schmale Fassung: Ware, Bestand, Bedarf und ein Zeichen für die Produktion. Ein Klick auf eine Ware zeigt unten alles
@@ -52,9 +55,11 @@ public:
         Stock,
         Free,
         Worth,
-        Need
+        Need,
+        /// Preis mal fehlende Menge
+        Shortage
     };
-    static constexpr unsigned NUM_SORT_COLUMNS = 5;
+    static constexpr unsigned NUM_SORT_COLUMNS = 6;
 
     /// Waren in der Reihenfolge der Liste
     std::vector<GoodType> GetShownWares() const;
@@ -73,10 +78,10 @@ public:
     void ChangeOrders(GoodType good, int change);
     /// Bestellt mehr oder weniger Soldaten (T100, F-287)
     void ChangeSoldierOrders(int change);
-    /// Texte der Zeile: Bestand, frei, Wert, Bedarf, Zustand
+    /// Texte der Zeile: Bestand, frei, Wert, Bedarf, Preis mal fehlende Menge, Zustand
     struct RowTexts
     {
-        std::string stock, free, worth, need, mode, orders, state;
+        std::string stock, free, worth, need, shortage, mode, orders, state;
         /// Dasselbe wie state in ganzen Worten, für Tooltips
         std::string stateText;
         unsigned stateColor = 0;
@@ -111,6 +116,9 @@ private:
         int64_t stock = 0, free = 0;
         civ::Worth worth = 0;
         unsigned scarcity = 0;
+        /// So viele fehlen in den nächsten 10 Minuten, in Hundertsteln
+        civ::Amount missing = 0;
+        civ::Worth GetShortage() const { return civ::calcShortage(worth, missing); }
         /// Was dazukommt, statt der Spalte „Production“. comes: Es kommt etwas dazu
         std::string production;
         bool comes = false;
@@ -130,7 +138,7 @@ private:
     /// Spalten einer Zeile. Breite 0: In dieser Fassung gibt es sie nicht
     struct Columns
     {
-        flat::Column icon, name, stock, free, worth, need, mode, orderMinus, orders, orderPlus, state;
+        flat::Column icon, name, stock, free, worth, need, shortage, mode, orderMinus, orders, orderPlus, state;
     };
 
     void Layout(const Extent& size) override;
@@ -163,6 +171,7 @@ private:
     void DrawOrders(const Rect& area, unsigned orders, const std::optional<DrawPoint>& mousePos) const;
     bool HasDetails() const { return selected_ != GoodType::Nothing || areSoldiersSelected_; }
     void DrawNeedBar(const Rect& area, unsigned scarcity, const std::string& text) const;
+    void DrawShortage(const Rect& area, const std::string& text) const;
     /// Der Spieler kann nur seine eigenen Waren einstellen
     bool IsEditable() const;
     void DrawGroupRow(unsigned group, const Rect& area, bool isHovered) const;

@@ -699,7 +699,7 @@ void iwWorkplace::AddPauseReason()
     const civ::WareDistribution& distribution = owner.GetWareDistribution();
     const civ::BuildingProducts& products = civ::getBuildingProducts(gwv_.GetWorld(), type_);
     std::vector<GoodType> enough;
-    bool savesInputs = false, isManual = false;
+    bool savesInputs = false, isManual = false, isNotNeeded = false;
     const bool isLoss = IsPausedForLoss();
     for(unsigned i = 0; i < products.products.size(); ++i)
     {
@@ -710,6 +710,7 @@ void iwWorkplace::AddPauseReason()
         {
             case civ::WareDistState::Surplus: enough.push_back(good); break;
             case civ::WareDistState::SavesInputs: savesInputs = true; break;
+            case civ::WareDistState::NotNeeded: isNotNeeded = true; break;
             case civ::WareDistState::Paused: isManual = true; break;
             default: break;
         }
@@ -735,6 +736,12 @@ void iwWorkplace::AddPauseReason()
     {
         text += _("stopped by you");
         tooltip = _("You stopped its wares in the window \"Ware distribution\"");
+    } else if(isNotNeeded)
+    {
+        text += _("nobody needs a tool");
+        tooltip =
+          _("It makes tools only when a building, a site or a porter needs one, or to replace those worn out in "
+            "the last 10 minutes");
     } else if(savesInputs)
     {
         text += _("saves its inputs");

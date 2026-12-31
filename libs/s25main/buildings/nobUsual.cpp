@@ -172,6 +172,7 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     {
         finishedGF_ = sgd.PopUnsignedInt();
         workerSinceGF_ = sgd.PopUnsignedInt();
+        startedGF_ = sgd.PopUnsignedInt();
     }
     sourcesHere_.resize(sgd.PopUnsignedChar());
     for(unsigned i = 0; i < sourcesHere_.size(); ++i)
@@ -273,6 +274,7 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedChar(static_cast<uint8_t>(*chosenRecipe_));
     sgd.PushUnsignedInt(finishedGF_);
     sgd.PushUnsignedInt(workerSinceGF_);
+    sgd.PushUnsignedInt(startedGF_);
     sgd.PushUnsignedChar(static_cast<uint8_t>(sourcesHere_.size()));
     for(const bool isHere : sourcesHere_)
         sgd.PushBool(isHere);
@@ -1876,6 +1878,8 @@ void nobUsual::WorkerArrived()
 {
     productivity_ev = GetEvMgr().AddEvent(this, numProductivityGFs, 1);
     workerSinceGF_ = GetEvMgr().GetCurrentGF();
+    if(startedGF_ == NO_GF)
+        startedGF_ = workerSinceGF_;
     // Ab jetzt zählt die Soll-Arbeitszeit. Er versucht gleich zu arbeiten (TryToWork setzt den genauen Zustand)
     SetWorkMode(GetNotWorkingMode(false));
 }
@@ -2050,14 +2054,15 @@ void nobUsual::CountWare(const WorkTimeMeasure::WareFlow flow, const GoodType go
     workMeasure_.AddWare(flow, good, GetEvMgr().GetCurrentGF());
 }
 
-std::vector<std::pair<GoodType, unsigned>> nobUsual::GetRecentWares(const WorkTimeMeasure::WareFlow flow) const
+std::vector<std::pair<GoodType, unsigned>> nobUsual::GetRecentWares(const WorkTimeMeasure::WareFlow flow,
+                                                                    const unsigned since) const
 {
-    return workMeasure_.GetWares(flow, GetEvMgr().GetCurrentGF());
+    return workMeasure_.GetWares(flow, GetEvMgr().GetCurrentGF(), since);
 }
 
-WorkTimeMeasure::Totals nobUsual::GetWorkTotals() const
+WorkTimeMeasure::Totals nobUsual::GetWorkTotals(const unsigned since) const
 {
-    return workMeasure_.Get(GetEvMgr().GetCurrentGF());
+    return workMeasure_.Get(GetEvMgr().GetCurrentGF(), since);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

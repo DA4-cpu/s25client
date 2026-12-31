@@ -162,8 +162,8 @@ public:
     /// Verlust (T109, Regel 9): In den letzten 10 Minuten waren die Waren dieses Rezepts (Nummer in
     /// EconomyGraph::GetRecipes) ununterbrochen weniger wert als die verbrauchten Waren, die Arbeit und der Weg ins
     /// Lager. Beispiel Brewery: 1 Beer ist gerade 1,5 wert, Grain und Water dafür kosten 3. Lohnt es sich wieder, ist
-    /// es sofort vorbei. Nie Verlust: eine Ware, die fehlt und die sonst niemand herstellt, und der Vorrat an
-    /// Werkzeugen, Transportmitteln und Wissensmedien (F-96, F-152)
+    /// es sofort vorbei. Nie Verlust: eine Ware, die fehlt und die sonst niemand herstellt, Werkzeuge und
+    /// Transportmittel, die jemand braucht, Wissensmedien und Gebäude in ihrer Anlaufzeit
     bool IsMakingLoss(unsigned recipe) const
     {
         return recipe < lossRounds_.size() && lossRounds_[recipe] >= LOSS_ROUNDS;
@@ -176,6 +176,8 @@ public:
     /// 4 ein. Gebäude, die nichts herstellen (Wohnhaus, Lager, Militärgebäude, Forester), zählen WORTH_UNIT, so viel
     /// wie der Durchschnitt. Vor der ersten Rechnung alle
     Worth GetJobIncome(BuildingType bld) const { return computed_ ? jobIncomes_[bld] : WORTH_UNIT; }
+    /// Werkzeuge und Transportmittel: Jemand braucht sie (findNeededEquipment)
+    bool IsEquipmentNeeded(GoodType good) const { return neededEquipment_[good]; }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
     bool IsObtainable(GoodType good) const { return obtainable_[good]; }
     /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler gezielt
@@ -210,6 +212,12 @@ public:
     const ValueEntry& GetSoldier() const { return soldier_; }
     /// So viele Gebäude dieser Größe passen gleichzeitig ins eigene Land
     unsigned GetFreePlaces(PlaceSize size) const { return own_.places[size]; }
+    /// So viele Gebäude dieser Größe sollen gebaut werden und passen nicht ins eigene Land: Baustellen und so viele,
+    /// wie in den letzten 10 Minuten fertig wurden, minus GetFreePlaces
+    unsigned GetMissingPlaces(PlaceSize size) const
+    {
+        return placesNeeded_[size] > own_.places[size] ? placesNeeded_[size] - own_.places[size] : 0u;
+    }
     /// Knoten des eigenen Landes, auf denen jetzt ein Gebäude dieser Größe stehen kann (die Symbole der Bauhilfe)
     unsigned GetPlaceNodes(PlaceSize size) const { return own_.nodes[size]; }
     /// Kleine Bauplätze je 1000 Knoten des eigenen Landes
@@ -268,6 +276,8 @@ private:
     helpers::EnumArray<bool, GoodType> obtainable_{};
     /// Ein Gebäude stellt die Ware gezielt her. Die anderen kommen immer nur zusammen mit einer solchen
     helpers::EnumArray<bool, GoodType> canBeOrdered_{};
+    /// Bei jeder Rechnung neu (nicht gespeichert)
+    helpers::EnumArray<bool, GoodType> neededEquipment_{};
     /// Je Rezept: Rechnungen hintereinander mit Verlust, höchstens LOSS_ROUNDS
     std::vector<uint8_t> lossRounds_;
     /// Je Gebäudetyp, was eine Stelle dort je Arbeitsminute einbringt
@@ -278,6 +288,7 @@ private:
     std::vector<ScarcityMean> groups_;
 
     PlaceNodes own_, unowned_;
+    helpers::EnumArray<uint32_t, PlaceSize> placesNeeded_{};
     bool placesCounted_ = false, computed_ = false;
     /// Besetzte Militärgebäude bei der letzten Zählung und die Messungen des Neulands je Militärgebäude
     uint32_t numMilitary_ = 0;
@@ -308,11 +319,23 @@ struct DemandGroup
 ///   besser als eine Kupferaxt und fehlt auch dann, wenn genug Kupferäxte daliegen
 std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const EconomyForecast& forecast);
 
-/// Knappheit der Wissensmedien je Art der Wissenspunkte in Tausendsteln (F-157, Nutzer 2026-12-23): Punkte, die der
-/// laufenden Forschung fehlen ÷ Punkte, die in der Bilanzlänge dazukommen (neue und beförderte Medien, Baustellen).
-/// Beispiel: 12 LWP fehlen, 4 kommen in 10 Minuten: 3000. Nichts fehlt oder keine Forschung: MIN_SCARCITY
-helpers::EnumArray<unsigned, KnowledgeType>
-calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
+/// Werkzeuge und Transportmittel, die jemand braucht (Nutzer 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann
+/// müssen sie nicht produziert werden.“): Wer sie anfragt, für eine Baustelle plant oder in den nächsten 10 Minuten
+/// verbraucht (so viel wie in den letzten 10), findet dafür nicht genug im Lager und auf dem Weg dorthin. Dort zählen
+/// nur die, die mindestens so gut sind. Beispiel: In 10 Minuten gingen 5 ClayMold kaputt, 1 liegt im Lager: ClayMold
+/// ist gebraucht. Liegen 5 da, nicht mehr. Bis dahin entstand ein Vorrat von bis zu 16 Stück
+helpers::EnumArray<bool, GoodType> findNeededEquipment(const GamePlayer& player, const EconomyForecast& forecast);
+
+/// Bedarf und Angebot an Wissenspunkten je Art (F-157, Nutzer 2026-12-23), in Hundertsteln eines Zehntelpunkts: was der
+/// laufenden Forschung fehlt, und was in der Bilanzlänge dazukommt (neue und beförderte Medien, Baustellen).
+/// Danach richtet sich die Knappheit der Wissensmedien. Beispiel: 12 LWP fehlen, 4 kommen in 10 Minuten: x3. Nichts
+/// fehlt oder keine Forschung: kein Bedarf
+struct KnowledgeDemand
+{
+    int64_t demand = 0, supply = 0;
+};
+helpers::EnumArray<KnowledgeDemand, KnowledgeType>
+calcKnowledgeDemand(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot);
 
 /// Nummer einer Quelle auf der Karte (Vorkommen, Erz oder Pflanze) für PlaceNodes::sources
 uint32_t makeSourceCode(const civai::Source& source);

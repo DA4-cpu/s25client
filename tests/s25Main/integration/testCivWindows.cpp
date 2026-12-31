@@ -504,7 +504,7 @@ BOOST_FIXTURE_TEST_CASE(WareBarSortsLikeTheWareDistribution, CivWindowFixture)
         if(ctrlWareBar::GetFilters()[i].key == "all")
             ctrlWareBar::SetFilter(i);
     }
-    for(const Sorting sorting : {Sorting::Auto, Sorting::Free, Sorting::Worth, Sorting::Need})
+    for(const Sorting sorting : {Sorting::Auto, Sorting::Free, Sorting::Worth, Sorting::Need, Sorting::Shortage})
     {
         ctrlWareBar::SortBy(sorting);
         bar.Draw();
@@ -866,6 +866,71 @@ BOOST_FIXTURE_TEST_CASE(AGroupMissesOnlyWhatIsAskedFor, CivWindowFixture)
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(ShortageIsWorthTimesMissingPieces, CivWindowFixture)
+{
+    // „Gibts ne Übersicht im UI wo ich den Preis mit der fehlenden Menge multipliziert sehe“ (Nutzer 2026-12-31)
+    const std::string title = "Basic Building Material";
+    const auto& groups = guide->GetGroups();
+    const auto itGroup = helpers::find_if(groups, [&](const civ::WareGroup& group) { return group.title == title; });
+    BOOST_TEST_REQUIRE((itGroup != groups.end()));
+    const auto idx = static_cast<unsigned>(itGroup - groups.begin());
+    // Jemand plant 50 Stück, und niemand stellt welche her
+    std::vector<civ::PlannedDemand> planned(1);
+    planned[0].wares = itGroup->wares;
+    planned[0].amount = 50;
+    this->SetPlannedDemand(planned);
+    for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+        civ::updateDistribution(world, 0);
+    const GamePlayer& player = world.GetPlayer(0);
+    const civ::WareNumbers group = guide->CalcGroupValues(player, idx);
+    BOOST_TEST(group.missing == 50 * civ::AMOUNT_UNIT);
+    BOOST_TEST(group.GetShortage() == group.worth * group.missing / civ::AMOUNT_UNIT);
+    const auto getShortage = [&](const GoodType ware) { return guide->CalcValues(player, ware).GetShortage(); };
+    BOOST_TEST(civ::WareGuide::DescribeNumbers(group).find("Missing in the next 10 min:") != std::string::npos);
+
+    // Das Fenster sortiert danach, die teuerste Lücke zuerst
+    auto& wnd =
+      static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
+    wnd.SetFilter(iwWareDistribution::Filter::All);
+    wnd.SortBy(iwWareDistribution::Column::Shortage);
+    const std::vector<GoodType> shown = wnd.GetShownWares();
+    BOOST_TEST_REQUIRE(shown.size() > 2u);
+    BOOST_TEST(getShortage(shown.front()) > 0);
+    for(unsigned i = 1; i < shown.size(); ++i)
+        BOOST_TEST(getShortage(shown[i - 1]) >= getShortage(shown[i]));
+    BOOST_TEST(wnd.GetRowTexts(shown.front()).shortage == civ::formatShortage(getShortage(shown.front())));
+    BOOST_TEST(getShortage(shown.back()) == 0);
+    BOOST_TEST(wnd.GetRowTexts(shown.back()).shortage == "-");
+    // In der schmalen Fassung kommt die Spalte dazu, wenn der Spieler das Fenster breiter zieht
+    for(const bool isNarrow : {true, false})
+    {
+        wnd.SetNarrow(isNarrow);
+        for(const unsigned width : {0u, 60u, 200u})
+        {
+            wnd.Resize(wnd.GetSize() + Extent(width, 0));
+            WINDOWMANAGER.Draw();
+        }
+    }
+
+    // Die Warenleiste ebenso, mit einer Zelle für die ganze Gruppe
+    SETTINGS.groupWares.wareBar = true;
+    ctrlWareBar bar(nullptr, 0, DrawPoint(0, 0), 1024, viewer);
+    for(unsigned i = 0; i < ctrlWareBar::GetFilters().size(); ++i)
+    {
+        if(ctrlWareBar::GetFilters()[i].key == "all")
+            ctrlWareBar::SetFilter(i);
+    }
+    ctrlWareBar::SortBy(ctrlWareBar::Sorting::Shortage);
+    bar.Update();
+    bar.Draw();
+    const auto& cells = bar.GetCells();
+    for(unsigned i = 1; i < cells.size(); ++i)
+        BOOST_TEST(cells[i - 1].shortage >= cells[i].shortage);
+    const auto cell = helpers::find_if(cells, [&](const ctrlWareBar::Cell& cur) { return cur.title == title; });
+    BOOST_TEST_REQUIRE((cell != cells.end()));
+    BOOST_TEST(cell->shortage == group.GetShortage());
+}
+
 BOOST_FIXTURE_TEST_CASE(GuideShowsAllWaresOfATag, CivWindowFixture)
 {
     // „Taggruppen in Wares and Buildings, worin alle Waren des jeweiligen Tags stehen“ (Nutzer 2026-12-27)
@@ -1071,7 +1136,8 @@ BOOST_FIXTURE_TEST_CASE(LandAndPeopleStandAmongTheWares, CivWindowFixture)
     auto& wnd =
       static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
     wnd.SetFilter(iwWareDistribution::Filter::All);
-    for(const auto column : {iwWareDistribution::Column::Name, iwWareDistribution::Column::Need})
+    for(const auto column :
+        {iwWareDistribution::Column::Name, iwWareDistribution::Column::Need, iwWareDistribution::Column::Shortage})
     {
         wnd.SortBy(column);
         WINDOWMANAGER.Draw();

@@ -49,9 +49,11 @@ public:
         Stock,
         Free,
         Worth,
-        Need
+        Need,
+        /// Preis mal fehlende Menge. Die Zellen zeigen dann diese Zahl statt der fehlenden Stück
+        Shortage
     };
-    static constexpr unsigned NUM_SORTINGS = 6;
+    static constexpr unsigned NUM_SORTINGS = 7;
     static const std::vector<Filter>& GetSortings();
     static Sorting GetSorting();
     static bool IsSortDescending();
@@ -74,8 +76,8 @@ public:
         /// So viele fehlen jetzt (Stück, aufgerundet), bei jedem Filter dieselbe Zahl. 0: nichts
         unsigned missing = 0;
         unsigned scarcity = 0;
-        /// Frei in Hundertsteln und Wert eines Stücks, zum Sortieren
-        int64_t free = 0, worth = 0;
+        /// Frei in Hundertsteln, Wert eines Stücks und Wert aller fehlenden (WareNumbers::GetShortage), zum Sortieren
+        int64_t free = 0, worth = 0, shortage = 0;
         std::string tooltip;
     };
     const std::vector<Cell>& GetCells() const { return cells_; }

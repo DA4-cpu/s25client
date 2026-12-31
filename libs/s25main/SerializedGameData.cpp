@@ -186,9 +186,10 @@
 /// fertig gewordene Gebäude und Laufzeit der Lagerträger
 /// 66: Siedler nach Bedarf (T100): seit wann Gebäude angehalten sind und ob ihre Leute frei sind, Ertrag je Stelle, Lager
 /// ohne Träger, bestellte Soldaten mit ihren Waren
-static const unsigned currentGameDataVersion = 66;
+/// 67: Lebenskosten zu Preisen von heute und zu normalen Preisen, benötigte Bauplätze, Werkzeuge ohne Bedarf (NotNeeded)
+static const unsigned currentGameDataVersion = 67;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 65;
+static const unsigned minGameDataVersion = 67;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

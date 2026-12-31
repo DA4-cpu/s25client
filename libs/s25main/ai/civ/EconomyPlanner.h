@@ -352,8 +352,8 @@ struct Order
 class EconomyPlanner
 {
 public:
-    /// Balance length, threshold of a surplus (SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK) and the
-    /// tools kept in stock: set in civ/EconomyForecast.h (the same calculation for the distribution of all wares)
+    /// Balance length and threshold of a surplus (SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK): set in
+    /// civ/EconomyForecast.h (the same calculation for the distribution of all wares)
     static constexpr unsigned BALANCE_MINUTES = civ::BALANCE_MINUTES;
     static constexpr unsigned SURPLUS_FACTOR = civ::SURPLUS_FACTOR;
     static constexpr unsigned MIN_STOCK = civ::MIN_STOCK;
@@ -366,7 +366,6 @@ public:
     /// of it in its reach, each node shared with the other harvesters of the source reaching it (Nutzer, 2026-11-18,
     /// for all sources). None of them reaching its nodes: 1 unit suffices
     static constexpr unsigned UNITS_PER_HARVESTER = 28;
-    static constexpr unsigned TOOLS_IN_STOCK = civ::TOOLS_IN_STOCK;
     /// Building material factor (Nutzer, 2026-11-21): in the evaluation of shortages all construction costs (open ones
     /// of the building sites, planned ones of the orders and of the sites ordered) count with this share: 0 not at all,
     /// 1 fully, 0.5 half. The evaluation decides whether a group is short for the orders of producers, how many come

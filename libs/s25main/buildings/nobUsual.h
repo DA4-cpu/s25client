@@ -197,6 +197,8 @@ protected:
     /// GF the building was finished and since which its worker is there (NO_GF: none). For the measured values per
     /// building of the forecast (civ::EconomyForecast)
     unsigned finishedGF_ = 0, workerSinceGF_ = 0xFFFFFFFF;
+    /// Seit wann es arbeitet: als sein erster Arbeiter kam (NO_GF: noch keiner)
+    unsigned startedGF_ = 0xFFFFFFFF;
     /// Seit wann es angehalten ist (NO_GF: gar nicht)
     unsigned stoppedSinceGF_ = 0xFFFFFFFF;
     bool isStaffReleased_ = false;
@@ -496,10 +498,11 @@ public:
     /// arbeiten sollte. Bis 2026-12-29 blieb dann der letzte Wert stehen: Ein ResinTapper, den die Gesamtverteilung
     /// wegen genug Harz angehalten hatte, stand für immer auf 100 %
     unsigned short GetProductivity() const { return productivity; }
-    /// Die Messung der Arbeitszeit bis jetzt (Soll, Ist, Wartezeit auf Eingänge, hergestellte Waren)
-    WorkTimeMeasure::Totals GetWorkTotals() const;
+    /// Die Messung der Arbeitszeit bis jetzt (Soll, Ist, Wartezeit auf Eingänge, hergestellte Waren). since: nur die
+    /// Minuten, die nicht vor diesem GF beginnen
+    WorkTimeMeasure::Totals GetWorkTotals(unsigned since = 0) const;
     /// Was es in der letzten Bilanzlänge verbraucht oder hergestellt hat, je Ware, die meisten zuerst (T75)
-    std::vector<std::pair<GoodType, unsigned>> GetRecentWares(WorkTimeMeasure::WareFlow flow) const;
+    std::vector<std::pair<GoodType, unsigned>> GetRecentWares(WorkTimeMeasure::WareFlow flow, unsigned since = 0) const;
     /// Was das Gebäude laut Messung gerade tut
     WorkTimeMeasure::Mode GetWorkMode() const { return workMeasure_.GetMode(); }
     const nofBuildingWorker* GetWorker() const { return worker; }
@@ -522,6 +525,8 @@ public:
     static constexpr unsigned NO_GF = 0xFFFFFFFF;
     unsigned GetFinishedGF() const { return finishedGF_; }
     unsigned GetWorkerSinceGF() const { return workerSinceGF_; }
+    /// Als sein erster Arbeiter kam. Geht er später und kommt ein anderer, ändert sich das nicht (NO_GF: noch keiner)
+    unsigned GetStartedGF() const { return startedGF_; }
     /// Called when there are no more resources
     void OnOutOfResources();
     /// Fängt an NICHT zu arbeiten (wird gemessen fürs Ausrechnen der Produktivität). Der Grund wird hier bestimmt:

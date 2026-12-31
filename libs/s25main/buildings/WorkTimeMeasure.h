@@ -127,10 +127,12 @@ public:
     /// Der Arbeiter geht hinaus zu seinem Ziel
     void CountTrip(unsigned gf);
     void AddWare(WareFlow flow, GoodType good, unsigned gf);
-    /// Waren der letzten NUM_MINUTES Minuten bis `gf` mit ihrer Anzahl, die meisten zuerst
-    std::vector<std::pair<GoodType, unsigned>> GetWares(WareFlow flow, unsigned gf) const;
-    /// Summen über die letzten NUM_MINUTES Minuten bis `gf` (mit der laufenden Zeit des aktuellen Zustands)
-    Totals Get(unsigned gf) const;
+    /// Waren der letzten NUM_MINUTES Minuten bis `gf` mit ihrer Anzahl, die meisten zuerst. Nur Minuten, die nicht vor
+    /// `since` beginnen
+    std::vector<std::pair<GoodType, unsigned>> GetWares(WareFlow flow, unsigned gf, unsigned since = 0) const;
+    /// Summen über die letzten NUM_MINUTES Minuten bis `gf` (mit der laufenden Zeit des aktuellen Zustands). Nur
+    /// Minuten, die nicht vor `since` beginnen
+    Totals Get(unsigned gf, unsigned since = 0) const;
 
     void Serialize(SerializedGameData& sgd) const;
     void Deserialize(SerializedGameData& sgd);

@@ -12,6 +12,7 @@
 #include "civ/Content.h"
 #include "civ/Haulage.h"
 #include "civ/Identifiers.h"
+#include "civ/Knowledge.h"
 #include "civ/TechTree.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -214,6 +215,14 @@ std::string formatWorth(const Worth worth)
     out.precision(worth < WORTH_UNIT ? 2 : 1);
     out << static_cast<double>(worth) / WORTH_UNIT;
     return out.str();
+}
+
+std::string formatShortage(const Worth shortage)
+{
+    if(shortage <= 0)
+        return "-";
+    return shortage < 100 * WORTH_UNIT ? formatWorth(shortage) :
+                                         std::to_string((shortage + WORTH_UNIT / 2) / WORTH_UNIT);
 }
 
 std::string formatScarcity(const unsigned scarcity)
@@ -856,9 +865,55 @@ const WareGuide::Calculation& WareGuide::GetCalculation(const GamePlayer& player
         if(usesPopulation(player.GetGameWorld()))
             calculation.balance = player.GetPopulation().CalcBalance(calculation.snapshot);
         calculation.groups = getGroupStatuses(data_, *calculation.forecast);
+        FindMissing(player, calculation);
         calculation_ = std::move(calculation);
     }
     return *calculation_;
+}
+
+void WareGuide::FindMissing(const GamePlayer& player, Calculation& calculation) const
+{
+    calculation.groupMissing.assign(data_.groups.size(), 0);
+    const auto add = [&calculation](const std::vector<GoodType>& wares, const std::optional<unsigned>& group,
+                                    const Amount missing) {
+        for(const GoodType good : wares)
+            calculation.missing[good] = std::max(calculation.missing[good], missing);
+        if(group)
+            calculation.groupMissing[*group] = std::max(calculation.groupMissing[*group], missing);
+    };
+    // Dieselben Abnehmer, nach denen sich die Knappheit richtet
+    for(const DemandGroup& group : calcDemandGroups(player, *calculation.forecast))
+        add(group.wares, data_.FindGroup(group.wares), group.demand - group.supply);
+    // Die Haushalte haben zu wenig verschiedene Waren: Ihnen fehlen Einheiten ihres Bedürfnisses
+    for(const EconomyForecast::HouseholdSupply& entry : calculation.forecast->GetHouseholdSupplies())
+    {
+        const Need& need = getActiveContent().GetNeeds()[entry.need];
+        const Amount units = entry.demand - entry.usable;
+        Amount givesSum = 0, numWares = 0;
+        for(const Need::Satisfier& satisfier : need.satisfiers)
+        {
+            if(satisfier.gives == 0)
+                continue;
+            add({satisfier.ware}, std::nullopt, units * 100 / static_cast<Amount>(satisfier.gives));
+            givesSum += satisfier.gives;
+            ++numWares;
+        }
+        if(givesSum > 0)
+            add({}, data_.FindGroup(need.wares), units * 100 * numWares / givesSum);
+    }
+    // Wissensmedien: so viele, wie der laufenden Forschung Punkte fehlen
+    const auto knowledge = calcKnowledgeDemand(player, *calculation.forecast, calculation.snapshot);
+    for(const GoodType medium : getActiveContent().GetKnowledgeMedia())
+    {
+        const KnowledgePoints points = getActiveContent().GetKnowledgeOf(medium);
+        for(const auto type : helpers::enumRange<KnowledgeType>())
+        {
+            const int64_t perPiece =
+              points[type] > 0 ? getTenthsOfNewMedia(player, medium, type, AMOUNT_UNIT, AMOUNT_UNIT) : 0;
+            if(perPiece > 0)
+                add({medium}, std::nullopt, (knowledge[type].demand - knowledge[type].supply) * AMOUNT_UNIT / perPiece);
+        }
+    }
 }
 
 const PopulationBalance& WareGuide::GetPopulationBalance(const GamePlayer& player) const
@@ -917,6 +972,7 @@ WareNumbers WareGuide::CalcValues(const GamePlayer& player, const GoodType good)
     result.worth = distribution.GetWorths().GetWorth(good);
     result.normalWorth = distribution.GetWorths().GetBase(good);
     result.parts = distribution.GetWorths().GetPriceParts(good);
+    result.missing = GetCalculation(player).missing[good];
     result.scarcity = distribution.GetScarcity(good);
     result.consumption = getConsumption(status);
     result.production = status.production;
@@ -935,12 +991,13 @@ WareNumbers WareGuide::CalcGroupValues(const GamePlayer& player, const unsigned 
     result.scarcity = distribution.GetGroupScarcity(data_, idx);
     result.consumption = getConsumption(status);
     result.production = status.production;
+    result.worth = distribution.GetWorths().GetGroupWorth(groups_[group].wares);
+    result.missing = GetCalculation(player).groupMissing[idx];
     unsigned highestStock = 0;
     for(const GoodType good : groups_[group].wares)
     {
         const unsigned stock = player.GetInventory()[good];
         result.stock += stock;
-        result.worth = std::max(result.worth, distribution.GetWorths().GetWorth(good));
         if(result.mostStocked == GoodType::Nothing || stock > highestStock)
         {
             highestStock = stock;
@@ -964,6 +1021,16 @@ std::string WareGuide::DescribeNumbers(const WareNumbers& numbers)
     result += "\n" + std::string(_("Needed:")) + " " + formatScarcity(numbers.scarcity);
     result += "\n" + std::string(_("Next 10 min:")) + " " + toPieces(numbers.consumption) + " " + _("used") + ", "
               + toPieces(numbers.production) + " " + _("made");
+    if(numbers.missing > 0)
+    {
+        // Mit einer Nachkommastelle, damit der Spieler nachrechnen kann
+        std::ostringstream pieces;
+        pieces.setf(std::ios::fixed);
+        pieces.precision(numbers.missing < 10 * AMOUNT_UNIT ? 1 : 0);
+        pieces << static_cast<double>(numbers.missing) / AMOUNT_UNIT;
+        result += "\n" + std::string(_("Missing in the next 10 min:")) + " " + pieces.str() + " x "
+                  + formatWorth(numbers.worth) + " = " + formatShortage(numbers.GetShortage()) + " " + _("worth");
+    }
     return result;
 }
 
@@ -1093,7 +1160,7 @@ std::vector<std::string> WareGuide::FindContradictions(const GamePlayer& player)
         const WareNumbers numbers = CalcGroupValues(player, i);
         const std::string& name = groups_[i].title;
         unsigned stock = 0, inWarehouses = 0, neediest = 0;
-        Amount mostMissing = 0;
+        Amount mostMissing = 0, mostShort = 0;
         for(const GoodType good : groups_[i].wares)
         {
             const WareNumbers ware = CalcValues(player, good);
@@ -1101,6 +1168,7 @@ std::vector<std::string> WareGuide::FindContradictions(const GamePlayer& player)
             inWarehouses += ware.inWarehouses;
             neediest = std::max(neediest, ware.scarcity);
             mostMissing = std::max(mostMissing, -ware.free);
+            mostShort = std::max(mostShort, ware.missing);
         }
         expect(numbers.stock == stock, name + ": stock of the group and of its wares", numbers.stock, stock);
         expect(numbers.inWarehouses >= inWarehouses, name + ": warehouses of the group and of its wares",
@@ -1109,6 +1177,8 @@ std::vector<std::string> WareGuide::FindContradictions(const GamePlayer& player)
                numbers.scarcity, neediest);
         // Fehler bis 2026-12-27: „Fibers missing right now 70“, obwohl nur 6 angefragt waren. Was einem Abnehmer der
         // Gruppe fehlt, fehlt ihm von jeder ihrer Waren
+        expect(numbers.missing <= mostShort, name + ": the group lacks more in 10 minutes than any of its wares",
+               numbers.missing, mostShort);
         expect(-numbers.free <= mostMissing, name + ": the group is missing more than any of its wares",
                -toWholePieces(numbers.free), -toWholePieces(-mostMissing));
     }

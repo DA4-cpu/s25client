@@ -738,15 +738,27 @@ BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixtur
     // Der Grundwert rechnet mit der Zeit, die der Sammler wirklich je Stück braucht (mit Wegen), auch wenn er mehrere
     // Vorkommen holt
     init(collectorLua);
-    for(const Position offset : {Position(2, 0), Position(-2, 0), Position(0, 3), Position(3, 2)})
-        placeDeposit(offset, COPPER_DEPOSIT, 7);
-    placeDeposit(Position(-3, 2), TIN_DEPOSIT, 7);
+    const auto placeDeposits = [this] {
+        for(const Position offset : {Position(2, 0), Position(-2, 0), Position(0, 3), Position(3, 2)})
+            placeDeposit(offset, COPPER_DEPOSIT, 7);
+        placeDeposit(Position(-3, 2), TIN_DEPOSIT, 7);
+    };
+    const auto run = [this](const unsigned gfs) {
+        for(unsigned gf = 0; gf < gfs; ++gf)
+        {
+            em.ExecuteNextGF();
+            civ::runDistributions(world, em.GetCurrentGF());
+        }
+    };
+    placeDeposits();
     placeShop();
-    for(unsigned gf = 0; gf < 12000; ++gf)
-    {
-        em.ExecuteNextGF();
-        civ::runDistributions(world, em.GetCurrentGF());
-    }
+    // Bestellt: Er sammelt weiter, auch wenn schon viel da ist
+    this->ChangeWareOrders(COPPER_ORE, 200);
+    this->ChangeWareOrders(TIN_ORE, 200);
+    // Was er in der Anlaufzeit tut, zählt in den Preisen nicht. Danach liegen wieder volle Vorkommen da
+    run(civ::START_UP_MINUTES * EconomyStatistics::GetGFsPerMinute());
+    placeDeposits();
+    run(6000);
     const GamePlayer& player = world.GetPlayer(0);
     const EconomyStatistics& stats = player.GetEconomyStatistics();
     const unsigned gf = em.GetCurrentGF();
@@ -758,13 +770,16 @@ BOOST_FIXTURE_TEST_CASE(WorkTimeOfSeveralSourcesIsMeasured, SeveralSourcesFixtur
     BOOST_TEST_REQUIRE(tin >= 1u);
     // 1 Schritt je Stück, Ausbeute 1: so viele Schritte, wie er Stücke brachte
     BOOST_TEST(forecast.GetMadeSteps(SHOP, 100) == static_cast<civ::Amount>(copper + tin) * civ::AMOUNT_UNIT);
-    // Zu wenig Arbeit: noch keine Messung, hier reicht sie. Der Grundwert folgt der gemessenen Zeit
-    const auto worked = static_cast<civ::Worth>(forecast.GetMeasure(SHOP).workedGFs);
-    BOOST_TEST_REQUIRE(worked >= 3 * static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()));
+    // Zu wenig Arbeit: noch keine Messung, hier reicht sie. Der Grundwert folgt der Zeit, die seit der
+    // Anlaufzeit gemessen ist
+    const civ::TypeWork measured = civ::measureWork(player)[SHOP];
+    BOOST_TEST_REQUIRE(measured.IsMeasured());
+    const unsigned pieces = measured.GetMade(COPPER_ORE) + measured.GetMade(TIN_ORE);
+    BOOST_TEST_REQUIRE(pieces >= 3u);
     const civ::WareValues& worths = player.GetWareDistribution().GetWorths();
     const civ::Worth work = worths.GetPriceParts(COPPER_ORE).work;
-    const civ::Worth perPiece =
-      worked * civ::WORTH_UNIT / (static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()) * (copper + tin));
+    const civ::Worth perPiece = static_cast<civ::Worth>(measured.workedGFs) * civ::WORTH_UNIT
+                                / (static_cast<civ::Worth>(EconomyStatistics::GetGFsPerMinute()) * pieces);
     // Dazu kommt die Zeit, in der er Waren holt und Pause macht, und die Arbeit seiner Träger
     const civ::Worth expected = perPiece * static_cast<civ::Worth>(worths.GetCosts().GetLabour(SHOP)) / 1000;
     BOOST_TEST(work >= expected * 9 / 10);

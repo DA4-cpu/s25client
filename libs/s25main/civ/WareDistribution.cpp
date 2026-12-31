@@ -675,10 +675,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
             continue;
         const ForecastStatus& status = forecast.GetWare(good);
         numbers[good] = status.count;
-        // Werkzeuge (F-158, Nutzer 2026-12-23): Alle, die es ersetzen, zählen mit. Beispiel: 20 IronAxe, 0 CopperAxe:
-        // CopperAxe ist Überschuss. 20 CopperAxe, 0 IronAxe: IronAxe wird weiter gemacht
-        const std::vector<GoodType>& tools = data.replacingTools[good];
-        surplus[good] = isSurplus(tools.size() > 1u ? forecast.GetGroup(tools) : status);
+        surplus[good] = isSurplus(status);
     }
     for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
     {
@@ -732,8 +729,22 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
             return points[type] > 0 && openKnowledge_[type] > 0;
         });
     }
-    // Vorrat an Werkzeugen und Wissensmedien nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
-    const helpers::EnumArray<bool, GoodType> waiting = GetWaresWaitingForInputs(world, playerId, forecast);
+    // Werkzeuge und Transportmittel nur, wenn jemand sie braucht (Nutzer 2026-12-31). Bis dahin entstand ein Vorrat von
+    // 16 Stück. Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug: Dafür gilt die Regel aller Waren
+    helpers::EnumArray<bool, GoodType> unused{};
+    for(const GoodType good : getActiveContent().GetGoods())
+    {
+        if(good == GoodType::Nothing || !getActiveContent().IsEquipment(good))
+            continue;
+        const bool isForSoldiers =
+          helpers::contains_if(getActiveContent().GetRecruitmentWares(),
+                               [good](const std::vector<GoodType>& wares) { return helpers::contains(wares, good); });
+        const bool isNeeded = worths_.IsEquipmentNeeded(good);
+        unused[good] = !isNeeded && (!isForSoldiers || surplus[good]);
+        surplus[good] = false;
+    }
+    // Vorrat an Wissensmedien nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
+    const helpers::EnumArray<bool, GoodType> waiting = GetMediaWaitingForInputs(world, playerId);
     // Waren, die ein Gebäude ohne Verlust herstellt (T109, Regel 9)
     helpers::EnumArray<bool, GoodType> paysOff{};
     for(const civai::Recipe& recipe : data.graph.GetRecipes())
@@ -754,7 +765,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         if(good == GoodType::Nothing)
             continue;
         const WareSetting& setting = settings_[good];
-        unwanted_[good] = setting.autoPause ? surplus[good] || waiting[good] : setting.paused;
+        unwanted_[good] = setting.autoPause ? surplus[good] || unused[good] || waiting[good] : setting.paused;
         if(!hasBuilding[good])
             states_[good] = WareDistState::NoBuilding;
         else if(!isPossible[good])
@@ -763,52 +774,25 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         {
             states_[good] = !setting.autoPause ? WareDistState::Paused :
                             surplus[good]      ? WareDistState::Surplus :
+                            unused[good]       ? WareDistState::NotNeeded :
                                                  WareDistState::SavesInputs;
         } else
             states_[good] = paysOff[good] ? WareDistState::Valued : WareDistState::MakesLoss;
     }
 }
 
-helpers::EnumArray<bool, GoodType> WareDistribution::GetWaresWaitingForInputs(const GameWorldBase& world,
-                                                                              const unsigned playerId,
-                                                                              const EconomyForecast& forecast) const
+helpers::EnumArray<bool, GoodType> WareDistribution::GetMediaWaitingForInputs(const GameWorldBase& world,
+                                                                              const unsigned playerId) const
 {
-    // Regel des Nutzers vom 12.12. (F-96): „Der Vorrat ist kein Bedarf, sondern Überschuss!“ Ein Werkzeug, das kein
-    // Gebäude braucht, entsteht nur aus Eingängen, die niemand anderem fehlen. Beispiel: 3 CopperSaw liegen im Lager,
-    // kein Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die Copperworks macht keine weitere CopperSaw.
-    // Ebenso ein Wissensmedium, dessen Punkte der laufenden Forschung nicht fehlen (T90)
+    // Ein Wissensmedium, dessen Punkte der laufenden Forschung nicht fehlen (T90), entsteht nur aus Eingängen, die
+    // niemand anderem fehlen. Beispiel: Der Forschung fehlt kein LWP, und den Haushalten fehlt Water: Kein Gebäude
+    // macht aus Water LWP-Medien für spätere Technologien
     const GamePlayer& player = world.GetPlayer(playerId);
     const BuildingRegister& buildings = player.GetBuildingRegister();
     const DistributionData& data = world.GetDistributionData();
     const Content& content = getActiveContent();
-    // Gebraucht: Wer sie (allein oder als eine von mehreren) anfragt, plant oder in den nächsten 10 Minuten verbraucht
-    // (so viel wie in den letzten 10), findet dafür nicht genug im Lager und auf dem Weg dorthin
-    const auto isNeeded = [](const ForecastStatus& status) {
-        const Amount consumption =
-          std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-        return status.openDemand + status.planned - status.reserve + consumption
-               > static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay;
-    };
+    // Gebraucht: Der laufenden Forschung fehlen Punkte ihrer Art
     helpers::EnumArray<bool, GoodType> needed{};
-    for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
-    {
-        if(!isNeeded(forecast.GetGroup(wares)))
-            continue;
-        for(const GoodType good : wares)
-            needed[good] = true;
-    }
-    // Werkzeuge (T88 „ClayMold wird nicht gemacht“, Nutzer 2026-12-26): Auch ohne Anfrage in diesem Augenblick zählt,
-    // was die Gebäude in den letzten 10 Minuten abgenutzt haben. Alle Werkzeuge, die es ersetzen, zählen mit.
-    // Beispiel: 5 ClayMold wurden verbraucht, 1 liegt im Lager: Es fehlen 4
-    for(const GoodType good : content.GetGoods())
-    {
-        if(good != GoodType::Nothing && content.IsEquipment(good) && !needed[good])
-        {
-            const std::vector<GoodType>& tools = data.replacingTools[good];
-            needed[good] = isNeeded(tools.size() > 1u ? forecast.GetGroup(tools) : forecast.GetWare(good));
-        }
-    }
-    // Wissensmedien: Der laufenden Forschung fehlen Punkte ihrer Art
     if(const std::optional<TechIdx> current = player.GetResearch().GetCurrent())
     {
         const KnowledgePoints missing = getMissingKnowledge(world, playerId, *current);
@@ -820,7 +804,7 @@ helpers::EnumArray<bool, GoodType> WareDistribution::GetWaresWaitingForInputs(co
         }
     }
     // Eine Ware fehlt anderen, wenn sie knapp ist und außer den Gebäuden der Art bld noch jemand sie nimmt. Beispiel:
-    // Clay nimmt nur die Pottery: Dass er knapp ist, hält die Pottery nicht von der ClayMold ab
+    // Clay nimmt nur die Pottery: Dass er knapp ist, hält sie nicht von der ClayTablet ab
     const auto isUsedByOthers = [&](const GoodType good, const BuildingType bld) {
         const auto isOther = [&](const std::pair<BuildingType, unsigned>& taker) {
             return taker.first != bld && !buildings.GetBuildings(taker.first).empty();
@@ -835,13 +819,9 @@ helpers::EnumArray<bool, GoodType> WareDistribution::GetWaresWaitingForInputs(co
         });
     };
     helpers::EnumArray<bool, GoodType> result{};
-    for(const GoodType good : content.GetGoods())
+    for(const GoodType good : content.GetKnowledgeMedia())
     {
-        // Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug
-        if(good == GoodType::Nothing || needed[good] || (!content.IsEquipment(good) && !content.IsKnowledgeMedium(good))
-           || helpers::contains_if(content.GetRecruitmentWares(), [good](const std::vector<GoodType>& wares) {
-                  return helpers::contains(wares, good);
-              }))
+        if(needed[good])
             continue;
         // Es reicht ein Gebäude des Spielers, dem dafür nichts fehlt
         bool isMade = false, canMake = false;

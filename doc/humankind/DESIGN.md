@@ -123,6 +123,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-27 | **Umkreis vor dem Bauen, Verbrauch je Gebäude, Gruppen, Werte der Werkzeuge** (T91, T75, T92, T93, Nutzer 2026-12-26, F-247 „Ja“): Abschnitt „Oberfläche“. |
 | 2026-12-30 | **Worth neu aufgebaut** (T109, F-275 bis F-280, Nutzer: „Es sollte halt so wie in der echten Welt berechnet werden, damit eine realistische Wirtschaft entstehen kann“, „Womit begründest du den Lohn von Siedlern 0.25-4? […] Das sollte realistisch berechnet werden. Nebenprodukte gibt es nicht mehr. Jede Ware hat ihren eigenen Preis“): Der Preis einer Ware enthält alle Kosten: Waren, Arbeit × Lohn, Ertrag von Gebäude und Boden, Weg. Lohn und Ertrag rechnet das Spiel aus der Partie: ohne Arbeitslose steigt der Lohn, mit Arbeitslosen deckt er genau das Leben eines Siedlers. Knappheit wandert durch die Warenkette, Nahrung, Wasser und Wärme steigen steiler. Alle benutzen denselben Preis. Ein Werkzeug muss mehr sparen, als es kostet, ein Gebäude hält nach 10 Minuten Verlust an. Abschnitt „Warenwerte“. Spielstand-Version 65. |
 | 2026-12-31 | **Siedler nach Bedarf auf Gebäude verteilen** (T100, F-281 bis F-288, Nutzer: „Siedler angehaltener Gebäude werden wieder zu freien Siedlern und können andere Jobs übernehmen“, „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery“, „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“): Angehaltene Gebäude geben ihre Leute nach 1 Minute frei. Freie Siedler gehen an die Stelle, die je Arbeitsminute am meisten einbringt. Lager stellen weitere Träger zuletzt ein. Soldaten lassen sich bestellen. Die Kosten der Gebäude nennen die Leute. Abschnitt „Siedler nach Bedarf“. Spielstand-Version 66. |
+| 2026-12-31 | **Worth, Antworten des Nutzers** (T109 „Worth neu aufbauen“): (1) Lebenskosten rechnen mit den Preisen von heute, nicht mit den normalen („Ist das nicht genau der realistischste Effekt“): Hunger hebt den Lohn. (2) Kein durchschnittliches Gebäude mehr, das beim Ertrag immer mitzählt („Nein, das verfälscht. Lieber sollten die Gebäude eine Anlaufzeit bekommen“): Die ersten 5 Minuten eines Gebäudes zählen in keinem Preis. (3) Werkzeuge entstehen nur, wenn jemand sie braucht („Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden“), ersetzt den Werkzeugvorrat (F-96, F-99) und F-210 für Werkzeuge. Wissensmedien weiter, solange einer Technologie Punkte fehlen. (4) Neue Spalte „Shortage“: Preis × fehlende Menge. Abschnitte „Warenwerte“, „Gesamtverteilung“ (Regel 4) und „Oberfläche“. Spielstand-Version 67. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -234,7 +235,7 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Wissenspunkte (Arten, Berechnung) | `libs/s25main/civ/Knowledge.*` |
 | Waren, Werkstätten, Tags aus Lua | `libs/libGamedata/gameData/CivContentDesc.*`, `libs/s25main/civ/Content.*`, `civ/Looks.h`, `figures/nofCustomWorker.*` |
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
-| Wahl des Wissensmediums | `civ::getMediaWeights` (`Recipes.*`), `nofBuildingWorker::ChooseKnowledgeProduct`, Bedarf: `calcKnowledgeScarcities` (`WareValues.*`) |
+| Wahl des Wissensmediums | `civ::getMediaWeights` (`Recipes.*`), `nofBuildingWorker::ChooseKnowledgeProduct`, Bedarf: `calcKnowledgeDemand` (`WareValues.*`) |
 | Nutzen eines Werkzeugs | `civ/ToolBenefit.*`, `nobUsual::OrderTools` |
 | Verteilung der Siedler auf Stellen (T100) | `GamePlayer::FillBestJobs`, `nobUsual::UpdateStaff`, `WareValues::GetJobIncome` |
 | Lohn, Ertrag der Gebäude, Wege, Preise, Verlust | `civ/ProductionCosts.*`, `civ/WareValues.*`, `civ::isMakingLoss` (`Recipes.*`) |
@@ -495,8 +496,8 @@ Lua-Dateien, Schritt 3: Arbeitsschritte je Produkt und Werkzeug-Ratios“).
 - Haben alle Medien denselben Bedarf (z. B. ohne laufende Forschung), zählen die Punkte, die für alle Technologien fehlen,
   die der Spieler noch erforschen kann. *Beispiel:* offen sind 36 LWP und 12 IWP: im Mittel 3 LWP-Medien auf 1 IWP-Medium.
 - Medien stehen im Fenster „Ware distribution“ mit Needed, Bestellung und A/M wie jede Ware. Überschuss: Regel 4 der
-  Gesamtverteilung (F-152). Fehlt der laufenden Forschung nichts, gilt für sie dasselbe wie für den Werkzeugvorrat: Sie
-  entstehen nur aus Eingängen, die niemand anderem fehlen (Zustand `SavesInputs`).
+  Gesamtverteilung (F-152). Fehlt der laufenden Forschung nichts, entstehen sie nur aus Eingängen, die niemand anderem
+  fehlen (Zustand `SavesInputs`, F-210).
 - Den Regler „Wissen“ (Startwert 5/5/5, `rttr:SetKnowledgeDistribution`, `gc::SetKnowledgeDistribution`) gab es bis
   Spielstand-Version 56. Ein Aufruf in Lua ist jetzt ein Ladefehler.
 - Bibliothek: Werkstatt mit `library = { capacity = 20 }` (ohne inputs/output/workTime). Sie ist Abnehmer der
@@ -2525,7 +2526,7 @@ Prognose, auch bei Werkzeugherstellern.
   - Bilanzlänge `BALANCE_MINUTES` = 10 (Wert des Nutzers, 2026-11-21, vorher 5; auch die Zeit, in der ein neues
     Gebäude als kommend zählt).
   - Schwelle: `SURPLUS_FACTOR` = 10 × Verbrauch/min, mindestens `MIN_STOCK` = 8.
-  - Werkzeugvorrat `TOOLS_IN_STOCK` = 2 je Werkzeugart.
+  - Einen Werkzeugvorrat (`TOOLS_IN_STOCK` = 2 je Werkzeugart) gab es bis 2026-12-31.
 - In `ai/civ/EconomyPlanner.h`:
   - Rodende Holzfäller ab `CLEARING_MIN_TREES` = 8 Bäumen, Sammler anderer Vorkommen (Steinhaufen, Kartenobjekte aus
     Lua) ab `MIN_DEPOSITS_IN_REACH` = 2 Vorkommen (Wert des Nutzers, 2026-11-18, vorher 1).
@@ -2606,7 +2607,7 @@ Anlässe sind expandierend):
   (z. B. Wood/Boards/Stones/Thatch/Adobe/LoamBrick) waren Gruppen, die kein Abnehmer so nimmt. Jetzt:
   - Jede Anfrage ist ein Eintrag: Waren (eine davon reicht) und Menge. Offen: was das Spiel gerade anfragt. Verbrauch:
     was die Gebäude in der Bilanzlänge verbrauchen (eine Ware oder „eins von“). Geplant: was kommende Gebäude und die
-    Aufträge der Liste anfragen werden, der Werkzeugvorrat.
+    Aufträge der Liste anfragen werden, das Werkzeug des nächsten Geologen und Spähers.
   - Jede Ware hat ihren Bestand und ihre Herstellung in der Bilanzlänge. Die Einträge werden nacheinander auf ihre Waren
     verteilt: zuerst die mit den wenigsten Waren (eine Ware allein kann von nirgends sonst kommen), bei gleicher Zahl
     offen vor Verbrauch vor geplant, geplant in der Reihenfolge der Liste. In einem Eintrag zuerst die Waren, die
@@ -2647,7 +2648,8 @@ Beträge unter 0,005 gelten als 0 (2026-11-18): Rundungsfehler der Anteile und d
     bestellte Waren, Eingänge stehender Gebäude, Werkzeugplätze, Münzen, Rüstung, Forschung, Expeditionen).
   - Geplant: jede Baustelle ihre Werkzeuge und ihr Arbeiter; jeder abgeschickte Baubefehl, dessen Baustelle noch nicht
     auf der Karte steht, volle Baukosten, Werkzeuge und Arbeiter; jeder Auftrag der Liste, der nicht platziert und
-    nicht blockiert ist, Baukosten, Werkzeuge und Arbeiter (benötigte und expandierende gleich); der Werkzeugvorrat.
+    nicht blockiert ist, Baukosten, Werkzeuge und Arbeiter (benötigte und expandierende gleich); das Werkzeug des
+    nächsten Geologen und Spähers, wenn keiner im Lager ist.
   - Keine Eingangsplätze (Nutzer, 2026-11-17): Was ein Gebäude verbrauchen wird, steht als Verbrauch des kommenden
     Gebäudes in der Prognose (Wert je Gebäude, sonst Arbeitszeit). Vorher zählten die Eingangsplätze der Baustellen und
     Baubefehle (ein Sägewerk 6 Holz) zusätzlich.
@@ -2788,7 +2790,7 @@ Gebäudetyp, wie viele Gebäude welches Problem haben.
 - Werkzeuge sind Waren mit Prognose. Gruppen: alle Werkzeuge einer Art (Eisen- und Kupferaxt), eines Werkzeugplatzes,
   ein einzelnes Werkzeug (z. B. als Forschungskosten).
 - Angefragt zählt auch, was kommende Gebäude und alle Aufträge der Liste brauchen werden (die Werkzeuge der Plätze; das
-  Werkzeug zum Rekrutieren des Arbeiters nur, wo der Beruf noch eines braucht), dazu der Vorrat `TOOLS_IN_STOCK` je Art.
+  Werkzeug zum Rekrutieren des Arbeiters nur, wo der Beruf noch eines braucht).
   So entsteht der Mangel, bevor das Gebäude fertig ist.
 - **Regel für jeden Auftrag:** Die Prognose jedes Werkzeugs, das das Gebäude zum Arbeiten braucht, muss mit ihm (und
   allen geplanten Werkzeugen der Baustellen und der Aufträge darüber) 0 oder mehr bleiben. Der Vorrat je Art ist für
@@ -4212,7 +4214,8 @@ Composter nur bis zur Schwelle max(16, 10 × Verbrauch) verwertet und Setzlinge 
 
 Freigabe des Nutzers vom 25.12. zu T65 bis T68 nach den Testpartien (`claude/analyse-2026-12-25-testpartien.md` im
 Projekt). Zwei weitere Regeln daraus gelten für alle Spieler: „Älteste Ware zuerst“ (mit T84 entfallen) und
-„Werkzeugvorrat nur aus übrigen Eingängen“ (Abschnitt „Gesamtverteilung“, Regel 4).
+„Werkzeugvorrat nur aus übrigen Eingängen“ (seit 2026-12-31 gibt es keinen Vorrat mehr, Abschnitt „Gesamtverteilung“,
+Regel 4).
 
 #### Eselzucht (F-208, entfallen mit T84 „Transport und Träger“)
 
@@ -5076,8 +5079,8 @@ können? Das passt nicht zum Spiel.“
    - Prognose = (Lagerbestand + reserviert − offen − unterwegs zu Abnehmern − geplant) + Herstellung − Verbrauch, für
      die Bilanzlänge. Dieselbe Rechnung wie im Bauplaner (Abschnitt „Prognose“). Reserviert zählt nicht zusätzlich: Die
      Herstellung der nächsten Bilanzlänge steckt schon in der Prognose.
-   - Geplant im Spiel: Werkzeuge der Baustellen und Werkzeugvorrat (rechnet das Spiel selbst) und bei einer KI ihr
-     geplanter Bedarf (Entscheidung des Nutzers, 2026-11-21): Baukosten und Werkzeuge der Aufträge ihrer Liste, die
+   - Geplant im Spiel: Werkzeuge der Baustellen und das Werkzeug des nächsten Geologen und Spähers (rechnet das Spiel
+     selbst) und bei einer KI ihr geplanter Bedarf (Entscheidung des Nutzers, 2026-11-21): Baukosten und Werkzeuge der Aufträge ihrer Liste, die
      nicht platziert und nicht blockiert sind, in der Reihenfolge der Liste, immer voll (ohne den Faktor für Baumaterial
      des Bauplaners). Die KI schickt ihn nach jedem Planungsschritt als Befehl `gc::SetPlannedDemand`, wenn er sich
      geändert hat (Spielzustand, `WareDistribution::GetPlanned`). Ihre abgeschickten Baubefehle schickt sie nicht mit:
@@ -5093,7 +5096,7 @@ können? Das passt nicht zum Spiel.“
      werden wie im Bauplaner zugeteilt (Abschnitt „Warengruppen“). Was keine Ware der Gruppe hat, steht nur bei der
      Gruppe. Die Zahl einer Ware ist deshalb die niedrigere aus ihrer eigenen Zahl und den Zahlen aller Gruppen, die sie
      enthalten und die ein Abnehmer genau so anfragt. Beispiel: Eisenaxt Vorrat 3, Kupferaxt 0, Obsidianaxt 1; eine
-     Forschung will 1 Eisenaxt, 6 Plätze „Axe“ sind leer, Vorrat 2 Äxte geplant: Einzeln stehen alle drei Äxte bei 0,
+     Forschung will 1 Eisenaxt, 6 Plätze „Axe“ sind leer, 2 Baustellen planen je eine Axt: Einzeln stehen alle drei Äxte bei 0,
      die Gruppe bei −5. Alle drei bekommen −5, also sehen Schlosserei, Kupferwerk und Obsidianwerkstatt die Axt als
      knappstes Produkt; sobald eine davon eine Axt herstellt, steigt die Gruppenzahl für alle drei.
 4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), nicht nach der Prognose (Entscheidung
@@ -5115,33 +5118,30 @@ können? Das passt nicht zum Spiel.“
    Überschuss. Vorher galt CherryLog als gebraucht, weil weniger als 16 davon dalagen, und die Holzfäller hörten nie auf.
    Eine Ware ohne Abnehmer zählt allein. Für Werkzeuge gilt der nächste Absatz. Test:
    `InterchangeableWaresAreSurplusTogether`.
-   **Werkzeuge** (F-158, Nutzer, 2026-12-23): Ein Werkzeug zählt zusammen mit allen, die es ersetzen
-   (`DistributionData::replacingTools`): mindestens so gut (Tempo und Ausbeute zusammen, bei Gleichstand die Haltbarkeit),
-   und jeder Werkzeugplatz und Abnehmer, der das eine nimmt, nimmt auch das andere. Liegen davon zusammen mehr als 16 da
-   (und mehr als der Verbrauch von 10 Minuten), ist es Überschuss. Beispiel: 17 IronAxe, 0 CopperAxe: Keine CopperAxe,
-   BronzeAxe oder ObsidianAxe mehr. Umgekehrt ersetzen 17 CopperAxe keine IronAxe. IronHammer, IronShovel und Bow braucht
-   der Spieler genau so für Bauarbeiter, Planierer, Geologen und Späher, sie zählen allein. Tests:
-   `BetterToolsMakeWorseOnesSurplus`, `WorseToolsStopWithEnoughBetterOnes`.
-   **Vorrat an Werkzeugen und Wissensmedien nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25, nach seiner Regel vom
-   12.12. zu F-96: „Der Vorrat ist kein Bedarf, sondern Überschuss!“; genauer seit T88, 2026-12-27): Ein Werkzeug oder
-   Medium, das gerade niemand braucht, ist unerwünscht, solange einem **anderen** Abnehmer ein Eingang fehlt, aus dem es
-   entsteht (`WareDistribution::GetWaresWaitingForInputs`).
-   - *Werkzeug gebraucht:* Jemand fragt es an (allein oder als eines von mehreren), eine Baustelle oder ein Auftrag der KI
-     plant es, oder in den letzten 10 Minuten wurden welche verbraucht, und im Lager und auf dem Weg dorthin liegt dafür
-     nicht genug. Werkzeuge, die es ersetzen, zählen mit. Der Werkzeugvorrat (`TOOLS_IN_STOCK`) zählt nicht als gebraucht.
-     *Beispiel:* Metalworks und Bronzeworks haben in 10 Minuten 5 ClayMold verschlissen, 1 liegt im Lager, gerade fragt
-     niemand eine an: ClayMold ist gebraucht. (Bis T88 zählte sie als Vorrat, und die Pottery machte Tafeln.)
-   - *Medium gebraucht:* Der laufenden Forschung fehlen Punkte seiner Art.
+   **Werkzeuge und Transportmittel nur nach Bedarf** (Nutzer, 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann müssen sie
+   nicht produziert werden.“, `findNeededEquipment`): Eines wird nur hergestellt, wenn jemand es braucht: Ein Gebäude, ein Beruf
+   oder ein Träger fragt es an, eine Baustelle oder ein Auftrag der KI plant es, oder in den letzten 10 Minuten gingen welche
+   kaputt, und im Lager und auf dem Weg dorthin liegt dafür nicht genug. Sonst hält sein Gebäude an (Zustand `NotNeeded`, im
+   Fenster „A: not needed“). Bis dahin entstand ein Vorrat von bis zu 16 Stück (F-96, F-99, F-210).
+   - *Beispiel:* Metalworks und Bronzeworks haben in 10 Minuten 5 ClayMold verschlissen, 1 liegt im Lager: 4 fehlen, die Pottery
+     macht ClayMold. Liegen 5 da, macht sie keine mehr.
+   - *Bessere ersetzen schlechtere* (F-158, Nutzer, 2026-12-23, `DistributionData::replacingTools`): Im Lager zählen nur Werkzeuge,
+     die mindestens so gut sind (Tempo und Ausbeute zusammen, bei Gleichstand die Haltbarkeit). *Beispiel:* Eine Baustelle braucht
+     eine Axt, 1 CopperAxe liegt da: Mehr CopperAxe braucht niemand, eine IronAxe schon.
+   - *Geologe und Späher:* Der Spieler ruft sie zu einer Fahne. Ist keiner im Lager, wird das Werkzeug für den nächsten geplant,
+     denn sonst fragt niemand danach.
+   - Waren der Rekrutierung (Speere) sind mehr als ein Werkzeug: Für sie gilt zusätzlich die Schwelle aller Waren.
+   - Eine Bestellung des Spielers geht vor.
+   - Tests: `OnlyBetterToolsReplaceWorseOnes`, `ToolsNobodyNeedsAreNotMade`, `WornOutToolsAreNeeded`,
+     `NeededToolIsMadeFromLackingInputs`.
+   **Wissensmedien auf Vorrat nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25): Fehlen der laufenden Forschung keine Punkte
+   seiner Art, ist ein Medium unerwünscht, solange einem **anderen** Abnehmer ein Eingang fehlt, aus dem es entsteht
+   (`WareDistribution::GetMediaWaitingForInputs`, Zustand `SavesInputs`, im Fenster „A: saves input“).
    - *Ein Eingang fehlt anderen:* Von jeder seiner Waren wird mehr gebraucht, als da ist und kommt (Wert über x1), und außer
-     dem Gebäudetyp, der das Werkzeug macht, nimmt sie noch jemand: ein anderer Gebäudetyp des Spielers, Baustellen,
+     dem Gebäudetyp, der das Medium macht, nimmt sie noch jemand: ein anderer Gebäudetyp des Spielers, Baustellen,
      Rekrutierung, Treibstoff, Haushalte oder Technologien. *Beispiel:* Clay nimmt nur die Pottery. Dass er knapp ist, hält
-     sie nicht von der ClayMold ab.
-   - Zustand `SavesInputs`, im Fenster „A: saves input“. Eine Bestellung des Spielers geht vor.
-   - Beispiel: 3 CopperSaw liegen im Lager, kein Gebäude fragt eine Säge an, und den Schmelzöfen fehlt Coal: Die
-     Copperworks macht keine CopperSaw mehr, nur noch Waffen. Reicht die Coal wieder, füllt sie den Vorrat bis 16 auf.
-   - Nicht für Waren der Rekrutierung (Speere). Tests: `ToolReserveOnlyFromSpareInputs`,
-     `NeededToolIsMadeFromLackingInputs`, `UsedToolsAreNoReserve`, `OwnInputsAreNotMissingForOthers`,
-     `MediaOnlyFromSpareInputs`.
+     sie nicht von der ClayTablet ab.
+   - Test: `MediaOnlyFromSpareInputs`.
    **Wissensmedien** (F-152, Nutzer, 2026-12-23): Ein Medium ist Überschuss, wenn für jede Art von Wissenspunkten, die es
    bringt, die freien Punkte des Spielers mindestens so hoch sind wie die Kosten aller Technologien zusammen, die er
    noch erforschen kann (`getOpenKnowledge`; ohne erforschte, ohne von anderen genommene und ohne solche, die nur über
@@ -5152,8 +5152,8 @@ können? Das passt nicht zum Spiel.“
    da ist. x0.10: Niemand braucht die Ware. Bis dahin verglich ein Wert von 0 bis 1000 (im Fenster in Prozent) die Stückzahl
    aller Waren miteinander. Beispiel: OldWorldCottonSeed stand bei 0 Stück auf 100 %, obwohl niemand es brauchte.
    Zustände: `Valued` (hat einen Wert), `Surplus`, `Paused`, `NoBuilding` (kein Gebäude des Spielers stellt sie her) und
-   `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“)
-   und `SavesInputs` (Vorrat an Werkzeugen und Medien, dessen Eingänge anderen fehlen, F-210).
+   `NotPossible` (er hat so ein Gebäude, aber an keinem seiner Plätze ist die Ware möglich, F-203; im Fenster „A: not here“),
+   `SavesInputs` (Medien auf Vorrat, deren Eingänge anderen fehlen, F-210) und `NotNeeded` (Werkzeuge, die niemand braucht).
    Der Spieler kann den Wert selbst festlegen (`WareSetting::manualScarcity`).
 6. **Gebäude, die ein Produkt wählen** (`outputs` mit mehreren Produkten, Schlosserei, Waffenschmiede; Gebäude mit
    Gruppen siehe „Gruppen aus Eingängen und Produkten“) wählen bei jedem Arbeitsbeginn (Waffenschmiede beim Ablegen):
@@ -5265,7 +5265,7 @@ eine realistische Wirtschaft entstehen kann“) gehören alle Kosten dazu: Arbei
 Ertrag, und die Wege. Keine dieser Zahlen ist festgelegt, das Spiel rechnet sie aus der laufenden Partie.
 
 Code: `civ/ProductionCosts.*` (Lohn, Ertrag, Wege), `civ/WareValues.*` (Preise), Test-Suiten `ProductionCostsSuite` und
-`CivWareValuesSuite`. Nur ganze Zahlen, auf jedem Rechner gleich, im Spielstand gespeichert (Version 65, ältere Spielstände laden
+`CivWareValuesSuite`. Nur ganze Zahlen, auf jedem Rechner gleich, im Spielstand gespeichert (Version 67, ältere Spielstände laden
 nicht). Einheit: 1 ist der Wert einer durchschnittlichen Arbeitsminute (gespeichert in Tausendsteln).
 
 **In Kürze**
@@ -5276,9 +5276,17 @@ nicht). Einheit: 1 ist der Wert einer durchschnittlichen Arbeitsminute (gespeich
 
 #### Lohn: was eine Arbeitsminute kostet
 
-- **Untergrenze sind die Lebenskosten eines Siedlers je Minute:** seine Nahrung, sein Wasser und seine Wärme zum normalen
-  Preis der Waren, die die Haushalte zuletzt verbraucht haben, und die Miete für sein Bett. Die Miete ist der Ertrag (unten), den
-  sein Anteil am Haus bringen muss. Kalte Orte brauchen mehr Brennholz, der Lohn ist dort also höher.
+- **Untergrenze sind die Lebenskosten eines Siedlers je Minute:** seine Nahrung, sein Wasser und seine Wärme zum Preis von
+  **heute** der Waren, die die Haushalte zuletzt verbraucht haben, und die Miete für sein Bett. Die Miete ist der Ertrag (unten),
+  den sein Anteil am Haus bringen muss. Kalte Orte brauchen mehr Brennholz, der Lohn ist dort also höher.
+  - Hunger hebt also den Lohn (Nutzer 2026-12-31: „Ist das nicht genau der realistischste Effekt“). Alle anderen Waren werden dann
+    teurer, die am wenigsten einträglichen Gebäude machen Verlust und halten an, und Werkzeuge lohnen sich eher.
+  - Es zählt nur, was es zu kaufen gibt. *Beispiel:* Die Hälfte der Nahrung fehlt, sie kostet das 5,7-Fache. Jeder isst halb so
+    viel und gibt dafür 2,8-mal so viel aus. Der Preis endet beim Zehnfachen (erreicht, wenn 60 % fehlen). Fehlt noch mehr, bleibt
+    es bei dem, was ein Siedler dann ausgibt, dem 4-Fachen. Ohne diese Regel stiegen die Lebenskosten eines Reichs ohne Wasser in
+    einer Testpartie auf das 7-Fache, für Wasser, das es gar nicht gab.
+  - Ebenso die Miete: Wer kein Bett bekommt, zahlt keine. *Beispiel:* Es gibt halb so viele Betten wie Siedler, jedes kostet das
+    Doppelte. Im Mittel zahlt ein Siedler so viel wie sonst. Zu viele Betten senken die Miete.
 - **Gibt es Siedler ohne Arbeit, ist der Lohn genau das.** Niemand muss mehr bieten.
 - **Fehlen Siedler, steigt er** auf das, was die am wenigsten einträgliche noch besetzte Stelle einbringt
   (`FindMarketWage`). *Beispiel:* 100 Stellen, 95 Siedler. Die 5 schlechtesten Stellen bringen 0,1 bis 0,3 je Minute, die nächste
@@ -5299,14 +5307,21 @@ nach ihrem Wert. So bezahlen die Waren ihre Baukosten, ohne dass jemand festlegt
   Fläche, die es allein nutzt (Felder, Wald eines Holzfällers mit Förster).
 - **Folge, wie in der echten Welt:** Ist Arbeit billig, sind Gebäude und Maschinen im Vergleich teuer, und es lohnt sich
   Handarbeit. Ist Arbeit teuer, sind sie billig, und es lohnt sich, Arbeit durch Maschinen zu ersetzen.
-- Ein durchschnittliches Gebäude, das die ganze Zeit arbeitet, zählt immer mit. Sonst spränge der Ertrag am Anfang.
+- **Anlaufzeit** (Nutzer 2026-12-31, `START_UP_MINUTES` = 5): Was ein Gebäude in den ersten 5 Minuten seiner Arbeit tut (ab der
+  Ankunft seines ersten Arbeiters, `nobUsual::GetStartedGF`), zählt in keinem Preis, weder beim Ertrag noch bei der Arbeitszeit
+  seiner Waren noch beim Verlust. Danach zählt es mit der Zeit, die es seitdem gearbeitet hat, der Ertrag springt also nicht.
+  *Warum 5:* gemessen in 2 Partien mit 8 KI an 840 neuen Gebäuden. In der 1. Minute stellt ein Gebäude 0,1 Waren her, in der 2.
+  0,6, in der 3. 1,0, in der 4. 1,2, ab der 5. 1,5 und danach bleibt es dabei. Hat zu Beginn der Partie noch kein Gebäude seine
+  Anlaufzeit hinter sich, ist nichts zu messen. Bis dahin gelten die Spieldaten: ein durchschnittliches Gebäude, das die ganze
+  Zeit arbeitet.
 
 #### Wege
 
 Die Arbeitszeit der Lagerträger und der Ertrag der Lagerhäuser verteilen sich auf alle hergestellten Waren, nach Volumen × Weg vom
 Gebäude zum nächsten Lager (`GetTransportCost`). *Beispiel:* Ein Stamm (Volumen 2) aus einem Wald 40 Knoten vom Lager trägt
 gut 13-mal so viel wie ein Fisch (0,6) aus einer Fishery in 10 Knoten Entfernung. Die Zeit, in der Arbeiter und Träger eines
-Gebäudes selbst Waren holen, und ihre Pausen gehören zu seiner Arbeit (`GetLabour`).
+Gebäudes selbst Waren holen, und ihre Pausen gehören zu seiner Arbeit (`GetLabour`). Sind die Lagerträger zu Beginn der Partie
+in 10 Minuten zusammen erst weniger als 12 Minuten gelaufen, gelten 20 übliche Gänge über 18 Knoten, danach nur die Messung.
 
 #### Normaler Preis (`PriceCalculation::CalcNormalPrices`)
 
@@ -5358,8 +5373,10 @@ arbeitet es sofort weiter. Der Ertrag des Gebäudes zählt nicht mit: Es steht s
 und Water dafür kosten 3. Ausnahmen:
 
 - Eine Ware fehlt, und kein anderer Gebäudetyp stellt sie her.
-- Werkzeuge, Transportmittel und Wissensmedien. Ihr Vorrat entsteht aus übrigen Eingängen und ist deshalb zuerst wenig wert (F-96,
-  F-152, F-210). Dafür gelten die eigenen Regeln für den Vorrat.
+- Werkzeuge und Transportmittel, die jemand braucht. Braucht sie niemand, entstehen sie nicht (Abschnitt „Gesamtverteilung“,
+  Regel 4).
+- Wissensmedien, solange einer Technologie, die der Spieler noch erforschen kann, Punkte ihrer Art fehlen.
+- Kein Gebäude des Typs hat seine Anlaufzeit hinter sich.
 - Der Spieler hat eine der Waren bestellt, ihren Bedarf festgelegt oder lässt sie von Hand laufen.
 - Rodende Holzfäller (sie machen Land frei) und Gebäude mit einem Eingang „nur Überschuss“ (Composter).
 
@@ -5396,7 +5413,7 @@ und Water dafür kosten 3. Ausnahmen:
     Stones x0.56“ (`iwWareDistribution::GetNeedTooltip`).
   - Tests: `ASubstituteInStockMeansNoNeed`, `ConsumersOfOneWareCountAlone`.
 - **Wissensmedien** (F-157, Nutzer 2026-12-23): Niemand verbraucht sie, deshalb hatten sie bis dahin immer die Knappheit
-  0,1. Jetzt sind sie so knapp wie die Wissenspunkte ihrer Art (`calcKnowledgeScarcities`): Punkte, die der laufenden
+  0,1. Jetzt sind sie so knapp wie die Wissenspunkte ihrer Art (`calcKnowledgeDemand`): Punkte, die der laufenden
   Forschung fehlen ÷ Punkte, die in den nächsten 10 Minuten dazukommen (Herstellung der Medien und Medien unterwegs, mit
   dem Faktor ihres Lagerorts, dazu die Punkte der Baustellen). Beispiel: 12 LWP fehlen, 4 kommen: Knappheit 3. Ohne laufende
   Forschung oder wenn nichts fehlt: 0,1. Folge: Pottery und CordageShop machen eher Medien, solange Punkte fehlen. Je mehr
@@ -5648,7 +5665,7 @@ Innerhalb einer Lambda-Funktion muss es `this->GetCtrl<…>(id)` heißen, nicht 
 | Fenster | Was die schmale Fassung anders macht |
 |---|---|
 | Stock | eine Spalte, die Kategorien als Bilder |
-| Ware distribution | Spalten Ware, Bestand, Needed und ein Zeichen für die Produktion (Dreieck: läuft, zwei Striche: Überschuss, Quadrat: vom Spieler angehalten, blau: vom Spieler festgelegt). Klick auf eine Ware: unten Free, Worth, Bedarf automatisch oder von Hand, Bestellung und Produktion. |
+| Ware distribution | Spalten Ware, Bestand, Needed und ein Zeichen für die Produktion (Dreieck: läuft, zwei Striche: Überschuss, Quadrat: vom Spieler angehalten, blau: vom Spieler festgelegt). Klick auf eine Ware: unten Free, Worth, Bedarf automatisch oder von Hand, Bestellung und Produktion. Zieht man das Fenster breiter, kommen Shortage, Free und Worth als Spalten dazu. |
 | Input distribution | alle Waren mit ihren Abnehmern in einer Liste. Wer nichts bekommt, ist ausgeblendet, „+3“ hinter der Ware sagt, wie viele das sind; ein Klick auf die Ware zeigt sie. |
 | Buildings | der Pfeil am Zeilenende springt zum Gebäude |
 | Wares and buildings | die Liste oben, die Seite darunter |
@@ -5713,7 +5730,7 @@ Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und 
 | **Research** (`iwResearch`) | Hauptmenü | Oben die Wissenspunkte (frei/gesamt) und die laufende Forschung mit Balken und dem, worauf sie wartet. Breit der ganze Technologiebaum: jede Technologie rechts von ihren Voraussetzungen, mit Linien verbunden, die Farbe zeigt den Zustand. Schmal eine Liste: Available, Points missing, Locked, Researched; der Pfeil am Zeilenende erforscht sofort. Zeitalter, Beschreibung, Voraussetzungen und Kosten stehen im Tooltip und unten bei der gewählten Technologie (F-68 „Spalten und Breite“). Die Suche findet auch, was eine Technologie freischaltet. |
 | **Warenleiste** (`ctrlWareBar`, Auswahl `iwWareBarFilter`) | immer am oberen Rand, Taste W blendet sie aus und ein | Je Ware Symbol, Name, Bestand, rot die fehlenden Stück. Strich: rot = es fehlt viel, gelb = ausgeglichen, grün = genug. |
 | **Stock** (`iwStock`) | Taste I, Hauptmenü | Bestand aller Waren und Leute, nach Kategorien, Suche, „Hide empty“, „Most first“. |
-| **Ware distribution** (`iwWareDistribution`) | Hauptmenü | Gesamtverteilung. Filter: Available (Standard: vorhanden oder herstellbar), All, Needed, Surplus, Set by me, Not made. Sortieren durch Klick auf die Spalte. |
+| **Ware distribution** (`iwWareDistribution`) | Hauptmenü | Gesamtverteilung. Filter: Available (Standard: vorhanden oder herstellbar), All, Needed, Surplus, Set by me, Not made. Sortieren durch Klick auf die Spalte. Spalte „Shortage“: Preis × fehlende Menge (Abschnitt „Was am meisten fehlt“). |
 | **Input distribution** (`iwInputDistribution`) | Hauptmenü | Filter: In use (Standard), All, Set by me. Die Suche trifft auch die Abnehmer. |
 | **Buildings** (`iwBuildingList`) | Hauptmenü | Zahl, Baustellen und Produktivität je Gebäudeart, „Go to“ springt der Reihe nach zu jedem. Ersetzt zwei Fenster, die höher als der Bildschirm waren. |
 | **Gebäude** (`iwWorkplace`) | Klick auf das Gebäude | Arbeiter, Produktivität, Tempo, Ertrag, Eingänge mit Bestand, was es gerade herstellt, Werkzeuge mit Haltbarkeit. Eingänge, die das aktuelle Produkt nicht braucht, sind abgedunkelt. Der Tempel behält `iwTempleBuilding`. |
@@ -5725,7 +5742,7 @@ Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und 
 
 - **Filter:** Most needed (Standard), Surplus, My selection, Most in stock, All wares und die neun Kategorien. Filter, Sortierung,
   Auswahl und Sichtbarkeit stehen in den Einstellungen des Spielers (`Settings::wareBar`) und gelten für alle Partien.
-- **Sortierung:** Automatic (die Reihenfolge des Filters), Name, Stock, Free, Worth, Needed. Das Dreieck rechts am Knopf dreht die
+- **Sortierung:** Automatic (die Reihenfolge des Filters), Name, Stock, Free, Worth, Needed, Shortage. Das Dreieck rechts am Knopf dreht die
   Reihenfolge um. Zahlen fangen mit der höchsten an, Free mit dem, was am meisten fehlt.
 - **Größe der Zellen:** Je mehr Waren, desto kleiner, damit möglichst viele auf einmal zu sehen sind: erst groß, dann zwei Reihen mit
   Namen, zuletzt zwei Reihen nur mit Symbol und Bestand (rot: davon fehlt etwas). Bei 1900 Pixeln Breite sind das 64 Waren.
@@ -5734,6 +5751,27 @@ Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und 
   Building Material. Dann steht dort „Basic Building Material“ und nicht PineLog, Boards und Adobe einzeln.
 - **My selection:** Waren, die der Spieler auf ihrer Seite im Nachschlagefenster mit „Pin to bar“ angeheftet hat.
 - Passt auch das nicht hinein: Mausrad oder die Pfeile. Klick auf eine Ware: ihre Seite im Nachschlagefenster.
+
+### Was am meisten fehlt: „Shortage“ (Stand 2026-12-31)
+
+Nutzer: „Gibts ne Übersicht im UI wo ich den Preis mit der fehlenden Menge multipliziert sehe, damit ich weiß, was am meisten für die
+Wirtschaft bringt?“
+
+**Shortage = fehlende Stück der nächsten 10 Minuten × Preis eines Stücks jetzt** (`WareNumbers::GetShortage`). Fehlende Stück = Bedarf −
+Angebot, dieselben Zahlen wie bei „Needed“ (`WareGuide::FindMissing`). „-“ heißt: Es fehlt nichts. *Beispiel:* In 10 Minuten werden
+30 Boards gebraucht, 10 sind da oder kommen. 20 fehlen, eins ist 2,5 wert: Shortage 50.
+
+- **Fenster „Ware distribution“:** Spalte „Shortage“, ein Klick auf die Überschrift sortiert, das Größte zuerst. In der schmalen Fassung
+  erscheint sie, sobald man das Fenster 40 Pixel breiter zieht. Auch Siedler, Wohnraum, Soldaten und Bauplätze haben sie.
+- **Warenleiste:** Sortierung „Shortage“. Die Zellen zeigen dann diese Zahl statt der fehlenden Stück.
+- **Tooltip jeder Ware und Seite im Fenster „Wares and buildings“:** die Rechnung, z. B. „Missing in the next 10 min: 20 x 2.5 = 50.0
+  worth“.
+- **Gruppen („Tags“):** eine Zeile mit der Lücke der Gruppe und dem Preis der billigsten Ware, die der Spieler gezielt herstellen kann
+  (`GetGroupWorth`). Das ist seitdem auch „Worth“ der Gruppe (vorher der Preis der wertvollsten). Ohne „Tags“ steht dieselbe Lücke bei
+  jeder Ware, die sie schließen könnte: Fehlen 20 Fibers, steht bei Reed 20 × Preis von Reed und bei Hemp 20 × Preis von Hemp.
+- **Wissensmedien:** so viele Stück, wie der laufenden Forschung Punkte fehlen, die nicht schon kommen.
+- **Grenze:** Die Zahl zeigt die teuerste Lücke, nicht den Gewinn eines neuen Gebäudes. Was die Eingänge kosten, zieht sie nicht ab.
+  Fehlt Boards, weil PineLog fehlt, stehen beide oben.
 
 ### Umkreis vor dem Bauen (T91, Nutzer 2026-12-26, umgesetzt 2026-12-27)
 

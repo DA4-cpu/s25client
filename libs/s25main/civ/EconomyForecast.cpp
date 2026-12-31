@@ -841,10 +841,15 @@ Amount EconomyForecast::GetMadeSteps(const BuildingType bld, const Amount output
     if(!player_)
         return 0;
     const EconomyStatistics& stats = player_->GetEconomyStatistics();
-    const std::vector<unsigned>& indices = graph_.GetRecipesOf(bld);
-    const auto getMade = [&](const GoodType good) -> Amount {
+    return GetMadeSteps(bld, outputRatio, [&](const GoodType good) -> Amount {
         return stats.GetProducedBy(bld, good, BALANCE_MINUTES, gf_);
-    };
+    });
+}
+
+Amount EconomyForecast::GetMadeSteps(const BuildingType bld, const Amount outputRatio,
+                                     const std::function<Amount(GoodType)>& getMade) const
+{
+    const std::vector<unsigned>& indices = graph_.GetRecipesOf(bld);
     Amount steps = 0;
     for(const unsigned idx : indices)
     {
@@ -1156,7 +1161,6 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         Amount amount;
         Part part;
         bool byOrder;
-        bool reserve = false;
     };
     std::vector<Entry> entries;
     const auto addEntry = [&entries](std::vector<GoodType> wares, const Amount amount, const Part part,
@@ -1197,22 +1201,13 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
     for(const PlannedEntry& entry : extra.planned)
         addEntry(entry.wares, entry.construction ? constructionPart(entry.amount) : entry.amount, Part::Planned,
                  entry.byOrder);
-    // The tools of a kind kept in stock are asked for too (so they are made before they are missing)
-    helpers::EnumArray<std::vector<GoodType>, Tool> toolKinds;
-    for(const auto good : getActiveContent().GetGoods())
+    // Geologe und Späher: Der Spieler ruft sie zu einer Fahne. Ist keiner da und fehlt das Werkzeug für einen neuen,
+    // geht niemand los, und niemand fragt danach. Deshalb wird das Werkzeug für den nächsten geplant
+    for(const Job job : {Job::Geologist, Job::Scout})
     {
-        if(good == GoodType::Nothing)
-            continue;
-        if(const auto kind = getToolKindOf(good))
-            toolKinds[*kind].push_back(good);
-    }
-    for(const auto tool : helpers::enumRange<Tool>())
-    {
-        if(!toolKinds[tool].empty())
-        {
-            addEntry(toolKinds[tool], static_cast<Amount>(TOOLS_IN_STOCK) * AMOUNT_UNIT, Part::Planned, false);
-            entries.back().reserve = true;
-        }
+        const auto tool = JOB_CONSTS[job].tool;
+        if(tool && snapshot.inWarehousesPeople[job] == 0 && !getActiveContent().IsRecruitedWithoutTool(job))
+            addEntry({*tool}, AMOUNT_UNIT, Part::Planned, false);
     }
     requestedAlone_ = {};
     for(const Entry& entry : entries)
@@ -1282,8 +1277,6 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
                 shares.planned += amount;
                 if(entry.byOrder)
                     shares.plannedByOrders += amount;
-                if(entry.reserve)
-                    shares.reserve += amount;
                 break;
         }
     };
@@ -1346,7 +1339,6 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares,
         shares.consumption += given_[good].consumption;
         shares.planned += given_[good].planned;
         shares.plannedByOrders += given_[good].plannedByOrders;
-        shares.reserve += given_[good].reserve;
         countGiven += givenCount_[good];
         countAvailable += availableCount_[good];
     }
@@ -1363,13 +1355,11 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares,
         shares.consumption += lack.consumption;
         shares.planned += lack.planned;
         shares.plannedByOrders += lack.plannedByOrders;
-        shares.reserve += lack.reserve;
         status.missing += lack.open + lack.consumption + lack.planned;
     }
     status.openDemand = shares.open;
     status.planned = shares.planned;
     status.plannedByOrders = shares.plannedByOrders;
-    status.reserve = shares.reserve;
     status.consumption = shares.consumption;
     status.free =
       static_cast<Amount>(status.stock) * AMOUNT_UNIT + status.onTheWay - status.openDemand - status.planned;

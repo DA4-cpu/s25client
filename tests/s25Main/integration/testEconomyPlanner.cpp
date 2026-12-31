@@ -2374,8 +2374,7 @@ BOOST_FIXTURE_TEST_CASE(QuarryForStones, PlannerFixture)
 BOOST_FIXTURE_TEST_CASE(ToolsOfComingBuildingsAreAskedFor, PlannerFixture)
 {
     // Holz für Bretter (Ausdehnung): Ein Holzfäller kommt. Eine Axt ist da: Er wird platziert. Sein Arbeiter wird mit
-    // einer Axt rekrutiert: Die Baustelle fragt sie an (verplant), bevor das Gebäude fertig ist, dazu die Werkzeuge,
-    // die der Spieler im Lager hält
+    // einer Axt rekrutiert: Die Baustelle fragt sie an (verplant), bevor das Gebäude fertig ist
     ggs.setSelection(AddonId::TOOL_ORDERING, 1);
     startGame(makeDesc());
     hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
@@ -2387,7 +2386,7 @@ BOOST_FIXTURE_TEST_CASE(ToolsOfComingBuildingsAreAskedFor, PlannerFixture)
     step();
     const civai::WareGroup* axes = planner()->FindGroup({GoodType::Axe});
     BOOST_TEST_REQUIRE(axes);
-    BOOST_TEST(axes->status.planned >= 1u + civai::EconomyPlanner::TOOLS_IN_STOCK);
+    BOOST_TEST(axes->status.planned >= 1u);
     BOOST_TEST((axes->status.state == civai::SupplyState::Shortage));
 }
 

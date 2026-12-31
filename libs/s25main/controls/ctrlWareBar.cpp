@@ -117,7 +117,10 @@ const std::vector<ctrlWareBar::Filter>& ctrlWareBar::GetSortings()
       {"stock", _("Stock"), _("Sort by how many you have")},
       {"free", _("Free"), _("Sort by what is left after all requests. Negative: so many are missing right now")},
       {"worth", _("Worth"), _("Sort by what one piece is worth now")},
-      {"need", _("Needed"), _("Sort by how much is needed compared to what is available in the next 10 minutes")}};
+      {"need", _("Needed"), _("Sort by how much is needed compared to what is available in the next 10 minutes")},
+      {"shortage", _("Shortage"),
+       _("Sort by what everything is worth that is missing in the next 10 minutes: missing pieces x worth of one "
+         "piece. The bar shows this number instead of the missing pieces")}};
     return sortings;
 }
 
@@ -141,8 +144,8 @@ void ctrlWareBar::SortBy(const Sorting sorting)
         return;
     }
     SETTINGS.wareBar.sort = GetSortings()[static_cast<unsigned>(sorting)].key;
-    SETTINGS.wareBar.sortDescending =
-      sorting == Sorting::Stock || sorting == Sorting::Worth || sorting == Sorting::Need;
+    SETTINGS.wareBar.sortDescending = sorting == Sorting::Stock || sorting == Sorting::Worth || sorting == Sorting::Need
+                                      || sorting == Sorting::Shortage;
 }
 
 void ctrlWareBar::ReverseSorting()
@@ -190,6 +193,7 @@ void ctrlWareBar::Update()
         cell.scarcity = numbers.scarcity;
         cell.free = numbers.free;
         cell.worth = numbers.worth;
+        cell.shortage = numbers.GetShortage();
         cell.tooltip = cell.title + "\n" + civ::WareGuide::DescribeNumbers(numbers);
         cells_.push_back(std::move(cell));
     };
@@ -229,17 +233,12 @@ void ctrlWareBar::Update()
     {
         for(const civ::WareNeed& need : guide_->FindNeeds(player))
         {
-            // Dieselben Zahlen wie bei allen anderen Filtern, dazu, wie viel in den nächsten 10 Minuten fehlt
+            // Dieselben Zahlen wie bei allen anderen Filtern
             if(need.group)
                 addGroup(*need.group);
             else
                 addWare(need.wares.front());
             cells_.back().scarcity = need.scarcity;
-            if(need.demand > need.supply)
-            {
-                cells_.back().tooltip += "\n" + std::string(_("Missing in the next 10 minutes:")) + " "
-                                         + helpers::toString(-civ::toWholePieces(need.supply - need.demand));
-            }
         }
     } else if(filter == FILTER_PINNED)
     {
@@ -260,7 +259,9 @@ void ctrlWareBar::Update()
               filter == FILTER_IN_STOCK || filter == FILTER_ALL ?
                 stock > 0 || filter == FILTER_ALL :
                 (filter == FILTER_SURPLUS ?
-                   stock > 0 && distribution.GetState(good) == civ::WareDistState::Surplus :
+                   stock > 0
+                     && (distribution.GetState(good) == civ::WareDistState::Surplus
+                         || distribution.GetState(good) == civ::WareDistState::NotNeeded) :
                    guide_->IsIn(good, static_cast<civ::WareCategory>(filter - FILTER_FIRST_CATEGORY)));
             if(isShown)
                 wares.push_back(good);
@@ -309,6 +310,7 @@ void ctrlWareBar::SortCells()
             case Sorting::Stock: return cell.stock;
             case Sorting::Free: return cell.free;
             case Sorting::Worth: return cell.worth;
+            case Sorting::Shortage: return cell.shortage;
             default: return cell.scarcity;
         }
     };
@@ -554,7 +556,9 @@ void ctrlWareBar::DrawCell(const Cell& cell, const Rect& area) const
     const Extent size = area.getSize();
     const GoodType good = convertShieldToNation(cell.wares.front(), gwv_.GetShownPlayer().nation);
     const std::string stock = helpers::toString(cell.stock);
-    const std::string missing = cell.missing > 0 ? "-" + helpers::toString(cell.missing) : "";
+    const std::string missing = GetSorting() == Sorting::Shortage ?
+                                  (cell.shortage > 0 ? civ::formatShortage(cell.shortage) : "") :
+                                  (cell.missing > 0 ? "-" + helpers::toString(cell.missing) : "");
     const unsigned stockColor = cell.stock > 0 ? flat::TEXT_HEAD : flat::TEXT_DIM;
     const unsigned needColor = flat::getNeedColor(cell.scarcity);
     if(cellSize_ == CellSize::Large)

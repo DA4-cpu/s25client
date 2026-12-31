@@ -8,6 +8,7 @@
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "addons/const_addons.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
@@ -567,10 +568,10 @@ BOOST_FIXTURE_TEST_CASE(AToolMustSaveMoreThanItCosts, SawsFixture)
     BOOST_TEST(civ::sortToolsByBenefit(world, sawmill, {}, {DEAR_SAW}).empty());
 }
 
-BOOST_FIXTURE_TEST_CASE(BetterToolsMakeWorseOnesSurplus, ToolWorldFixture)
+BOOST_FIXTURE_TEST_CASE(OnlyBetterToolsReplaceWorseOnes, ToolWorldFixture)
 {
-    // F-158 „Werkzeuge je Material“ (Nutzer 2026-12-23): Genug Eisenäxte im Lager, also braucht niemand Kupferäxte.
-    // Umgekehrt ersetzen Kupferäxte keine Eisenäxte
+    // F-158 „Werkzeuge je Material“ (Nutzer 2026-12-23): Eisenäxte ersetzen Kupferäxte, umgekehrt nicht. Nutzer
+    // 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden.“
     const civ::DistributionData& data = world.GetDistributionData();
     const std::vector<GoodType> axes{GoodType::Axe, COPPER_AXE};
     BOOST_TEST(data.replacingTools[COPPER_AXE].size() == 2u);
@@ -580,26 +581,33 @@ BOOST_FIXTURE_TEST_CASE(BetterToolsMakeWorseOnesSurplus, ToolWorldFixture)
     // Kein Werkzeug
     BOOST_TEST(data.replacingTools[GoodType::Boards].empty());
 
+    // Niemand braucht eine Axt, und es ist keine da: Es wird keine gemacht
     const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
-    hq().AddToInventory(GoodCounts::make(COPPER_AXE, 20), true);
+    const unsigned numAxes = countInHQ(GoodType::Axe);
+    hq().TakeWares(GoodType::Axe, numAxes, WareUse::Lost);
+    RTTR_SKIP_GFS(13200);
     civ::updateDistribution(world, 0);
-    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) <= civ::MIN_STOCK);
-    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
-    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
-}
-
-BOOST_FIXTURE_TEST_CASE(WorseToolsStopWithEnoughBetterOnes, ToolWorldFixture)
-{
-    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
-    civ::updateDistribution(world, 0);
-    BOOST_TEST_REQUIRE(countInHQ(COPPER_AXE) == 0u);
-    BOOST_TEST(!distribution.IsUnwanted(COPPER_AXE));
-    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 20), true);
-    civ::updateDistribution(world, 0);
+    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) + countInHQ(COPPER_AXE) == 0u);
     BOOST_TEST(distribution.IsUnwanted(GoodType::Axe));
     BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
-    // Die Säge ist ein anderes Werkzeug
-    BOOST_TEST(!distribution.IsUnwanted(TEST_SAW));
+
+    // Eine Baustelle braucht bald eine: Beide sind gebraucht
+    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+    this->SetBuildingSite(pos, BuildingType::Woodcutter);
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(pos));
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
+    BOOST_TEST(!distribution.IsUnwanted(COPPER_AXE));
+    // Eine Kupferaxt liegt da: Mehr davon braucht niemand, eine bessere aus Eisen schon
+    hq().AddToInventory(GoodCounts::make(COPPER_AXE, 1), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
+    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
+    // Eine Eisenaxt: Jetzt ist genug da
+    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
+    BOOST_TEST(distribution.IsUnwanted(GoodType::Axe));
 }
 
 namespace {
@@ -629,11 +637,11 @@ WorldDescription makeToolMakerDesc()
 const BuildingType COPPERWORKS = getCustomBuilding(0);
 const BuildingType SMELTER = getCustomBuilding(1);
 
-struct ToolReserveFixture : public ToolWorldFixture
+struct ToolMakerFixture : public ToolWorldFixture
 {
     nobUsual* copperworks;
 
-    ToolReserveFixture() : ToolWorldFixture(makeToolMakerDesc())
+    ToolMakerFixture() : ToolWorldFixture(makeToolMakerDesc())
     {
         copperworks = &placeConnectedBuilding(COPPERWORKS);
         placeConnectedBuilding(SMELTER, Position(-5, 2));
@@ -650,14 +658,14 @@ struct ToolReserveFixture : public ToolWorldFixture
 };
 } // namespace
 
-BOOST_FIXTURE_TEST_CASE(ToolReserveOnlyFromSpareInputs, ToolReserveFixture)
+BOOST_FIXTURE_TEST_CASE(ToolsNobodyNeedsAreNotMade, ToolMakerFixture)
 {
-    // F-210 „Werkzeugvorrat nur aus übriger Kohle“ (Nutzer 2026-12-25): 3 Sägen liegen im Lager, kein Gebäude braucht
-    // eine. Dem Smelter fehlt Coal: Die Copperworks hält an und fragt keine an
+    // Nutzer 2026-12-31: 3 Sägen liegen im Lager, kein Gebäude braucht eine. Die Copperworks hält an, auch wenn genug
+    // Coal da ist. Bis dahin machte sie einen Vorrat von 16
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 100), true);
     updateAll();
-    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
     BOOST_TEST(distribution().IsUnwanted(TEST_SAW));
-    BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::SavesInputs));
+    BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::NotNeeded));
     BOOST_TEST(copperworks->IsProductionStopped());
     // Eine Bestellung des Spielers geht vor
     this->ChangeWareOrders(TEST_SAW, 1);
@@ -666,15 +674,9 @@ BOOST_FIXTURE_TEST_CASE(ToolReserveOnlyFromSpareInputs, ToolReserveFixture)
     this->ChangeWareOrders(TEST_SAW, -1);
     updateAll();
     BOOST_TEST(copperworks->IsProductionStopped());
-    // Genug Coal für alle: Der Vorrat wächst wieder
-    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 100), true);
-    updateAll();
-    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) <= civ::SCARCITY_UNIT);
-    BOOST_TEST(!distribution().IsUnwanted(TEST_SAW));
-    BOOST_TEST(!copperworks->IsProductionStopped());
 }
 
-BOOST_FIXTURE_TEST_CASE(UsedToolsAreNoReserve, ToolReserveFixture)
+BOOST_FIXTURE_TEST_CASE(WornOutToolsAreNeeded, ToolMakerFixture)
 {
     // T88 „Pottery macht ClayTablet statt ClayMold“ (Nutzer 2026-12-26): Niemand fragt gerade eine Säge an, aber in den
     // letzten 10 Minuten gingen 8 weg, und nur 3 liegen noch da. Sie wird weiter gemacht, auch wenn Coal knapp ist
@@ -687,26 +689,7 @@ BOOST_FIXTURE_TEST_CASE(UsedToolsAreNoReserve, ToolReserveFixture)
     BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::Valued));
 }
 
-namespace {
-struct OnlyToolMakerFixture : public ToolWorldFixture
-{
-    OnlyToolMakerFixture() : ToolWorldFixture(makeToolMakerDesc()) {}
-};
-} // namespace
-
-BOOST_FIXTURE_TEST_CASE(OwnInputsAreNotMissingForOthers, OnlyToolMakerFixture)
-{
-    // T88: Coal ist knapp, aber nur die Copperworks nimmt sie, denn ein Smelter steht nicht. Für wen sollte sie sparen?
-    placeConnectedBuilding(COPPERWORKS);
-    hq().AddToInventory(GoodCounts::make(TEST_SAW, 3), true);
-    for(unsigned i = 0; i < 20; i++)
-        civ::updateDistribution(world, 0);
-    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
-    BOOST_TEST_REQUIRE(distribution.GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
-    BOOST_TEST((distribution.GetState(TEST_SAW) == civ::WareDistState::Valued));
-}
-
-BOOST_FIXTURE_TEST_CASE(NeededToolIsMadeFromLackingInputs, ToolReserveFixture)
+BOOST_FIXTURE_TEST_CASE(NeededToolIsMadeFromLackingInputs, ToolMakerFixture)
 {
     // Gegenprobe: Ein Sägewerk fragt eine Säge an, im Lager liegt keine. Die Copperworks arbeitet, auch wenn Coal knapp
     // ist

@@ -45,6 +45,8 @@ constexpr unsigned WIDE_LIST_Y = MARGIN + 50;
 /// Schmale Fassung
 constexpr unsigned NARROW_MARGIN = 4;
 constexpr unsigned NARROW_WIDTH = 268;
+/// Breite einer Zeile darin: ohne Ränder und Bildlaufleiste
+constexpr int NARROW_ROW_WIDTH = 248;
 constexpr unsigned NARROW_ROW_HEIGHT = 17;
 constexpr unsigned DETAIL_HEIGHT = 88;
 constexpr unsigned UPDATE_INTERVAL = 500;
@@ -54,7 +56,7 @@ constexpr unsigned NUM_CATEGORIES = NUM_WARE_CATEGORIES + 2;
 constexpr unsigned LAND_AND_PEOPLE = NUM_CATEGORIES - 1;
 
 /// Breite der Liste in der breiten Fassung: alle Spalten und die Bildlaufleiste
-constexpr unsigned LIST_WIDTH = 710 + 12;
+constexpr unsigned LIST_WIDTH = 752 + 12;
 
 enum
 {
@@ -134,7 +136,10 @@ iwWareDistribution::iwWareDistribution(const GameWorldViewer& gwv, GameCommandFa
         gettext_noop("What one piece is worth now, in minutes of work. Point at a ware to see why. Click: sort")},
        {gettext_noop("Needed"),
         gettext_noop("Needed compared to available in the next 10 minutes. x1: balanced, x4: four times as much is "
-                     "needed, x0.10: nobody needs it. Click: sort")}}};
+                     "needed, x0.10: nobody needs it. Click: sort")},
+       {gettext_noop("Shortage"),
+        gettext_noop("What everything is worth that is missing in the next 10 minutes: missing pieces x worth of one "
+                     "piece. The highest number is the most expensive gap in your economy. Click: sort")}}};
     for(unsigned i = 0; i < NUM_SORT_COLUMNS; ++i)
         AddFlatButton(ID_Header + i, DrawPoint(0, 0), Extent(50, 20), _(headers[i].first), _(headers[i].second));
     AddFlatButton(ID_HeaderMode, DrawPoint(0, 0), Extent(24, 20), "A/M", _("Need automatic (A) or set by you (M)"))
@@ -228,13 +233,19 @@ void iwWareDistribution::Layout(const Extent& size)
         const int listY = headerY + static_cast<int>(headerHeight) + 2;
         Place(ID_List, DrawPoint(x, listY), Extent(width, static_cast<unsigned>(std::max(0, bottom - listY))));
         // Von rechts: Produktion, Bedarf, Bestand. Der Name bekommt den Rest. Zieht der Spieler das Fenster breiter,
-        // kommen erst „Free“, dann „Worth“ dazu, und der Balken wird länger
+        // kommen erst „Shortage“, dann „Free“ und „Worth“ dazu, und der Balken wird länger
         const auto right = static_cast<int>(list->GetRowWidth());
-        const auto extra = static_cast<unsigned>(std::max(0, right - static_cast<int>(NARROW_WIDTH)));
-        const bool showFree = extra >= 50u, showWorth = extra >= 110u;
+        const int extra = std::max(0, right - NARROW_ROW_WIDTH);
+        const bool showShortage = extra >= 40, showFree = extra >= 105, showWorth = extra >= 165;
         columns_.state = {right - 18, 17};
-        const unsigned needWidth = 50u + (showWorth ? std::min(80u, extra - 110u) / 2u : 0u);
-        columns_.need = {columns_.state.x - 4 - static_cast<int>(needWidth), needWidth};
+        int needRight = columns_.state.x - 4;
+        if(showShortage)
+        {
+            needRight -= 50;
+            columns_.shortage = {needRight + 3, 47};
+        }
+        const unsigned needWidth = 50u + (showWorth ? std::min(80u, static_cast<unsigned>(extra) - 165u) / 2u : 0u);
+        columns_.need = {needRight - static_cast<int>(needWidth), needWidth};
         int numberX = columns_.need.x;
         if(showWorth)
         {
@@ -289,12 +300,13 @@ void iwWareDistribution::Layout(const Extent& size)
         columns_.stock = {182 + afterName, 48};
         columns_.free = {232 + afterName, 52};
         columns_.worth = {286 + afterName, 50};
-        columns_.need = {342 + afterName, 130u + extraNeed};
-        columns_.mode = {475 + afterNeed, 24};
-        columns_.orderMinus = {508 + afterNeed, 18};
-        columns_.orders = {527 + afterNeed, 30};
-        columns_.orderPlus = {558 + afterNeed, 18};
-        columns_.state = {584 + afterNeed, 124u + (extra - extraName - extraNeed)};
+        columns_.need = {342 + afterName, 110u + extraNeed};
+        columns_.shortage = {456 + afterNeed, 58};
+        columns_.mode = {520 + afterNeed, 24};
+        columns_.orderMinus = {551 + afterNeed, 18};
+        columns_.orders = {570 + afterNeed, 30};
+        columns_.orderPlus = {601 + afterNeed, 18};
+        columns_.state = {626 + afterNeed, 124u + (extra - extraName - extraNeed)};
     }
     if(!detailArea_)
     {
@@ -322,6 +334,7 @@ void iwWareDistribution::Layout(const Extent& size)
     placeHeader(ID_Header + 2, columns_.free);
     placeHeader(ID_Header + 3, columns_.worth);
     placeHeader(ID_Header + 4, columns_.need);
+    placeHeader(ID_Header + 5, columns_.shortage);
     placeHeader(ID_HeaderMode, columns_.mode);
     placeHeader(ID_HeaderOrder,
                 {columns_.orderMinus.x, columns_.orderPlus.width == 0 ?
@@ -408,7 +421,9 @@ bool iwWareDistribution::IsShown(const GoodType good) const
                    || (state != civ::WareDistState::NoBuilding && state != civ::WareDistState::NotPossible);
         case Filter::All: return true;
         case Filter::Needed: return civ::getNeedLevel(distribution.GetScarcity(good)) == civ::NeedLevel::High;
-        case Filter::Surplus: return state == civ::WareDistState::Surplus;
+        case Filter::Surplus:
+            return state == civ::WareDistState::Surplus
+                   || (state == civ::WareDistState::NotNeeded && gwv_.GetShownPlayer().GetInventory()[good] > 0);
         case Filter::SetByPlayer: return !setting.autoValue || !setting.autoPause || distribution.GetOrders(good) > 0;
         case Filter::NotMade:
             return state == civ::WareDistState::NoBuilding || state == civ::WareDistState::NotPossible;
@@ -442,6 +457,7 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
         result.title = name;
         setValue(worths.GetPlace(size));
         result.stock = result.free = worths.GetFreePlaces(size);
+        result.missing = static_cast<civ::Amount>(worths.GetMissingPlaces(size)) * civ::AMOUNT_UNIT;
         addLine(_("So many fit into your land at the same time:"), helpers::toString(result.stock));
         // Die Bauhilfe des Spiels zeigt mehr Symbole: Ein Gebäude nimmt den Knoten daneben den Platz
         addLine(_("Points where you can build one now:"), helpers::toString(worths.GetPlaceNodes(size)));
@@ -462,6 +478,7 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
             result.title = _("Settlers");
             result.stock = population.GetNumSettlers();
             result.free = static_cast<int64_t>(balance.freeSettlers) - balance.openJobs;
+            result.missing = balance.GetSettlersNeeded() - balance.GetSettlersAvailable();
             result.comes = balance.births > 0;
             result.production = "+" + civ::formatHundredths(balance.births / 10u * 10u) + " " + _("in 10 min");
             addLine(_("All settlers except soldiers:"), helpers::toString(result.stock));
@@ -476,6 +493,7 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
             result.title = _("Living space");
             result.stock = population.GetNumBeds();
             result.free = static_cast<int64_t>(balance.freeBeds) - balance.withoutBed;
+            result.missing = balance.GetBedsNeeded() - balance.GetBedsAvailable();
             result.comes = balance.siteBeds > 0;
             result.production = "+" + helpers::toString(balance.siteBeds) + " " + _("being built");
             addLine(_("Beds in all homes:"), helpers::toString(result.stock));
@@ -496,6 +514,8 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
                 inWarehouses += snapshot.inWarehousesPeople[job];
             }
             result.free = static_cast<int64_t>(inWarehouses) - snapshot.openSoldiers;
+            result.missing = (static_cast<civ::Amount>(snapshot.openSoldiers) + civ::SOLDIER_RESERVE - inWarehouses)
+                             * civ::AMOUNT_UNIT;
             addLine(_("All soldiers:"), helpers::toString(result.stock));
             addLine(_("In warehouses:"), helpers::toString(inWarehouses));
             addLine(_("Requested by military buildings:"), helpers::toString(snapshot.openSoldiers));
@@ -528,6 +548,13 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
             result.tooltip += " (" + std::string(_("food of a settler and his weapons")) + ")";
             break;
         default: result.tooltip += " (" + std::string(_("part of a military building that gets new land")) + ")"; break;
+    }
+    if(result.missing > 0)
+    {
+        result.tooltip += "\n" + std::string(_("Missing in the next 10 min:")) + " "
+                          + civ::formatHundredths(static_cast<unsigned>(result.missing / 10 * 10)) + " x "
+                          + formatWorth(result.worth) + " = " + civ::formatShortage(result.GetShortage()) + " "
+                          + _("worth");
     }
     return result;
 }
@@ -636,30 +663,30 @@ void iwWareDistribution::UpdateRows()
             for(const unsigned group : groups)
             {
                 const civ::WareNumbers values = guide_->CalcGroupValues(player, group);
-                const int64_t value = sortColumn_ == Column::Stock ?
-                                        values.stock :
-                                        sortColumn_ == Column::Free ?
-                                        values.free :
-                                        sortColumn_ == Column::Worth ? values.worth : values.scarcity;
+                const int64_t value = sortColumn_ == Column::Stock    ? values.stock :
+                                      sortColumn_ == Column::Free     ? values.free :
+                                      sortColumn_ == Column::Worth    ? values.worth :
+                                      sortColumn_ == Column::Shortage ? values.GetShortage() :
+                                                                        values.scarcity;
                 entries.push_back({guide_->GetGroups()[group].title, value, group, GoodType::Nothing});
             }
             for(const Special special : specials)
             {
                 const SpecialValues values = GetSpecialValues(special);
-                const int64_t value = sortColumn_ == Column::Stock ? values.stock :
-                                      sortColumn_ == Column::Free  ? values.free * civ::AMOUNT_UNIT :
-                                      sortColumn_ == Column::Worth ? values.worth :
-                                                                     values.scarcity;
+                const int64_t value = sortColumn_ == Column::Stock    ? values.stock :
+                                      sortColumn_ == Column::Free     ? values.free * civ::AMOUNT_UNIT :
+                                      sortColumn_ == Column::Worth    ? values.worth :
+                                      sortColumn_ == Column::Shortage ? values.GetShortage() :
+                                                                        values.scarcity;
                 entries.push_back({values.title, value, std::nullopt, GoodType::Nothing, special});
             }
             for(const GoodType good : shown)
             {
-                const int64_t value = sortColumn_ == Column::Stock ?
-                                        player.GetInventory()[good] :
-                                        sortColumn_ == Column::Free ?
-                                        distribution.GetNumber(good) :
-                                        sortColumn_ == Column::Worth ? distribution.GetWorths().GetWorth(good) :
-                                                                       distribution.GetScarcity(good);
+                const int64_t value = sortColumn_ == Column::Stock    ? player.GetInventory()[good] :
+                                      sortColumn_ == Column::Free     ? distribution.GetNumber(good) :
+                                      sortColumn_ == Column::Worth    ? distribution.GetWorths().GetWorth(good) :
+                                      sortColumn_ == Column::Shortage ? guide_->CalcValues(player, good).GetShortage() :
+                                                                        distribution.GetScarcity(good);
                 entries.push_back({civ::getWareTitle(good), value, std::nullopt, good});
             }
             std::stable_sort(entries.begin(), entries.end(), [&](const Entry& lhs, const Entry& rhs) {
@@ -766,6 +793,7 @@ iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good
     // trotzdem da: Der Spieler sieht, wofür er eins braucht
     const bool hasNeed = !setting.autoValue || distribution.GetState(good) != civ::WareDistState::NotPossible;
     result.need = hasNeed ? civ::formatScarcity(distribution.GetScarcity(good)) : "-";
+    result.shortage = hasNeed ? civ::formatShortage(guide_->CalcValues(player, good).GetShortage()) : "-";
     result.mode = setting.autoValue ? "A" : "M";
     result.orders = helpers::toString(distribution.GetOrders(good));
     if(!setting.autoPause)
@@ -786,6 +814,11 @@ iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good
             result.state = _("A: saves input");
             result.stateText = _("stopped by itself, saves its inputs");
             result.stateColor = flat::TEXT_DIM;
+            break;
+        case civ::WareDistState::NotNeeded:
+            result.state = _("A: not needed");
+            result.stateText = _("stopped by itself, nobody needs this tool now");
+            result.stateColor = flat::GOOD;
             break;
         case civ::WareDistState::MakesLoss:
             result.state = _("A: no profit");
@@ -830,6 +863,12 @@ void iwWareDistribution::DrawOrders(const Rect& area, const unsigned orders,
     flat::drawButton(flat::getColumn(area, columns_.orderPlus, padding), "+", isHovered(columns_.orderPlus));
 }
 
+void iwWareDistribution::DrawShortage(const Rect& area, const std::string& text) const
+{
+    flat::drawText(flat::getColumn(area, columns_.shortage), text, text == "-" ? flat::TEXT_DIM : flat::BAD, NormalFont,
+                   FontStyle::AlignH::RIGHT);
+}
+
 void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area,
                                         const std::optional<DrawPoint>& mousePos) const
 {
@@ -857,6 +896,7 @@ void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area,
     flat::drawText(flat::getColumn(area, columns_.worth), formatWorth(values.worth), flat::TEXT_DIM, NormalFont,
                    FontStyle::AlignH::RIGHT);
     DrawNeedBar(area, values.scarcity, civ::formatScarcity(values.scarcity));
+    DrawShortage(area, civ::formatShortage(values.GetShortage()));
     if(*row.special == Special::Soldier && !IsNarrow() && CanOrderSoldiers())
         DrawOrders(area, gwv_.GetShownPlayer().GetWareDistribution().GetSoldierOrders(), mousePos);
     const Rect stateArea = flat::getColumn(area, columns_.state);
@@ -887,6 +927,7 @@ void iwWareDistribution::DrawGroupRow(const unsigned group, const Rect& area, co
     flat::drawText(flat::getColumn(area, columns_.worth), formatWorth(values.worth), flat::TEXT_DIM, NormalFont,
                    FontStyle::AlignH::RIGHT);
     DrawNeedBar(area, values.scarcity, civ::formatScarcity(values.scarcity));
+    DrawShortage(area, civ::formatShortage(values.GetShortage()));
     if(!IsNarrow())
     {
         flat::drawText(Rect(area.getOrigin() + DrawPoint(columns_.mode.x, 0),
@@ -942,6 +983,7 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
     const unsigned scarcity = distribution.GetScarcity(good);
     const int padding = IsNarrow() ? 1 : 2;
     DrawNeedBar(area, scarcity, texts.need);
+    DrawShortage(area, texts.shortage);
     if(IsNarrow())
     {
         DrawStateSign(good, flat::getColumn(area, columns_.state), isHovered(columns_.state));
@@ -970,7 +1012,8 @@ void iwWareDistribution::DrawStateSign(const GoodType good, const Rect& area, co
     }
     switch(distribution.GetState(good))
     {
-        case civ::WareDistState::Surplus: flat::drawPause(area, flat::GOOD); break;
+        case civ::WareDistState::Surplus:
+        case civ::WareDistState::NotNeeded: flat::drawPause(area, flat::GOOD); break;
         case civ::WareDistState::SavesInputs:
         case civ::WareDistState::MakesLoss: flat::drawPause(area, flat::TEXT_DIM); break;
         case civ::WareDistState::NoBuilding:
@@ -1047,6 +1090,9 @@ std::string iwWareDistribution::GetStateTooltip(const GoodType good) const
     {
         case civ::WareDistState::SavesInputs:
             return _("Nobody needs this ware now, and its inputs are missing for other wares. Click: set by you");
+        case civ::WareDistState::NotNeeded:
+            return _("There are enough tools of this kind for all who ask for one and for those that wear out in 10 "
+                     "minutes. It is made again as soon as somebody needs one. Click: set by you");
         case civ::WareDistState::MakesLoss:
             return _("For the last 10 minutes it was worth less than the wares, the work and the way it costs. Click: "
                      "set by you");
@@ -1101,7 +1147,8 @@ std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const u
         return (IsNarrow() ? GetRowTexts(good).stateText + "\n" : "") + GetStateTooltip(good);
     if(IsNarrow())
         return GetWareTooltip(good);
-    if(flat::isInColumn(pos, columns_.name) || flat::isInColumn(pos, columns_.icon))
+    if(flat::isInColumn(pos, columns_.name) || flat::isInColumn(pos, columns_.icon)
+       || flat::isInColumn(pos, columns_.shortage))
     {
         return civ::getWareTitle(good) + "\n"
                + civ::WareGuide::DescribeNumbers(guide_->CalcValues(gwv_.GetShownPlayer(), good)) + "\n"

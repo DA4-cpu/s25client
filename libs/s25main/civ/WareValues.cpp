@@ -32,6 +32,7 @@
 #include "gameData/BuildingProperties.h"
 #include "gameData/MilitaryConsts.h"
 #include <algorithm>
+#include <memory>
 
 namespace civ {
 
@@ -47,8 +48,6 @@ namespace {
     constexpr unsigned BUYER_PASSES = 4;
     /// Die Anteile der Waren eines Arbeitsschritts an seinen Kosten sind ein Mittel über 60 Rechnungen (10 Minuten)
     constexpr int COST_SHARE_STEPS = 60;
-    /// So lange müssen die Gebäude eines Typs zusammen gearbeitet haben, damit die Messung gilt (Spielminuten)
-    constexpr unsigned MIN_MEASURED_MINUTES = 3;
     /// Die Werte hängen voneinander ab (ein Werkzeug steckt in der Ware, aus der es gemacht wird). Sie sinken mit jedem
     /// Durchgang; höchstens so viele Durchgänge
     constexpr unsigned MAX_PASSES = 40;
@@ -265,7 +264,8 @@ void WareValues::SetPlaces(const GamePlayer& player, const PlaceNodes& own, cons
 class WareValues::PriceCalculation
 {
 public:
-    PriceCalculation(WareValues& values, const GamePlayer& player, const EconomyForecast& forecast, unsigned gf);
+    PriceCalculation(WareValues& values, const GamePlayer& player, const EconomyForecast& forecast,
+                     const WorkOfTypes& work, unsigned gf);
 
     /// Normale Preise: was es kostet, 1 Stück herzustellen und ins Lager zu bringen
     void CalcNormalPrices();
@@ -292,6 +292,8 @@ private:
         /// Werkzeuge in den Gebäuden des Typs: Ware und Zahl; numBuildings: auf so viele verteilt sich ihr Verschleiß
         std::vector<std::pair<GoodType, unsigned>> tools;
         unsigned numBuildings = 0;
+        /// Mindestens ein Gebäude hat seine Anlaufzeit hinter sich
+        bool hasStartedUp = false;
     };
     /// Ein Weg zu einer Ware: Rezept, welche seiner ersten Waren, und die Ware selbst (Nummer in others, -1: die erste)
     struct Way
@@ -340,6 +342,7 @@ private:
     WareValues& values_;
     const GamePlayer& player_;
     const EconomyForecast& forecast_;
+    const WorkOfTypes& work_;
     const EconomyStatistics& stats_;
     const Content& content_;
     const std::vector<civai::Recipe>& recipes_;
@@ -352,8 +355,9 @@ private:
 };
 
 WareValues::PriceCalculation::PriceCalculation(WareValues& values, const GamePlayer& player,
-                                               const EconomyForecast& forecast, const unsigned gf)
-    : values_(values), player_(player), forecast_(forecast), stats_(player.GetEconomyStatistics()),
+                                               const EconomyForecast& forecast, const WorkOfTypes& work,
+                                               const unsigned gf)
+    : values_(values), player_(player), forecast_(forecast), work_(work), stats_(player.GetEconomyStatistics()),
       content_(getActiveContent()), recipes_(forecast.GetGraph().GetRecipes()), gf_(gf)
 {
     infos_.resize(recipes_.size());
@@ -443,6 +447,7 @@ void WareValues::PriceCalculation::InitInfo(const unsigned i)
         for(const nobUsual* building : player_.GetBuildingRegister().GetBuildings(recipe.building))
         {
             ++info.numBuildings;
+            info.hasStartedUp |= gf_ >= getStartUpEnd(*building);
             ratioSum += building->GetOutputRatio(std::nullopt);
             for(const nobUsual::ToolSlot& slot : building->GetToolSlots())
             {
@@ -465,19 +470,20 @@ void WareValues::PriceCalculation::InitInfo(const unsigned i)
     // Gemessen: Ist-Arbeitszeit ÷ Arbeitsschritte, die in den hergestellten Waren stecken, also mit Wegen und
     // Werkzeugen. Auch Gebäude mit mehreren Gruppen oder Waren (Fehler bis 2026-12-24: Seit die Farmen, Sammler und
     // Minen zusammengelegt sind, galt für alle ihre Waren die Zeit der Spieldaten. Eine Faser zählte so 3- bis 4-mal so
-    // viel Arbeit, wie wirklich in ihr steckte)
+    // viel Arbeit, wie wirklich in ihr steckte). Jedes Gebäude zählt nach seiner Anlaufzeit
     Worth measuredStep = UNKNOWN;
+    if(const TypeWork& work = work_[recipe.building]; work.IsMeasured())
     {
-        const Amount madeSteps = forecast_.GetMadeSteps(recipe.building, ratio);
+        const Amount madeSteps = forecast_.GetMadeSteps(
+          recipe.building, ratio, [&work](const GoodType good) -> Amount { return work.GetMade(good); });
         Amount made = 0;
         for(const unsigned other : forecast_.GetGraph().GetRecipesOf(recipe.building))
         {
             for(const GoodType good : recipes_[other].outputs)
-                made += stats_.GetProducedBy(recipe.building, good, BALANCE_MINUTES, gf_);
+                made += work.GetMade(good);
         }
-        const auto worked = static_cast<Worth>(forecast_.GetMeasure(recipe.building).workedGFs);
-        if(made >= 3 && madeSteps > 0 && worked >= gfsPerMinute * MIN_MEASURED_MINUTES)
-            measuredStep = worked * WORTH_UNIT * 100 / (gfsPerMinute * madeSteps);
+        if(made >= 3 && madeSteps > 0)
+            measuredStep = static_cast<Worth>(work.workedGFs) * WORTH_UNIT * 100 / (gfsPerMinute * madeSteps);
     }
     for(unsigned k = 0; k < recipe.outputs.size(); ++k)
     {
@@ -818,12 +824,13 @@ bool WareValues::PriceCalculation::IsLoss(const Prices& prices, const unsigned i
 {
     const civai::Recipe& recipe = recipes_[i];
     const RecipeInfo& info = infos_[i];
-    if(info.numBuildings == 0)
+    // In der Anlaufzeit kostet jedes Gebäude mehr, als es einbringt
+    if(!info.hasStartedUp)
         return false;
-    // Was fehlt und sonst niemand herstellt, wird immer hergestellt. Werkzeuge, Transportmittel und Wissensmedien
-    // entstehen auch als Vorrat, wenn die Eingänge übrig sind (F-96, F-152, F-210): Der ist zuerst wenig wert
+    // Was fehlt und sonst niemand herstellt, wird immer hergestellt. Werkzeuge und Transportmittel, solange jemand sie
+    // braucht (Nutzer 2026-12-31). Wissensmedien, solange einer Technologie Punkte fehlen: Sonst sind sie Überschuss
     const auto isNeededFromHere = [&](const GoodType good) {
-        if(content_.IsEquipment(good) || content_.IsKnowledgeMedium(good))
+        if(content_.IsKnowledgeMedium(good) || values_.neededEquipment_[good])
             return true;
         return values_.wares_[good].scarcity.Get() >= SCARCITY_UNIT
                && std::none_of(made_[good].begin(), made_[good].end(),
@@ -992,14 +999,16 @@ void WareValues::PriceCalculation::CalcPricesNow()
 void WareValues::Update(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot,
                         const unsigned gf)
 {
-    PriceCalculation prices(*this, player, forecast, gf);
+    neededEquipment_ = findNeededEquipment(player, forecast);
+    const auto work = std::make_unique<WorkOfTypes>(measureWork(player));
+    PriceCalculation prices(*this, player, forecast, *work, gf);
     const unsigned firstRound = computed_ ? FIRST_ROUNDS : 0u;
     // Beim ersten Mal zweimal: Erst danach haben Bauplatz und Bett einen Wert, und beide gehören zu den Kosten
     for(unsigned pass = computed_ ? 1u : 0u; pass < 2u; ++pass)
     {
         for(unsigned round = firstRound; round <= FIRST_ROUNDS; ++round)
         {
-            costs_.Update(player, forecast, snapshot, *this, distances_, gf, round, FIRST_ROUNDS);
+            costs_.Update(player, forecast, snapshot, *this, *work, distances_, gf, round, FIRST_ROUNDS);
             prices.CalcNormalPrices();
         }
         for(const auto good : helpers::enumRange<GoodType>())
@@ -1014,13 +1023,12 @@ void WareValues::Update(const GamePlayer& player, const EconomyForecast& forecas
     computed_ = true;
 }
 
-helpers::EnumArray<unsigned, KnowledgeType>
-calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot)
+helpers::EnumArray<KnowledgeDemand, KnowledgeType>
+calcKnowledgeDemand(const GamePlayer& player, const EconomyForecast& forecast, const EconomySnapshot& snapshot)
 {
     const GameWorld& world = player.GetGameWorld();
     const TechTree& techTree = world.GetTechTree();
-    helpers::EnumArray<unsigned, KnowledgeType> result;
-    std::fill(result.begin(), result.end(), MIN_SCARCITY);
+    helpers::EnumArray<KnowledgeDemand, KnowledgeType> result{};
     const std::optional<TechIdx> current = player.GetResearch().GetCurrent();
     if(!current)
         return result;
@@ -1046,7 +1054,61 @@ calcKnowledgeScarcities(const GamePlayer& player, const EconomyForecast& forecas
                 coming +=
                   static_cast<int64_t>(snapshot.buildings[bld].numSites) * points * KNOWLEDGE_SCALE * AMOUNT_UNIT;
         }
-        result[type] = calcScarcity(static_cast<int64_t>(missing[type]) * AMOUNT_UNIT, coming);
+        result[type] = {static_cast<int64_t>(missing[type]) * AMOUNT_UNIT, coming};
+    }
+    return result;
+}
+
+helpers::EnumArray<bool, GoodType> findNeededEquipment(const GamePlayer& player, const EconomyForecast& forecast)
+{
+    const DistributionData& data = player.GetGameWorld().GetDistributionData();
+    const Content& content = getActiveContent();
+    // Reicht, was von `supply` im Lager und auf dem Weg dorthin ist, für alle, die eine der Waren `asked` anfragen,
+    // planen oder in den nächsten 10 Minuten verbrauchen (so viel wie in den letzten 10)?
+    const auto isLacking = [&](const std::vector<GoodType>& asked, const std::vector<GoodType>& supply) {
+        const ForecastStatus status = forecast.GetGroup(asked);
+        const Amount consumption =
+          std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
+        Amount available = 0;
+        for(const GoodType good : supply)
+        {
+            const ForecastStatus& ware = forecast.GetWare(good);
+            available += static_cast<Amount>(ware.stock) * AMOUNT_UNIT + ware.onTheWay;
+        }
+        return status.openDemand + status.planned + consumption > available;
+    };
+    helpers::EnumArray<bool, GoodType> result{};
+    for(const GoodType good : content.GetGoods())
+    {
+        if(good == GoodType::Nothing || !content.IsEquipment(good))
+            continue;
+        // Was genauso gut ist, reicht auch. Schlechtere zählen nicht: 20 CopperAxe im Lager sind kein Grund, keine
+        // IronAxe mehr zu machen (F-158)
+        const std::vector<GoodType>& equal = data.replacingTools[good];
+        const std::vector<GoodType> own{good};
+        const std::vector<GoodType>& enough = equal.empty() ? own : equal;
+        // Wofür sie gut ist: für sich allein und als Ersatz für schlechtere
+        std::vector<GoodType> replaced;
+        for(const GoodType other : content.GetGoods())
+        {
+            if(other == good || (other != GoodType::Nothing && helpers::contains(data.replacingTools[other], good)))
+                replaced.push_back(other);
+        }
+        result[good] = isLacking(replaced, enough);
+        for(const std::vector<GoodType>& wares : forecast.GetEntrySets())
+        {
+            if(result[good])
+                break;
+            if(!helpers::contains(wares, good))
+                continue;
+            std::vector<GoodType> supply;
+            for(const GoodType other : wares)
+            {
+                if(helpers::contains(enough, other))
+                    supply.push_back(other);
+            }
+            result[good] = isLacking(wares, supply);
+        }
     }
     return result;
 }
@@ -1208,14 +1270,17 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
     if(!media.empty())
     {
-        const auto knowledgeScarcities = calcKnowledgeScarcities(player, forecast, snapshot);
+        const auto knowledge = calcKnowledgeDemand(player, forecast, snapshot);
         for(const GoodType medium : media)
         {
             const KnowledgePoints points = getActiveContent().GetKnowledgeOf(medium);
             for(const auto type : helpers::enumRange<KnowledgeType>())
             {
                 if(points[type] > 0)
-                    scarcities[medium] = std::max(scarcities[medium], knowledgeScarcities[type]);
+                {
+                    scarcities[medium] =
+                      std::max(scarcities[medium], calcScarcity(knowledge[type].demand, knowledge[type].supply));
+                }
             }
             urgencies[medium] = std::max(urgencies[medium], scarcities[medium]);
         }
@@ -1265,7 +1330,7 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
         }
         if(factor > Curve::ONE)
         {
-            worker_.base = std::max<Worth>(1, costs_.GetGoodsPerSettler() * static_cast<Worth>(BALANCE_MINUTES)
+            worker_.base = std::max<Worth>(1, costs_.GetNormalGoodsPerSettler() * static_cast<Worth>(BALANCE_MINUTES)
                                                 * Curve::ONE / (factor - Curve::ONE));
         }
     }
@@ -1340,6 +1405,7 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
                                  static_cast<int64_t>(newLand_) * sample.places[size] * 100 / sample.land :
                                  static_cast<int64_t>(newLand_) * 25 / NODES_PER_PLACE;
         places_[size].base = expansion * 100 / std::max<int64_t>(10, gained);
+        placesNeeded_[size] = static_cast<uint32_t>(needed[size]);
         unsigned scarcity = calcScarcity(needed[size], own_.places[size]);
         // Ein großer Bauplatz ist auch ein mittlerer und ein kleiner: Er ist mindestens so knapp wie diese
         if(size == PlaceSize::Medium || size == PlaceSize::Large)
@@ -1409,6 +1475,8 @@ void WareValues::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(nodes->land);
         helpers::pushContainer(sgd, nodes->sources);
     }
+    for(const uint32_t num : placesNeeded_)
+        sgd.PushUnsignedInt(num);
     sgd.PushBool(placesCounted_);
     sgd.PushBool(computed_);
     sgd.PushUnsignedInt(numMilitary_);
@@ -1459,6 +1527,8 @@ void WareValues::Deserialize(SerializedGameData& sgd)
         nodes->land = sgd.PopUnsignedInt();
         helpers::popContainer(sgd, nodes->sources);
     }
+    for(uint32_t& num : placesNeeded_)
+        num = sgd.PopUnsignedInt();
     placesCounted_ = sgd.PopBool();
     computed_ = sgd.PopBool();
     numMilitary_ = sgd.PopUnsignedInt();
