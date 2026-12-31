@@ -332,6 +332,8 @@ public:
                             unsigned recipe) const;
     /// Je Werkzeugplatz: Ist ein Werkzeug da, und reicht sein Treibstoff für einen Arbeitsschritt? Ohne wirkt es nicht
     std::vector<bool> GetReadyToolSlots() const;
+    /// Werkzeuge in Gebrauch an allen anderen Plätzen als diesem
+    std::vector<GoodType> GetToolsOfOtherSlots(unsigned slot) const;
     /// So viele Waren passen noch in den Vorrat dieser Art (mit denen unterwegs)
     unsigned GetNumMissingFuel(const FuelNeed& need) const;
     /// So viele Transportmittel fehlen: höchstens eins für jede Person, die da ist (der Arbeiter und die eingestellten
@@ -490,6 +492,8 @@ public:
     unsigned GetNumMissingTools(GoodType tool) const;
     /// Tool reform: True if a tool should be ordered for the slot (empty, or a replacement is due)
     bool NeedsToolOrder(const ToolSlot& slot) const;
+    /// In den nächsten Minuten bestellt der Platz Ersatz (NeedsToolOrder), wenn das Gebäude durcharbeitet
+    bool NeedsToolOrderIn(const ToolSlot& slot, unsigned minutes) const;
 
     /// Gibt Pointer auf Produktivität zurück
     const unsigned short* GetProductivityPointer() const { return &productivity; }

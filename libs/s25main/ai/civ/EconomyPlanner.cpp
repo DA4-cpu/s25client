@@ -5145,21 +5145,29 @@ void EconomyPlanner::PlanTransport()
     {
         // Was fehlt, soll in TOOL_FILL_MINUTES da sein. Ein gesperrtes Transportmittel (Handcart) wird dadurch
         // erforscht
-        std::map<std::vector<GoodType>, unsigned> missing;
+        unsigned amount = 0;
         for(const OpenDemand& demand : snapshot_.openDemand)
         {
             if(demand.purpose == WareUse::Tool && !demand.wares.empty()
                && std::all_of(demand.wares.begin(), demand.wares.end(),
                               [&](const GoodType good) { return content.GetTransportGear(good) != nullptr; }))
-                missing[sorted(demand.wares)] += demand.amount;
+                amount += demand.amount;
         }
-        for(const auto& [wares, amount] : missing)
+        // Das Spiel fragt das an, was sich von dem am meisten lohnt, was die Gebäude jetzt herstellen können
+        // (civ::ToolChooser). Welches die KI künftig herstellen will, entscheidet sie hier
+        std::vector<GoodType> wares;
+        unsigned stock = 0;
+        for(const civ::TransportGear& gear : content.GetTransportGear())
         {
-            unsigned stock = 0;
-            for(const GoodType good : wares)
-                stock += snapshot_.inWarehouses[good];
-            if(stock >= amount)
-                continue;
+            if(civ::Haulage::HasFuelFor(player_, gear))
+            {
+                wares.push_back(gear.ware);
+                stock += snapshot_.inWarehouses[gear.ware];
+            }
+        }
+        wares = sorted(std::move(wares));
+        if(amount > stock && !wares.empty())
+        {
             note += "; " + std::to_string(amount - stock) + " " + shortWares(wares) + " fehlen";
             // Das mit den kleinsten Kosten je Volumen und Knoten, wenn die KI es herstellen kann. Beispiel: Ein
             // Handcart trägt 2 Volumen über 4000 Knoten, ein Donkey 4 über 60 000, frisst dabei aber 100 Getreide

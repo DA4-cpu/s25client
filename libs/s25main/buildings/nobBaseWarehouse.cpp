@@ -1020,6 +1020,14 @@ void nobBaseWarehouse::AddWare(std::unique_ptr<Ware> ware)
 
     inventory.Add(type);
 
+    civ::Population& population = world->GetPlayer(player).GetPopulation();
+    if(population.IsWareForGarrison(*this, type))
+    {
+        TakeWares(type, 1, WareUse::Household);
+        population.GarrisonGotWare(*this, type);
+        return;
+    }
+
     CheckUsesForNewWare(type);
 }
 
@@ -1193,6 +1201,7 @@ void nobBaseWarehouse::FetchWare()
 void nobBaseWarehouse::WareLost(Ware& ware)
 {
     RemoveDependentWare(ware);
+    world->GetPlayer(player).GetPopulation().GarrisonWareLost(*this, ConvertShields(ware.type));
 }
 
 void nobBaseWarehouse::CancelWare(Ware*& ware)

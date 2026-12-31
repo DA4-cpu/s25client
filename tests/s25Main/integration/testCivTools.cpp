@@ -568,46 +568,218 @@ BOOST_FIXTURE_TEST_CASE(AToolMustSaveMoreThanItCosts, SawsFixture)
     BOOST_TEST(civ::sortToolsByBenefit(world, sawmill, {}, {DEAR_SAW}).empty());
 }
 
-BOOST_FIXTURE_TEST_CASE(OnlyBetterToolsReplaceWorseOnes, ToolWorldFixture)
+namespace {
+/// CheapSaw: +25 % Tempo, hält 20 Schritte, 10 Sekunden Arbeit. GoodSaw: +100 %, hält 200 Schritte, 1 Minute Arbeit und
+/// 2 Coal. DearSaw: +100 %, hält 1 Schritt, 10 Minuten Arbeit. Jede hat ihre eigene Werkstatt
+WorldDescription makeSawMakersDesc()
 {
-    // F-158 „Werkzeuge je Material“ (Nutzer 2026-12-23): Eisenäxte ersetzen Kupferäxte, umgekehrt nicht. Nutzer
-    // 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden.“
-    const civ::DistributionData& data = world.GetDistributionData();
-    const std::vector<GoodType> axes{GoodType::Axe, COPPER_AXE};
-    BOOST_TEST(data.replacingTools[COPPER_AXE].size() == 2u);
-    for(const GoodType axe : axes)
-        BOOST_TEST(helpers::contains(data.replacingTools[COPPER_AXE], axe));
-    BOOST_TEST((data.replacingTools[GoodType::Axe] == std::vector<GoodType>{GoodType::Axe}));
-    // Kein Werkzeug
-    BOOST_TEST(data.replacingTools[GoodType::Boards].empty());
+    WorldDescription desc = makeDesc();
+    const auto add = [&desc](const std::string& name, const unsigned speed, const unsigned durability,
+                             const unsigned workTime, const bool needsCoal) {
+        desc.wares.push_back(makeWare(name, "AnySaw", "Saw"));
+        desc.tools.push_back(makeTool(name, "Copper", durability, speed));
+        WorkshopDesc maker;
+        maker.name = name + "Maker";
+        maker.title = maker.name;
+        maker.size = "small";
+        maker.cost = {{{"Boards"}, 2}};
+        maker.look = "Quarry";
+        maker.worker.title = maker.name + "Worker";
+        maker.worker.look = "Stonemason";
+        if(needsCoal)
+        {
+            InputDesc coal{{"Coal"}};
+            coal.amount = 200;
+            maker.inputs = {coal};
+        }
+        maker.outputs = {{name}};
+        maker.workTime = workTime;
+        desc.workshops.push_back(maker);
+    };
+    desc.toolReorderPercent = 10;
+    // Das Sägewerk nimmt jede Säge
+    desc.buildingTools["Sawmill"].tools = {{"AnySaw"}};
+    add("CheapSaw", 25, 20, 200, false);
+    add("GoodSaw", 100, 200, 1200, true);
+    add("DearSaw", 100, 1, 12000, false);
+    return desc;
+}
+const GoodType CHEAP_SAW = getCustomGood(2), GOOD_SAW = getCustomGood(3), VERY_DEAR_SAW = getCustomGood(4);
+const BuildingType CHEAP_MAKER = getCustomBuilding(0), GOOD_MAKER = getCustomBuilding(1),
+                   DEAR_MAKER = getCustomBuilding(2);
 
-    // Niemand braucht eine Axt, und es ist keine da: Es wird keine gemacht
-    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
-    const unsigned numAxes = countInHQ(GoodType::Axe);
-    hq().TakeWares(GoodType::Axe, numAxes, WareUse::Lost);
-    RTTR_SKIP_GFS(13200);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST_REQUIRE(countInHQ(GoodType::Axe) + countInHQ(COPPER_AXE) == 0u);
-    BOOST_TEST(distribution.IsUnwanted(GoodType::Axe));
-    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
+struct SawMakersFixture : public ToolWorldFixture
+{
+    explicit SawMakersFixture(const WorldDescription& desc = makeSawMakersDesc()) : ToolWorldFixture(desc) {}
+    void updateAll()
+    {
+        for(unsigned i = 0; i < 20; i++)
+            civ::updateDistribution(world, 0);
+    }
+    const civ::WareDistribution& distribution() { return world.GetPlayer(0).GetWareDistribution(); }
+    const civ::WareValues& worths() { return distribution().GetWorths(); }
+    GoodType choose(const nobUsual& building) { return civ::ToolChooser(world.GetPlayer(0)).Choose(building, 0); }
+    /// So viele Coal fragt jemand an
+    void planCoal(const unsigned amount)
+    {
+        std::vector<civ::PlannedDemand> planned(1);
+        planned[0].wares = {GoodType::Coal};
+        planned[0].amount = static_cast<uint16_t>(amount);
+        this->SetPlannedDemand(planned);
+    }
+};
+} // namespace
 
-    // Eine Baustelle braucht bald eine: Beide sind gebraucht
-    const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
-    this->SetBuildingSite(pos, BuildingType::Woodcutter);
-    BOOST_TEST_REQUIRE(world.GetSpecObj<noBuildingSite>(pos));
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
-    BOOST_TEST(!distribution.IsUnwanted(COPPER_AXE));
-    // Eine Kupferaxt liegt da: Mehr davon braucht niemand, eine bessere aus Eisen schon
-    hq().AddToInventory(GoodCounts::make(COPPER_AXE, 1), true);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
-    BOOST_TEST(!distribution.IsUnwanted(GoodType::Axe));
-    // Eine Eisenaxt: Jetzt ist genug da
-    hq().AddToInventory(GoodCounts::make(GoodType::Axe, 1), true);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(distribution.IsUnwanted(COPPER_AXE));
-    BOOST_TEST(distribution.IsUnwanted(GoodType::Axe));
+BOOST_FIXTURE_TEST_CASE(TheMostProfitableToolIsMade, SawMakersFixture)
+{
+    // T119 „Nur herstellen, was sich lohnt“ (Nutzer 2026-12-31): „Schlechteres billiges Werkzeug kann auch gutes teures
+    // Werkzeug verdrängen. Es kommt ganz drauf an, was sich mehr lohnt.“
+    const nobUsual& cheapMaker = placeConnectedBuilding(CHEAP_MAKER, Position(-5, 2));
+    const nobUsual& goodMaker = placeConnectedBuilding(GOOD_MAKER, Position(-3, -3));
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 300), true);
+    updateAll();
+    // Kein Gebäude hat einen Platz für eine Säge: Niemand macht eine
+    BOOST_TEST(distribution().IsUnwanted(CHEAP_SAW));
+    BOOST_TEST(distribution().IsUnwanted(GOOD_SAW));
+
+    // Ein Sägewerk mit leerem Platz: Die GoodSaw lohnt sich mehr, nur sie entsteht
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    updateAll();
+    BOOST_TEST_REQUIRE(worths().CanBeMadeNow(CHEAP_SAW));
+    BOOST_TEST_REQUIRE(worths().CanBeMadeNow(GOOD_SAW));
+    BOOST_TEST((choose(sawmill) == GOOD_SAW));
+    BOOST_TEST(!distribution().IsUnwanted(GOOD_SAW));
+    BOOST_TEST(distribution().IsUnwanted(CHEAP_SAW));
+    BOOST_TEST((distribution().GetState(CHEAP_SAW) == civ::WareDistState::NotNeeded));
+    BOOST_TEST(!goodMaker.IsProductionStopped());
+    BOOST_TEST(cheapMaker.IsProductionStopped());
+
+    // Es gibt keine Coal mehr: Eine GoodSaw kann jetzt niemand machen, also die billige
+    const unsigned numCoal = countInHQ(GoodType::Coal);
+    hq().TakeWares(GoodType::Coal, numCoal, WareUse::Lost);
+    updateAll();
+    BOOST_TEST_REQUIRE(!worths().CanBeMadeNow(GOOD_SAW));
+    BOOST_TEST((choose(sawmill) == CHEAP_SAW));
+    BOOST_TEST(!distribution().IsUnwanted(CHEAP_SAW));
+    BOOST_TEST(distribution().IsUnwanted(GOOD_SAW));
+
+    // Liegt eine GoodSaw im Lager, zählt ihr Preis dort: Das Sägewerk nimmt sie, und niemand macht eine
+    hq().AddToInventory(GoodCounts::make(GOOD_SAW, 1), true);
+    updateAll();
+    BOOST_TEST((choose(sawmill) == GOOD_SAW));
+    BOOST_TEST(distribution().IsUnwanted(CHEAP_SAW));
+    BOOST_TEST(distribution().IsUnwanted(GOOD_SAW));
+}
+
+BOOST_FIXTURE_TEST_CASE(AToolThatDoesNotPayIsNotMade, SawMakersFixture)
+{
+    // Regel 4 und 7: Eine DearSaw kostet je Arbeitsschritt mehr, als sie bringt. Der Platz bleibt leer, auch wenn es
+    // kein anderes Werkzeug gibt
+    const nobUsual& dearMaker = placeConnectedBuilding(DEAR_MAKER, Position(-5, 2));
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    updateAll();
+    BOOST_TEST_REQUIRE(worths().CanBeMadeNow(VERY_DEAR_SAW));
+    BOOST_TEST((choose(sawmill) == GoodType::Nothing));
+    BOOST_TEST(distribution().IsUnwanted(VERY_DEAR_SAW));
+    BOOST_TEST(dearMaker.IsProductionStopped());
+    // Bestellt der Spieler sie, entsteht sie trotzdem
+    this->ChangeWareOrders(VERY_DEAR_SAW, 1);
+    updateAll();
+    BOOST_TEST(!dearMaker.IsProductionStopped());
+}
+
+BOOST_FIXTURE_TEST_CASE(PlacesDoNotWaitForWhatIsTooScarce, SawMakersFixture)
+{
+    // Eine GoodSaw braucht 2 Coal, es gibt nur 2: Ein Sägewerk bekommt die GoodSaw, das andere eine CheapSaw. Fragten
+    // beide die GoodSaw an, bliebe ein Platz leer, bis es wieder Coal gibt
+    placeConnectedBuilding(CHEAP_MAKER, Position(-5, 2));
+    placeConnectedBuilding(GOOD_MAKER, Position(-3, -3));
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    placeConnectedBuilding(BuildingType::Sawmill, Position(5, 3));
+    hq().TakeWares(GoodType::Coal, countInHQ(GoodType::Coal), WareUse::Lost);
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 2), true);
+    updateAll();
+    civ::ToolChooser chooser(world.GetPlayer(0));
+    BOOST_TEST((chooser.Choose(sawmill, 0) == GOOD_SAW));
+    chooser.Take(GOOD_SAW);
+    BOOST_TEST((chooser.Choose(sawmill, 0) == CHEAP_SAW));
+    BOOST_TEST(!distribution().IsUnwanted(GOOD_SAW));
+    BOOST_TEST(!distribution().IsUnwanted(CHEAP_SAW));
+    // Mit genug Coal wollen beide die GoodSaw
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 100), true);
+    updateAll();
+    BOOST_TEST(!distribution().IsUnwanted(GOOD_SAW));
+    BOOST_TEST(distribution().IsUnwanted(CHEAP_SAW));
+}
+
+namespace {
+/// Dazu ein CoalMaker: 1 Wood wird 1 Coal
+WorldDescription makeCoalMakerDesc()
+{
+    WorldDescription desc = makeSawMakersDesc();
+    WorkshopDesc maker = desc.workshops.front();
+    maker.name = maker.title = "CoalMaker";
+    maker.worker.title = "CoalWorker";
+    maker.inputs = {InputDesc{{"Wood"}}};
+    maker.outputs = {{"Coal"}};
+    desc.workshops.push_back(maker);
+    return desc;
+}
+struct CoalMakerFixture : public SawMakersFixture
+{
+    CoalMakerFixture() : SawMakersFixture(makeCoalMakerDesc()) {}
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(InputsCountIfABuildingCanMakeThem, CoalMakerFixture)
+{
+    // Es liegt keine Coal da, und in den letzten 10 Minuten entstand keine, aber ein Gebäude kann sie herstellen. Dann
+    // gilt auch eine GoodSaw als herstellbar. Sonst bestellte nie jemand eine, Coal wäre nichts wert, und das Gebäude
+    // hielte wegen Verlust für immer an
+    placeConnectedBuilding(GOOD_MAKER, Position(-3, -3));
+    hq().TakeWares(GoodType::Coal, countInHQ(GoodType::Coal), WareUse::Lost);
+    hq().AddToInventory(GoodCounts::make(GoodType::Wood, 20), true);
+    updateAll();
+    BOOST_TEST_REQUIRE(!worths().CanBeMadeNow(GOOD_SAW));
+    placeConnectedBuilding(getCustomBuilding(3), Position(-5, 2));
+    updateAll();
+    BOOST_TEST(countInHQ(GoodType::Coal) == 0u);
+    BOOST_TEST(worths().CanBeMadeNow(GOOD_SAW));
+}
+
+BOOST_FIXTURE_TEST_CASE(TheCheapestToolForAJobIsMade, SawMakersFixture)
+{
+    // Wer mit einem Werkzeug Bauarbeiter oder Planierer wird, dem nützt jedes gleich viel: Es entsteht das billigste.
+    // Liegt eins im Lager, nimmt er das, auch wenn es wertvoller ist
+    placeConnectedBuilding(CHEAP_MAKER, Position(-5, 2));
+    placeConnectedBuilding(GOOD_MAKER, Position(-3, -3));
+    hq().AddToInventory(GoodCounts::make(GoodType::Coal, 300), true);
+    updateAll();
+    BOOST_TEST_REQUIRE(worths().GetCostNow(CHEAP_SAW) < worths().GetCostNow(GOOD_SAW));
+    const std::vector<GoodType> tools = {GOOD_SAW, CHEAP_SAW};
+    BOOST_TEST((civ::ToolChooser(world.GetPlayer(0)).ChooseForJob(tools) == CHEAP_SAW));
+    hq().AddToInventory(GoodCounts::make(GOOD_SAW, 1), true);
+    BOOST_TEST((civ::ToolChooser(world.GetPlayer(0)).ChooseForJob(tools) == GOOD_SAW));
+}
+
+BOOST_FIXTURE_TEST_CASE(ToolsAreReplacedInTime, SawMakersFixture)
+{
+    // Regel 3: Eine Säge, für die das Sägewerk in den nächsten 10 Minuten Ersatz bestellt, wird schon jetzt angefragt
+    const nobUsual& cheapMaker = placeConnectedBuilding(CHEAP_MAKER, Position(-5, 2));
+    hq().AddToInventory(GoodCounts::make(GOOD_SAW, 1), true);
+    const nobUsual& sawmill = placeConnectedBuilding(BuildingType::Sawmill);
+    RTTR_EXEC_TILL(1000, sawmill.GetToolSlots()[0].tool == GOOD_SAW);
+    updateAll();
+    const nobUsual::ToolSlot& slot = sawmill.GetToolSlots()[0];
+    const unsigned atOrder = civ::getActiveContent().GetToolReorderSteps(GOOD_SAW);
+    const unsigned minutes = (slot.stepsLeft - atOrder) * sawmill.GetStepGFs() / 1200u;
+    BOOST_TEST_REQUIRE(!slot.ordered);
+    BOOST_TEST(!sawmill.NeedsToolOrderIn(slot, minutes - 1u));
+    BOOST_TEST(sawmill.NeedsToolOrderIn(slot, minutes + 1u));
+    // Sie hält noch lange: Niemand macht eine neue
+    BOOST_TEST_REQUIRE(minutes > civ::BALANCE_MINUTES);
+    BOOST_TEST(distribution().IsUnwanted(CHEAP_SAW));
+    BOOST_TEST(cheapMaker.IsProductionStopped());
 }
 
 namespace {
@@ -615,6 +787,8 @@ namespace {
 WorldDescription makeToolMakerDesc()
 {
     WorldDescription desc = makeDesc();
+    // Sie hält so lange, dass sie sich auch mit sehr teurer Coal lohnt
+    desc.tools[2].durability = 1000;
     WorkshopDesc copperworks;
     copperworks.name = "Copperworks";
     copperworks.title = "CopperworksTitle";
@@ -676,26 +850,11 @@ BOOST_FIXTURE_TEST_CASE(ToolsNobodyNeedsAreNotMade, ToolMakerFixture)
     BOOST_TEST(copperworks->IsProductionStopped());
 }
 
-BOOST_FIXTURE_TEST_CASE(WornOutToolsAreNeeded, ToolMakerFixture)
-{
-    // T88 „Pottery macht ClayTablet statt ClayMold“ (Nutzer 2026-12-26): Niemand fragt gerade eine Säge an, aber in den
-    // letzten 10 Minuten gingen 8 weg, und nur 3 liegen noch da. Sie wird weiter gemacht, auch wenn Coal knapp ist
-    hq().AddToInventory(GoodCounts::make(TEST_SAW, 8), true);
-    hq().TakeWares(TEST_SAW, 8, WareUse::Tool);
-    BOOST_TEST_REQUIRE(countInHQ(TEST_SAW) == 3u);
-    updateAll();
-    BOOST_TEST_REQUIRE(distribution().GetScarcity(GoodType::Coal) > civ::SCARCITY_UNIT);
-    BOOST_TEST(!distribution().IsUnwanted(TEST_SAW));
-    BOOST_TEST((distribution().GetState(TEST_SAW) == civ::WareDistState::Valued));
-}
-
 BOOST_FIXTURE_TEST_CASE(NeededToolIsMadeFromLackingInputs, ToolMakerFixture)
 {
     // Gegenprobe: Ein Sägewerk fragt eine Säge an, im Lager liegt keine. Die Copperworks arbeitet, auch wenn Coal knapp
     // ist
     hq().TakeWares(TEST_SAW, 3, WareUse::Lost);
-    // Der Verlust zählt 10 Minuten lang als Verbrauch (T88)
-    RTTR_SKIP_GFS(13200);
     updateAll();
     BOOST_TEST_REQUIRE(copperworks->IsProductionStopped());
     MapPoint pos = MapPoint::Invalid();

@@ -156,6 +156,30 @@ BOOST_FIXTURE_TEST_CASE(WeaponsAreAGroup, RecruitmentFixture)
       helpers::contains(forecast->GetEntrySets(), std::vector<GoodType>{GoodType::ShieldRomans, BRONZE_SHIELD}));
 }
 
+BOOST_FIXTURE_TEST_CASE(AllWeaponsShareOneStock, RecruitmentFixture)
+{
+    // T119, Regel 8 (Nutzer 2026-12-31: „Als Waffen zusammenfassen ist gut.“): Ein Speer ist auch ein Werkzeug. Für
+    // Soldaten liegen höchstens MIN_STOCK Waffen auf Vorrat, alle Arten zusammen
+    init(R"(
+rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }
+rttr:AddToolMaterial{ name = "Flint" }
+rttr:AddTool{ ware = "Spear", material = "Flint", durability = 50, speed = 50 }
+rttr:AddTool{ ware = "BronzeSword", material = "Flint", durability = 50, speed = 50 }
+)");
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    for(const GoodType good : {GoodType::Sword, BRONZE_SWORD, SPEAR})
+        hq().TakeWares(good, stock(good), WareUse::Lost);
+    const unsigned half = static_cast<unsigned>(civ::MIN_STOCK) / 2u;
+    add(SPEAR, half);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(!distribution.IsUnwanted(SPEAR));
+    BOOST_TEST(!distribution.IsUnwanted(BRONZE_SWORD));
+    add(BRONZE_SWORD, half + 1u);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.IsUnwanted(SPEAR));
+    BOOST_TEST(distribution.IsUnwanted(BRONZE_SWORD));
+}
+
 BOOST_AUTO_TEST_CASE(ShippedRecruitment)
 {
     WorldDescription desc;

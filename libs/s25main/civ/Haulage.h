@@ -100,6 +100,8 @@ public:
 
     /// Hat ein Lager des Spielers Futter oder Treibstoff für dieses Transportmittel? Ohne Verbrauch: ja
     static bool HasFuelFor(const GamePlayer& player, const TransportGear& gear);
+    /// Bei der letzten Verteilung der Aufträge gab es eine Ware, für die kein Träger das passende Transportmittel hatte
+    bool HasTooHeavyWares() const { return !tooHeavy_.empty(); }
 
     /// Wo eine Ware am nächsten liegt: in einem Lager oder ohne Ziel an einer Fahne
     struct NearestSource

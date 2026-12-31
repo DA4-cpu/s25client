@@ -125,6 +125,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-31 | **Siedler nach Bedarf auf Gebäude verteilen** (T100, F-281 bis F-288, Nutzer: „Siedler angehaltener Gebäude werden wieder zu freien Siedlern und können andere Jobs übernehmen“, „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery“, „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“): Angehaltene Gebäude geben ihre Leute nach 1 Minute frei. Freie Siedler gehen an die Stelle, die je Arbeitsminute am meisten einbringt. Lager stellen weitere Träger zuletzt ein. Soldaten lassen sich bestellen. Die Kosten der Gebäude nennen die Leute. Abschnitt „Siedler nach Bedarf“. Spielstand-Version 66. |
 | 2026-12-31 | **Worth, Antworten des Nutzers** (T109 „Worth neu aufbauen“): (1) Lebenskosten rechnen mit den Preisen von heute, nicht mit den normalen („Ist das nicht genau der realistischste Effekt“): Hunger hebt den Lohn. (2) Kein durchschnittliches Gebäude mehr, das beim Ertrag immer mitzählt („Nein, das verfälscht. Lieber sollten die Gebäude eine Anlaufzeit bekommen“): Die ersten 5 Minuten eines Gebäudes zählen in keinem Preis. (3) Werkzeuge entstehen nur, wenn jemand sie braucht („Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden“), ersetzt den Werkzeugvorrat (F-96, F-99) und F-210 für Werkzeuge. Wissensmedien weiter, solange einer Technologie Punkte fehlen. (4) Neue Spalte „Shortage“: Preis × fehlende Menge. Abschnitte „Warenwerte“, „Gesamtverteilung“ (Regel 4) und „Oberfläche“. Spielstand-Version 67. |
 | 2026-12-31 | **Versorgung, Digger, Bronzeworks, Fischer, Mint, Klima** (F-289, T81, T105, T118 und neue Punkte des Nutzers: „Die Versorgung funktioniert nicht richtig. Bei vollem Lager bekommt trotzdem kaum jemand etwas.“, „Was ist mit den Diggern los?“, „Wieso hält diese Bronzeworks an?“): Bedarf an Wärme richtig gerechnet, keine gekürzte Nahrung bei der KI, Wartegrenze für Lagerträger, einfache Werkzeuge für Bauarbeiter und Planierer, Baustellen ohne Weg werden angeschlossen oder abgerissen, Waffen und Schilde für freie Soldatenplätze, Ziel „Beförderung“, sanfteres Klima und Hochland im Kartengenerator, Sinnprüfung in `ai-battle`. Spielstand-Version 68. |
+| 2026-12-31 | **Nur herstellen, was sich lohnt** (T119, Nutzer: „Es muss sich lohnen das Werkzeug herzustellen. Schlechteres billiges Werkzeug kann auch gutes teures Werkzeug verdrängen. Es kommt ganz drauf an, was sich mehr lohnt. […] Das gilt für jede Ware.“ und zu den acht Regeln „Passt.“): Jeder Werkzeugplatz fragt genau das Werkzeug an, das dem Gebäude nach Abzug seiner Kosten am meisten bringt, sonst keins. Ein Abnehmer, dem mehrere Waren recht sind, bezahlt für keine mehr als für die billigste. Ohne Gewinn keine Herstellung, auch wenn die Ware fehlt. Alle Waffen haben zusammen einen Vorrat. Ersetzt F-158 „Bessere Werkzeuge ersetzen schlechtere“. Abschnitte „Gesamtverteilung“ (Regel 4) und „Warenwerte“. Spielstand-Version 69. |
+| 2026-12-31 | **Soldaten in Lagern werden versorgt** (T120, Nutzer: „dann sollten die Soldaten in Lagerhäusern auch versorgt werden“): Ein Lager mit Soldaten bestellt wie ein Militärgebäude, auch von den Fahnen, z. B. am Well. Sind Soldaten in Not, warten alle, denen es gut geht. Bis dahin verdursteten bis zu 100 Soldaten je Partie, weil Water nie in einem anderen Lager lag. Abschnitt „Wohnhäuser“, Regel 13. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -1123,13 +1125,17 @@ sonst gilt das alte System.
   - *Beispiel Sawmill* (Tempo 25 % ohne Werkzeug), 1 Pole ist 3 wert, 1 Stamm kostet 1: CopperSaw (+20 %, +0,20, Verschleiß 0,1
     je Schritt) 45 % × (1,2 × 3 − 1 − 0,1) = 1,13. IronSaw (+30 %, +0,30, Verschleiß 0,2) 55 % × (1,3 × 3 − 1 − 0,2) = 1,49.
     Liegen beide da, holt sie die IronSaw.
+  - **Bestellt wird das beste, das im Lager liegt.** Lohnt sich ein anderes mehr, fragt der Platz es schon 10 Minuten vor der Bestellung
+    an (T119, Abschnitt „Gesamtverteilung“, Regel 4). Ist es dann nicht fertig, nimmt er, was da ist: Ein leerer Platz kostet mehr
+    als ein schwächeres Werkzeug.
   - **Ein Werkzeug, das mehr kostet, als es bringt, bleibt im Lager** (T109, 2026-12-30). *Beispiel:* Eine Maschine verdoppelt das
     Tempo und verbrennt 0,2 Coal je Schritt von 1 Minute. Arbeit billig, Coal teuer (die Minute kostet 0,4, Coal 4): 2 × (0,4 − 0,8)
     ist weniger als 0,4, sie bleibt liegen. Arbeit teuer, Coal billig (1,5 und 1): 2 × (1,5 − 0,2) = 2,6 ist mehr als 1,5, sie
-    lohnt sich. Kann das Gebäude ohne Werkzeug nicht arbeiten, nimmt es trotzdem das beste. Test: `AToolMustSaveMoreThanItCosts`.
+    lohnt sich. Das gilt auch, wenn das Gebäude ohne Werkzeug nicht arbeiten kann (T119, Regel 4). Test:
+    `AToolMustSaveMoreThanItCosts`.
   - Gleicher Nutzen: das haltbarere. ObsidianSaw und IronSaw bringen beide +30 % und +0,30, die IronSaw hält 200 statt 50
     Schritte und wird genommen.
-  - Ist mit einem der Werkzeuge der Wert eines Schritts nicht positiv, zählt bei allen Tempo × Ertrag.
+  - Vor der ersten Rechnung der Warenwerte zählt bei allen Tempo × Ertrag.
   - Ein Werkzeug, dessen Treibstoff der Spieler nicht bekommt, zählt, als wäre es nicht da.
   - Getauscht wird nicht: Das Gebäude bestellt erst, wenn sein Werkzeug fast verbraucht ist (F-168, zweite Hälfte offen).
   - Den Regler „Werkzeuge“ (Vorrang je Material) gab es bis Spielstand-Version 56. Tests: `BuildingsOrderTheMostUsefulTool`,
@@ -1477,8 +1483,9 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
    unterwegs war, sofern es unter 10 % seiner Zeit waren.
 7. **Helfen:** Jeder Träger, der beim Beginn eines Arbeitsschritts im Haus ist, macht ihn 25 % schneller.
 8. **Lagerträger** (Hauptquartier 30, Lagerhaus und Hafen 15 Stellen) arbeiten ihre Aufträge in dieser Reihenfolge ab:
-   beliefern, einsammeln (erst 30 Sekunden nach dem Ablegen, damit Käufer Zeit haben; Fahnen mit mindestens 6 Waren
-   zuerst), in andere Lager bringen. Wartet ein Auftrag 2 Minuten, hilft ein freier Träger eines anderen Lagers.
+   beliefern (Waren für Soldaten in Not zuerst, siehe Abschnitt „Wohnhäuser“, Regel 13), einsammeln (erst 30 Sekunden nach dem
+   Ablegen, damit Käufer Zeit haben; Fahnen mit mindestens 6 Waren zuerst), in andere Lager bringen. Was die Soldaten eines Lagers
+   bestellt haben, zählt als Beliefern. Wartet ein Auftrag 2 Minuten, hilft ein freier Träger eines anderen Lagers.
 9. **Kein leerer Weg:** Auf dem Rückweg nimmt ein Lagerträger eine herrenlose Ware mit, wenn der Umweg höchstens 8 Knoten
    beträgt. Wer aus einem Arbeitsgebäude zu einem Lager geht, nimmt Produkte seiner eigenen Fahne mit. Beides, so viel er
    tragen kann.
@@ -1879,8 +1886,24 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
     - **Aus welchem Vorrat:** aus dem des Militärgebäudes oder Lagers, zu dem er gehört (`Dwelling::GetNumSoldiers`). Es zählen
       alle im Gebäude, auf dem Weg dorthin, in der Reserve, im Angriff und bei der Verteidigung. *Beispiel:* 2 Soldaten sind zu
       einer neuen Barracks unterwegs: Sie zählen schon dort, und Lagerträger bringen die ersten Waren.
-    - **Hauptquartier:** Seine Soldaten gehören zum Haushalt des Hauptquartiers und essen mit den Bewohnern aus seinem Lager. Ein
-      anderes Lager mit Soldaten (Storehouse, Hafen) versorgt sie aus seinen Waren und bestellt, was fehlt, bei einem anderen.
+    - **Hauptquartier:** Seine Soldaten gehören zum Haushalt des Hauptquartiers und essen mit den Bewohnern aus seinem Lager.
+    - **Andere Lager mit Soldaten** (Storehouse, Hafen; T120, Nutzer 2026-12-31): Sie essen zuerst aus dessen Waren. Was fehlt,
+      bestellt das Lager wie ein Militärgebäude (`SupplyGarrison`): bis zu 6 Stück je Bedürfnis auf einmal, aus anderen Lagern und von
+      den Fahnen. Das erste Stück, das ankommt, gehört den Soldaten (`IsWareForGarrison`) und kommt nicht in den Bestand, aus dem
+      Werkstätten bestellen. *Warum:* Vorher holte ein Lager höchstens 1 Stück je Minute und nur aus anderen Lagern. Ist Water knapp,
+      liegt dort nie welches, denn jeder Eimer geht vom Well direkt zu einem Haus. Sammelte die KI 60 Soldaten in einem Lager,
+      verdursteten sie, während die Militärgebäude daneben genug hatten.
+    - **Lagerträger bringen es zuerst:** Diese Waren sind Lieferungen wie zu einem Militärgebäude (`Haulage::FindJobs`), und Waren für
+      Soldaten in Not kommen vor allen anderen Lieferungen (`IsForSoldiersInNeed`). *Warum:* Der Weg von Lager zu Lager ist sonst der
+      letzte aller Aufträge. In einer Testpartie waren die Lagerträger im Rückstand: 12 bestellte Water warteten über 10 Minuten, und
+      23 Soldaten verdursteten.
+    - **Soldaten in Not** (`UpdateKeptWares`, `IsInNeed`): Bekamen Soldaten irgendwo in 10 Minuten weniger als 75 % eines Bedürfnisses
+      und gibt es nicht genug davon für sie, nehmen alle Häuser und Militärgebäude mit mindestens 75 % nichts mehr, bis die
+      Soldaten versorgt sind. Sie bestellen dann bei jeder Rechnung statt einmal je Minute. *Beispiel:* 60 Soldaten ziehen auf einmal
+      um. Jedes Haus hat noch Water für 15 Minuten: Es wartet, und die nächsten 15 Eimer gehen an die Soldaten.
+    - **Wasser vom Ufer:** Fehlt Water, schickt das nächste Haus am Wasser je Minute so viele Siedler ohne Arbeit, wie Eimer fehlen,
+      höchstens 6 (vorher 1).
+    - Test: `SoldiersInAWarehouseDrinkWaterFromTheFlags`.
     - **Tod:** Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, in einem Lager auch aus der Reserve. Im
       Hauptquartier sterben zuerst Soldaten, dann Siedler. Wer unterwegs ist, stirbt erst, wenn er im Gebäude ist. Solange im
       Hauptquartier Soldaten sind, gilt dort niemand als „in Not“ (Regel 8.8).
@@ -5158,27 +5181,52 @@ können? Das passt nicht zum Spiel.“
    Überschuss. Vorher galt CherryLog als gebraucht, weil weniger als 16 davon dalagen, und die Holzfäller hörten nie auf.
    Eine Ware ohne Abnehmer zählt allein. Für Werkzeuge gilt der nächste Absatz. Test:
    `InterchangeableWaresAreSurplusTogether`.
-   **Werkzeuge und Transportmittel nur nach Bedarf** (Nutzer, 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann müssen sie
-   nicht produziert werden.“, `findNeededEquipment`): Eines wird nur hergestellt, wenn jemand es braucht: Ein Gebäude, ein Beruf
-   oder ein Träger fragt es an, eine Baustelle oder ein Auftrag der KI plant es, oder in den letzten 10 Minuten gingen welche
-   kaputt, und im Lager und auf dem Weg dorthin liegt dafür nicht genug. Sonst hält sein Gebäude an (Zustand `NotNeeded`, im
-   Fenster „A: not needed“). Bis dahin entstand ein Vorrat von bis zu 16 Stück (F-96, F-99, F-210).
-   - *Beispiel:* Metalworks und Bronzeworks haben in 10 Minuten 5 ClayMold verschlissen, 1 liegt im Lager: 4 fehlen, die Pottery
-     macht ClayMold. Liegen 5 da, macht sie keine mehr.
-   - *Bessere ersetzen schlechtere* (F-158, Nutzer, 2026-12-23, `DistributionData::replacingTools`): Im Lager zählen nur Werkzeuge,
-     die mindestens so gut sind (Tempo und Ausbeute zusammen, bei Gleichstand die Haltbarkeit). *Beispiel:* Eine Baustelle braucht
-     eine Axt, 1 CopperAxe liegt da: Mehr CopperAxe braucht niemand, eine IronAxe schon.
+   **Werkzeuge und Transportmittel nur, wenn sie sich lohnen** (T119, Nutzer 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden,
+   dann müssen sie nicht produziert werden.“ und „Es muss sich lohnen das Werkzeug herzustellen.“; `civ::ToolChooser` in
+   `civ/ToolBenefit.*`, `addEquipment` in `EconomySnapshot.cpp`, `findNeededEquipment`):
+   1. *Der beste Gewinn gewinnt.* Für jeden Werkzeugplatz zählt bei jedem passenden Werkzeug, was das Gebäude damit je Minute mehr
+      einbringt, minus Preis ÷ Haltbarkeit. Das mit dem höchsten Gewinn fragt der Platz an, kein anderes.
+   2. *Preis.* Liegt es im Lager: sein Preis jetzt, höchstens die Kosten eines neuen. Muss es erst hergestellt werden: die
+      Herstellungskosten mit den Preisen von heute (`WareValues::GetCostNow`), und nur, wenn Gebäude des Spielers es jetzt
+      herstellen können (`CanBeMadeNow`): Es ist erforscht, und jeden Eingang gibt es, oder andere fertige Gebäude können ihn
+      herstellen. Angehaltene zählen mit. *Warum:* Will niemand Obsidian, steht der OreCollector. Gälten Obsidianwerkzeuge deshalb als
+      nicht herstellbar, bestellte nie jemand eins, und er stünde für immer.
+   3. *Menge.* So viele, wie es Plätze gibt, an denen genau dieses gewinnt, minus Lager und unterwegs: leere Plätze, Plätze neuer
+      Gebäude (Baustellen, Aufträge der KI) und Plätze, die in den nächsten 10 Minuten Ersatz bestellen.
+      - *Ein Stück im Lager zählt für einen Platz.* Ein neues zählt nur für so viele Plätze, wie die Gebäude in 10 Minuten davon
+        schaffen, nach Arbeitszeit und Eingängen (`ToolChooser::FindMaker`, `Take`, `WareValues::GetAvailableSoon`). Alle Werkzeuge aus
+        demselben Material teilen es sich. Die übrigen Plätze bekommen das nächstbeste. *Beispiel:* 14 Hunter brauchen Pfeile.
+        BronzeArrow bringen am meisten, aber der Bronze Ingot reicht für 5: 5 Plätze fragen BronzeArrow an, 9 BoneArrow.
+      - *Warum:* Ohne diese Grenze fragten in einer Testpartie alle Hunter Bronze an. 14 von 17 hatten 20 Minuten lang einen leeren
+        Platz, niemand machte BoneArrow, und die KI baute 44 Sammler und Gruben für Bronze.
+   4. *Lohnt sich keins,* bleibt der Platz leer, und es entsteht keins.
+   5. *Getauscht wird nicht:* Ein Werkzeug im Gebäude wird erst ersetzt, wenn es verbraucht ist.
+   - *Beispiel Woodcutter*, 1 Stamm ist 3,8 wert. Ohne Axt bringt er 3,80, mit FlintAxe (kostet 8,6, hält 100 Schritte) 4,54,
+     CopperAxe (18,4 und 100) 4,81, ObsidianAxe (9,3 und 50) 5,13, IronAxe (23,9 und 200) 5,54: Nur IronAxe entstehen. Kostet Eisen
+     fünfmal so viel, bringt die IronAxe 4,99, dann entstehen ObsidianAxe. Ein Gebäude, dessen Arbeitsgang nur 0,3 einbringt: IronAxe
+     0,35, CopperAxe 0,21, eine CopperAxe aus Überschuss (Preis 1,8) 0,41. Es holt die CopperAxe aus dem Lager.
+   - *Kann der Spieler keins herstellen,* fragt der Platz das beste an, für das er etwas bauen dürfte. So sieht er, was fehlt.
+   - *Transportmittel* (`ToolChooser::ChooseGear`): Gewinn = Weg, den die größere Ladung spart, × Lohn, minus Preis ÷ Haltbarkeit
+     und Futter, bei voller Ladung gerechnet. Gibt es eine Ware, die niemand mit bloßen Händen tragen kann, kommt auch eins, das
+     sich nicht lohnt. Verschleiß: so viele, wie in den letzten 10 Minuten in Gebrauch kamen.
    - *Berufe:* Bauarbeiter, Planierer, Geologen und Späher nehmen jedes Werkzeug ihrer Art (`Content::GetJobTools`, Abschnitt „Siedler
-     nach Bedarf“, Regel 8). Ihr Bedarf zählt wie ein Werkzeugplatz.
+     nach Bedarf“, Regel 8). Liegt eins im Lager, bekommen sie das einfachste davon. Sonst entsteht das billigste, das der Spieler jetzt
+     herstellen kann (`ToolChooser::ChooseForJob`): Ihnen nützt jedes gleich viel. *Beispiel:* Ein Bauarbeiter fehlt, im Lager liegt
+     kein Hammer. 1 RockWedge kostet 3, 1 BronzeHammer 20: Es entsteht 1 RockWedge, kein BronzeHammer.
+   - *Geologe und Späher:* Der Spieler ruft sie zu einer Fahne. Ist keiner im Lager, wird das Werkzeug für den nächsten geplant,
+     denn sonst fragt niemand danach.
    - *Bronzeworks, die trotz „Needed x10“ steht* (Nutzer 2026-12-31: „Wieso hält diese Bronzeworks an? Es werden doch BronzeTools
      gebraucht und es ist schon alles da.“): Der Vorrat von 2 je Werkzeugart zählte im Fenster als Bedarf (x10), beim Anhalten aber
      nicht. Seit es keinen Werkzeugvorrat mehr gibt, zeigen beide dasselbe: „Needed“ steigt nur, wenn jemand das Werkzeug braucht.
-   - *Geologe und Späher:* Der Spieler ruft sie zu einer Fahne. Ist keiner im Lager, wird das Werkzeug für den nächsten geplant,
-     denn sonst fragt niemand danach.
-   - Waren der Rekrutierung (Speere) sind mehr als ein Werkzeug: Für sie gilt zusätzlich die Schwelle aller Waren.
+   - *Zustand* `NotNeeded`, im Fenster „A: not needed“. Der Tooltip eines Werkzeugplatzes nennt das Werkzeug, das dort gerade am
+     meisten bringt („Earns the most now: Iron Axe“), oder „none pays off“.
+   - *Waren der Rekrutierung* (Speere) sind mehr als ein Werkzeug. Für Soldaten gilt die Schwelle aller Waren, aber für alle Waffen
+     zusammen (Regel 8). *Beispiel:* 10 FlintSpear und 7 BoneSpear liegen da: Es entsteht kein Speer mehr. Vorher zählte jede der 7
+     Arten für sich.
    - Eine Bestellung des Spielers geht vor.
-   - Tests: `OnlyBetterToolsReplaceWorseOnes`, `ToolsNobodyNeedsAreNotMade`, `WornOutToolsAreNeeded`,
-     `NeededToolIsMadeFromLackingInputs`.
+   - Tests: `TheMostProfitableToolIsMade`, `AToolThatDoesNotPayIsNotMade`, `TheCheapestToolForAJobIsMade`, `ToolsAreReplacedInTime`,
+     `PlacesDoNotWaitForWhatIsTooScarce`, `InputsCountIfABuildingCanMakeThem`, `ToolsNobodyNeedsAreNotMade`,
+     `NeededToolIsMadeFromLackingInputs`, `AllWeaponsShareOneStock`.
    **Wissensmedien auf Vorrat nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25): Fehlen der laufenden Forschung keine Punkte
    seiner Art, ist ein Medium unerwünscht, solange einem **anderen** Abnehmer ein Eingang fehlt, aus dem es entsteht
    (`WareDistribution::GetMediaWaitingForInputs`, Zustand `SavesInputs`, im Fenster „A: saves input“).
@@ -5327,13 +5375,14 @@ eine realistische Wirtschaft entstehen kann“) gehören alle Kosten dazu: Arbei
 Ertrag, und die Wege. Keine dieser Zahlen ist festgelegt, das Spiel rechnet sie aus der laufenden Partie.
 
 Code: `civ/ProductionCosts.*` (Lohn, Ertrag, Wege), `civ/WareValues.*` (Preise), Test-Suiten `ProductionCostsSuite` und
-`CivWareValuesSuite`. Nur ganze Zahlen, auf jedem Rechner gleich, im Spielstand gespeichert (Version 67, ältere Spielstände laden
+`CivWareValuesSuite`. Nur ganze Zahlen, auf jedem Rechner gleich, im Spielstand gespeichert (Version 69, ältere Spielstände laden
 nicht). Einheit: 1 ist der Wert einer durchschnittlichen Arbeitsminute (gespeichert in Tausendsteln).
 
 **In Kürze**
 
 1. *Normaler Preis* (`GetBase`): was es kostet, 1 Stück herzustellen und ins Lager zu bringen.
-2. *Preis jetzt* (`GetWorth`): der normale Preis und die Knappheit. Er gilt für alles: Fenster, Wahl der Produkte, Werkzeuge,
+2. *Preis jetzt* (`GetWorth`): der normale Preis und die Knappheit. Was ein Abnehmer bezahlt (`GetUseWorth`), kann weniger sein, wenn
+   ihm auch eine billigere Ware recht ist. Er gilt für alles: Fenster, Wahl der Produkte, Werkzeuge,
    Inputverteilung und KI.
 
 #### Lohn: was eine Arbeitsminute kostet
@@ -5421,9 +5470,16 @@ Holz kommt die Arbeit der Förster dazu. Das Fenster zeigt diese Teile („Made 
 - **Grenzen:** ein Zehntel bis das Zehnfache des normalen Preises.
 - **Der beste Käufer ist die Obergrenze** (`LimitToBestBuyer`): Eine Ware, die nur Werkstätten verbrauchen, ist nie mehr wert, als
   die beste davon daraus macht. *Beispiel:* Braucht nur noch der Pfeilmacher Kupfer und will niemand Pfeile, ist auch Kupfer billig.
-- **Austauschbare Waren** (`GetUseWorth`): Nimmt der Abnehmer, dem die Ware am meisten fehlt, auch andere Waren, ist sie ihm nur so
-  viel wert wie die billigste davon. Damit wählen Gebäude zwischen ihren Gruppen. Werkzeuge behalten ihren eigenen Preis, denn eine
-  Eisenaxt ist besser als eine Kupferaxt.
+- **Austauschbare Waren** (`GetUseWorth`, T119, Regel 6, Nutzer 2026-12-31): Nimmt ein Abnehmer auch andere Waren, bezahlt er für keine
+  mehr als für die billigste davon, mal Knappheit. Bei mehreren Abnehmern zählt der, der am meisten bezahlt. Danach wählen Gebäude
+  zwischen ihren Gruppen, und danach richtet sich der Verlust (unten). *Beispiel:* 1 BoneSpear kostet 3,6, 1 CopperSpear 24,5. Wer
+  Soldaten rekrutiert, bezahlt für beide 3,6. Erst wenn 7-mal so viele Waffen fehlen, wie da sind, bezahlt er 25, und der CopperSpear
+  lohnt sich.
+  - **Nahrung, Wasser und Wärme:** Es zählt der Preis für denselben Nutzen (1 Bread ist so viel wie 2 Fish), und darauf kann niemand
+    warten. Reicht das Billige nicht für alle, bezahlen die Haushalte auch das Teurere, das für den Rest nötig ist
+    (`FindWaresForNeeds`). *Beispiel:* 40 Nahrung nötig, 25 Fish da, Bread kostet 8-mal so viel: Die 15 fehlenden bezahlen sie als
+    Bread. Ohne diesen Zusatz verhungerte in einer Testpartie ein Reich: Wilde Früchte wären billig gewesen, es gab aber fast keine.
+  - Test: `NobodyPaysMoreThanForTheCheapestSubstitute`.
 - **Ein Preis für alles** (`getChoiceWorth`): Als Produkt und als Eingang zählt dieselbe Zahl. Hat der Spieler die Knappheit im
   Fenster festgelegt, gilt seine.
 
@@ -5432,11 +5488,14 @@ Holz kommt die Arbeit der Förster dazu. Das Fenster zeigt diese Teile („Made 
 Sind die Waren eines Rezepts 10 Minuten lang ununterbrochen weniger wert als die verbrauchten Waren, die Arbeit und der Weg, hält das
 Gebäude an (`IsMakingLoss`, `isMakingLoss`). Das Fenster nennt den Grund („costs more than it earns“). Lohnt es sich wieder,
 arbeitet es sofort weiter. Der Ertrag des Gebäudes zählt nicht mit: Es steht schon da. *Beispiel:* 1 Beer ist gerade 1,5 wert, Grain
-und Water dafür kosten 3. Ausnahmen:
+und Water dafür kosten 3.
 
-- Eine Ware fehlt, und kein anderer Gebäudetyp stellt sie her.
-- Werkzeuge und Transportmittel, die jemand braucht. Braucht sie niemand, entstehen sie nicht (Abschnitt „Gesamtverteilung“,
-  Regel 4).
+**Kein Gewinn, keine Herstellung** (T119, Regel 7, Nutzer 2026-12-31): Das gilt auch, wenn die Ware fehlt und niemand sonst sie
+herstellt. Bis dahin war das eine Ausnahme. Fehlt etwas wirklich, steigt sein Preis, bis es sich lohnt. Steigt er nicht, bringt die Ware
+ihrem Käufer weniger, als sie kostet. Kann ein Gebäude zwischen mehreren Waren wählen, zählt jede für sich (`isLossProduct`):
+Die Copperworks machen CopperAxe mit Gewinn und keine CopperSpear, solange BoneSpear billiger sind. Ausnahmen:
+
+- Werkzeuge und Transportmittel, die jemand braucht: Sie bringen ihm mehr, als sie kosten (Abschnitt „Gesamtverteilung“, Regel 4).
 - Wissensmedien, solange einer Technologie, die der Spieler noch erforschen kann, Punkte ihrer Art fehlen.
 - Kein Gebäude des Typs hat seine Anlaufzeit hinter sich.
 - Der Spieler hat eine der Waren bestellt, ihren Bedarf festgelegt oder lässt sie von Hand laufen.
@@ -5457,8 +5516,10 @@ und Water dafür kosten 3. Ausnahmen:
   - Fragt gerade niemand eine Gruppe mit ihr an, wurde sie aber in den letzten 10 Minuten verbraucht, zählt die Gruppe
     dessen, der sie verbraucht hat. Bei Baustellen ist nicht bekannt, für welchen Eintrag der Baukosten: Dann zählt der
     Abnehmer, dem am wenigsten fehlt.
-  - Ausnahmen: Werkzeuge und Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Eine Eisenaxt
-    ist besser als eine Kupferaxt.
+  - Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Ein Werkzeug fragt nur der Platz an, an dem es
+    sich am meisten lohnt (Abschnitt „Gesamtverteilung“, Regel 4).
+  - **Waffen, Schilde und Bier:** Was die freien Soldatenplätze und bestellten Soldaten brauchen, steht im geplanten Bedarf
+    (Abschnitt „Rekrutierung mit eigenen Waffen“, „Freie Soldatenplätze sind Bedarf“). Test: `FreeSoldierPlacesNeedTheirWares`.
   - **Warengruppen** („Tags“, seit 2026-12-28 Teil des Spielzustands, `DistributionData::groups`): Alle Abnehmer, deren Waren
     denselben engsten Tag haben, fragen nach derselben Gruppe. Je Gruppe rechnet die Gesamtverteilung
     - den **Bedarf** mit demselben Mittel der letzten Minute wie bei den Waren (`WareValues::GetGroupScarcity`): der Abnehmer

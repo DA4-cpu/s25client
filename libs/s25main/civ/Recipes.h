@@ -46,6 +46,9 @@ Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);
 /// wert als das, was es verbraucht, und die Arbeit. Bestellt der Spieler eine davon, legt ihren Bedarf fest oder lässt
 /// sie von Hand laufen, zählt das nicht. Gebäude ohne Gruppen: 0
 bool isMakingLoss(const GameWorldBase& world, unsigned playerId, BuildingType bld, unsigned recipe);
+/// Dasselbe für eine der Waren, zwischen denen ein Gebäude wählt (T119). Beispiel: Die Copperworks machen mit der
+/// CopperAxe Gewinn und mit dem CopperSpear Verlust, weil der BoneSpear viel billiger ist: Sie machen keine CopperSpear
+bool isLossProduct(const GameWorldBase& world, unsigned playerId, BuildingType bld, GoodType good);
 
 /// Wissensmedien, von denen ein Arbeitsschritt eins macht (ein Eintrag von outputs trifft mehrere, T90 „Wissensmedien
 /// nach Bedarf“, Nutzer 2026-12-26): Gewicht je Medium. Es gilt dieselbe Regel wie bei jeder Werkstatt mit mehreren

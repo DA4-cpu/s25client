@@ -282,11 +282,11 @@ void addToolDemand(const EconomySnapshot& snapshot, std::vector<OpenDemand>& dem
         return;
     if(const GoodType tool = getRecruitTool(snapshot, bld); tool != GoodType::Nothing)
         demand.push_back({{tool}, 1, WareUse::Tool});
-    // Tool reform: one tool per slot (also the slots of a building working without tools: it asks for them)
-    for(const BuildingTools::Slot& slot : getActiveContent().GetBuildingTools(bld).slots)
+    // Je Werkzeugplatz das Werkzeug, das sich dort am meisten lohnt (T119)
+    for(const GoodType tool : snapshot.toolsOfNewBuilding[bld])
     {
-        if(!slot.wares.empty())
-            demand.push_back({slot.wares, 1, WareUse::Tool});
+        if(tool != GoodType::Nothing)
+            demand.push_back({{tool}, 1, WareUse::Tool});
     }
 }
 
@@ -690,9 +690,9 @@ void EconomyForecast::AddHouseholds(const GamePlayer& player, const EconomySnaps
             AddConsumption({entry->ware}, units * 100 / static_cast<Amount>(entry->gives));
         }
         const Amount rest = static_cast<Amount>(demand.amount) - covered;
-        // In Einheiten: Erst die Zuteilung (ComputeStatuses) weiß, wie viele Stück welcher Ware das sind. Bis 2026-12-31
-        // stand hier der Mittelwert aller Waren. Ohne Felle und ohne Firewood im Lager galt 1 Stück als 4,7 Wärme (13
-        // Felle mit 5, Firewood mit 1): Firewood sah wie Überschuss aus, und die Siedler froren
+        // In Einheiten: Erst die Zuteilung (ComputeStatuses) weiß, wie viele Stück welcher Ware das sind. Bis
+        // 2026-12-31 stand hier der Mittelwert aller Waren. Ohne Felle und ohne Firewood im Lager galt 1 Stück als 4,7
+        // Wärme (13 Felle mit 5, Firewood mit 1): Firewood sah wie Überschuss aus, und die Siedler froren
         if(rest > 0 && !others.empty())
             AddConsumption(others, rest, &need);
     }
@@ -1210,17 +1210,11 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
                 addEntry(entry.wares, static_cast<Amount>(entry.amount) * AMOUNT_UNIT, Part::Planned, false);
         }
     }
+    for(const OpenDemand& demand : snapshot.soonDemand)
+        addEntry(demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, Part::Planned, false);
     for(const PlannedEntry& entry : extra.planned)
         addEntry(entry.wares, entry.construction ? constructionPart(entry.amount) : entry.amount, Part::Planned,
                  entry.byOrder);
-    // Geologe und Späher: Der Spieler ruft sie zu einer Fahne. Ist keiner da und fehlt das Werkzeug für einen neuen,
-    // geht niemand los, und niemand fragt danach. Deshalb wird das Werkzeug für den nächsten geplant
-    for(const Job job : {Job::Geologist, Job::Scout})
-    {
-        const std::vector<GoodType> tools = getActiveContent().GetJobTools(job);
-        if(!tools.empty() && snapshot.inWarehousesPeople[job] == 0)
-            addEntry(tools, AMOUNT_UNIT, Part::Planned, false);
-    }
     requestedAlone_ = {};
     for(const Entry& entry : entries)
     {
@@ -1245,8 +1239,9 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
     }
     // Die Rekrutierung nimmt je Eintrag eine seiner Waren (rttr:SetRecruitment, z. B. jede Waffe). Sie fragt nichts an:
     // Was sie braucht, steht in den Aufträgen für freie Soldatenplätze (getForecastExtra), dazu ihr gemessener
-    // Verbrauch. Die Waren eines Eintrags sind auch ohne beides eine Gruppe: Zusammen sind sie knapp oder Überschuss. Beispiel: Werden je Minute 2 Eisenschwerter verbraucht und nur noch 5 liegen da, ist auch das
-    // Bronzeschwert knapp, obwohl bisher keins verbraucht wurde
+    // Verbrauch. Die Waren eines Eintrags sind auch ohne beides eine Gruppe: Zusammen sind sie knapp oder Überschuss.
+    // Beispiel: Werden je Minute 2 Eisenschwerter verbraucht und nur noch 5 liegen da, ist auch das Bronzeschwert
+    // knapp, obwohl bisher keins verbraucht wurde
     for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
     {
         if(wares.size() > 1u && !helpers::contains(entrySets_, wares))

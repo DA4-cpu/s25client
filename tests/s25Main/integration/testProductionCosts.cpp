@@ -40,11 +40,12 @@
 BOOST_AUTO_TEST_SUITE(ProductionCostsSuite)
 
 namespace {
-/// Der Baker macht aus nichts Bread, der Carver Toys. Jeder Siedler isst in 10 Minuten 2 Bread. Im Hut wohnen 8.
-/// Das Hauptquartier hat 1 Träger, sonst blieben die Toys liegen, und der Carver hörte bei voller Fahne auf
+/// Der Baker macht aus nichts Bread, der Carver Toys, der Potter in der 5-fachen Zeit Dolls. Jeder Siedler isst in 10
+/// Minuten 2 Bread. Im Hut wohnen 8. Das Hauptquartier hat 1 Träger, sonst blieben die Toys liegen, und der Carver
+/// hörte bei voller Fahne auf
 const char* const testLua = R"(
 rttr:SetWare{ Bread = { kind = { "Food" } } }
-rttr:AddWare{ name = "Toys", title = "Toys", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Toys", title = "Toys", kind = "Plaything", look = "Stones", transport = "Stones" }
 rttr:AddEffect{ name = "popgrowth", title = "Growth", kind = "population" }
 rttr:AddNeed{ name = "Food", wares = { "Food" }, amount = 2, weight = 1, priceRise = 2.5, deathText = "died of hunger",
     effects = { popgrowth = { fulfilment = { [0] = 0.75, [50] = 1, [100] = 1.01 } } } }
@@ -58,10 +59,15 @@ rttr:AddWorkshop{ name = "Carver", title = "Carver", size = "small", cost = { Bo
     worker = { title = "CarverWorker", look = "Carpenter" }, porters = 0, outputs = { "Toys" }, workTime = 600 }
 rttr:AddWorkshop{ name = "Hut", title = "Hut", size = "small", cost = { Boards = 20 }, look = "Woodcutter",
     dwelling = { beds = 8, estate = "Folk" } }
+rttr:AddWare{ name = "Dolls", title = "Dolls", kind = "Plaything", look = "Stones", transport = "Stones" }
+rttr:AddWorkshop{ name = "Potter", title = "Potter", size = "small", cost = { Boards = 1 }, look = "Sawmill",
+    worker = { title = "PotterWorker", look = "Carpenter" }, porters = 0, outputs = { "Dolls" }, workTime = 3000 }
+rttr:AddWorkshop{ name = "Playground", title = "Playground", size = "small", cost = { Plaything = 5 }, look = "Woodcutter",
+    dwelling = { beds = 1, estate = "Folk" } }
 )";
 
-const GoodType TOYS = getCustomGood(0);
-const BuildingType CARVER = getCustomBuilding(1), HUT = getCustomBuilding(2);
+const GoodType TOYS = getCustomGood(0), DOLLS = getCustomGood(1);
+const BuildingType CARVER = getCustomBuilding(1), HUT = getCustomBuilding(2), POTTER = getCustomBuilding(3);
 
 struct CostsFixture : public WorldWithGCExecution<1, 64, 40>
 {
@@ -302,7 +308,7 @@ BOOST_FIXTURE_TEST_CASE(ABuildingStopsAfterTenMinutesOfLoss, CostsFixture)
     civ::WareValues loaded;
     loaded.Deserialize(sgd);
     BOOST_TEST(loaded.IsMakingLoss(world.GetDistributionData().graph.GetRecipesOf(CARVER).front()));
-    // Werden Toys gebraucht, arbeitet er sofort weiter, denn sonst stellt sie niemand her
+    // Werden Toys gebraucht, arbeitet er sofort weiter, denn jetzt bezahlt jemand, was sie kosten
     planToys(40);
     updateFor(civ::SCARCITY_SAMPLES);
     BOOST_TEST(!carver.IsPausedByDistribution());
@@ -313,6 +319,47 @@ BOOST_FIXTURE_TEST_CASE(ABuildingStopsAfterTenMinutesOfLoss, CostsFixture)
     BOOST_TEST(carver.IsPausedByDistribution());
     this->ChangeWareOrders(TOYS, 1);
     BOOST_TEST(!carver.IsPausedByDistribution());
+}
+
+BOOST_FIXTURE_TEST_CASE(NobodyPaysMoreThanForTheCheapestSubstitute, CostsFixture)
+{
+    // T119, Regel 6 (Nutzer 2026-12-31): Ein Abnehmer nimmt Toys oder Dolls. An einer Doll arbeitet der Potter 5-mal so
+    // lange. Der Abnehmer bezahlt für beide nur, was Toys kosten, also macht der Potter Verlust
+    addSettlers(20);
+    const auto& carver = static_cast<const nobUsual&>(place(CARVER, Position(-6, 0)));
+    const auto& potter = static_cast<const nobUsual&>(place(POTTER, Position(6, 0)));
+    const auto plan = [&](const unsigned amount) {
+        std::vector<civ::PlannedDemand> planned(1);
+        planned[0].wares = {TOYS, DOLLS};
+        planned[0].amount = static_cast<uint16_t>(amount);
+        this->SetPlannedDemand(planned);
+    };
+    const auto updateFor = [&](const unsigned rounds) {
+        for(unsigned i = 0; i < rounds; ++i)
+            civ::updateDistribution(world, 0);
+    };
+    RTTR_SKIP_GFS((civ::START_UP_MINUTES + 2u) * 1200u);
+    // So viele, dass Toys etwas knapp sind
+    const auto getSupply = [&]() {
+        return hq().GetNumRealWares(TOYS) + hq().GetNumRealWares(DOLLS)
+               + player().GetEconomyStatistics().GetProduced(TOYS, 10, em.GetCurrentGF()) * 2u;
+    };
+    plan(getSupply() + 12u);
+    updateFor(civ::LOSS_ROUNDS + civ::SCARCITY_SAMPLES);
+    const unsigned scarcity = worths().GetScarcity(DOLLS);
+    BOOST_TEST_REQUIRE(scarcity >= civ::SCARCITY_UNIT);
+    BOOST_TEST_REQUIRE(scarcity < 3u * civ::SCARCITY_UNIT);
+    BOOST_TEST_REQUIRE(worths().GetWorth(DOLLS) > 3 * worths().GetWorth(TOYS));
+    BOOST_TEST(worths().GetUseWorth(DOLLS) == worths().GetWorth(TOYS));
+    BOOST_TEST(worths().GetUseWorth(TOYS) == worths().GetWorth(TOYS));
+    BOOST_TEST(!carver.IsPausedByDistribution());
+    BOOST_TEST(potter.IsPausedByDistribution());
+    BOOST_TEST((player().GetWareDistribution().GetState(DOLLS) == civ::WareDistState::MakesLoss));
+    // Fehlt viel mehr, steigt der Preis für beide, bis sich auch Dolls lohnen
+    plan(2000);
+    updateFor(civ::SCARCITY_SAMPLES);
+    BOOST_TEST(worths().GetScarcity(DOLLS) == civ::MAX_SCARCITY);
+    BOOST_TEST(!potter.IsPausedByDistribution());
 }
 
 BOOST_FIXTURE_TEST_CASE(CountsBuiltBuildingsAndPorters, CostsFixture)

@@ -55,6 +55,11 @@ struct BuildingTypeState
 struct EconomySnapshot
 {
     std::vector<OpenDemand> openDemand;
+    /// Werkzeuge und Transportmittel, die in der Bilanzlänge als Ersatz bestellt werden (T119): je Eintrag die Ware,
+    /// die sich dort am meisten lohnt (civ::ToolChooser)
+    std::vector<OpenDemand> soonDemand;
+    /// Je Gebäudetyp das Werkzeug für jeden Platz eines neuen Gebäudes, Nothing: keins lohnt sich
+    helpers::EnumArray<std::vector<GoodType>, BuildingType> toolsOfNewBuilding;
     /// Soldiers military buildings asked for which no warehouse has sent yet
     unsigned openSoldiers = 0;
     helpers::EnumArray<BuildingTypeState, BuildingType> buildings;

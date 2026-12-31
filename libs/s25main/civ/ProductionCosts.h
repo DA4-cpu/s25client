@@ -34,6 +34,8 @@ using WarehouseDistances = helpers::EnumArray<uint16_t, BuildingType>;
 /// Gemessen am 31.12.2026 in 2 Partien mit 8 KI (rund 840 neue Gebäude): Ein neues Gebäude stellt in seiner 1. Minute
 /// 0,1 Waren her, in der 2. 0,6, in der 3. 1,0, in der 4. 1,2, ab der 5. 1,5. Danach bleibt es im Mittel dabei
 constexpr unsigned START_UP_MINUTES = 5;
+/// Ein Knoten Weg dauert auf ebener Straße so viele GFs
+constexpr unsigned GFS_PER_NODE = 20;
 /// Der GF, ab dem das Gebäude in den Preisen zählt (nobUsual::NO_GF: Es hatte noch keinen Arbeiter)
 unsigned getStartUpEnd(const nobUsual& building);
 

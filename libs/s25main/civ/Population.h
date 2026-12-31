@@ -343,9 +343,14 @@ public:
     /// Der Abholer kommt nicht zurück
     void FetcherLost(nofVillager& villager);
 
-    /// Im Militärgebäude kommt eine Ware an, oder sie kommt doch nicht
+    /// Im Militärgebäude oder bei den Soldaten eines Lagers kommt eine Ware an, oder sie kommt doch nicht
     void GarrisonGotWare(const noBaseBuilding& building, GoodType ware);
     void GarrisonWareLost(const noBaseBuilding& building, GoodType ware);
+    /// Die Soldaten dieses Lagers haben diese Ware bestellt: Das erste Stück, das ankommt, ist für sie und kommt nicht
+    /// in den Bestand, aus dem Werkstätten bestellen
+    bool IsWareForGarrison(const nobBaseWarehouse& warehouse, GoodType ware) const;
+    /// Soldaten dort haben diese Ware bestellt, und ihnen fehlt sie (IsInNeed): Lagerträger bringen sie zuerst
+    bool IsForSoldiersInNeed(const noBaseBuilding& building, GoodType ware) const;
     /// Ein Siedler bringt den Soldaten dort Wasser vom Ufer, oder er kommt doch nicht
     void GarrisonGotWater(MapPoint pos, unsigned need);
     void DeliveryLost(MapPoint pos, unsigned need);
@@ -487,7 +492,13 @@ private:
     unsigned GetNumKept(unsigned need, const nobBaseWarehouse& warehouse) const;
     /// Sucht diese Häuser: ohne Vorrat, ohne Ware auf dem Weg und mit einem Lager in Reichweite. 1 Stück je angefangene
     /// 4 Bewohner
+    /// Dazu Soldaten in Not: Gibt es nicht genug für sie, nehmen alle anderen, denen es gut geht, nichts.
+    /// Beispiel: 60 Soldaten sammeln sich in einem Lager und verdursten. Jedes Haus hat noch Water für 15 Minuten. Bis
+    /// die Soldaten versorgt sind, gehört ihnen jedes neue Water
     void UpdateKeptWares();
+    /// Sie bekamen in den letzten 10 Minuten weniger als drei Viertel von dem, was sie brauchen. Unter der Hälfte
+    /// sterben Leute (popgrowth in population.lua)
+    bool IsInNeed(const Dwelling& dwelling, unsigned needIdx) const;
     /// Fahnen mit Waren, die niemandem gehören (F-269 „Volles Lager“)
     std::vector<const noFlag*> FindFlagsWithWares() const;
     /// Das über die Straßen nächste Lager oder die nächste Fahne in erlaubter Entfernung mit etwas für das Bedürfnis,
@@ -533,6 +544,8 @@ private:
     std::vector<unsigned> fairLimit_;
     /// Je Bedürfnis: Lager und Zahl der Waren, die dort für Häuser in Not liegen bleiben (GetNumKept)
     std::vector<std::vector<std::pair<MapPoint, unsigned>>> keptWares_;
+    /// Je Bedürfnis: Seine Waren sind für Soldaten in Not (UpdateKeptWares)
+    std::vector<bool> areKeptForSoldiers_;
     std::vector<MapPoint> deathPlace_;
     unsigned lastReportGF_ = 0;
 };

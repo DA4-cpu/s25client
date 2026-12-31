@@ -244,7 +244,7 @@ struct Haulage::Job
 {
     enum class Kind : uint8_t
     {
-        /// Baustelle oder Militärgebäude beliefern
+        /// Baustelle, Militärgebäude oder die Soldaten eines Lagers beliefern
         Deliver,
         /// Ware ohne Ziel einsammeln
         Collect,
@@ -255,7 +255,7 @@ struct Haulage::Job
     Kind kind;
     /// Lager, dessen Träger zuständig sind
     nobBaseWarehouse* responsible;
-    /// Einsammeln: An der Fahne liegen viele Waren, oder diese wartet schon sehr lange
+    /// Einsammeln: An der Fahne liegen viele Waren, oder diese wartet schon sehr lange. Beliefern: für Soldaten in Not
     bool isUrgent;
     /// So lange ist er überfällig (ohne die Zeit, die eine Ware für Käufer liegen bleibt)
     unsigned overdue;
@@ -712,8 +712,15 @@ std::vector<Haulage::Job> Haulage::FindJobs(GamePlayer& player)
             CancelOrder(player, *ware);
         } else
         {
-            jobs.push_back(
-              {ware, isWarehouse(*goal) ? Job::Kind::Transfer : Job::Kind::Deliver, responsible, false, waited});
+            // Was die Soldaten eines Lagers bestellt haben, ist eine Lieferung wie zu einem Militärgebäude, kein
+            // Umlagern. Bis 2026-12-31 kam es zuletzt: Sind die Lagerträger im Rückstand, wartete Water dort über 10
+            // Minuten. Soldaten in Not zuerst
+            const Population& population = player.GetPopulation();
+            const bool isTransfer =
+              isWarehouse(*goal)
+              && !population.IsWareForGarrison(static_cast<const nobBaseWarehouse&>(*goal), ware->type);
+            jobs.push_back({ware, isTransfer ? Job::Kind::Transfer : Job::Kind::Deliver, responsible,
+                            population.IsForSoldiersInNeed(*goal, ware->type), waited});
         }
     }
     std::sort(jobs.begin(), jobs.end());

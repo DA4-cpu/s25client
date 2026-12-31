@@ -2240,6 +2240,80 @@ BOOST_FIXTURE_TEST_CASE(EverySoldierEats, PopulationFixture)
     checkSettlers();
 }
 
+BOOST_FIXTURE_TEST_CASE(SoldiersInAWarehouseDrinkWaterFromTheFlags, PopulationFixture)
+{
+    // T120: „Dann sollten die Soldaten in Lagerhäusern auch versorgt werden“ (Nutzer 2026-12-31). Water ist knapp und
+    // liegt nie in einem Lager, nur an der Fahne vor dem Well. Bis dahin holte ein Lager nur aus anderen Lagern, und 60
+    // Soldaten verdursteten dort, während die Militärgebäude daneben genug hatten
+    init(makeLuaWithSoldiers(3));
+    addSettlers(8);
+    stopRecruiting();
+    auto& store = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(-10, 0));
+    store.AddToInventory(PeopleCounts::make(Job::Private, 12), true);
+    store.AddToInventory(GoodCounts::make(GoodType::Bread, 100), true);
+    store.AddToInventory(GoodCounts::make(FIREWOOD, 100), true);
+    addWares(GoodType::Bread, 100);
+    addWares(FIREWOOD, 100);
+    auto& shop = place(SHOP, Position(8, 0));
+    noFlag& flag = *shop.GetFlag();
+    step();
+    const civ::Dwelling* garrison = population().GetGarrison(store);
+    BOOST_TEST_REQUIRE(garrison);
+    // 12 Soldaten brauchen in 10 Minuten 3 Water, die anderen Leute im Hauptquartier etwa genauso viel. Jede Minute
+    // kommt eins an die Fahne
+    for(unsigned minute = 0; minute < 40; ++minute)
+    {
+        if(flag.HasSpaceForWare())
+        {
+            auto water = std::make_unique<Ware>(GoodType::Water, nullptr, &flag);
+            water->WaitAtFlag(&flag);
+            player().IncreaseInventoryWare(GoodType::Water, 1, WareSource::Added);
+            flag.AddWare(std::move(water));
+        }
+        RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    }
+    BOOST_TEST(population().GetNumDeadSoldiers() == 0u);
+    BOOST_TEST(garrison->GetNumSoldiers() == 12u);
+    BOOST_TEST(garrison->needs[WATER].GetFulfilment() >= 90u);
+    saveAndLoad();
+}
+
+BOOST_FIXTURE_TEST_CASE(SoldiersInAWarehouseAreSuppliedBeforeWaresAreStored, PopulationFixture)
+{
+    // T120: Der Lagerträger ist im Rückstand, weil an einer weit entfernten Fahne immer neue Boards liegen. Water, das
+    // Soldaten eines anderen Lagers bestellt haben, bringt er trotzdem zuerst. Bis 2026-12-31 galt es als Umlagern und
+    // kam nach allem anderen: In einer Testpartie warteten 12 Water über 10 Minuten, und 23 Soldaten verdursteten
+    init(makeLuaWithSoldiers(1));
+    addSettlers(8);
+    stopRecruiting();
+    auto& store = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(-10, 0));
+    store.AddToInventory(PeopleCounts::make(Job::Private, 12), true);
+    store.AddToInventory(GoodCounts::make(GoodType::Bread, 100), true);
+    store.AddToInventory(GoodCounts::make(FIREWOOD, 100), true);
+    addWares(GoodType::Bread, 100);
+    addWares(FIREWOOD, 100);
+    addWares(GoodType::Water, 100);
+    noFlag& farFlag = *place(SHOP, Position(20, 0)).GetFlag();
+    step();
+    const civ::Dwelling* garrison = population().GetGarrison(store);
+    BOOST_TEST_REQUIRE(garrison);
+    for(unsigned minute = 0; minute < 40; ++minute)
+    {
+        while(farFlag.HasSpaceForWare())
+        {
+            auto boards = std::make_unique<Ware>(GoodType::Boards, nullptr, &farFlag);
+            boards->WaitAtFlag(&farFlag);
+            player().IncreaseInventoryWare(GoodType::Boards, 1, WareSource::Added);
+            farFlag.AddWare(std::move(boards));
+        }
+        RTTR_SKIP_GFS(GFS_PER_MINUTE);
+        BOOST_TEST(farFlag.GetNumWares() > 0u);
+        BOOST_TEST(garrison->needs[WATER].GetFulfilment() >= 75u);
+    }
+    BOOST_TEST(population().GetNumDeadSoldiers() == 0u);
+    saveAndLoad();
+}
+
 BOOST_FIXTURE_TEST_CASE(SoldiersStarveBeforeSettlers, PopulationFixture)
 {
     // „Zuerst Soldaten, weil man Siedler für Nahrungsproduktion braucht“ (Nutzer 2026-12-30)

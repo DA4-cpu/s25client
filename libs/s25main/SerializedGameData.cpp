@@ -188,9 +188,10 @@
 /// ohne Träger, bestellte Soldaten mit ihren Waren
 /// 67: Lebenskosten zu Preisen von heute und zu normalen Preisen, benötigte Bauplätze, Werkzeuge ohne Bedarf (NotNeeded)
 /// 68: Mit welchen Werkzeugen Siedler Bauarbeiter, Planierer, Geologe oder Späher wurden
-static const unsigned currentGameDataVersion = 68;
+/// 69: Kosten zu heutigen Preisen, Verlust je Ware eines Gebäudes, Waren, die jetzt hergestellt werden können (T119)
+static const unsigned currentGameDataVersion = 69;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 67;
+static const unsigned minGameDataVersion = 69;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

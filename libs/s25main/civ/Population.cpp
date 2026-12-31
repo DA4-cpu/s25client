@@ -65,6 +65,8 @@ namespace {
     constexpr unsigned DRINK_TIME_PERCENT = 75;
     /// Höchstens so viele Stück holt der Haushalt eines Hauptquartiers je Rechnung und Bedürfnis aus dem Lager
     constexpr unsigned MAX_FROM_OWN_STORE = 50;
+    /// Ab dieser Erfüllung in Prozent geht es einem Haushalt gut
+    constexpr unsigned WELL_SUPPLIED = 75;
     /// Haben mehr Waren Vorrat, sucht chooseSlotWares nur unter so vielen die beste Auswahl
     constexpr unsigned MAX_SLOT_CHOICES = 10;
     /// Hundertstel einer Einheit
@@ -362,6 +364,7 @@ void Population::AddBuilding(noBaseBuilding& building)
     deathPlace_.resize(numDead_.size(), MapPoint::Invalid());
     fairLimit_.resize(numDead_.size(), 100u);
     keptWares_.resize(numDead_.size());
+    areKeptForSoldiers_.resize(numDead_.size());
     auto dwelling = std::make_unique<Dwelling>();
     dwelling->building = &building;
     dwelling->estate = info->estate;
@@ -2089,6 +2092,49 @@ void Population::UpdateKeptWares()
                 it->second += count;
         }
     }
+
+    // Soldaten in Not (IsInNeed): So viele Einheiten fehlen ihnen für die nächsten 10 Minuten
+    std::vector<unsigned> missing(needs.size(), 0);
+    for(const auto* list : {&garrisons_, &dwellings_})
+    {
+        for(const auto& dwelling : *list)
+        {
+            if(dwelling->GetNumSoldiers() == 0)
+                continue;
+            for(unsigned i = 0; i < dwelling->needs.size(); ++i)
+            {
+                if(!IsInNeed(*dwelling, i))
+                    continue;
+                const uint64_t needed =
+                  dwelling->GetConsumers() * GetAmountPerSettler(*dwelling, i) * STEPS_PER_10_MINUTES / 100u;
+                const uint64_t have =
+                  static_cast<uint64_t>(dwelling->needs[i].GetStock()) + dwelling->needs[i].GetIncoming();
+                if(needed > have)
+                    missing[GetNeedsOf(*dwelling)[i]] += static_cast<unsigned>((needed - have + UNIT - 1u) / UNIT);
+            }
+        }
+    }
+    for(unsigned needId = 0; needId < needs.size(); ++needId)
+    {
+        areKeptForSoldiers_[needId] = false;
+        if(missing[needId] == 0)
+            continue;
+        unsigned available = 0;
+        for(const Need::Satisfier& entry : needs[needId].satisfiers)
+        {
+            for(const nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
+                available += wh->GetNumRealWares(entry.ware);
+            available += static_cast<unsigned>(helpers::count_if(GetPlayer().GetWares(), [&entry](const Ware* ware) {
+                return ware->type == entry.ware && ware->IsLostWare() && ware->IsWaitingAtFlag();
+            }));
+        }
+        areKeptForSoldiers_[needId] = available <= missing[needId];
+    }
+}
+
+bool Population::IsInNeed(const Dwelling& dwelling, const unsigned needIdx) const
+{
+    return dwelling.needs[needIdx].GetFulfilment() < WELL_SUPPLIED;
 }
 
 unsigned Population::GetNumKept(const unsigned need, const nobBaseWarehouse& warehouse) const
@@ -2100,10 +2146,12 @@ unsigned Population::GetNumKept(const unsigned need, const nobBaseWarehouse& war
 
 bool Population::IsKeptForOthers(const Dwelling& dwelling, const unsigned needIdx, const noRoadNode& source) const
 {
-    /// Ab dieser Erfüllung in Prozent geht es einem Haushalt gut
-    constexpr unsigned WELL_SUPPLIED = 75;
     const unsigned needId = GetNeedsOf(dwelling)[needIdx];
-    if(keptWares_[needId].empty() || dwelling.needs[needIdx].GetFulfilment() < WELL_SUPPLIED)
+    if(IsInNeed(dwelling, needIdx))
+        return false;
+    if(areKeptForSoldiers_[needId])
+        return true;
+    if(keptWares_[needId].empty())
         return false;
     const bool isFlag = source.GetGOT() == GO_Type::Flag;
     const nobBaseWarehouse* store = isFlag ? GetPlayer().GetHaulage().GetWarehouseNear(GetPlayer(), source) :
@@ -2387,11 +2435,15 @@ void Population::Supply()
     }
     std::sort(entries.begin(), entries.end());
     const std::vector<const noFlag*> flags = FindFlagsWithWares();
-    // Soldaten: jedes Militärgebäude und Lager einmal je Minute
+    // Soldaten: jedes Militärgebäude und Lager einmal je Minute. Wer in Not ist, bei jeder Rechnung
     for(unsigned i = 0; i < garrisons_.size(); ++i)
     {
-        if(i % (STEPS_PER_10_MINUTES / NeedState::NUM_SLICES) + 1u == stepsInSlice_)
-            SupplyGarrison(*garrisons_[i]);
+        Dwelling& garrison = *garrisons_[i];
+        bool isInNeed = false;
+        for(unsigned n = 0; n < garrison.needs.size() && !isInNeed; ++n)
+            isInNeed = areKeptForSoldiers_[GetNeedsOf(garrison)[n]] && IsInNeed(garrison, n);
+        if(isInNeed || i % (STEPS_PER_10_MINUTES / NeedState::NUM_SLICES) + 1u == stepsInSlice_)
+            SupplyGarrison(garrison);
     }
     for(const Entry& entry : entries)
     {
@@ -2652,34 +2704,41 @@ void Population::SupplyGarrison(Dwelling& garrison)
 {
     /// Höchstens so viele Stück bestellt ein Gebäude je Bedürfnis auf einmal
     constexpr unsigned MAX_ORDERS = 6;
+    nobBaseWarehouse* const warehouse = garrison.GetWarehouse();
     for(unsigned i = 0; i < garrison.needs.size(); ++i)
     {
-        // In einem Lager essen sie dessen Waren. Fehlt etwas, bestellt es bei einem anderen
-        if(garrison.GetWarehouse())
-        {
-            if(NeedsMore(garrison, i))
-                SupplyFromOwnStore(garrison, i);
-            OrderFromFar(garrison, i);
-            continue;
-        }
+        // In einem Lager essen sie zuerst dessen Waren. Was fehlt, bestellt es wie ein Militärgebäude: aus anderen
+        // Lagern und von den Fahnen, z. B. am Well. Bis 2026-12-31 kam höchstens 1 Stück je Minute und nur aus anderen
+        // Lagern. Ist Water knapp, liegt dort nie welches: 60 Soldaten in einem Lager verdursteten, während die
+        // Militärgebäude daneben genug hatten
+        if(warehouse && NeedsMore(garrison, i))
+            SupplyFromOwnStore(garrison, i);
         for(unsigned num = 0; num < MAX_ORDERS && NeedsMore(garrison, i) && OrderForGarrison(garrison, i); ++num)
         {}
+        // Weiter weg als ein Lagerträger geht: von Lager zu Lager
+        if(warehouse)
+            OrderFromFar(garrison, i);
     }
-    // Vom Ufer: das nächste Haus am Wasser, in dem jemand ohne Arbeit wohnt
-    const std::optional<unsigned> needIdx = FindMissingWater(garrison);
-    if(!needIdx)
-        return;
+    // Vom Ufer: das nächste Haus am Wasser, in dem jemand ohne Arbeit wohnt. Je Minute so viele Siedler, wie Water
+    // fehlt
     const unsigned maxDistance = getActiveContent().GetPopulation()->fetchDistance;
-    Dwelling* const home = FindNearest(*garrison.building->GetFlag(), [&](const Dwelling& entry) {
-        if(!entry.isWaterKnown || GetNumAvailable(entry) == 0
-           || world_.CalcDistance(entry.building->GetPos(), garrison.building->GetPos()) > maxDistance)
-            return false;
-        const auto numOut =
-          helpers::count_if(entry.fetchers, [](const nofVillager* villager) { return !villager->GetWorker(); });
-        return static_cast<unsigned>(numOut) < GetMaxFetchers(entry);
-    });
-    if(home)
+    for(unsigned num = 0; num < MAX_ORDERS; ++num)
+    {
+        const std::optional<unsigned> needIdx = FindMissingWater(garrison);
+        if(!needIdx)
+            return;
+        Dwelling* const home = FindNearest(*garrison.building->GetFlag(), [&](const Dwelling& entry) {
+            if(!entry.isWaterKnown || GetNumAvailable(entry) == 0
+               || world_.CalcDistance(entry.building->GetPos(), garrison.building->GetPos()) > maxDistance)
+                return false;
+            const auto numOut =
+              helpers::count_if(entry.fetchers, [](const nofVillager* villager) { return !villager->GetWorker(); });
+            return static_cast<unsigned>(numOut) < GetMaxFetchers(entry);
+        });
+        if(!home)
+            return;
         SendFetcher(*home, PlanDelivery(*home, garrison, *needIdx));
+    }
 }
 
 std::optional<unsigned> Population::FindMissingWater(const Dwelling& garrison) const
@@ -2740,8 +2799,32 @@ void Population::GarrisonGotWare(const noBaseBuilding& building, const GoodType 
     for(const unsigned need : GetNeedsOf(*garrison))
     {
         if(getActiveContent().GetNeeds()[need].GetGives(ware) > 0)
-            ReturnEmpties(*garrison, getActiveContent().GetNeeds()[need], nullptr);
+            ReturnEmpties(*garrison, getActiveContent().GetNeeds()[need], garrison->GetWarehouse());
     }
+}
+
+bool Population::IsWareForGarrison(const nobBaseWarehouse& warehouse, const GoodType ware) const
+{
+    const Dwelling* garrison = GetGarrison(warehouse);
+    return garrison && garrison->GetNumSoldiers() > 0
+           && helpers::contains_if(garrison->needs, [ware](const NeedState& need) {
+                  const NeedState::WareStock* entry = need.FindWare(ware);
+                  return entry && entry->incoming > 0;
+              });
+}
+
+bool Population::IsForSoldiersInNeed(const noBaseBuilding& building, const GoodType ware) const
+{
+    const Dwelling* garrison = GetGarrison(building);
+    if(!garrison || garrison->GetNumSoldiers() == 0)
+        return false;
+    for(unsigned i = 0; i < garrison->needs.size(); ++i)
+    {
+        const NeedState::WareStock* entry = garrison->needs[i].FindWare(ware);
+        if(entry && entry->incoming > 0 && IsInNeed(*garrison, i))
+            return true;
+    }
+    return false;
 }
 
 void Population::GarrisonWareLost(const noBaseBuilding& building, const GoodType ware)
@@ -3038,6 +3121,7 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(newDeadSoldiers_[i]);
         sgd.PushUnsignedInt(savedReturns_[i]);
         sgd.PushUnsignedInt(fairLimit_[i]);
+        sgd.PushBool(areKeptForSoldiers_[i]);
         sgd.PushVarSize(static_cast<unsigned>(keptWares_[i].size()));
         for(const auto& [pos, count] : keptWares_[i])
         {
@@ -3128,6 +3212,7 @@ void Population::Deserialize(SerializedGameData& sgd)
     savedReturns_.resize(numDead_.size());
     fairLimit_.resize(numDead_.size());
     keptWares_.resize(numDead_.size());
+    areKeptForSoldiers_.resize(numDead_.size());
     deathPlace_.resize(numDead_.size());
     for(unsigned i = 0; i < numDead_.size(); ++i)
     {
@@ -3136,6 +3221,7 @@ void Population::Deserialize(SerializedGameData& sgd)
         newDeadSoldiers_[i] = sgd.PopUnsignedInt();
         savedReturns_[i] = sgd.PopUnsignedInt();
         fairLimit_[i] = sgd.PopUnsignedInt();
+        areKeptForSoldiers_[i] = sgd.PopBool();
         keptWares_[i].resize(sgd.PopVarSize());
         for(auto& [pos, count] : keptWares_[i])
         {

@@ -817,7 +817,7 @@ iwWareDistribution::RowTexts iwWareDistribution::GetRowTexts(const GoodType good
             break;
         case civ::WareDistState::NotNeeded:
             result.state = _("A: not needed");
-            result.stateText = _("stopped by itself, nobody needs this tool now");
+            result.stateText = _("stopped by itself, no building needs more of this tool");
             result.stateColor = flat::GOOD;
             break;
         case civ::WareDistState::MakesLoss:
@@ -1091,11 +1091,12 @@ std::string iwWareDistribution::GetStateTooltip(const GoodType good) const
         case civ::WareDistState::SavesInputs:
             return _("Nobody needs this ware now, and its inputs are missing for other wares. Click: set by you");
         case civ::WareDistState::NotNeeded:
-            return _("There are enough tools of this kind for all who ask for one and for those that wear out in 10 "
-                     "minutes. It is made again as soon as somebody needs one. Click: set by you");
-        case civ::WareDistState::MakesLoss:
-            return _("For the last 10 minutes it was worth less than the wares, the work and the way it costs. Click: "
+            return _("Every place for a tool asks for the one that earns its building the most after its costs. No "
+                     "place asks for more of this one, also not for tools that wear out in the next 10 minutes. Click: "
                      "set by you");
+        case civ::WareDistState::MakesLoss:
+            return _("For the last 10 minutes buyers paid less for it than the wares, the work and the way it costs, "
+                     "for example because a cheaper ware does the same. Click: set by you");
         case civ::WareDistState::NoBuilding: return _("None of your buildings makes it. Click: set by you");
         case civ::WareDistState::NotPossible:
             return _("You have a building for it, but none can make it at its place, for example because the deposit "
@@ -1295,8 +1296,11 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
           "to the warehouse. If a ware or what it is made of is missing, it is worth more, with a surplus less. Food, "
           "water and firewood get expensive fastest. If a building makes several wares at once, the ware that is "
           "needed more bears more of the costs. If the wares of a building are worth less than the wares, the work and "
-          "the way they cost for 10 minutes, it stops until this changes. Ordered wares, tools and knowledge media are "
-          "made anyway.\n\n"
+          "the way they cost for 10 minutes, it stops until this changes. Ordered wares and knowledge media are made "
+          "anyway. A buyer who can use several wares pays no more than for the cheapest of them, unless there is not "
+          "enough cheap food, water or firewood.\n\n"
+          "Tools: every place asks for the tool that earns its building the most after its costs. If none earns more "
+          "than it costs, the place stays empty and no tool is made.\n\n"
           "Wages: as long as there are settlers without work, a minute of work costs what a settler needs to live. "
           "When settlers are missing, wages rise. Cheap work makes buildings and machines expensive in comparison, "
           "expensive work makes them cheap.\n\n"

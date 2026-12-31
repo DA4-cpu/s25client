@@ -882,7 +882,7 @@ void WareGuide::FindMissing(const GamePlayer& player, Calculation& calculation) 
             calculation.groupMissing[*group] = std::max(calculation.groupMissing[*group], missing);
     };
     // Dieselben Abnehmer, nach denen sich die Knappheit richtet
-    for(const DemandGroup& group : calcDemandGroups(player, *calculation.forecast))
+    for(const DemandGroup& group : calcDemandGroups(player, *calculation.forecast, calculation.snapshot))
         add(group.wares, data_.FindGroup(group.wares), group.demand - group.supply);
     // Die Haushalte haben zu wenig verschiedene Waren: Ihnen fehlen Einheiten ihres Bedürfnisses
     for(const EconomyForecast::HouseholdSupply& entry : calculation.forecast->GetHouseholdSupplies())
@@ -1056,7 +1056,7 @@ std::vector<WareNeed> WareGuide::FindDemands(const GamePlayer& player) const
 {
     const EconomyForecast& forecast = *GetCalculation(player).forecast;
     const WareDistribution& distribution = player.GetWareDistribution();
-    const std::vector<DemandGroup> groups = calcDemandGroups(player, forecast);
+    const std::vector<DemandGroup> groups = calcDemandGroups(player, forecast, GetSnapshot(player));
     std::vector<WareNeed> result;
     for(const DemandGroup& group : groups)
     {

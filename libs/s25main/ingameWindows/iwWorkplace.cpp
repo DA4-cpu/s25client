@@ -14,6 +14,7 @@
 #include "civ/Haulage.h"
 #include "civ/Population.h"
 #include "civ/Recipes.h"
+#include "civ/ToolBenefit.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
 #include "controls/ctrlFlatButton.h"
@@ -425,6 +426,7 @@ void iwWorkplace::AddTools()
     const civ::BuildingTools& toolsDesc = content.GetBuildingTools(type_);
     const std::vector<civ::GuideTool>& guideTools = guide_->GetBuilding(type_).tools;
     const std::vector<bool> isReady = building_->GetReadyToolSlots();
+    civ::ToolChooser chooser(gwv_.GetWorld().GetPlayer(building_->GetPlayer()));
     AddRow(RowType::Heading, _("Tools"), flat::TEXT_HEAD);
     for(unsigned i = 0; i < slots.size() && i < toolsDesc.slots.size(); ++i)
     {
@@ -438,6 +440,12 @@ void iwWorkplace::AddTools()
         row.tooltip = place;
         for(const GoodType good : toolsDesc.slots[i].wares)
             row.tooltip += "\n" + civ::getWareTitle(good);
+        // Welches Werkzeug der Platz als nächstes will (T119)
+        const GoodType best = chooser.Choose(*building_, i);
+        row.tooltip +=
+          "\n\n"
+          + (best == GoodType::Nothing ? std::string(_("None earns more than it costs now")) :
+                                         std::string(_("Earns the most now:")) + " " + civ::getWareTitle(best));
         if(hasTool)
         {
             const civ::ToolInfo* info = content.GetTool(slot.tool);
@@ -453,7 +461,7 @@ void iwWorkplace::AddTools()
         else if(slot.ordered)
             row.note = _("on the way");
         else if(!hasTool)
-            row.note = _("missing");
+            row.note = best == GoodType::Nothing ? _("none pays off") : _("missing");
     }
 }
 
@@ -738,10 +746,9 @@ void iwWorkplace::AddPauseReason()
         tooltip = _("You stopped its wares in the window \"Ware distribution\"");
     } else if(isNotNeeded)
     {
-        text += _("nobody needs a tool");
-        tooltip =
-          _("It makes tools only when a building, a site or a porter needs one, or to replace those worn out in "
-            "the last 10 minutes");
+        text += _("nobody needs its tools");
+        tooltip = _("It makes a tool only when it earns a building or a porter more than it costs, and more than any "
+                    "other tool for this place. Tools that wear out in the next 10 minutes count, too");
     } else if(savesInputs)
     {
         text += _("saves its inputs");

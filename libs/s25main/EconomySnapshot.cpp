@@ -20,6 +20,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
+#include "civ/ToolBenefit.h"
 #include "figures/nofBuildingWorker.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -76,16 +77,6 @@ void addWaiting(BuildingTypeState& state, std::vector<GoodType> wares)
     state.waitingForInput.push_back({std::move(wares), 1});
 }
 
-/// Werkzeuge, mit denen jemand diesen Beruf ergreifen kann, eines genügt. Leer: Er braucht keines
-std::vector<GoodType> getRecruitTools(const GameWorld& world, const Job job)
-{
-    if(civ::isEnabled(world))
-        return civ::getActiveContent().GetJobTools(job);
-    // Workers of workshops need no tool
-    const GoodType tool = isCustomJob(job) ? GoodType::Nothing : JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
-    return tool == GoodType::Nothing ? std::vector<GoodType>{} : std::vector<GoodType>{tool};
-}
-
 void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
 {
     const BuildingType bld = building.GetBuildingType();
@@ -136,21 +127,6 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         addDemand(snapshot, seeds, seeds.empty() ? 0u : building.GetNumMissingSeeds(), WareUse::Production);
     }
 
-    // Tool reform: tools for empty slots and replacements that are due
-    const auto& toolSlots = building.GetToolSlots();
-    if(!toolSlots.empty() && !stopped)
-    {
-        const auto& slotDescs = civ::getActiveContent().GetBuildingTools(bld).slots;
-        for(unsigned i = 0; i < toolSlots.size() && i < slotDescs.size(); ++i)
-        {
-            if(building.NeedsToolOrder(toolSlots[i]))
-                addDemand(snapshot, slotDescs[i].wares, 1, WareUse::Tool);
-        }
-    }
-
-    // Transportmittel für die Leute des Gebäudes (T85)
-    if(const unsigned missing = building.GetNumMissingGear(); missing > 0)
-        addDemand(snapshot, building.GetUsableGear(), missing, WareUse::Tool);
     // Futter und Treibstoff für Werkzeuge und Transportmittel
     if(!stopped)
     {
@@ -165,7 +141,7 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         return;
     }
     state.productivitySum += building.GetProductivity();
-    if(!toolSlots.empty() && building.GetWorkSpeed() == 0)
+    if(!building.GetToolSlots().empty() && building.GetWorkSpeed() == 0)
         ++state.withoutTool;
     else if(!stopped && building.GetWorker()
             && building.GetWorker()->GetState() == nofBuildingWorker::State::WaitingForWaresOrProductionStopped)
@@ -191,6 +167,124 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
         if(!canWork && !missing.empty())
             addWaiting(state, std::move(missing));
     }
+}
+
+/// Werkzeuge und Transportmittel (T119 „Nur herstellen, was sich lohnt“): Jeder Platz fragt genau das an, was sich dort
+/// am meisten lohnt. Lohnt sich keins, fragt er nichts an, und es entsteht keins. Bis 2026-12-31 fragte er alle an, die
+/// hineinpassen, und jedes davon entstand
+void addEquipment(EconomySnapshot& snapshot, const GamePlayer& player)
+{
+    const GameWorld& world = player.GetGameWorld();
+    const BuildingRegister& buildings = player.GetBuildingRegister();
+    const civ::Content& content = civ::getActiveContent();
+    civ::ToolChooser chooser(player, snapshot.inWarehouses);
+    // Zuerst Leute, die damit einen Beruf ergreifen: Sie nehmen es sofort. Können sie keins bekommen, fragen sie nach
+    // allen, damit der Spieler sieht, was fehlt
+    const auto addForJob = [&](const Job job, const unsigned num, std::vector<OpenDemand>& demand) {
+        const std::vector<GoodType> tools = content.GetJobTools(job);
+        for(unsigned i = 0; i < num && !tools.empty(); ++i)
+        {
+            const GoodType tool = chooser.ChooseForJob(tools);
+            if(tool != GoodType::Nothing)
+                chooser.Take(tool);
+            demand.push_back({tool == GoodType::Nothing ? tools : std::vector<GoodType>{tool}, 1, WareUse::Tool});
+        }
+    };
+    for(const auto job : helpers::enumRange<Job>())
+        addForJob(job, snapshot.jobsWanted[job], snapshot.openDemand);
+    // Geologen und Späher ruft der Spieler zu einer Fahne. Ist keiner im Lager und auch kein Werkzeug für einen, geht
+    // niemand los, und niemand fragt danach. Deshalb wird das Werkzeug für den nächsten geplant
+    for(const Job job : {Job::Geologist, Job::Scout})
+        addForJob(job, snapshot.inWarehousesPeople[job] == 0 ? 1u : 0u, snapshot.soonDemand);
+    // Zuerst die Plätze, die jetzt eins brauchen: Sie bekommen, was im Lager liegt
+    for(const bool isSoon : {false, true})
+    {
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            if(!BuildingProperties::IsUsual(bld) || content.GetBuildingTools(bld).slots.empty())
+                continue;
+            for(const nobUsual* building : buildings.GetBuildings(bld))
+            {
+                if(building->IsProductionStopped())
+                    continue;
+                const auto& slots = building->GetToolSlots();
+                for(unsigned i = 0; i < slots.size(); ++i)
+                {
+                    const bool needsNow = building->NeedsToolOrder(slots[i]);
+                    if(isSoon ? needsNow || !building->NeedsToolOrderIn(slots[i], civ::BALANCE_MINUTES) : !needsNow)
+                        continue;
+                    const GoodType tool = chooser.Choose(*building, i);
+                    if(tool == GoodType::Nothing)
+                        continue;
+                    chooser.Take(tool);
+                    if(isSoon)
+                        snapshot.soonDemand.push_back({{tool}, 1, WareUse::Tool});
+                    else
+                        addDemand(snapshot, {tool}, 1, WareUse::Tool);
+                }
+            }
+        }
+    }
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        const unsigned numSlots = static_cast<unsigned>(content.GetBuildingTools(bld).slots.size());
+        for(unsigned i = 0; i < numSlots; ++i)
+            snapshot.toolsOfNewBuilding[bld].push_back(chooser.Choose(bld, i));
+    }
+
+    // Transportmittel für die Leute der Gebäude (T85)
+    const auto addGear = [&](const std::vector<GoodType>& gears, const unsigned missing, const bool isNeeded,
+                             const bool isSoon) {
+        for(unsigned i = 0; i < missing; ++i)
+        {
+            const GoodType gear = chooser.ChooseGear(gears, isNeeded);
+            if(gear == GoodType::Nothing)
+                return;
+            chooser.Take(gear);
+            if(isSoon)
+                snapshot.soonDemand.push_back({{gear}, 1, WareUse::Tool});
+            else
+                addDemand(snapshot, {gear}, 1, WareUse::Tool);
+        }
+    };
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        for(const nobUsual* building : buildings.GetBuildings(bld))
+        {
+            if(const unsigned missing = building->GetNumMissingGear(); missing > 0)
+                addGear(building->GetUsableGear(), missing, false, false);
+        }
+    }
+    if(!civ::usesPorters(world) || content.GetTransportGear().empty())
+        return;
+    // Für die Lagerträger: jede Art hilft (civ::Haulage::SupplyGear)
+    std::vector<GoodType> gears;
+    unsigned used = 0;
+    for(const civ::TransportGear& gear : content.GetTransportGear())
+    {
+        // Ein Esel ohne Futter nützt nichts
+        if(civ::Haulage::HasFuelFor(player, gear))
+            gears.push_back(gear.ware);
+        used += player.GetEconomyStatistics().GetUsed(gear.ware, WareUse::Tool, civ::BALANCE_MINUTES,
+                                                      world.GetEvMgr().GetCurrentGF());
+    }
+    unsigned missing = 0;
+    for(nobBaseWarehouse* wh : buildings.GetStorehouses())
+    {
+        const PorterCrew& crew = *wh->GetPorterCrew();
+        unsigned missingHere = crew.GetNumMissingGear(crew.GetNumHired(), world.GetEvMgr().GetCurrentGF());
+        for(const GoodType good : gears)
+            missingHere -= std::min(missingHere, wh->CountWaresOnTheWay(good));
+        missing += missingHere;
+    }
+    const bool isNeeded = player.GetHaulage().HasTooHeavyWares();
+    addGear(gears, missing, isNeeded, false);
+    // In der nächsten Bilanzlänge gehen etwa so viele kaputt, wie in der letzten in Gebrauch kamen
+    addGear(gears, used, isNeeded, true);
 }
 } // namespace
 
@@ -229,27 +323,8 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
             addUsualBuilding(snapshot, *building);
     }
 
-    // Transportmittel für die Lagerträger: jede Art hilft (civ::Haulage::SupplyGear)
     if(civ::usesPorters(world))
     {
-        std::vector<GoodType> gears;
-        for(const civ::TransportGear& gear : civ::getActiveContent().GetTransportGear())
-        {
-            // Ein Esel ohne Futter nützt nichts
-            if(civ::Haulage::HasFuelFor(player, gear))
-                gears.push_back(gear.ware);
-        }
-        unsigned missing = 0;
-        for(nobBaseWarehouse* wh : buildings.GetStorehouses())
-        {
-            const PorterCrew& crew = *wh->GetPorterCrew();
-            unsigned missingHere = crew.GetNumMissingGear(crew.GetNumHired(), world.GetEvMgr().GetCurrentGF());
-            for(const GoodType good : gears)
-                missingHere -= std::min(missingHere, wh->CountWaresOnTheWay(good));
-            missing += missingHere;
-        }
-        addDemand(snapshot, gears, missing, WareUse::Tool);
-
         // Futter und Treibstoff: Die Lager nehmen es aus ihrem Bestand (civ::Haulage::SupplyFuel). Für die nächsten 10
         // Minuten soll so viel da sein, wie in den letzten verbraucht wurde, dazu, was jetzt fehlt
         const auto& kinds = civ::getActiveContent().GetFuelKinds();
@@ -272,15 +347,13 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         }
     }
 
-    // Workers no warehouse could send yet: the tool to recruit them
+    // Workers no warehouse could send yet: the tool to recruit them. Im Zivilisationsmodus zählt, welches sich lohnt
+    // (addEquipment)
     snapshot.jobsWanted = player.GetNumJobsWanted();
     for(const auto job : helpers::enumRange<Job>())
     {
-        if(snapshot.jobsWanted[job] == 0)
-            continue;
-        const std::vector<GoodType> tools = getRecruitTools(world, job);
-        if(!tools.empty())
-            addDemand(snapshot, tools, snapshot.jobsWanted[job], WareUse::Tool);
+        if(snapshot.jobsWanted[job] > 0 && !civ::isEnabled(world) && !isCustomJob(job) && JOB_CONSTS[job].tool)
+            addDemand(snapshot, {*JOB_CONSTS[job].tool}, snapshot.jobsWanted[job], WareUse::Tool);
     }
 
     // Military buildings: coins (only where they are allowed), armor, soldiers
@@ -358,5 +431,7 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
       civ::usesPopulation(world) ? player.GetPopulation().GetNumFree() : snapshot.inWarehousesPeople[Job::Helper];
     if(unlimited)
         snapshot.storageCapacity = 0;
+    if(civ::isEnabled(world))
+        addEquipment(snapshot, player);
     return snapshot;
 }

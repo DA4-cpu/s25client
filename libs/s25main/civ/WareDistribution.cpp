@@ -141,7 +141,6 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
                 costEntries.push_back(idx);
         }
     }
-    FindReplacingTools(world);
     FindCollectorsOfTrees(world);
     FindManagedInputs(world);
     FindPlants(world);
@@ -304,55 +303,6 @@ void DistributionData::FindCollectorsOfTrees(const GameWorldBase& world)
                 }
             }
         }
-    }
-}
-
-void DistributionData::FindReplacingTools(const GameWorldBase& world)
-{
-    const Content& content = world.GetTechTree().GetContent();
-    const auto isUnused = makeIsUnusedBuilding(world.GetGGS());
-    // Je Werkzeug die verschiedenen Werkzeugplätze, die es nehmen
-    std::vector<std::vector<GoodType>> slots;
-    for(const auto bld : helpers::enumRange<BuildingType>())
-    {
-        if(isUnused(bld))
-            continue;
-        for(const BuildingTools::Slot& slot : content.GetBuildingTools(bld).slots)
-        {
-            std::vector<GoodType> wares(slot.wares.begin(), slot.wares.end());
-            std::sort(wares.begin(), wares.end());
-            if(!helpers::contains(slots, wares))
-                slots.push_back(std::move(wares));
-        }
-    }
-    // Auch wer Bauarbeiter, Planierer, Geologe oder Späher wird, nimmt eines von mehreren Werkzeugen (GetJobTools)
-    for(const auto job : helpers::enumRange<Job>())
-    {
-        std::vector<GoodType> wares = content.GetJobTools(job);
-        std::sort(wares.begin(), wares.end());
-        if(!wares.empty() && !helpers::contains(slots, wares))
-            slots.push_back(std::move(wares));
-    }
-    helpers::EnumArray<std::vector<unsigned>, GoodType> slotsOf;
-    for(unsigned i = 0; i < slots.size(); ++i)
-    {
-        for(const GoodType good : slots[i])
-            slotsOf[good].push_back(i);
-    }
-    for(const GoodType good : content.GetGoods())
-    {
-        if(good == GoodType::Nothing || !content.GetTool(good) || slotsOf[good].empty())
-            continue;
-        const auto takesAll = [](const std::vector<unsigned>& taking, const std::vector<unsigned>& needed) {
-            return std::includes(taking.begin(), taking.end(), needed.begin(), needed.end());
-        };
-        for(const GoodType other : content.GetGoods())
-        {
-            if(other != GoodType::Nothing && content.GetTool(other) && getToolQuality(other) >= getToolQuality(good)
-               && takesAll(slotsOf[other], slotsOf[good]) && takesAll(consumersOf[other], consumersOf[good]))
-                replacingTools[good].push_back(other);
-        }
-        std::sort(replacingTools[good].begin(), replacingTools[good].end());
     }
 }
 
@@ -665,12 +615,14 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     // Die Warenzahl: die eigene, oder die niedrigere einer Gruppe mit ihr, die ein Abnehmer genau so anfragt (was keine
     // Ware der Gruppe hat, fehlt jeder von ihnen)
     // Surplus: the number of wares is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK (the start
-    // stock counts, Nutzer 2026-11-21). Und sie reicht für alles, was angefragt und geplant ist: Sonst hielte ein Gebäude
-    // an, obwohl das Fenster „Ware distribution“ seine Ware als fehlend zeigt. Beispiel (Testpartie 2026-12-31): Für 60
-    // freie Soldatenplätze fehlt Beer, 17 liegen da. Die Brewery stand 2 Stunden, weil 17 mehr als 16 ist
+    // stock counts, Nutzer 2026-11-21). Und sie reicht für alles, was angefragt und geplant ist: Sonst hielte ein
+    // Gebäude an, obwohl das Fenster „Ware distribution“ seine Ware als fehlend zeigt. Beispiel (Testpartie
+    // 2026-12-31): Für 60 freie Soldatenplätze fehlt Beer, 17 liegen da. Die Brewery stand 2 Stunden, weil 17 mehr als
+    // 16 ist
     const auto isSurplus = [](const ForecastStatus& status) {
-        return status.free >= 0 && status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
-                                               SURPLUS_FACTOR * status.consumptionPerMinute);
+        return status.free >= 0
+               && status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
+                                                  SURPLUS_FACTOR * status.consumptionPerMinute);
     };
     helpers::EnumArray<Amount, GoodType> numbers{};
     helpers::EnumArray<bool, GoodType> surplus{};
@@ -707,8 +659,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     // zusammen genug, ist sie Überschuss, auch wenn von ihr selbst wenig oder nichts daliegt. Beispiel: 400 PineLog, 0
     // CherryLog, und jede Baustelle nimmt jedes Holz: CherryLog fehlt niemandem. Vorher galt CherryLog als gebraucht,
     // weil weniger als MIN_STOCK davon dalag, und die Holzfäller hörten nie auf. Umgekehrt ist eine Ware kein
-    // Überschuss, solange ein Abnehmer zu wenig von dem hat, was er nimmt. Werkzeuge nicht: Eine Eisenaxt ist besser
-    // als eine Kupferaxt, für sie zählen nur die mindestens gleich guten (replacingTools)
+    // Überschuss, solange ein Abnehmer zu wenig von dem hat, was er nimmt. Werkzeuge haben keinen Vorrat (unten)
     std::vector<bool> hasEnough;
     for(const std::vector<GoodType>& wares : data.consumers)
         hasEnough.push_back(isSurplus(forecast.GetGroup(wares)));
@@ -735,17 +686,19 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         });
     }
     // Werkzeuge und Transportmittel nur, wenn jemand sie braucht (Nutzer 2026-12-31). Bis dahin entstand ein Vorrat von
-    // 16 Stück. Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug: Dafür gilt die Regel aller Waren
+    // 16 Stück. Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug: Dafür gilt der Vorrat aller
+    // Waren, aber für alle Waffen zusammen (T119, Regel 8). Beispiel: 10 FlintSpear und 7 BoneSpear liegen da: Es
+    // entsteht kein Speer mehr. Vorher zählte jede der 7 Speerarten für sich, zusammen lagen 52 Speere im Lager
     helpers::EnumArray<bool, GoodType> unused{};
     for(const GoodType good : getActiveContent().GetGoods())
     {
         if(good == GoodType::Nothing || !getActiveContent().IsEquipment(good))
             continue;
-        const bool isForSoldiers =
-          helpers::contains_if(getActiveContent().GetRecruitmentWares(),
-                               [good](const std::vector<GoodType>& wares) { return helpers::contains(wares, good); });
-        const bool isNeeded = worths_.IsEquipmentNeeded(good);
-        unused[good] = !isNeeded && (!isForSoldiers || surplus[good]);
+        const std::vector<std::vector<GoodType>>& recruitment = getActiveContent().GetRecruitmentWares();
+        const auto weapons = helpers::find_if(
+          recruitment, [good](const std::vector<GoodType>& wares) { return helpers::contains(wares, good); });
+        const bool isForSoldiers = weapons != recruitment.end() && !isSurplus(forecast.GetGroup(*weapons));
+        unused[good] = !worths_.IsEquipmentNeeded(good) && !isForSoldiers;
         surplus[good] = false;
     }
     // Vorrat an Wissensmedien nur aus übrigen Eingängen (F-210, Nutzer 2026-12-25)
@@ -758,11 +711,10 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
            || player.GetBuildingRegister().GetBuildings(recipe.building).empty()
            || isMakingLoss(world, playerId, recipe.building, recipe.group))
             continue;
-        for(const std::vector<GoodType>* wares : {&recipe.outputs, &recipe.byproducts})
-        {
-            for(const GoodType good : *wares)
-                paysOff[good] = true;
-        }
+        for(const GoodType good : recipe.outputs)
+            paysOff[good] = paysOff[good] || !isLossProduct(world, playerId, recipe.building, good);
+        for(const GoodType good : recipe.byproducts)
+            paysOff[good] = true;
     }
     for(const auto good : helpers::enumRange<GoodType>())
     {
@@ -941,11 +893,11 @@ EconomyForecast::Extra getForecastExtra(const GamePlayer& player)
     // What only the AI knows counts fully, as in its planner (Nutzer, 2026-11-21)
     for(const PlannedDemand& demand : player.GetWareDistribution().GetPlanned())
         extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
-    // Soldaten: Ihnen fehlt je Eintrag der Rekrutierung eine Ware (Beer, eine Waffe, ein Schild). Die Rekrutierung fragt
-    // nichts an, und bis 2026-12-31 zählte nur, was sie in den letzten 10 Minuten verbraucht hatte. Fehlten Schilde,
-    // wurde niemand Soldat, also verbrauchte sie nichts, also galten Schilde als unnötig (x0.10), und kein Gebäude
-    // machte welche. Beispiel (Testpartien): 8 KI hatten 3 Stunden lang 36 Soldaten für 108 Plätze, dazu 8 Beer und 40
-    // Speere im Lager, aber kein Schild
+    // Soldaten: Ihnen fehlt je Eintrag der Rekrutierung eine Ware (Beer, eine Waffe, ein Schild). Die Rekrutierung
+    // fragt nichts an, und bis 2026-12-31 zählte nur, was sie in den letzten 10 Minuten verbraucht hatte. Fehlten
+    // Schilde, wurde niemand Soldat, also verbrauchte sie nichts, also galten Schilde als unnötig (x0.10), und kein
+    // Gebäude machte welche. Beispiel (Testpartien): 8 KI hatten 3 Stunden lang 36 Soldaten für 108 Plätze, dazu 8 Beer
+    // und 40 Speere im Lager, aber kein Schild
     if(const unsigned missing = getNumMissingSoldiers(player); missing > 0)
     {
         for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
@@ -1066,9 +1018,10 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     for(unsigned i = 0; i < products.products.size() && !isWanted; ++i)
     {
         const GoodType good = products.products[i];
-        isWanted =
-          products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
-          && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)) || distribution.GetOrders(good) > 0);
+        isWanted = products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
+                   && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)
+                        && !isLossProduct(world, building.GetPlayer(), bld, good))
+                       || distribution.GetOrders(good) > 0);
     }
     if(!isWanted)
         return true;
@@ -1288,8 +1241,9 @@ std::vector<unsigned> getScarcityWeights(const WareDistribution& distribution, c
     return weights;
 }
 
-GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vector<GoodType>& products,
-                       const unsigned objId, const std::function<unsigned(GoodType)>& numMadeOf)
+GoodType chooseProduct(GameWorld& world, const unsigned playerId, const BuildingType bld,
+                       const std::vector<GoodType>& products, const unsigned objId,
+                       const std::function<unsigned(GoodType)>& numMadeOf)
 {
     RTTR_Assert(!products.empty());
     WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
@@ -1324,7 +1278,7 @@ GoodType chooseProduct(GameWorld& world, const unsigned playerId, const std::vec
     // The wanted ones. None (they became surplus since the step began): all, equally
     for(const GoodType good : products)
     {
-        if(!distribution.IsUnwanted(good))
+        if(!distribution.IsUnwanted(good) && !isLossProduct(world, playerId, bld, good))
             candidates.push_back(good);
     }
     if(candidates.empty())

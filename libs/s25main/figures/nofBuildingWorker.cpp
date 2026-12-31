@@ -701,7 +701,7 @@ GoodType nofBuildingWorker::ChooseProduct(const civ::Products& products)
             }
             if(candidates.empty())
                 candidates = unlocked.empty() ? products.productChoices : unlocked;
-            return civ::chooseProduct(*world, player, candidates, GetObjId(),
+            return civ::chooseProduct(*world, player, workplace->GetBuildingType(), candidates, GetObjId(),
                                       [this](const GoodType good) { return workplace->GetNumMadeInStep(good); });
         }
         case civ::ProductChoice::Knowledge:

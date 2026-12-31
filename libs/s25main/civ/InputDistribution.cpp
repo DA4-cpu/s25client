@@ -170,7 +170,7 @@ public:
     {
         std::fill(resourceOf_.begin(), resourceOf_.end(), -1);
         std::fill(productOf_.begin(), productOf_.end(), -1);
-        demandGroups_ = calcDemandGroups(player, forecast);
+        demandGroups_ = calcDemandGroups(player, forecast, snapshot);
     }
 
     void Build()
@@ -470,7 +470,8 @@ private:
             for(unsigned i = 0; i < all.products.size(); ++i)
             {
                 const GoodType good = all.products[i];
-                if(!all.IsUnlocked(player_, i) || !IsWanted(good))
+                if(!all.IsUnlocked(player_, i) || !IsWanted(good)
+                   || isLossProduct(world_, player_.GetPlayerId(), bld, good))
                     continue;
                 const unsigned steps = products ? products->GetProductSteps(good) : 100u;
                 AddBuildingConsumer(group, 0, {{good, ratioOf(good) * 100 / static_cast<Amount>(std::max(1u, steps))}});
@@ -686,8 +687,11 @@ private:
                 product.bids.insert(product.bids.begin(), {product.base * MAX_FACTOR, product.have + orders});
         } else
         {
+            // Nimmt ein Abnehmer dafür auch eine billigere Ware, ist diese nicht mehr wert (T119, Regel 6)
+            if(const Worth worth = worths_.GetWorth(good); worth > 0)
+                product.base = std::max<Worth>(1, product.base * worths_.GetUseWorth(good) / worth);
             // Bedarf wie bei der Knappheit der Warenwerte (calcDemandGroups): genau diese Ware, und jede Gruppe, die
-            // sie decken kann (z. B. jede Axt)
+            // sie decken kann (z. B. jede Waffe)
             Amount alone = 0;
             for(unsigned i = 0; i < demandGroups_.size(); ++i)
             {

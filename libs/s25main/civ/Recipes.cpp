@@ -80,6 +80,15 @@ Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)
     return worths.GetBase(good) * static_cast<Worth>(setting.manualScarcity) / SCARCITY_UNIT;
 }
 
+namespace {
+    /// Der Spieler hat die Ware bestellt, ihren Bedarf festgelegt oder lässt sie von Hand laufen
+    bool isWantedByPlayer(const WareDistribution& distribution, const GoodType good)
+    {
+        const WareSetting& setting = distribution.GetSetting(good);
+        return distribution.GetOrders(good) > 0 || !setting.autoValue || !setting.autoPause;
+    }
+} // namespace
+
 bool isMakingLoss(const GameWorldBase& world, const unsigned playerId, const BuildingType bld, const unsigned recipe)
 {
     if(!isDistributionActive(world))
@@ -91,14 +100,33 @@ bool isMakingLoss(const GameWorldBase& world, const unsigned playerId, const Bui
         const civai::Recipe& entry = graph.GetRecipes()[i];
         if(entry.group != recipe || !distribution.GetWorths().IsMakingLoss(i))
             continue;
-        const auto isWantedByPlayer = [&](const GoodType good) {
-            const WareSetting& setting = distribution.GetSetting(good);
-            return distribution.GetOrders(good) > 0 || !setting.autoValue || !setting.autoPause;
-        };
-        return !helpers::contains_if(entry.outputs, isWantedByPlayer)
-               && !helpers::contains_if(entry.byproducts, isWantedByPlayer);
+        const auto isWanted = [&](const GoodType good) { return isWantedByPlayer(distribution, good); };
+        return !helpers::contains_if(entry.outputs, isWanted) && !helpers::contains_if(entry.byproducts, isWanted);
     }
     return false;
+}
+
+bool isLossProduct(const GameWorldBase& world, const unsigned playerId, const BuildingType bld, const GoodType good)
+{
+    if(!isDistributionActive(world))
+        return false;
+    const WareDistribution& distribution = world.GetPlayer(playerId).GetWareDistribution();
+    if(isWantedByPlayer(distribution, good))
+        return false;
+    // Ein Rezept ohne Verlust genügt
+    const civai::EconomyGraph& graph = world.GetDistributionData().graph;
+    bool isLoss = false;
+    for(const unsigned i : graph.GetRecipesOf(bld))
+    {
+        const std::vector<GoodType>& outputs = graph.GetRecipes()[i].outputs;
+        const auto it = std::find(outputs.begin(), outputs.end(), good);
+        if(it == outputs.end())
+            continue;
+        isLoss = distribution.GetWorths().IsMakingLoss(i, static_cast<unsigned>(it - outputs.begin()));
+        if(!isLoss)
+            return false;
+    }
+    return isLoss;
 }
 
 std::vector<unsigned> getMediaWeights(const GameWorldBase& world, const unsigned playerId,

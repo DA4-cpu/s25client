@@ -67,7 +67,8 @@ enum class WareDistState : uint8_t
     SavesInputs,
     /// Jedes Gebäude, das sie herstellt, macht damit Verlust (isMakingLoss in Recipes.h) und hat angehalten
     MakesLoss,
-    /// Ein Werkzeug oder Transportmittel, das gerade niemand braucht (findNeededEquipment in WareValues.h)
+    /// Ein Werkzeug oder Transportmittel, das gerade niemand braucht: An keinem Platz lohnt es sich am meisten, oder
+    /// dafür liegen genug im Lager (findNeededEquipment in WareValues.h)
     NotNeeded
 };
 constexpr auto maxEnumValue(WareDistState)
@@ -272,11 +273,6 @@ struct DistributionData
     /// Teil der Waren mit diesem Tag, fragt er trotzdem nach der Gruppe. Beispiel: Fibers ohne Reed, weil ein früherer
     /// Eingang des Gebäudes Reed nimmt. Nichts: eine einzelne Ware oder keine Gruppe
     std::optional<unsigned> FindGroup(const std::vector<GoodType>& wares) const;
-    /// Je Werkzeug alle, die es ersetzen (F-158, Nutzer 2026-12-23), auch es selbst (sortiert): mindestens so gut
-    /// (getToolQuality), und jeder Werkzeugplatz und Abnehmer, der dieses nimmt, nimmt auch sie. Beispiel: CopperAxe:
-    /// CopperAxe, BronzeAxe, ObsidianAxe, IronAxe; IronAxe: nur IronAxe. Leer: kein Werkzeug eines Gebäudes, oder ein
-    /// Beruf braucht genau diese Ware (IronHammer der Bauarbeiter)
-    helpers::EnumArray<std::vector<GoodType>, GoodType> replacingTools;
     /// Je Gebäudetyp die Transportmittel, die ihm nützen, das liebste zuerst (getUsefulGear)
     helpers::EnumArray<std::vector<GoodType>, BuildingType> usefulGear;
     /// Je Baumart die Sammler, die einen Gast von ihr holen (Regeln mit host in world/mapgen.lua): Gebäude und Nummer
@@ -312,7 +308,6 @@ private:
     /// Je Menge von Waren ihre Gruppe, damit nicht jedes Mal alle Tags verglichen werden
     mutable std::map<std::vector<GoodType>, std::optional<unsigned>> groupOf_;
     void FindCollectorsOfTrees(const GameWorldBase& world);
-    void FindReplacingTools(const GameWorldBase& world);
     void FindOwnSeeds();
     void FindOtherUses(const GameWorldBase& world);
     void FindManagedInputs(const GameWorldBase& world);
@@ -359,8 +354,9 @@ std::vector<unsigned> getScarcityWeights(const WareDistribution& distribution, c
                                          unsigned minWeight);
 /// Choose the product of a work step of a building with several products: the ordered ones first (as many orders are
 /// processed as the step makes of the chosen one: `numMadeOf`), otherwise weighted by the scarcity of the wanted
-/// products, converted for the building (highest 100 %, lowest 0 %). `objId`: object id for the random number
-GoodType chooseProduct(GameWorld& world, unsigned playerId, const std::vector<GoodType>& products, unsigned objId,
-                       const std::function<unsigned(GoodType)>& numMadeOf);
+/// products, converted for the building (highest 100 %, lowest 0 %). Was das Gebäude mit Verlust herstellt, ist nicht
+/// gebraucht (isLossProduct). `objId`: object id for the random number
+GoodType chooseProduct(GameWorld& world, unsigned playerId, BuildingType bld, const std::vector<GoodType>& products,
+                       unsigned objId, const std::function<unsigned(GoodType)>& numMadeOf);
 
 } // namespace civ

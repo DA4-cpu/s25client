@@ -37,8 +37,6 @@ namespace {
     constexpr uint64_t MAX_FETCHING = 3;
     /// Weg zum nächsten Lager, solange es keine Gebäude gibt (Knoten, wie in Haulage.cpp für die Zahl der Träger)
     constexpr unsigned USUAL_DISTANCE = 18;
-    /// Ein Knoten Weg dauert auf ebener Straße so viele GFs
-    constexpr unsigned GFS_PER_NODE = 20;
     /// Der Bauarbeiter baut jede Ware in 8 Schritten ein (nofBuilder: 40 GFs Arbeit und 17 GFs Weg)
     constexpr Worth BUILDING_GFS_PER_WARE = 8 * (40 + 17);
     /// Solange die Lagerträger in der Bilanzlänge weniger gelaufen sind als so viele Gänge über den üblichen Weg, ist

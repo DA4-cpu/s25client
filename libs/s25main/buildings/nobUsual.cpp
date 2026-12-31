@@ -1510,6 +1510,18 @@ std::vector<bool> nobUsual::GetReadyToolSlots() const
     return result;
 }
 
+std::vector<GoodType> nobUsual::GetToolsOfOtherSlots(const unsigned slot) const
+{
+    std::vector<GoodType> result;
+    const std::vector<bool> isReady = GetReadyToolSlots();
+    for(unsigned i = 0; i < toolSlots_.size(); ++i)
+    {
+        if(i != slot && isReady[i])
+            result.push_back(toolSlots_[i].tool);
+    }
+    return result;
+}
+
 std::vector<GoodType> nobUsual::GetToolsInUse() const
 {
     std::vector<GoodType> result;
@@ -1778,31 +1790,32 @@ bool nobUsual::NeedsToolOrder(const ToolSlot& slot) const
     return slot.stepsLeft <= civ::getActiveContent().GetToolReorderSteps(slot.tool);
 }
 
+bool nobUsual::NeedsToolOrderIn(const ToolSlot& slot, const unsigned minutes) const
+{
+    if(slot.tool == GoodType::Nothing || slot.spare != GoodType::Nothing || slot.ordered)
+        return false;
+    const unsigned atOrder = civ::getActiveContent().GetToolReorderSteps(slot.tool);
+    const uint64_t steps = slot.stepsLeft > atOrder ? slot.stepsLeft - atOrder : 0u;
+    return steps * GetStepGFs() <= static_cast<uint64_t>(minutes) * EconomyStatistics::GetGFsPerMinute();
+}
+
 void nobUsual::OrderTools()
 {
     if(toolSlots_.empty() || IsProductionStopped())
         return;
     const auto& slotDescs = GetToolsDesc().slots;
     GamePlayer& owner = world->GetPlayer(player);
-    const std::vector<bool> isReady = GetReadyToolSlots();
     for(unsigned i = 0; i < toolSlots_.size(); ++i)
     {
         ToolSlot& slot = toolSlots_[i];
         if(!NeedsToolOrder(slot))
             continue;
-        // Das nützlichste, das im Lager liegt (T90 „Werkzeuge nach Nutzen“)
+        // Das nützlichste, das im Lager liegt (T90 „Werkzeuge nach Nutzen“). Lohnt sich ein anderes mehr, ist es schon
+        // 10 Minuten vorher angefragt (EconomySnapshot::soonDemand) und meistens rechtzeitig da
         std::vector<GoodType> candidates = slotDescs[i].wares;
         if(helpers::contains_if(candidates,
                                 [&owner](const GoodType good) { return owner.GetInventory().goods[good] > 0; }))
-        {
-            std::vector<GoodType> others;
-            for(unsigned k = 0; k < toolSlots_.size(); ++k)
-            {
-                if(k != i && isReady[k])
-                    others.push_back(toolSlots_[k].tool);
-            }
-            candidates = civ::sortToolsByBenefit(*world, *this, others, std::move(candidates));
-        }
+            candidates = civ::sortToolsByBenefit(*world, *this, GetToolsOfOtherSlots(i), std::move(candidates));
         for(const GoodType good : candidates)
         {
             orderingToolSlot_ = static_cast<int>(i);

@@ -150,11 +150,24 @@ public:
     unsigned GetScarcity(GoodType good) const { return wares_[good].scarcity.Get(); }
     /// Preis jetzt
     Worth GetWorth(GoodType good) const { return prices_[good]; }
-    /// Preis jetzt für den, der sie braucht: Nimmt der Abnehmer, dem sie am meisten fehlt, auch andere Waren, ist sie
-    /// ihm nur so viel wert wie die billigste davon. Beispiel: 1 Reed kostet 1,9 und 1 Cotton 0,9. Der SpinningMill ist
-    /// es gleich, was sie bekommt: Beide sind ihr 0,9 wert. Mit ihren eigenen Preisen wählte eine Farm die teurere
-    /// Pflanze. Werkzeuge: ihr eigener, denn eine Eisenaxt ist besser als eine Kupferaxt
+    /// Was ein Abnehmer jetzt für 1 Stück bezahlt (T119, Regel 6, Nutzer 2026-12-31). Nimmt er auch andere Waren, ist
+    /// sie ihm nur so viel wert wie die billigste davon. Bei mehreren Abnehmern zählt der, der am meisten bezahlt.
+    /// Beispiel: 1 Reed kostet 1,9 und 1 Cotton 0,9. Der SpinningMill ist es gleich, was sie bekommt: Für beide bezahlt
+    /// sie 0,9. Fehlt ihr die Hälfte, bezahlt sie 1,8, fehlen zwei Drittel, 2,7. Erst dann lohnt sich auch Reed.
+    /// Nahrung: für denselben Nutzen. 1 Bread macht so satt wie 2 Fish und ist so viel wert wie 2 Fish. Reicht die
+    /// billige Nahrung nicht für alle, bezahlen die Haushalte auch die teurere, die für den Rest nötig ist, denn darauf
+    /// kann niemand warten. Dasselbe gilt für Wasser und Wärme
     Worth GetUseWorth(GoodType good) const { return usePrices_[good]; }
+    /// Was es heute kostet, 1 Stück herzustellen, mit den Preisen von jetzt. Anders als der Preis jetzt hängt es nicht
+    /// davon ab, wie sehr die Ware selbst fehlt. Kein Rezept: 0
+    Worth GetCostNow(GoodType good) const { return costsNow_[good]; }
+    /// Fertige Gebäude des Spielers können die Ware in den nächsten 10 Minuten herstellen: Sie ist erforscht, und von
+    /// jedem Eingang gibt es etwas im Lager oder unterwegs, oder andere fertige Gebäude können es herstellen. Auch
+    /// Gebäude, die nur angehalten sind, weil ihre Ware gerade niemand braucht
+    bool CanBeMadeNow(GoodType good) const { return canBeMadeNow_[good]; }
+    /// So viele Stück (Hundertstel) gibt es in den nächsten 10 Minuten höchstens: im Lager, unterwegs und was die
+    /// fertigen Gebäude herstellen könnten, wenn sie nur daran arbeiten
+    Worth GetAvailableSoon(GoodType good) const { return availableSoon_[good]; }
     /// Woraus der normale Preis besteht
     const PriceParts& GetPriceParts(GoodType good) const { return parts_[good]; }
     /// Lohn, Ertrag der Gebäude und Kosten der Wege
@@ -162,11 +175,20 @@ public:
     /// Verlust (T109, Regel 9): In den letzten 10 Minuten waren die Waren dieses Rezepts (Nummer in
     /// EconomyGraph::GetRecipes) ununterbrochen weniger wert als die verbrauchten Waren, die Arbeit und der Weg ins
     /// Lager. Beispiel Brewery: 1 Beer ist gerade 1,5 wert, Grain und Water dafür kosten 3. Lohnt es sich wieder, ist
-    /// es sofort vorbei. Nie Verlust: eine Ware, die fehlt und die sonst niemand herstellt, Werkzeuge und
-    /// Transportmittel, die jemand braucht, Wissensmedien und Gebäude in ihrer Anlaufzeit
+    /// es sofort vorbei. Es zählt, was ein Abnehmer bezahlt (GetUseWorth): Machen andere für denselben Nutzen etwas
+    /// Billigeres, lohnt sich die teure Ware nicht. Das gilt auch, wenn sie fehlt und niemand sonst sie herstellt
+    /// (T119, Regel 7: „Kein Gewinn, keine Herstellung“). Nie Verlust: Wissensmedien, Gebäude in ihrer Anlaufzeit, und
+    /// Werkzeuge und Transportmittel, die jemand braucht: Er spart damit mehr, als sie kosten (ToolChooser).
+    /// Ein Gebäude, das zwischen mehreren Waren wählt: Hier machen alle Verlust
     bool IsMakingLoss(unsigned recipe) const
     {
         return recipe < lossRounds_.size() && lossRounds_[recipe] >= LOSS_ROUNDS;
+    }
+    /// Dasselbe für eine der Waren, zwischen denen das Gebäude wählt (Nummer in civai::Recipe::outputs)
+    bool IsMakingLoss(unsigned recipe, unsigned output) const
+    {
+        return recipe < outputLossRounds_.size() && output < outputLossRounds_[recipe].size()
+               && outputLossRounds_[recipe][output] >= LOSS_ROUNDS;
     }
     /// Was eine Stelle in diesem Gebäudetyp je Arbeitsminute einbringt (T100, F-284): der Wert der hergestellten Waren
     /// zum heutigen Preis minus die verbrauchten, durch die Arbeitszeit seiner Leute. Kann das Gebäude mehrere Waren
@@ -259,8 +281,11 @@ private:
     /// Vor jeder Rechnung neu bestimmt (nicht gespeichert)
     WarehouseDistances distances_{};
     helpers::EnumArray<ValueEntry, GoodType> wares_;
-    /// Preis jetzt, für die Ware selbst und für den Abnehmer, dem sie am meisten fehlt
+    /// Preis jetzt, für die Ware selbst und für den Abnehmer, der am meisten bezahlt
     helpers::EnumArray<Worth, GoodType> prices_{}, usePrices_{};
+    helpers::EnumArray<Worth, GoodType> costsNow_{};
+    helpers::EnumArray<bool, GoodType> canBeMadeNow_{};
+    helpers::EnumArray<Worth, GoodType> availableSoon_{};
     helpers::EnumArray<PriceParts, GoodType> parts_{};
     /// So viele Mal so viel wie normal ist sie wegen ihrer Knappheit wert. Bei Waren, ohne die jemand stirbt, mehr als
     /// die Knappheit
@@ -271,15 +296,23 @@ private:
     /// So viele Tausendstel des Preises zählen für die Stellen: mehr als 1000, wenn ein Teil des Angebots aus Gebäuden
     /// kommt, die noch auf ihre Leute warten (bei jeder Rechnung neu, nicht gespeichert)
     helpers::EnumArray<unsigned, GoodType> openPriceRise_{};
-    /// Der Abnehmer, dem die Ware am meisten fehlt, nimmt jede dieser Waren (bei jeder Rechnung neu, nicht gespeichert)
-    helpers::EnumArray<std::vector<GoodType>, GoodType> neediestGroup_;
+    /// Ein Abnehmer, der jede dieser Waren nimmt, und wie sehr sie ihm fehlen, in Tausendsteln der Knappheit der Ware:
+    /// 1000 beim Abnehmer, dem sie am meisten fehlt
+    struct Buyer
+    {
+        std::vector<GoodType> wares;
+        unsigned share = 0;
+    };
+    /// Bei jeder Rechnung neu (nicht gespeichert)
+    helpers::EnumArray<std::vector<Buyer>, GoodType> buyers_;
     helpers::EnumArray<bool, GoodType> obtainable_{};
     /// Ein Gebäude stellt die Ware gezielt her. Die anderen kommen immer nur zusammen mit einer solchen
     helpers::EnumArray<bool, GoodType> canBeOrdered_{};
     /// Bei jeder Rechnung neu (nicht gespeichert)
     helpers::EnumArray<bool, GoodType> neededEquipment_{};
-    /// Je Rezept: Rechnungen hintereinander mit Verlust, höchstens LOSS_ROUNDS
+    /// Je Rezept: Rechnungen hintereinander mit Verlust, höchstens LOSS_ROUNDS. Dasselbe je Ware in outputs
     std::vector<uint8_t> lossRounds_;
+    std::vector<std::vector<uint8_t>> outputLossRounds_;
     /// Je Gebäudetyp, was eine Stelle dort je Arbeitsminute einbringt
     helpers::EnumArray<Worth, BuildingType> jobIncomes_{};
     helpers::EnumArray<ValueEntry, PlaceSize> places_;
@@ -315,16 +348,19 @@ struct DemandGroup
 ///   Baustellen haben 29 Cobblestones verbaut, 2 liegen noch da, dazu 43 Limestone. Die Baustellen hätten auch
 ///   Limestone genommen: Cobblestones fehlt nicht. Vorher zählten die 29 für Cobblestones allein, der Wert stand auf
 ///   x1.7
-/// - Werkzeuge und Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Eine Eisenaxt ist
-///   besser als eine Kupferaxt und fehlt auch dann, wenn genug Kupferäxte daliegen
-std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const EconomyForecast& forecast);
+/// - Waren, die niemand gegen andere tauscht, zählen allein mit ihrem ganzen Bedarf. Ein Werkzeug fragt nur der
+///   Platz an, an dem es sich am meisten lohnt (ToolChooser)
+/// - Waren der Rekrutierung (Beer, Waffen, Schilde): Was die freien Soldatenplätze brauchen, steht im geplanten Bedarf
+///   (getForecastExtra)
+std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const EconomyForecast& forecast,
+                                          const EconomySnapshot& snapshot);
 
 /// Werkzeuge und Transportmittel, die jemand braucht (Nutzer 2026-12-31: „Wenn Werkzeuge nicht gebraucht werden, dann
-/// müssen sie nicht produziert werden.“): Wer sie anfragt, für eine Baustelle plant oder in den nächsten 10 Minuten
-/// verbraucht (so viel wie in den letzten 10), findet dafür nicht genug im Lager und auf dem Weg dorthin. Dort zählen
-/// nur die, die mindestens so gut sind. Beispiel: In 10 Minuten gingen 5 ClayMold kaputt, 1 liegt im Lager: ClayMold
-/// ist gebraucht. Liegen 5 da, nicht mehr. Bis dahin entstand ein Vorrat von bis zu 16 Stück
-helpers::EnumArray<bool, GoodType> findNeededEquipment(const GamePlayer& player, const EconomyForecast& forecast);
+/// müssen sie nicht produziert werden.“ und „Es muss sich lohnen das Werkzeug herzustellen.“): An so vielen Plätzen
+/// lohnt sich genau dieses am meisten (ToolChooser), und so viele liegen nicht im Lager und sind nicht auf dem Weg
+/// dorthin. Es zählen leere Plätze, Plätze neuer Gebäude und die, die in den nächsten 10 Minuten Ersatz bestellen.
+/// Beispiel: In 10 Minuten gehen 5 ClayMold kaputt, 1 liegt im Lager: ClayMold ist gebraucht. Liegen 5 da, nicht mehr
+helpers::EnumArray<bool, GoodType> findNeededEquipment(const EconomyForecast& forecast);
 
 /// Bedarf und Angebot an Wissenspunkten je Art (F-157, Nutzer 2026-12-23), in Hundertsteln eines Zehntelpunkts: was der
 /// laufenden Forschung fehlt, und was in der Bilanzlänge dazukommt (neue und beförderte Medien, Baustellen).
