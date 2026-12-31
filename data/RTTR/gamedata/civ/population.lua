@@ -73,7 +73,7 @@
 --   deathText   Satz für die Meldung, wenn es jemanden tötet, z. B. "3 settlers died of hunger."
 --   effects     Name des Effekts und eine oder mehrere Kurven, ihre Ergebnisse werden malgenommen. Dazu optional
 --               strength: Kurven von 0 bis 1, wie stark er zählt. Bei 0 wirkt er nicht. Beispiel Wärme: Ganz ohne Wärme ist
---               der Faktor 0.75, bei Temperatur 0 zählt das ganz, bei 16 zur Hälfte (0.75), ab 33 gar nicht (1)
+--               der Faktor 0.75, bei Temperatur 0 zählt das ganz, bei 16 zur Hälfte (0.87), ab 33 gar nicht (1)
 --
 -- rttr:AddEstate{ ... }   ein Stand
 --   rank        "lower", "middle" oder "upper"
@@ -90,6 +90,10 @@
 --   workMinutes Minuten Arbeit bis zur nächsten Pause (1 bis 120)
 --   restTime    Sekunden Ruhe zu Hause (0 bis 600)
 --   maxErrands  so viele Gänge macht jemand höchstens in einer Pause für seinen Haushalt (0 bis 20)
+--   releaseTime Ist ein Gebäude so viele Sekunden am Stück angehalten (0 bis 3600), gehen sein Arbeiter und seine Träger nach
+--               Hause und sind frei für jede andere Arbeit. Das gilt, egal warum es angehalten ist: weil niemand mehr davon
+--               braucht, weil es Verlust macht oder weil der Spieler es anhält. Darf es wieder arbeiten, ruft es einen neuen
+--               Arbeiter. Werkzeuge, Waren und Wissenspunkte bleiben im Gebäude, und wer dort wohnt, behält sein Bett
 --   fetchDistance  so weit geht jemand höchstens für seinen Haushalt oder zum Trinken (einfache Strecke in Knoten, 10 bis 1000)
 --   homeMinutes Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht (1 bis 60). Er sollte länger
 --               sein als workMinutes, damit das Essen bis zur nächsten Pause reicht. Beispiel: 8 Bewohner brauchen 3.6
@@ -154,7 +158,7 @@ rttr:AddNeed{
     effects = {
         popgrowth = { fulfilment = { [0] = 0.75, [50] = 1 }, strength = { temperature = { [0] = 1, [33] = 0 } } },
         consumption = { temperature = { [0] = 3, [40] = 1, [80] = 0.25 } },
-        -- Bis Temperatur 20 braucht ein Haus zwei verschiedene Waren, zum Beispiel Firewood und ein Fell
+        -- Bei Temperatur 0 braucht ein Haus zwei verschiedene Waren, zum Beispiel Firewood und ein Fell, ab 17 nur noch eine
         slots = { temperature = { [0] = 2, [17] = 1 } },
     },
 }
@@ -174,6 +178,7 @@ rttr:SetPopulation{
     workMinutes = 10,
     restTime = 60,
     maxErrands = 4,
+    releaseTime = 60,
     fetchDistance = 40,
     homeMinutes = 15,
     drinkTime = 5,
@@ -182,7 +187,7 @@ rttr:SetPopulation{
     start = { verylow = 30, low = 40, normal = 50, alot = 70 },
     effects = {
         workspeed = { satisfaction = { [0] = 0.75, [100] = 1.25 } },
-        -- Arbeitslose machen alle unzufriedener: bis 5 % stört es niemanden, 40 % kosten 15 Prozentpunkte
+        -- Arbeitslose machen alle unzufriedener: bis 5 % stört es niemanden, 40 % kosten 17 Prozentpunkte
         discontent = { unemployed = { [5] = 0, [100] = -0.45 } },
         -- Beide bremsen das Wachstum um höchstens 20 % und zählen immer zusammen: aus 1.25 wird 1.2 und dann 1.16
         unemployment = { unemployed = { [5] = 1, [100] = 0.8 } },

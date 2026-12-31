@@ -246,6 +246,9 @@ public:
     helpers::EnumArray<unsigned, Job> GetNumJobsWanted() const;
     /// No warehouse could send a worker for the workplace yet (it waits in the list of jobs wanted)
     bool IsJobWanted(const noRoadNode& workplace) const;
+    /// Was die Stelle je Arbeitsminute einbringt (T100, civ::WareValues::GetJobIncome). Danach bekommen offene Stellen
+    /// ihre Leute. Baustelle: wie das fertige Gebäude
+    civ::Worth GetJobIncome(const noRoadNode& workplace) const;
 
     /// Setzt neue Militäreinstellungen
     void ChangeMilitarySettings(const MilitarySettings& military_settings);
@@ -535,6 +538,8 @@ private:
     /// Schickt Arbeiter an alle wartenden Plätze (nichts: jeden Beruf). Legt dabei ein Siedler sein Werkzeug ins Lager
     /// (civ::Population), ruft das Lager diese Funktion wieder auf: Der innere Aufruf tut nichts
     void FindWorkers(helpers::OptionalEnum<Job> job);
+    /// Mit Bevölkerung (T100, F-284): Die freien Siedler gehen an die Stellen, die am meisten einbringen
+    void FillBestJobs();
     bool isFindingWorkers_ = false;
 
     /// Find best building for the ware according to the priority reduced by the distance.

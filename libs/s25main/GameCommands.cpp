@@ -4,6 +4,7 @@
 
 #include "GameCommands.h"
 #include "AddonHelperFunctions.h"
+#include "EventManager.h"
 #include "GamePlayer.h"
 #include "LeatherLoader.h"
 #include "WineLoader.h"
@@ -294,6 +295,17 @@ void ChangeWareOrders::Execute(GameWorld& world, uint8_t playerId)
         return;
     world.GetPlayer(playerId).GetWareDistribution().ChangeOrders(good, change);
     if(change > 0)
+        civ::wakeBuildingsFor(world, playerId, good);
+}
+
+void ChangeSoldierOrders::Execute(GameWorld& world, uint8_t playerId)
+{
+    if(!civ::isDistributionActive(world) || !civ::usesPopulation(world))
+        return;
+    GamePlayer& player = world.GetPlayer(playerId);
+    civ::WareDistribution& distribution = player.GetWareDistribution();
+    distribution.ChangeSoldierOrders(change);
+    for(const GoodType good : distribution.OrderForSoldiers(player, world.GetEvMgr().GetCurrentGF()))
         civ::wakeBuildingsFor(world, playerId, good);
 }
 

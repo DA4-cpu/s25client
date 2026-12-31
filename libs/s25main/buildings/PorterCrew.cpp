@@ -312,6 +312,7 @@ void PorterCrew::Serialize(SerializedGameData& sgd) const
     sgd.PushObjectContainer(orderedGear_, true);
     sgd.PushUnsignedInt(gearMissingGF_);
     sgd.PushUnsignedInt(lastHireGF_);
+    sgd.PushBool(needsFirst_);
     sgd.PushUnsignedInt(waitSince_);
     sgd.PushUnsignedInt(numWaits_);
     sgd.PushUnsignedInt(waitGFs_);
@@ -331,6 +332,7 @@ void PorterCrew::Deserialize(SerializedGameData& sgd)
     sgd.PopObjectContainer(orderedGear_, GO_Type::Ware);
     gearMissingGF_ = sgd.PopUnsignedInt();
     lastHireGF_ = sgd.PopUnsignedInt();
+    needsFirst_ = sgd.PopBool();
     waitSince_ = sgd.PopUnsignedInt();
     numWaits_ = sgd.PopUnsignedInt();
     waitGFs_ = sgd.PopUnsignedInt();

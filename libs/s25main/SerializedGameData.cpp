@@ -184,7 +184,9 @@
 /// 64: Tote Soldaten zählen einzeln, Soldaten in Lagern haben Bedürfnisse
 /// 65: Preise der Waren mit Lohn, Gebäuden und Wegen (T109): Preis jetzt, woraus er besteht, Lohn und Ertrag; je Minute
 /// fertig gewordene Gebäude und Laufzeit der Lagerträger
-static const unsigned currentGameDataVersion = 65;
+/// 66: Siedler nach Bedarf (T100): seit wann Gebäude angehalten sind und ob ihre Leute frei sind, Ertrag je Stelle, Lager
+/// ohne Träger, bestellte Soldaten mit ihren Waren
+static const unsigned currentGameDataVersion = 66;
 /// Oldest game data that can still be loaded
 static const unsigned minGameDataVersion = 65;
 // clang-format on

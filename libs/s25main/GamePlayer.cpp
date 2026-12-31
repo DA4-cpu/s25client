@@ -271,6 +271,13 @@ void GamePlayer::Serialize(SerializedGameData& sgd) const
 }
 
 namespace {
+/// Das Gebäude ist angehalten: Seine offene Stelle bekommt niemanden, bis es wieder arbeiten darf (T100)
+bool isWaitingWhileStopped(const GameWorldBase& world, const noRoadNode& workplace)
+{
+    const auto* building = civ::usesPopulation(world) ? dynamic_cast<const nobUsual*>(&workplace) : nullptr;
+    return building && building->IsProductionStopped();
+}
+
 /// Version 18 added slots for wares, buildings and jobs defined in lua (civilization mode) after the built-in ones.
 /// Read only the built-in part of a container saved by an older version (the rest keeps its value)
 template<class T_Container>
@@ -929,7 +936,7 @@ void GamePlayer::FindMaterialForBuildingSites()
 
 void GamePlayer::AddJobWanted(const Job job, noRoadNode* workplace)
 {
-    if(!FindWarehouseForJob(job, *workplace))
+    if(isWaitingWhileStopped(world, *workplace) || !FindWarehouseForJob(job, *workplace))
     {
         JobNeeded jn = {job, workplace};
         jobs_wanted.push_back(jn);
@@ -1047,6 +1054,12 @@ void GamePlayer::FindWorkers(const helpers::OptionalEnum<Job> job)
     if(isFindingWorkers_)
         return;
     isFindingWorkers_ = true;
+    if(civ::usesPopulation(world))
+    {
+        FillBestJobs();
+        isFindingWorkers_ = false;
+        return;
+    }
     for(auto it = jobs_wanted.begin(); it != jobs_wanted.end();)
     {
         if((!job || it->job == *job) && FindWarehouseForJob(it->job, *it->workplace))
@@ -1055,6 +1068,71 @@ void GamePlayer::FindWorkers(const helpers::OptionalEnum<Job> job)
             ++it;
     }
     isFindingWorkers_ = false;
+}
+
+civ::Worth GamePlayer::GetJobIncome(const noRoadNode& workplace) const
+{
+    if(workplace.GetType() != NodalObjectType::Building && workplace.GetType() != NodalObjectType::Buildingsite)
+        return civ::WORTH_UNIT;
+    return GetWareDistribution().GetWorths().GetJobIncome(
+      static_cast<const noBaseBuilding&>(workplace).GetBuildingType());
+}
+
+void GamePlayer::FillBestJobs()
+{
+    if(population_.GetNumIdle() == 0)
+        return;
+    // Ein Lager ganz ohne Träger geht vor: Ohne ihn kommt niemand an seine Waren (F-286)
+    haulage_.HireFirstPorters(*this);
+    struct OpenJob
+    {
+        civ::Worth income;
+        /// Job::Porter: ein Träger für dieses Arbeitsgebäude. Job::Private: ein bestellter Soldat für dieses Lager
+        Job job;
+        noRoadNode* workplace;
+    };
+    std::vector<OpenJob> openJobs;
+    for(const JobNeeded& entry : jobs_wanted)
+    {
+        if(!isWaitingWhileStopped(world, *entry.workplace))
+            openJobs.push_back({GetJobIncome(*entry.workplace), entry.job, entry.workplace});
+    }
+    // Ein Träger bringt so viel ein, wie das Gebäude mehr herstellt: den Teil der Zeit, den sein Arbeiter heute mit
+    // Holen verbringt. Beispiel: Die Stelle der Bakery bringt 2 ein, ihr Arbeiter holt 30 % der Zeit: 0,6
+    for(const auto& [building, loss] : haulage_.GetOpenPorterPlaces(*this))
+        openJobs.push_back({GetJobIncome(*building) * loss / nobUsual::FETCH_LOSS_GFS, Job::Porter, building});
+    // Bestellte Soldaten (F-287): Ein Militärgebäude zählt so viel wie der Durchschnitt, also auch seine Soldaten
+    for(nobBaseWarehouse* warehouse : buildings.GetStorehouses())
+    {
+        for(unsigned i = std::min(warehouse->GetNumOrderedRecruits(), population_.GetNumIdle()); i > 0; --i)
+            openJobs.push_back({civ::WORTH_UNIT, Job::Private, warehouse});
+    }
+    // Bei gleichem Ertrag, wer länger wartet: So stehen sie in der Liste
+    std::stable_sort(openJobs.begin(), openJobs.end(),
+                     [](const OpenJob& lhs, const OpenJob& rhs) { return lhs.income > rhs.income; });
+    for(const OpenJob& entry : openJobs)
+    {
+        if(population_.GetNumIdle() == 0)
+            break;
+        if(entry.job == Job::Porter)
+        {
+            haulage_.HireFor(*this, static_cast<nobUsual&>(*entry.workplace));
+            continue;
+        }
+        if(entry.job == Job::Private)
+        {
+            auto& warehouse = static_cast<nobBaseWarehouse&>(*entry.workplace);
+            if(warehouse.GetNumOrderedRecruits() > 0)
+                warehouse.RecruitOrdered();
+            continue;
+        }
+        // Es ist noch offen: Ein anderer kann inzwischen gekommen sein
+        const auto it = helpers::find_if(jobs_wanted, [&entry](const JobNeeded& other) {
+            return other.workplace == entry.workplace && other.job == entry.job;
+        });
+        if(it != jobs_wanted.end() && FindWarehouseForJob(entry.job, *entry.workplace))
+            jobs_wanted.erase(it);
+    }
 }
 
 bool GamePlayer::MayTakeFromWarehouses(const GoodType ware, const noBaseBuilding& goal) const

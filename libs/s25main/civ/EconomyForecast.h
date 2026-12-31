@@ -130,6 +130,9 @@ struct ForecastStatus
     Amount missing = 0;
     /// Forecast production and consumption in the balance length
     Amount production = 0, consumption = 0;
+    /// Von production der Teil, für den noch Leute fehlen: Baustellen und neue Gebäude, die auf einen freien Siedler
+    /// warten (T100). Niemand weiß, wann einer kommt
+    Amount openProduction = 0;
     /// free + production - consumption
     Amount forecast = 0;
     /// Number of wares ("Warenzahl"): stock + onTheWay - open requests (shared out the same way, only the open ones)
@@ -304,7 +307,7 @@ private:
     helpers::EnumArray<Amount, GoodType> production_{}, consumption_{};
     /// Der Teil von production_, den angehaltene Gebäude und Baustellen, an deren Platz nichts gebraucht wird,
     /// herstellen könnten
-    helpers::EnumArray<Amount, GoodType> stoppedProduction_{};
+    helpers::EnumArray<Amount, GoodType> stoppedProduction_{}, openProduction_{};
     std::vector<std::pair<std::vector<GoodType>, Amount>> groupConsumption_;
     /// Der Teil des Bedarfs von Abnehmern, die nur diese Ware nehmen (GetDemandAlone)
     helpers::EnumArray<Amount, GoodType> consumptionAlone_{}, requestedAlone_{};

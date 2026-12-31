@@ -196,6 +196,8 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     lossGFs_ = sgd.PopUnsignedInt();
     fetchSince_ = sgd.PopUnsignedInt();
     averageHelp_ = sgd.PopUnsignedInt();
+    stoppedSinceGF_ = sgd.PopUnsignedInt();
+    isStaffReleased_ = sgd.PopBool();
 }
 
 void nobUsual::Serialize(SerializedGameData& sgd) const
@@ -285,6 +287,8 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(lossGFs_);
     sgd.PushUnsignedInt(fetchSince_);
     sgd.PushUnsignedInt(averageHelp_);
+    sgd.PushUnsignedInt(stoppedSinceGF_);
+    sgd.PushBool(isStaffReleased_);
 }
 
 nobUsual::~nobUsual() = default;
@@ -719,7 +723,47 @@ void nobUsual::WorkerLost()
 
     // neuen Arbeiter bestellen
     worker = nullptr;
-    world->GetPlayer(player).AddJobWanted(BLD_WORK_DESC[bldType_].job.value(), this);
+    // Angehalten: Es braucht vorerst niemanden (UpdateStaff)
+    if(!isStaffReleased_)
+        world->GetPlayer(player).AddJobWanted(BLD_WORK_DESC[bldType_].job.value(), this);
+}
+
+void nobUsual::UpdateStaff(const unsigned releaseAfter)
+{
+    if(!BLD_WORK_DESC[bldType_].job)
+        return;
+    GamePlayer& owner = world->GetPlayer(player);
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    if(!IsProductionStopped())
+    {
+        stoppedSinceGF_ = NO_GF;
+        if(isStaffReleased_)
+        {
+            isStaffReleased_ = false;
+            owner.AddJobWanted(*BLD_WORK_DESC[bldType_].job, this);
+        }
+        return;
+    }
+    if(stoppedSinceGF_ == NO_GF)
+        stoppedSinceGF_ = gf;
+    // Ist noch niemand da, wartet es gleich auf niemanden mehr
+    if(worker && gf - stoppedSinceGF_ < releaseAfter)
+        return;
+    if(!isStaffReleased_)
+    {
+        // WorkerLost ruft dann keinen neuen
+        isStaffReleased_ = true;
+        if(worker)
+            isStaffReleased_ = worker->LeaveStoppedWork();
+        else
+            owner.JobNotWanted(this);
+    }
+    const std::vector<nofPorter*> porters = porters_.GetPorters();
+    for(nofPorter* porter : porters)
+    {
+        if(porter->IsFree())
+            porter->Dismiss();
+    }
 }
 
 unsigned nobUsual::GetNumWares(const unsigned input) const
@@ -2033,13 +2077,13 @@ void nobUsual::SetWorkMode(const WorkTimeMeasure::Mode mode)
 
 unsigned nobUsual::GetFetchLoss() const
 {
-    constexpr unsigned MEASURE_GFS = 12000;
     const unsigned gf = GetEvMgr().GetCurrentGF();
     unsigned result = lossGFs_;
     if(workMeasure_.GetMode() == WorkTimeMeasure::Mode::Fetching)
         result += gf - fetchSince_;
     const unsigned length = gf - lossSince_;
-    return length <= MEASURE_GFS ? result : static_cast<unsigned>(static_cast<uint64_t>(result) * MEASURE_GFS / length);
+    return length <= FETCH_LOSS_GFS ? result :
+                                      static_cast<unsigned>(static_cast<uint64_t>(result) * FETCH_LOSS_GFS / length);
 }
 
 void nobUsual::ResetFetchLoss()

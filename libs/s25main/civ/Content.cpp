@@ -1213,6 +1213,7 @@ void Content::applyPopulation(const WorldDescription& desc)
     rules.workGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::minutes(desc.population->workMinutes)));
     rules.restGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->restTime)));
     rules.maxErrands = desc.population->maxErrands;
+    rules.releaseGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->releaseTime)));
     rules.homeMinutes = desc.population->homeMinutes;
     rules.fetchDistance = desc.population->fetchDistance;
     rules.drinkGFs = static_cast<unsigned>(duration_to_gfs(std::chrono::seconds(desc.population->drinkTime)));

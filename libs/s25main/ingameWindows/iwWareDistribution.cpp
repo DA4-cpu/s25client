@@ -224,7 +224,7 @@ void iwWareDistribution::Layout(const Extent& size)
         headerFont = SmallFont;
         list->SetRowHeight(NARROW_ROW_HEIGHT);
         const int bottom = static_cast<int>(size.y) - static_cast<int>(NARROW_MARGIN)
-                           - (selected_ != GoodType::Nothing ? static_cast<int>(DETAIL_HEIGHT) + 4 : 0);
+                           - (HasDetails() ? static_cast<int>(DETAIL_HEIGHT) + 4 : 0);
         const int listY = headerY + static_cast<int>(headerHeight) + 2;
         Place(ID_List, DrawPoint(x, listY), Extent(width, static_cast<unsigned>(std::max(0, bottom - listY))));
         // Von rechts: Produktion, Bedarf, Bestand. Der Name bekommt den Rest. Zieht der Spieler das Fenster breiter,
@@ -249,7 +249,7 @@ void iwWareDistribution::Layout(const Extent& size)
         columns_.stock = {numberX - 43, 40};
         columns_.icon = {2, 18};
         columns_.name = {23, static_cast<unsigned>(columns_.stock.x - 25)};
-        if(selected_ != GoodType::Nothing)
+        if(HasDetails())
         {
             const int top = bottom + 4;
             detailArea_ = Rect(DrawPoint(x, top), Extent(width, DETAIL_HEIGHT));
@@ -300,6 +300,11 @@ void iwWareDistribution::Layout(const Extent& size)
     {
         for(const unsigned id : {ID_DetailGuide, ID_DetailMode, ID_DetailMinus, ID_DetailPlus, ID_DetailState})
             Hide(id);
+    } else if(areSoldiersSelected_)
+    {
+        // Soldaten lassen sich nur bestellen
+        for(const unsigned id : {ID_DetailGuide, ID_DetailMode, ID_DetailState})
+            Hide(id);
     }
     // Überschriften über ihren Spalten
     const auto placeHeader = [&](const unsigned id, const flat::Column& column) {
@@ -329,11 +334,60 @@ void iwWareDistribution::Layout(const Extent& size)
 
 void iwWareDistribution::SelectWare(const GoodType good)
 {
-    if(good == selected_)
+    if(good == selected_ && !areSoldiersSelected_)
         return;
     selected_ = good;
+    areSoldiersSelected_ = false;
     if(IsNarrow())
         Layout(GetIwSize());
+}
+
+void iwWareDistribution::SelectSoldiers(const bool select)
+{
+    selected_ = GoodType::Nothing;
+    areSoldiersSelected_ = select && CanOrderSoldiers();
+    if(IsNarrow())
+        Layout(GetIwSize());
+}
+
+bool iwWareDistribution::CanOrderSoldiers() const
+{
+    return civ::usesPopulation(gwv_.GetWorld());
+}
+
+std::string iwWareDistribution::DescribeSoldierOrders() const
+{
+    const GamePlayer& player = gwv_.GetShownPlayer();
+    const civ::WareDistribution& distribution = player.GetWareDistribution();
+    const unsigned orders = distribution.GetSoldierOrders();
+    if(orders == 0)
+        return "";
+    std::string text = std::string(_("Ordered:")) + " " + helpers::toString(orders);
+    // Mitbestellt, je Ware
+    std::string wares;
+    bool isMissing = false;
+    const EconomySnapshot& snapshot = guide_->GetSnapshot(player);
+    for(const std::vector<GoodType>& entry : civ::getActiveContent().GetRecruitmentWares())
+    {
+        unsigned stock = 0;
+        for(const GoodType good : entry)
+        {
+            stock += snapshot.inWarehouses[good];
+            if(const unsigned num = distribution.GetOrdersForSoldiers(good))
+                wares += (wares.empty() ? "" : ", ") + helpers::toString(num) + " " + civ::getWareTitle(good);
+        }
+        isMissing |= stock == 0;
+    }
+    if(!wares.empty())
+        text += "\n" + std::string(_("Ordered with them:")) + " " + wares;
+    const civ::Population& population = player.GetPopulation();
+    if(population.GetNumSoldiers() >= population.GetNumSoldierPlaces())
+        text += std::string("\n") + _("They wait for a free place. A new military building brings more places");
+    else if(isMissing)
+        text += std::string("\n") + _("They wait for their weapons and beer");
+    else
+        text += std::string("\n") + _("They wait for a settler without work");
+    return text;
 }
 
 bool iwWareDistribution::IsShown(const GoodType good) const
@@ -451,6 +505,8 @@ iwWareDistribution::SpecialValues iwWareDistribution::GetSpecialValues(const Spe
                 result.production = "+" + helpers::toString(balance.recruits) + " " + _("to recruit");
                 addLine(_("Places for soldiers:"), helpers::toString(population.GetNumSoldierPlaces()));
                 addLine(_("Can be recruited now:"), helpers::toString(balance.recruits));
+                if(const std::string orders = DescribeSoldierOrders(); !orders.empty())
+                    result.tooltip += "\n" + orders;
             }
             break;
         }
@@ -493,6 +549,7 @@ bool iwWareDistribution::IsShown(const Special special) const
         case Filter::Needed: return civ::getNeedLevel(values.scarcity) == civ::NeedLevel::High;
         case Filter::Surplus: return civ::getNeedLevel(values.scarcity) == civ::NeedLevel::Low;
         case Filter::SetByPlayer:
+            return special == Special::Soldier && gwv_.GetShownPlayer().GetWareDistribution().GetSoldierOrders() > 0;
         case Filter::NotMade: return false;
     }
     return true;
@@ -761,7 +818,20 @@ void iwWareDistribution::DrawNeedBar(const Rect& area, const unsigned scarcity, 
                   static_cast<unsigned>(civ::SCARCITY_STEPS.size()), flat::getNeedColor(scarcity), text);
 }
 
-void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area) const
+void iwWareDistribution::DrawOrders(const Rect& area, const unsigned orders,
+                                    const std::optional<DrawPoint>& mousePos) const
+{
+    constexpr int padding = 2;
+    const auto isHovered = [&](const flat::Column& column) { return mousePos && flat::isInColumn(*mousePos, column); };
+    flat::drawButton(flat::getColumn(area, columns_.orderMinus, padding), "-", isHovered(columns_.orderMinus),
+                     orders > 0 ? flat::TEXT : flat::TEXT_DIM);
+    flat::drawText(flat::getColumn(area, columns_.orders), helpers::toString(orders),
+                   orders > 0 ? flat::MANUAL : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
+    flat::drawButton(flat::getColumn(area, columns_.orderPlus, padding), "+", isHovered(columns_.orderPlus));
+}
+
+void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area,
+                                        const std::optional<DrawPoint>& mousePos) const
 {
     const SpecialValues values = GetSpecialValues(*row.special);
     const Rect iconArea = flat::getColumn(area, columns_.icon, 1);
@@ -787,6 +857,8 @@ void iwWareDistribution::DrawSpecialRow(const Row& row, const Rect& area) const
     flat::drawText(flat::getColumn(area, columns_.worth), formatWorth(values.worth), flat::TEXT_DIM, NormalFont,
                    FontStyle::AlignH::RIGHT);
     DrawNeedBar(area, values.scarcity, civ::formatScarcity(values.scarcity));
+    if(*row.special == Special::Soldier && !IsNarrow() && CanOrderSoldiers())
+        DrawOrders(area, gwv_.GetShownPlayer().GetWareDistribution().GetSoldierOrders(), mousePos);
     const Rect stateArea = flat::getColumn(area, columns_.state);
     if(!IsNarrow())
         flat::drawText(stateArea, values.production, values.comes ? flat::TEXT : flat::TEXT_DIM, NormalFont,
@@ -834,11 +906,13 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
         DrawHeading(area, entry.heading);
         return;
     }
-    const bool isSelected = detailArea_ && entry.good != GoodType::Nothing && entry.good == selected_;
+    const bool isSelected = detailArea_
+                            && ((entry.good != GoodType::Nothing && entry.good == selected_)
+                                || (areSoldiersSelected_ && entry.special == Special::Soldier));
     DrawRectangle(area, isSelected ? flat::SELECTED : (mousePos ? flat::HOVER : (row % 2 ? flat::ROW_ALT : flat::ROW)));
     if(entry.special)
     {
-        DrawSpecialRow(entry, area);
+        DrawSpecialRow(entry, area, mousePos);
         return;
     }
     if(entry.group)
@@ -875,12 +949,7 @@ void iwWareDistribution::DrawRow(const unsigned /*listId*/, const unsigned row, 
     }
     flat::drawButton(flat::getColumn(area, columns_.mode, padding), texts.mode, isHovered(columns_.mode),
                      setting.autoValue ? flat::TEXT_DIM : flat::MANUAL);
-    const unsigned orders = distribution.GetOrders(good);
-    flat::drawButton(flat::getColumn(area, columns_.orderMinus, padding), "-", isHovered(columns_.orderMinus),
-                     orders > 0 ? flat::TEXT : flat::TEXT_DIM);
-    flat::drawText(flat::getColumn(area, columns_.orders), texts.orders, orders > 0 ? flat::MANUAL : flat::TEXT_DIM,
-                   NormalFont, FontStyle::AlignH::CENTER);
-    flat::drawButton(flat::getColumn(area, columns_.orderPlus, padding), "+", isHovered(columns_.orderPlus));
+    DrawOrders(area, distribution.GetOrders(good), mousePos);
     flat::drawButton(flat::getColumn(area, columns_.state, padding), texts.state, isHovered(columns_.state),
                      texts.stateColor);
 }
@@ -922,6 +991,23 @@ void iwWareDistribution::DrawBackground()
     const DrawPoint pos = area.getOrigin();
     const unsigned width = area.getSize().x;
     flat::drawBox(area, flat::PANEL_DARK);
+    if(areSoldiersSelected_)
+    {
+        const SpecialValues values = GetSpecialValues(Special::Soldier);
+        const unsigned orders = gwv_.GetShownPlayer().GetWareDistribution().GetSoldierOrders();
+        flat::drawJob(Job::Private, Rect(pos + DrawPoint(4, 3), Extent(22, 20)));
+        flat::drawText(Rect(pos + DrawPoint(30, 3), Extent(width - 36u, 20)), values.title, flat::TEXT_HEAD);
+        flat::drawText(Rect(pos + DrawPoint(6, 25), Extent(width - 12u, 16)),
+                       std::string(_("Free")) + " " + std::to_string(values.free) + "     " + _("Worth") + " "
+                         + formatWorth(values.worth),
+                       flat::TEXT);
+        flat::drawText(Rect(pos + DrawPoint(6, 44), Extent(width - 12u, 18)), values.production,
+                       values.comes ? flat::TEXT : flat::TEXT_DIM);
+        flat::drawText(Rect(pos + DrawPoint(6, 65), Extent(50, 18)), _("Order"), flat::TEXT_DIM);
+        flat::drawText(Rect(pos + DrawPoint(77, 65), Extent(30, 18)), helpers::toString(orders),
+                       orders > 0 ? flat::MANUAL : flat::TEXT_DIM, NormalFont, FontStyle::AlignH::CENTER);
+        return;
+    }
     const RowTexts texts = GetRowTexts(selected_);
     flat::drawWare(convertShieldToNation(selected_, gwv_.GetShownPlayer().nation),
                    Rect(pos + DrawPoint(4, 3), Extent(22, 20)));
@@ -993,7 +1079,19 @@ std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const u
                + guide_->DescribeGroup(player, group) + "\n\n" + _("Click: show or hide its wares");
     }
     if(row < rows_.size() && rows_[row].special)
-        return GetSpecialValues(*rows_[row].special).tooltip;
+    {
+        const bool canOrder = *rows_[row].special == Special::Soldier && CanOrderSoldiers();
+        if(canOrder && !IsNarrow()
+           && (flat::isInColumn(pos, columns_.orderMinus) || flat::isInColumn(pos, columns_.orderPlus)))
+        {
+            const std::string orders = DescribeSoldierOrders();
+            return std::string(_("Order soldiers. Missing weapons, shields and beer are ordered with them. A settler "
+                                 "without work becomes a soldier as soon as all is there and there is a place for him"))
+                   + (orders.empty() ? "" : "\n\n" + orders);
+        }
+        return GetSpecialValues(*rows_[row].special).tooltip
+               + (canOrder && IsNarrow() ? std::string("\n") + _("Click: order soldiers") : "");
+    }
     if(row >= rows_.size() || rows_[row].good == GoodType::Nothing)
         return "";
     const GoodType good = rows_[row].good;
@@ -1012,7 +1110,13 @@ std::string iwWareDistribution::GetRowTooltip(const unsigned /*listId*/, const u
     if(flat::isInColumn(pos, columns_.mode))
         return _("Need automatic (A) or set by you (M)");
     if(flat::isInColumn(pos, columns_.orderMinus) || flat::isInColumn(pos, columns_.orderPlus))
-        return _("Order wares. They are made first");
+    {
+        const unsigned forSoldiers = gwv_.GetShownPlayer().GetWareDistribution().GetOrdersForSoldiers(good);
+        return std::string(_("Order wares. They are made first"))
+               + (forSoldiers == 0 ?
+                    "" :
+                    "\n" + helpers::toString(forSoldiers) + " " + _("of them are for the soldiers you ordered"));
+    }
     return "";
 }
 
@@ -1067,9 +1171,27 @@ void iwWareDistribution::ChangeOrders(const GoodType good, const int change)
     gcFactory_.ChangeWareOrders(good, change);
 }
 
+void iwWareDistribution::ChangeSoldierOrders(const int change)
+{
+    if(!IsEditable() || !CanOrderSoldiers()
+       || (change < 0 && gwv_.GetShownPlayer().GetWareDistribution().GetSoldierOrders() == 0))
+        return;
+    gcFactory_.ChangeSoldierOrders(change);
+}
+
 void iwWareDistribution::ClickRow(const unsigned /*listId*/, const unsigned row, const DrawPoint& pos,
                                   const bool isDrag)
 {
+    if(row < rows_.size() && rows_[row].special == Special::Soldier && !isDrag && CanOrderSoldiers())
+    {
+        if(IsNarrow())
+            SelectSoldiers(!areSoldiersSelected_);
+        else if(flat::isInColumn(pos, columns_.orderMinus))
+            ChangeSoldierOrders(-1);
+        else if(flat::isInColumn(pos, columns_.orderPlus))
+            ChangeSoldierOrders(1);
+        return;
+    }
     if(row < rows_.size() && rows_[row].group && !isDrag)
     {
         const unsigned group = *rows_[row].group;
@@ -1138,6 +1260,9 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
           "settlers compared to free beds and beds being built. A bed is worth its part of the cheapest house. "
           "Soldiers are worth a settler and their weapons, building places their part of the military "
           "building that gets new land.\n\n"
+          "You can order soldiers like wares. Missing weapons, shields and beer are ordered with them. A settler "
+          "without work becomes a soldier as soon as all is there and there is a place for him, whatever the "
+          "recruiting slider says.\n\n"
           "Tags: one row for all wares that can be used for the same thing, e.g. Fibers. Click it to see its "
           "wares.")));
         return;
@@ -1151,11 +1276,14 @@ void iwWareDistribution::Msg_ButtonClick(const unsigned ctrl_id)
         iwGuide::Open(gwv_, selected_);
     else if(ctrl_id == ID_DetailMode)
         ToggleNeedMode(selected_);
-    else if(ctrl_id == ID_DetailMinus)
-        ChangeOrders(selected_, -1);
-    else if(ctrl_id == ID_DetailPlus)
-        ChangeOrders(selected_, 1);
-    else if(ctrl_id == ID_DetailState)
+    else if(ctrl_id == ID_DetailMinus || ctrl_id == ID_DetailPlus)
+    {
+        const int change = ctrl_id == ID_DetailMinus ? -1 : 1;
+        if(areSoldiersSelected_)
+            ChangeSoldierOrders(change);
+        else
+            ChangeOrders(selected_, change);
+    } else if(ctrl_id == ID_DetailState)
         NextStopMode(selected_);
     else if(ctrl_id >= ID_Category && ctrl_id < ID_Category + NUM_CATEGORIES)
     {
@@ -1172,7 +1300,7 @@ void iwWareDistribution::Msg_PaintBefore()
 {
     iwFlat::Msg_PaintBefore();
     UpdatePlayerSelector(gwv_);
-    if(detailArea_)
+    if(detailArea_ && !areSoldiersSelected_)
     {
         const RowTexts texts = GetRowTexts(selected_);
         GetCtrl<ctrlFlatButton>(ID_DetailMode)->SetText(texts.mode == "A" ? _("automatic") : _("set by you"));

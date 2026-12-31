@@ -490,6 +490,8 @@ struct PopulationDesc
     unsigned restTime = 60;
     /// So oft geht er in einer Pause höchstens los, um dem Haushalt etwas zu holen
     unsigned maxErrands = 3;
+    /// Ist ein Gebäude so viele Sekunden am Stück angehalten, gibt es seinen Arbeiter und seine Träger frei
+    unsigned releaseTime = 60;
     /// Ein Haushalt holt nach, sobald sein Vorrat nur noch für so viele Minuten reicht
     unsigned homeMinutes = 15;
     /// So viele Sekunden trinkt jemand am Ufer

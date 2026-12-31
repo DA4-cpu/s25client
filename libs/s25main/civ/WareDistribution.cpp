@@ -9,6 +9,8 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "SerializedGameData.h"
+#include "Ware.h"
+#include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobShipYard.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
@@ -33,6 +35,7 @@
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
 #include "gameData/JobConsts.h"
+#include "gameData/ShieldConsts.h"
 #include <algorithm>
 #include <memory>
 #include <numeric>
@@ -519,16 +522,101 @@ void WareDistribution::SetSetting(const GoodType good, const WareSetting& settin
     own.manualScarcity = limitScarcity(own.manualScarcity);
 }
 
+namespace {
+    /// So lange dauert es höchstens, bis eine Ware nach dem Beginn ihres Arbeitsschritts an der Fahne liegt (3 Minuten)
+    constexpr unsigned IN_WORK_GFS = 3600;
+} // namespace
+
 void WareDistribution::ChangeOrders(const GoodType good, const int change)
 {
     const int result = std::clamp(static_cast<int>(orders_[good]) + change, 0, static_cast<int>(MAX_WARE_ORDERS));
     orders_[good] = static_cast<uint16_t>(result);
+    ordersForSoldiers_[good] = std::min(ordersForSoldiers_[good], orders_[good]);
 }
 
-bool WareDistribution::OrderProcessed(const GoodType good)
+void WareDistribution::ChangeSoldierOrders(const int change)
+{
+    soldierOrders_ = static_cast<uint16_t>(
+      std::clamp(static_cast<int>(soldierOrders_) + change, 0, static_cast<int>(MAX_WARE_ORDERS)));
+}
+
+bool WareDistribution::SoldiersRecruited(const unsigned num)
+{
+    if(soldierOrders_ == 0)
+        return false;
+    soldierOrders_ = static_cast<uint16_t>(soldierOrders_ - std::min<unsigned>(soldierOrders_, num));
+    return soldierOrders_ == 0;
+}
+
+std::vector<GoodType> WareDistribution::OrderForSoldiers(const GamePlayer& player, const unsigned gf)
+{
+    std::vector<GoodType> result;
+    helpers::erase_if(inWork_, [gf](const auto& entry) { return entry.second + IN_WORK_GFS < gf; });
+    if(soldierOrders_ == 0)
+        inWork_.clear();
+    if(soldierOrders_ == 0
+       && std::all_of(ordersForSoldiers_.begin(), ordersForSoldiers_.end(), [](const uint16_t n) { return n == 0; }))
+        return result;
+    // Was da ist, unterwegs ist oder schon bestellt
+    helpers::EnumArray<int, GoodType> available{};
+    for(const nobBaseWarehouse* warehouse : player.GetBuildingRegister().GetStorehouses())
+    {
+        for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
+        {
+            for(const GoodType good : wares)
+                available[good] += static_cast<int>(warehouse->GetNumRealWares(good));
+        }
+    }
+    for(const Ware* ware : player.GetWares())
+    {
+        if(!ware->GetGoal() || dynamic_cast<const nobBaseWarehouse*>(ware->GetGoal()))
+            ++available[ConvertShields(ware->type)];
+    }
+    for(const auto& entry : inWork_)
+        ++available[entry.first];
+    for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
+    {
+        int missing = soldierOrders_;
+        for(const GoodType good : wares)
+            missing -= available[good] + orders_[good];
+        for(const GoodType good : wares)
+        {
+            // Zu viel mitbestellt, weil der Spieler weniger Soldaten will oder andere Waffen ins Lager kamen
+            const int back = std::clamp(-missing, 0, static_cast<int>(ordersForSoldiers_[good]));
+            orders_[good] = static_cast<uint16_t>(orders_[good] - back);
+            ordersForSoldiers_[good] = static_cast<uint16_t>(ordersForSoldiers_[good] - back);
+            missing += back;
+        }
+        if(missing <= 0)
+            continue;
+        // Zuerst eine Ware, die ein Gebäude hier herstellen kann, dann eine, für die der Spieler eins bauen darf
+        const auto getRank = [&](const GoodType good) {
+            const bool canMake =
+              states_[good] != WareDistState::NoBuilding && states_[good] != WareDistState::NotPossible;
+            return std::make_pair(canMake ? 0 : (worths_.IsObtainable(good) ? 1 : 2), worths_.GetWorth(good));
+        };
+        const auto best = std::min_element(wares.begin(), wares.end(), [&](const GoodType lhs, const GoodType rhs) {
+            return getRank(lhs) < getRank(rhs);
+        });
+        if(best == wares.end())
+            continue;
+        const auto more = static_cast<uint16_t>(
+          std::min(missing, static_cast<int>(MAX_WARE_ORDERS) - static_cast<int>(orders_[*best])));
+        orders_[*best] = static_cast<uint16_t>(orders_[*best] + more);
+        ordersForSoldiers_[*best] = static_cast<uint16_t>(ordersForSoldiers_[*best] + more);
+        if(more > 0)
+            result.push_back(*best);
+    }
+    return result;
+}
+
+bool WareDistribution::OrderProcessed(const GoodType good, const unsigned gf)
 {
     if(orders_[good] > 0)
         --orders_[good];
+    ordersForSoldiers_[good] = std::min(ordersForSoldiers_[good], orders_[good]);
+    if(soldierOrders_ > 0)
+        inWork_.emplace_back(good, gf);
     return std::all_of(orders_.begin(), orders_.end(), [](const uint16_t orders) { return orders == 0; });
 }
 
@@ -546,6 +634,7 @@ void WareDistribution::Update(const GameWorldBase& world, const unsigned playerI
     UpdateValues(world, playerId, forecast);
     if(planInputs)
         inputs_->Update(world, playerId, forecast, snapshot);
+    OrderForSoldiers(player, gf);
 }
 
 void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned playerId,
@@ -780,9 +869,17 @@ void WareDistribution::Serialize(SerializedGameData& sgd) const
         sgd.PushBool(setting.autoPause);
         sgd.PushBool(setting.paused);
         sgd.PushUnsignedShort(orders_[good]);
+        sgd.PushUnsignedShort(ordersForSoldiers_[good]);
         sgd.PushSignedInt(static_cast<int32_t>(std::clamp<Amount>(numbers_[good], INT32_MIN, INT32_MAX)));
         helpers::pushEnum<uint8_t>(sgd, states_[good]);
         sgd.PushBool(unwanted_[good]);
+    }
+    sgd.PushUnsignedShort(soldierOrders_);
+    sgd.PushVarSize(static_cast<unsigned>(inWork_.size()));
+    for(const auto& [good, gf] : inWork_)
+    {
+        helpers::pushEnum<uint16_t>(sgd, good);
+        sgd.PushUnsignedInt(gf);
     }
     sgd.PushVarSize(static_cast<unsigned>(groupNumbers_.size()));
     for(const Amount number : groupNumbers_)
@@ -811,9 +908,17 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
         setting.autoPause = sgd.PopBool();
         setting.paused = sgd.PopBool();
         orders_[good] = sgd.PopUnsignedShort();
+        ordersForSoldiers_[good] = sgd.PopUnsignedShort();
         numbers_[good] = sgd.PopSignedInt();
         states_[good] = helpers::popEnum<WareDistState>(sgd);
         unwanted_[good] = sgd.PopBool();
+    }
+    soldierOrders_ = sgd.PopUnsignedShort();
+    inWork_.resize(sgd.PopVarSize());
+    for(auto& [good, gf] : inWork_)
+    {
+        good = helpers::popEnum<GoodType>(sgd);
+        gf = sgd.PopUnsignedInt();
     }
     groupNumbers_.resize(sgd.PopVarSize());
     for(Amount& number : groupNumbers_)
@@ -1121,7 +1226,7 @@ void wakeBuildingsFor(GameWorld& world, const unsigned playerId, const GoodType 
 namespace {
     void orderProcessed(GameWorld& world, const unsigned playerId, const GoodType good)
     {
-        if(world.GetPlayer(playerId).GetWareDistribution().OrderProcessed(good))
+        if(world.GetPlayer(playerId).GetWareDistribution().OrderProcessed(good, world.GetEvMgr().GetCurrentGF()))
         {
             world.GetPlayer(playerId).SendPostMessage(std::make_unique<PostMsg>(
               world.GetEvMgr().GetCurrentGF(), _("Completed the ordered amount of wares."), PostCategory::Economy));

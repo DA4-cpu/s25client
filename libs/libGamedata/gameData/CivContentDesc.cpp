@@ -1127,6 +1127,7 @@ PopulationDesc::PopulationDesc(const kaguya::LuaTable& luaTable)
     workMinutes = readWholeNumber(luaData, "workMinutes", 1, 120, context).value_or(workMinutes);
     restTime = readWholeNumber(luaData, "restTime", 0, 600, context).value_or(restTime);
     maxErrands = readWholeNumber(luaData, "maxErrands", 0, 20, context).value_or(maxErrands);
+    releaseTime = readWholeNumber(luaData, "releaseTime", 0, 3600, context).value_or(releaseTime);
     homeMinutes = readWholeNumber(luaData, "homeMinutes", 1, 60, context).value_or(homeMinutes);
     drinkTime = readWholeNumber(luaData, "drinkTime", 0, 600, context).value_or(drinkTime);
     fetchDistance = readWholeNumber(luaData, "fetchDistance", 10, 1000, context).value_or(fetchDistance);

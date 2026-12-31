@@ -702,6 +702,27 @@ public:
     }
 };
 
+/// Civilization mode: Der Spieler bestellt mehr oder weniger Soldaten (Gesamtverteilung)
+class ChangeSoldierOrders : public GameCommand
+{
+    GC_FRIEND_DECL;
+    const int16_t change;
+
+protected:
+    explicit ChangeSoldierOrders(int16_t change) : GameCommand(GCType::ChangeSoldierOrders), change(change) {}
+    explicit ChangeSoldierOrders(Serializer& ser)
+        : GameCommand(GCType::ChangeSoldierOrders), change(ser.PopSignedShort())
+    {}
+
+public:
+    void Execute(GameWorld& world, uint8_t playerId) override;
+    void Serialize(Serializer& ser) const override
+    {
+        GameCommand::Serialize(ser);
+        ser.PushSignedShort(change);
+    }
+};
+
 /// Civilization mode: the planned demand of the AI (its "geplant": construction costs and tools of the orders of its
 /// list not placed yet), counted in the distribution of all wares
 class SetPlannedDemand : public GameCommand

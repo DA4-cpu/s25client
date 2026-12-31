@@ -81,6 +81,7 @@ public:
     bool SetWareDistribution(const std::vector<std::pair<GoodType, civ::WareSetting>>& settings);
     /// Civilization mode: change the orders of a ware by `change`
     bool ChangeWareOrders(GoodType good, int change);
+    bool ChangeSoldierOrders(int change);
     /// Civilization mode: the planned demand of the AI for the distribution of all wares
     bool SetPlannedDemand(const std::vector<civ::PlannedDemand>& planned);
     /// Zivilisationsmodus: Anteil eines Gebäudetyps (Headquarters: der Baustellen) an einer Ware in Prozent (0..100).

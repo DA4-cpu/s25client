@@ -71,6 +71,8 @@ public:
     void ToggleNeedMode(GoodType good);
     void NextStopMode(GoodType good);
     void ChangeOrders(GoodType good, int change);
+    /// Bestellt mehr oder weniger Soldaten (T100, F-287)
+    void ChangeSoldierOrders(int change);
     /// Texte der Zeile: Bestand, frei, Wert, Bedarf, Zustand
     struct RowTexts
     {
@@ -85,6 +87,8 @@ public:
     /// Ware, zu der die schmale Fassung unten die Einzelheiten zeigt. Nothing: keine
     void SelectWare(GoodType good);
     GoodType GetSelectedWare() const { return selected_; }
+    /// Dasselbe für die Zeile der Soldaten: Unten lassen sie sich bestellen
+    void SelectSoldiers(bool select);
 
 private:
     /// Zeile ohne Ware: Siedler, Bett, Soldat, Bauplatz
@@ -150,7 +154,14 @@ private:
     SpecialValues GetSpecialValues(Special special) const;
     /// In dieser Partie gibt es sie, und Suche, Kategorie und Filter passen
     bool IsShown(Special special) const;
-    void DrawSpecialRow(const Row& row, const Rect& area) const;
+    void DrawSpecialRow(const Row& row, const Rect& area, const std::optional<DrawPoint>& mousePos) const;
+    /// Soldaten bestellen gibt es nur mit Bevölkerung
+    bool CanOrderSoldiers() const;
+    /// Worauf die bestellten Soldaten warten, und was für sie mitbestellt ist
+    std::string DescribeSoldierOrders() const;
+    /// Knöpfe und Zahl der Bestellung in einer Zeile der breiten Fassung
+    void DrawOrders(const Rect& area, unsigned orders, const std::optional<DrawPoint>& mousePos) const;
+    bool HasDetails() const { return selected_ != GoodType::Nothing || areSoldiersSelected_; }
     void DrawNeedBar(const Rect& area, unsigned scarcity, const std::string& text) const;
     /// Der Spieler kann nur seine eigenen Waren einstellen
     bool IsEditable() const;
@@ -175,6 +186,8 @@ private:
     std::vector<unsigned> expandedGroups_;
     Columns columns_;
     GoodType selected_ = GoodType::Nothing;
+    /// Unten stehen die Soldaten statt einer Ware
+    bool areSoldiersSelected_ = false;
     /// Fläche der Einzelheiten im Inhalt des Fensters
     std::optional<Rect> detailArea_;
     unsigned lastUpdate_ = 0;

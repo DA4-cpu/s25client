@@ -16,6 +16,7 @@
 #include "civ/Haulage.h"
 #include "civ/Population.h"
 #include "civ/Research.h"
+#include "civ/WareDistribution.h"
 #include "commonDefines.h"
 #include "factories/JobFactory.h"
 #include "figures/nofAggressiveDefender.h"
@@ -30,8 +31,10 @@
 #include "figures/nofWarehouseWorker.h"
 #include "helpers/containerUtils.h"
 #include "helpers/pointerContainerUtils.h"
+#include "mygettext/mygettext.h"
 #include "network/GameClient.h"
 #include "nobMilitary.h"
+#include "postSystem/PostMsg.h"
 #include "random/Random.h"
 #include "variant.h"
 #include "world/GameWorld.h"
@@ -603,6 +606,11 @@ void nobBaseWarehouse::RecruitSoldiers(const unsigned real_recruits)
     inventory.Add(Job::Private, real_recruits);
     owner.IncreaseInventoryJob(Job::Private, real_recruits);
     owner.CountSoldiersCreated(real_recruits);
+    if(owner.GetWareDistribution().SoldiersRecruited(real_recruits))
+    {
+        owner.SendPostMessage(std::make_unique<PostMsg>(
+          GetEvMgr().GetCurrentGF(), _("All ordered soldiers have been recruited."), PostCategory::Military));
+    }
 
     inventory.Remove(Job::Helper, real_recruits);
     owner.DecreaseInventoryJob(Job::Helper, real_recruits);
@@ -634,6 +642,43 @@ void nobBaseWarehouse::RecruitSoldiers(const unsigned real_recruits)
         if(inventory[Job::Private] > 0)
             owner.NewSoldiersAvailable(inventory[Job::Private]);
     }
+}
+
+unsigned nobBaseWarehouse::GetNumOrderedRecruits() const
+{
+    const GamePlayer& owner = world->GetPlayer(player);
+    const unsigned orders = owner.GetWareDistribution().GetSoldierOrders();
+    if(orders == 0 || !StoresPeople())
+        return 0;
+    const civ::Population& population = owner.GetPopulation();
+    unsigned coming = 0;
+    for(const nobBaseWarehouse* wh : owner.GetBuildingRegister().GetStorehouses())
+        coming += population.CountRecruitsComing(*wh);
+    const unsigned places = population.GetNumSoldierPlaces();
+    const unsigned soldiers = population.GetNumSoldiers() + coming;
+    if(orders <= coming || places <= soldiers)
+        return 0;
+    unsigned result = std::min(orders - coming, places - soldiers);
+    const unsigned comingHere = population.CountRecruitsComing(*this);
+    for(const std::vector<GoodType>& wares : civ::getActiveContent().GetRecruitmentWares())
+    {
+        const unsigned stock = CountWares(wares);
+        result = std::min(result, stock - std::min(stock, comingHere));
+    }
+    return result;
+}
+
+bool nobBaseWarehouse::RecruitOrdered()
+{
+    civ::Population& population = world->GetPlayer(player).GetPopulation();
+    if(!population.PrepareRecruit())
+        return false;
+    const unsigned comingBefore = population.CountRecruitsComing(*this);
+    if(population.SendRecruits(*this, 1) == 0)
+        return false;
+    if(population.CountRecruitsComing(*this) == comingBefore)
+        RecruitSoldiers(1);
+    return true;
 }
 
 unsigned nobBaseWarehouse::GetMaxRecruits() const
@@ -1083,8 +1128,15 @@ void nobBaseWarehouse::AddFigure(std::unique_ptr<noFigure> figure, const bool in
         CheckUsesForNewWare(tool);
     }
 
-    if(isRecruit && GetMaxRecruits() > 0 && CanRecruitSoldiers())
-        RecruitSoldiers(1);
+    if(isRecruit)
+    {
+        // Er war schon als Soldat gezählt (GetNumOrderedRecruits), jetzt steht er im Lager
+        const GamePlayer& owner = world->GetPlayer(player);
+        const bool isOrdered = owner.GetWareDistribution().GetSoldierOrders() > 0 && HasRecruitmentWares()
+                               && owner.GetPopulation().GetNumSoldiers() < owner.GetPopulation().GetNumSoldierPlaces();
+        if(isOrdered || (GetMaxRecruits() > 0 && CanRecruitSoldiers()))
+            RecruitSoldiers(1);
+    }
     CheckJobsForNewFigure(job);
     GetEvMgr().AddToKillList(std::move(figure));
 }
@@ -1406,6 +1458,11 @@ bool nobBaseWarehouse::CanRecruitSoldiers()
             return false;
     } else if(inventory[Job::Helper] < needed_helpers)
         return false;
+    return HasRecruitmentWares();
+}
+
+bool nobBaseWarehouse::HasRecruitmentWares() const
+{
     const std::vector<std::vector<GoodType>>& recruitWares = civ::getActiveContent().GetRecruitmentWares();
     return std::all_of(recruitWares.begin(), recruitWares.end(),
                        [this](const std::vector<GoodType>& wares) { return CountWares(wares) > 0; });

@@ -140,6 +140,10 @@ public:
     /// Wann zuletzt ein Träger eingestellt wurde
     unsigned GetLastHireGF() const { return lastHireGF_; }
     void SetLastHireGF(unsigned gf) { lastHireGF_ = gf; }
+    /// Lager: Es hat Aufträge, aber noch keinen einzigen Träger, und niemand war frei. Der nächste freie Siedler ist
+    /// für dieses Lager (civ::Haulage::HireFirstPorters)
+    bool NeedsFirst() const { return needsFirst_; }
+    void SetNeedsFirst(bool needsFirst) { needsFirst_ = needsFirst; }
     /// Ein Auftrag ging los, nachdem er so viele GF überfällig war (Lager)
     void AddWait(unsigned gfs, unsigned gf);
     /// So viele GF waren die Aufträge der letzten 10 Minuten im Mittel überfällig, bis jemand losging
@@ -159,6 +163,7 @@ private:
     static constexpr unsigned NEVER = 0xFFFFFFFF;
     unsigned gearMissingGF_ = NEVER;
     unsigned lastHireGF_ = 0;
+    bool needsFirst_ = false;
     /// Messung der Wartezeit: Beginn, Zahl der Aufträge und Summe ihrer Wartezeiten seitdem
     unsigned waitSince_ = 0, numWaits_ = 0, waitGFs_ = 0;
 };

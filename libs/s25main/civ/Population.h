@@ -221,6 +221,9 @@ public:
     /// Schickt so viele Rekruten in dieses Lager. Zurück kommt, wie viele es gab. Wer im Lager selbst wohnt, zählt mit
     /// und ist sofort da
     unsigned SendRecruits(nobBaseWarehouse& warehouse, unsigned count);
+    /// Jemand kann Rekrut werden: ein Siedler ohne Beruf und Arbeit. Gibt es keinen, legt jemand sein Werkzeug weg, der
+    /// als Bauarbeiter, Planierer usw. nicht gebraucht wird. False: Niemand ist frei
+    bool PrepareRecruit();
     /// So viele Rekruten sind auf dem Weg in dieses Lager
     unsigned CountRecruitsComing(const nobBaseWarehouse& warehouse) const;
     /// Entschieden (Nutzer 24.12.): Soldaten gibt es nur so viele wie Plätze: in jedem besetzten Militärgebäude so
@@ -385,6 +388,8 @@ private:
     /// Wer auf Waren, einen Auftrag oder Platz an der Fahne wartet, kann seine Pause jetzt machen
     void SendOnBreak();
     void CountUnemployed(bool isNewSlice);
+    /// Angehaltene Gebäude geben ihre Leute frei (T100)
+    void UpdateStaff();
     void Consume(Dwelling& dwelling, bool isNewSlice);
     void UpdateSatisfaction(Dwelling& dwelling);
     /// Bedarf und Plätze nach den Kurven

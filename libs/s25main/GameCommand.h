@@ -69,10 +69,11 @@ enum class GCType : uint8_t
     ChangeWareOrders,
     SetPlannedDemand,
     SetInputShare,
+    ChangeSoldierOrders,
 };
 constexpr auto maxEnumValue(GCType)
 {
-    return GCType::SetInputShare;
+    return GCType::ChangeSoldierOrders;
 }
 
 class GameCommand

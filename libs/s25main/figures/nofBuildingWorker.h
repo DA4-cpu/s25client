@@ -191,6 +191,8 @@ public:
     /// Bevölkerung: Er stirbt an seinem Arbeitsplatz, das Gebäude ruft einen neuen Arbeiter. False: Das geht gerade
     /// nicht (er arbeitet oder ist unterwegs)
     bool DieAtWork();
+    /// Sein Gebäude ist angehalten: Er gibt die Stelle auf und geht nach Hause (T100). False: Er ist noch beschäftigt
+    bool LeaveStoppedWork();
     /// Das Tier, das er jagt oder fangen will, ist weg (von noAnimal aufgerufen)
     virtual void AnimalLost() {}
 

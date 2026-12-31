@@ -14,6 +14,7 @@
 #include "Ware.h"
 #include "addons/const_addons.h"
 #include "buildings/PorterCrew.h"
+#include "buildings/noBuildingSite.h"
 #include "buildings/nobBaseWarehouse.h"
 #include "buildings/nobHQ.h"
 #include "buildings/nobHarborBuilding.h"
@@ -22,6 +23,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Climate.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/InputDistribution.h"
 #include "civ/NodeInfo.h"
 #include "civ/Population.h"
@@ -221,6 +223,14 @@ struct PopulationFixture : public WorldWithGCExecution<1, 64, 40>
     unsigned fulfilment(const noBaseBuilding& building, const unsigned need)
     {
         return home(building).needs[need].GetFulfilment();
+    }
+    /// Der Regler der Rekrutierung steht auf 0
+    void stopRecruiting()
+    {
+        MilitarySettings settings;
+        for(unsigned i = 0; i < settings.size(); ++i)
+            settings[i] = i == 0 ? uint8_t(0) : player().GetMilitarySetting(i);
+        this->ChangeMilitary(settings);
     }
     /// Genau eine Rechnung
     void step() { RTTR_SKIP_GFS(civ::Population::INTERVAL); }
@@ -441,18 +451,18 @@ BOOST_AUTO_TEST_CASE(ShippedPopulationIsValid)
     BOOST_TEST(content.GetNeeds().size() == 3u);
     BOOST_TEST(content.GetEstates().size() == 1u);
     // Ein Jäger ernährt Siedler auch ohne Küche
-    BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Meat) == 50u);
-    BOOST_TEST(content.GetNeeds()[FOOD].GetSlots(GoodType::Meat) == 500);
+    BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Meat) == 100u);
+    BOOST_TEST(content.GetNeeds()[FOOD].GetSlots(GoodType::Meat) == 1000);
     BOOST_TEST(content.GetNeeds()[FOOD].GetGives(GoodType::Bread) == 100u);
-    // Startwerte des Nutzers (30.12.2026)
+    // Startwerte des Nutzers (31.12.2026)
     for(const auto& [need, percent, factor] : std::vector<std::tuple<unsigned, unsigned, int>>{
           {FOOD, 0, 750}, {FOOD, 50, 1000}, {FOOD, 100, 1250}, {WATER, 0, 500}, {WATER, 50, 1000}, {WATER, 100, 1000}})
         BOOST_TEST(content.GetNeeds()[need].GetPopulationFactor(percent) == factor);
     const civ::Need& warmth = content.GetNeeds()[WARMTH];
     MeasureValues cold = civ::makeGoodMeasures();
-    cold[Measure::Temperature] = 20;
+    cold[Measure::Temperature] = 0;
     BOOST_TEST(warmth.GetNeededSlots(cold) == 2000);
-    cold[Measure::Temperature] = 21;
+    cold[Measure::Temperature] = 17;
     BOOST_TEST(warmth.GetNeededSlots(cold) == 1000);
     // Skins ist das umbenannte eingebaute Fell der Kuh
     BOOST_TEST(warmth.GetGives(GoodType::Skins) == 500u);
@@ -2271,6 +2281,282 @@ BOOST_FIXTURE_TEST_CASE(HouseholdsGetTheShareSetByHand, PopulationFixture)
     }
     BOOST_TEST(*population().GetFulfilment(FOOD, std::nullopt) >= 50u);
     BOOST_TEST(*population().GetFulfilment(FOOD, std::nullopt) <= 75u);
+}
+
+namespace {
+/// Verteilung mehrmals rechnen, damit die Preise stehen
+void runDistribution(GameWorld& world, const unsigned times = 8)
+{
+    for(unsigned i = 0; i < times; ++i)
+        civ::updateDistribution(world, 0, true);
+}
+
+/// Werkstatt für Bread. Sie braucht nichts, damit nur der Preis des Bread zählt
+const std::string bakery = R"(
+rttr:AddWorkshop{ name = "Bakehouse", title = "Bakehouse", size = "small", cost = { Boards = 1 }, look = "Sawmill",
+    worker = { title = "Baker", look = "Carpenter" }, jobGroup = "Craft", porters = 0,
+    outputs = { "Bread" }, waitTime = 100, workTime = 200, waitAfterTime = 60 }
+)";
+const BuildingType BAKEHOUSE = getCustomBuilding(4);
+
+std::string replaced(std::string text, const std::string& from, const std::string& to)
+{
+    BOOST_TEST_REQUIRE(text.find(from) != std::string::npos);
+    return text.replace(text.find(from), from.size(), to);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(StoppedBuildingsReleaseTheirPeople, PopulationFixture)
+{
+    // T100, F-283 (Nutzer 2026-12-31): Nach 1 Minute am Stück angehalten sind der Arbeiter und die Träger frei
+    init(replaced(makeLua(), R"(jobGroup = "Craft", porters = 0,)", R"(jobGroup = "Craft", porters = 1,)"));
+    addSettlers(2);
+    auto& shop = place(SHOP, Position(6, 0));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    BOOST_TEST_REQUIRE(civ::Haulage::HireFor(player(), shop));
+    RTTR_SKIP_GFS(400);
+    BOOST_TEST(shop.GetPorterCrew()->GetNumHired() == 1u);
+    BOOST_TEST(population().GetNumIdle() == 0u);
+    // Kurz angehalten: Alle bleiben
+    this->SetProductionEnabled(shop.GetPos(), false);
+    RTTR_SKIP_GFS(GFS_PER_MINUTE - 200);
+    BOOST_TEST(shop.HasWorker());
+    this->SetProductionEnabled(shop.GetPos(), true);
+    step();
+    BOOST_TEST(shop.HasWorker());
+    BOOST_TEST(!shop.IsStaffReleased());
+    // Länger: Beide gehen nach Hause
+    this->SetProductionEnabled(shop.GetPos(), false);
+    RTTR_SKIP_GFS(GFS_PER_MINUTE + 1000);
+    BOOST_TEST(!shop.HasWorker());
+    BOOST_TEST(shop.IsStaffReleased());
+    BOOST_TEST(shop.GetPorterCrew()->GetNumHired() == 0u);
+    BOOST_TEST(population().GetNumIdle() == 2u);
+    BOOST_TEST(!player().IsJobWanted(shop));
+    checkSettlers();
+    // Sie übernehmen andere Arbeit
+    auto& other = place(SHOP, Position(-6, 0));
+    RTTR_EXEC_TILL(1200, other.HasWorker());
+    saveAndLoad();
+    auto& loadedShop = *world.GetSpecObj<nobUsual>(world.MakeMapPoint(hqPos + Position(6, 0)));
+    BOOST_TEST(loadedShop.IsStaffReleased());
+    BOOST_TEST(!loadedShop.HasWorker());
+    // Darf es wieder arbeiten, ruft es einen neuen Arbeiter
+    this->SetProductionEnabled(loadedShop.GetPos(), true);
+    RTTR_EXEC_TILL(1200, loadedShop.HasWorker());
+    BOOST_TEST(!loadedShop.IsStaffReleased());
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(ReleasedWorkersKeepTheirBeds, PopulationFixture)
+{
+    init(withoutBedsInHq(makeLua()));
+    auto& hut = place<nobHouse>(HUT, Position(6, 0));
+    moveIn(hut, 1);
+    auto& cottage = place(COTTAGE, Position(-6, 0));
+    RTTR_EXEC_TILL(1200, cottage.HasWorker());
+    BOOST_TEST_REQUIRE(cottage.GetWorker()->GetHome() == &cottage);
+    this->SetProductionEnabled(cottage.GetPos(), false);
+    RTTR_SKIP_GFS(GFS_PER_MINUTE + 400);
+    BOOST_TEST(!cottage.HasWorker());
+    BOOST_TEST(home(cottage).idle.size() == 1u);
+    BOOST_TEST(home(hut).GetNumResidents() == 0u);
+    checkSettlers();
+    this->SetProductionEnabled(cottage.GetPos(), true);
+    RTTR_EXEC_TILL(600, cottage.HasWorker());
+    BOOST_TEST(cottage.GetWorker()->GetHome() == &cottage);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(StoppedBuildingsCallNobody, PopulationFixture)
+{
+    // Ein neues Gebäude, das gleich angehalten ist, bekommt niemanden, solange es nicht arbeiten darf
+    init(makeLua());
+    auto& shop = place(SHOP, Position(6, 0));
+    this->SetProductionEnabled(shop.GetPos(), false);
+    addSettlers(1);
+    RTTR_SKIP_GFS(1000);
+    BOOST_TEST(!shop.HasWorker());
+    BOOST_TEST(shop.IsStaffReleased());
+    BOOST_TEST(population().GetNumIdle() == 1u);
+    this->SetProductionEnabled(shop.GetPos(), true);
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(TheBestJobGetsTheNextSettler, PopulationFixture)
+{
+    // T100, F-284 (Nutzer 2026-12-31): „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery, weil
+    // erstmal die anderen Gebäude gefüllt werden.“ Die Soldaten hungern, arbeiten aber nicht
+    init(makeLuaWithSoldiers(0) + bakery);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 20), true);
+    // Der Shop wartet schon länger
+    auto& shop = place(SHOP, Position(-6, 0));
+    RTTR_SKIP_GFS(5 * GFS_PER_MINUTE);
+    auto& bakehouse = place(BAKEHOUSE, Position(0, 8));
+    runDistribution(world);
+    BOOST_TEST(player().IsJobWanted(shop));
+    BOOST_TEST(player().IsJobWanted(bakehouse));
+    const civ::WareValues& worths = player().GetWareDistribution().GetWorths();
+    BOOST_TEST(worths.GetJobIncome(BAKEHOUSE) > 2 * worths.GetJobIncome(SHOP));
+    BOOST_TEST(player().GetJobIncome(bakehouse) == worths.GetJobIncome(BAKEHOUSE));
+    // Wer nichts herstellt, zählt so viel wie der Durchschnitt
+    BOOST_TEST(worths.GetJobIncome(HUT) == civ::WORTH_UNIT);
+    BOOST_TEST(worths.GetJobIncome(BuildingType::Barracks) == civ::WORTH_UNIT);
+    BOOST_TEST(worths.GetJobIncome(BuildingType::Storehouse) == civ::WORTH_UNIT);
+    BOOST_TEST(player().GetJobIncome(*hq().GetFlag()) == civ::WORTH_UNIT);
+    addSettlers(1);
+    step();
+    BOOST_TEST(!player().IsJobWanted(bakehouse));
+    BOOST_TEST(player().IsJobWanted(shop));
+    RTTR_EXEC_TILL(1200, bakehouse.HasWorker());
+    BOOST_TEST(!shop.HasWorker());
+    // Kein Abwerben (F-285): Der Nächste geht in den Shop, der Bäcker bleibt
+    addSettlers(1);
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    BOOST_TEST(bakehouse.HasWorker());
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(SitesCountLikeTheirBuildings, PopulationFixture)
+{
+    init(makeLuaWithSoldiers(0) + bakery);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 20), true);
+    addWares(GoodType::Hammer, 2);
+    // Die Baustellen brauchen selbst Boards: Es sind genug da
+    addWares(GoodType::Boards, 30);
+    const MapPoint shopPos = world.MakeMapPoint(hqPos + Position(-6, 0));
+    const MapPoint bakePos = world.MakeMapPoint(hqPos + Position(0, 8));
+    // Zuerst die Baustelle des Shops
+    world.SetBuildingSite(SHOP, shopPos, 0);
+    this->BuildRoadForBlds(shopPos, hqPos);
+    RTTR_SKIP_GFS(5 * GFS_PER_MINUTE);
+    world.SetBuildingSite(BAKEHOUSE, bakePos, 0);
+    this->BuildRoadForBlds(bakePos, hqPos);
+    runDistribution(world);
+    const auto& shopSite = *world.GetSpecObj<noBuildingSite>(shopPos);
+    const auto& bakeSite = *world.GetSpecObj<noBuildingSite>(bakePos);
+    BOOST_TEST(player().GetJobIncome(bakeSite) == player().GetWareDistribution().GetWorths().GetJobIncome(BAKEHOUSE));
+    BOOST_TEST(player().GetJobIncome(bakeSite) > player().GetJobIncome(shopSite));
+    BOOST_TEST(player().IsJobWanted(shopSite));
+    BOOST_TEST(player().IsJobWanted(bakeSite));
+    addSettlers(1);
+    step();
+    BOOST_TEST(!player().IsJobWanted(bakeSite));
+    BOOST_TEST(player().IsJobWanted(shopSite));
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(WarehousePortersComeLast, PopulationFixture)
+{
+    // T100, F-286 (Nutzer 2026-12-31): Nur den ersten Träger bekommt ein Lager immer sofort
+    init(replaced(makeLua(), R"("Headquarters", porters = 0)", R"("Headquarters", porters = 3)"));
+    auto& shop = place(SHOP, Position(-6, 0));
+    BOOST_TEST(player().IsJobWanted(shop));
+    // Waren ohne Ziel an einer Fahne: Arbeit für mehr als einen Träger
+    noFlag& flag = *shop.GetFlag();
+    for(unsigned i = 0; i < 8; ++i)
+    {
+        auto boards = std::make_unique<Ware>(GoodType::Boards, nullptr, &flag);
+        boards->WaitAtFlag(&flag);
+        player().IncreaseInventoryWare(GoodType::Boards, 1, WareSource::Added);
+        flag.AddWare(std::move(boards));
+    }
+    RTTR_EXEC_TILL(3000, hq().GetPorterCrew()->NeedsFirst());
+    saveAndLoad();
+    BOOST_TEST(hq().GetPorterCrew()->NeedsFirst());
+    const MapPoint shopPos = world.MakeMapPoint(hqPos + Position(-6, 0));
+    const nobUsual& loadedShop = *world.GetSpecObj<nobUsual>(shopPos);
+    addSettlers(1);
+    RTTR_SKIP_GFS(100);
+    BOOST_TEST(hq().GetPorterCrew()->GetNumHired() == 1u);
+    BOOST_TEST(!hq().GetPorterCrew()->NeedsFirst());
+    BOOST_TEST(player().IsJobWanted(loadedShop));
+    // Der zweite geht in den Shop, erst der dritte wird wieder Träger
+    addSettlers(1);
+    step();
+    BOOST_TEST(!player().IsJobWanted(loadedShop));
+    BOOST_TEST(hq().GetPorterCrew()->GetNumHired() == 1u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(SoldiersCanBeOrdered, PopulationFixture)
+{
+    // T100, F-287: 5 bestellt, im Lager 2 Schwerter, 5 Schilde und kein Beer: 3 Schwerter und 5 Beer mitbestellt
+    init(makeLua());
+    addSettlers(10);
+    addWares(GoodType::Bread, 100);
+    addWares(GoodType::Water, 100);
+    addWares(GoodType::Sword, 2);
+    addWares(GoodType::ShieldRomans, 5);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 10), true);
+    step();
+    // Der Regler der Rekrutierung steht auf 0
+    stopRecruiting();
+    const civ::WareDistribution& distribution = player().GetWareDistribution();
+    this->ChangeSoldierOrders(5);
+    BOOST_TEST(distribution.GetSoldierOrders() == 5u);
+    BOOST_TEST(distribution.GetOrders(GoodType::Sword) == 3u);
+    BOOST_TEST(distribution.GetOrders(GoodType::ShieldRomans) == 0u);
+    BOOST_TEST(distribution.GetOrders(GoodType::Beer) == 5u);
+    BOOST_TEST(distribution.GetOrdersForSoldiers(GoodType::Beer) == 5u);
+    // Weniger Soldaten: Die übrigen Waren werden wieder abbestellt, eigene Bestellungen bleiben
+    this->ChangeWareOrders(GoodType::Beer, 2);
+    this->ChangeSoldierOrders(-2);
+    BOOST_TEST(distribution.GetOrders(GoodType::Sword) == 1u);
+    BOOST_TEST(distribution.GetOrders(GoodType::Beer) == 3u);
+    this->ChangeWareOrders(GoodType::Beer, -3);
+    // Von Hand abbestellt, die Soldaten brauchen es trotzdem
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(distribution.GetOrders(GoodType::Beer) == 3u);
+    // Alles da, aber kein Platz: Die Bestellung bleibt offen
+    const unsigned soldiers = population().GetNumSoldiers();
+    addWares(GoodType::Sword, 1);
+    addWares(GoodType::Beer, 3);
+    RTTR_SKIP_GFS(1000);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(population().GetNumSoldierPlaces() == soldiers);
+    BOOST_TEST(population().GetNumSoldiers() == soldiers);
+    BOOST_TEST(distribution.GetSoldierOrders() == 3u);
+    BOOST_TEST(distribution.GetOrders(GoodType::Sword) == 0u);
+    BOOST_TEST(distribution.GetOrders(GoodType::Beer) == 0u);
+    saveAndLoad();
+    BOOST_TEST(player().GetWareDistribution().GetSoldierOrders() == 3u);
+    // Mit einem neuen Militärgebäude werden 2 rekrutiert, obwohl der Regler auf 0 steht
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(8, 0));
+    RTTR_EXEC_TILL(3000, !barracks.IsNewBuilt());
+    RTTR_SKIP_GFS(300);
+    BOOST_TEST(population().GetNumSoldiers() == soldiers + 2u);
+    BOOST_TEST(player().GetWareDistribution().GetSoldierOrders() == 1u);
+    BOOST_TEST(population().GetNumSettlers() == 8u);
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Beer) == 1u);
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(OrderedSoldiersGetTheirWaresTogether, PopulationFixture)
+{
+    // Schwert und Schild liegen im Hauptquartier, Beer in einem anderen Lager. Die Rekruten wohnen in einer Hütte
+    init(replaced(makeLua(), R"("Headquarters", porters = 0)", R"("Headquarters", porters = 2)"));
+    auto& hut = place<nobHouse>(HUT, Position(8, 0));
+    moveIn(hut, 8);
+    addWares(GoodType::Bread, 60);
+    addWares(GoodType::Water, 60);
+    addWares(GoodType::Sword, 2);
+    addWares(GoodType::ShieldRomans, 2);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 10), true);
+    auto& storehouse = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(0, 8));
+    storehouse.AddToInventory(GoodCounts::make(GoodType::Beer, 2), true, WareSource::Added);
+    step();
+    stopRecruiting();
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(-8, 0));
+    RTTR_EXEC_TILL(3000, !barracks.IsNewBuilt());
+    const unsigned soldiers = population().GetNumSoldiers();
+    this->ChangeSoldierOrders(2);
+    BOOST_TEST(player().GetWareDistribution().GetOrders(GoodType::Beer) == 0u);
+    RTTR_EXEC_TILL(6000, population().GetNumSoldiers() == soldiers + 2u);
+    BOOST_TEST(player().GetWareDistribution().GetSoldierOrders() == 0u);
+    BOOST_TEST(player().GetInventory()[GoodType::Beer] == 0u);
+    checkSettlers();
 }
 
 BOOST_FIXTURE_TEST_CASE(PopulationIsSaved, PopulationFixture)

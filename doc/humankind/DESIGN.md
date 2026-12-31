@@ -122,6 +122,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-27 | **Zweite Ursache für „Absturz beim Speichern“** (T87, Nutzer 2026-12-26: „als ich auf speichern gedrückt habe, ist das Spiel abgestürzt“): Verschwand eine Fahne, an der mehrere Waren lagen (abgerissen oder vom Gegner übernommen), konnte eine Baustelle als Ersatz für ihre verlorene Ware eine bekommen, die im selben Augenblick vernichtet wurde. Sie merkte sich eine Ware, die es nicht mehr gab. Jetzt nimmt `noFlag::DestroyWares` zuerst alle Waren von der Fahne. Test: `SiteForgetsTheWaresOfALostFlag`. Dazu prüft das Speichern jedes gemerkte Ereignis: Gibt es eins nicht mehr, steht es im Log, und der Spielstand wird trotzdem geschrieben. |
 | 2026-12-27 | **Umkreis vor dem Bauen, Verbrauch je Gebäude, Gruppen, Werte der Werkzeuge** (T91, T75, T92, T93, Nutzer 2026-12-26, F-247 „Ja“): Abschnitt „Oberfläche“. |
 | 2026-12-30 | **Worth neu aufgebaut** (T109, F-275 bis F-280, Nutzer: „Es sollte halt so wie in der echten Welt berechnet werden, damit eine realistische Wirtschaft entstehen kann“, „Womit begründest du den Lohn von Siedlern 0.25-4? […] Das sollte realistisch berechnet werden. Nebenprodukte gibt es nicht mehr. Jede Ware hat ihren eigenen Preis“): Der Preis einer Ware enthält alle Kosten: Waren, Arbeit × Lohn, Ertrag von Gebäude und Boden, Weg. Lohn und Ertrag rechnet das Spiel aus der Partie: ohne Arbeitslose steigt der Lohn, mit Arbeitslosen deckt er genau das Leben eines Siedlers. Knappheit wandert durch die Warenkette, Nahrung, Wasser und Wärme steigen steiler. Alle benutzen denselben Preis. Ein Werkzeug muss mehr sparen, als es kostet, ein Gebäude hält nach 10 Minuten Verlust an. Abschnitt „Warenwerte“. Spielstand-Version 65. |
+| 2026-12-31 | **Siedler nach Bedarf auf Gebäude verteilen** (T100, F-281 bis F-288, Nutzer: „Siedler angehaltener Gebäude werden wieder zu freien Siedlern und können andere Jobs übernehmen“, „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery“, „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“): Angehaltene Gebäude geben ihre Leute nach 1 Minute frei. Freie Siedler gehen an die Stelle, die je Arbeitsminute am meisten einbringt. Lager stellen weitere Träger zuletzt ein. Soldaten lassen sich bestellen. Die Kosten der Gebäude nennen die Leute. Abschnitt „Siedler nach Bedarf“. Spielstand-Version 66. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -235,6 +236,7 @@ null. `ai-battle` zeigt die WP jedes Spielers als „verfügbar/gesamt“ an.
 | Gruppen aus Eingängen und Produkten | `RecipeDesc`, `OutputDesc` (`CivContentDesc.*`), `civ::ProductionRecipe` (`Content.*`), `civ/Recipes.*` (Wahl der Gruppe), `nobUsual::TakeRecipeProducts`, `nofBuildingWorker::ChooseRecipe` / `ProducedWare` |
 | Wahl des Wissensmediums | `civ::getMediaWeights` (`Recipes.*`), `nofBuildingWorker::ChooseKnowledgeProduct`, Bedarf: `calcKnowledgeScarcities` (`WareValues.*`) |
 | Nutzen eines Werkzeugs | `civ/ToolBenefit.*`, `nobUsual::OrderTools` |
+| Verteilung der Siedler auf Stellen (T100) | `GamePlayer::FillBestJobs`, `nobUsual::UpdateStaff`, `WareValues::GetJobIncome` |
 | Lohn, Ertrag der Gebäude, Wege, Preise, Verlust | `civ/ProductionCosts.*`, `civ/WareValues.*`, `civ::isMakingLoss` (`Recipes.*`) |
 | Umkreis eines Bauplatzes | `civ/PlaceSurvey.*`, `ctrlBuildMenu` |
 | Eigene Regler, `outputChoice = "tools"` | `civ::Regulator`, `PlayerResearch::Get/SetRegulatorValues`, `gc::SetRegulatorValues`, `iwDistribution::AddRegulatorTab`, `nofCustomWorker::ChooseTool` / `ChooseWeightedProduct` |
@@ -1780,21 +1782,21 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
 
    | Bedürfnis | Womit | Menge | Gewicht | Besonderheit |
    |---|---|---|---|---|
-   | Food | Tag `Food`: Bread, Meal, Cheese füllen den Platz ganz, 16 rohe Waren (Fish, Meat, Früchte) halb | 0,3 | 3 | bringt neue Siedler |
+   | Food | Tag `Food`: Bread, Cheese, Fish und Meat füllen den Platz ganz, Meal zählt 1,5-mal, rohe Früchte füllen ihn halb bis ganz (Werte des Nutzers, 2026-12-31) | 0,3 | 3 | bringt neue Siedler |
    | Water | Water oder Trinken am Ufer | 0,25 | 2 | von 10 Eimern kommen 9 leer zurück. In heißen und trockenen Gebieten bis dreimal so viel |
-   | Warmth | Tag `Warmth`: Firewood, 13 Felle (1 Fell bringt 5) | 0,1 | 1 | bei Temperatur 0 dreimal, ab 80 ein Viertel so viel. Bis Temperatur 20 zwei Plätze |
+   | Warmth | Tag `Warmth`: Firewood, 13 Felle (1 Fell bringt 5) | 0,1 | 1 | bei Temperatur 0 dreimal, ab 80 ein Viertel so viel. Bei Temperatur 0 zwei Plätze, ab 17 einer, dazwischen anteilig |
 
    **Plätze:** Jede Ware füllt nur ihre eigenen Plätze (`slots` in `wares.lua`), egal wie viel davon da ist. Der Bedarf verteilt
-   sich gleichmäßig auf die nötigen Plätze. *Beispiele, 8 Bewohner mit 2,4 Einheiten Nahrung in 10 Minuten:* nur Fish
-   (`gives` und `slots` 0,5): 2,4 Fish, Erfüllung 50 %. Fish und Meat: je 2,4, Erfüllung 100 %. Nur Bread: 2,4, Erfüllung
+   sich gleichmäßig auf die nötigen Plätze. *Beispiele, 8 Bewohner mit 2,4 Einheiten Nahrung in 10 Minuten:* nur Hazelnut
+   (`gives` und `slots` 0,5): 2,4 Hazelnut, Erfüllung 50 %. Hazelnut und Pecan: je 2,4, Erfüllung 100 %. Nur Bread: 2,4, Erfüllung
    100 %. Der Haushalt nimmt die Auswahl mit den wenigsten überzähligen Plätzen (`chooseSlotWares`) und holt keine Ware, die
    ihm keinen weiteren Platz füllt.
 4. **Zufriedenheit** = Durchschnitt der Erfüllungen nach Gewicht, bei Überbelegung × Betten ÷ Bewohner, minus die Punkte
    für Arbeitslose (siehe unten), plus Zuschläge anderer Effekte (Luxus).
    *Beispiel:* Nahrung 100 %, Wasser 50 %, Wärme 100 %: (3 × 100 + 2 × 50 + 1 × 100) ÷ 6 = 83 %.
    **Arbeitslose** (Nutzer 2026-12-27, Effekt `discontent` in `population.lua`): Es zählt der Anteil der Siedler ohne Arbeit im
-   ganzen Land, Mittel der letzten 10 Minuten. Bis 10 % stört es niemanden, jedes Prozent darüber kostet jede Behausung 0,5
-   Prozentpunkte (Kurve `unemployed = { [10] = 0, [100] = -0.45 }`). *Beispiel:* 40 % ohne Arbeit sind 30 zu viel: 15 Punkte weniger, aus 83 % werden 68 %. Die Minuten vor
+   ganzen Land, Mittel der letzten 10 Minuten. Bis 5 % stört es niemanden, jedes Prozent darüber kostet jede Behausung 0,47
+   Prozentpunkte (Kurve `unemployed = { [5] = 0, [100] = -0.45 }`). *Beispiel:* 40 % ohne Arbeit sind 35 zu viel: 17 Punkte weniger, aus 83 % werden 66 %. Die Minuten vor
    dem Spiel zählen mit 0 %, sonst wären zu Beginn alle unzufrieden, bevor es Arbeit gibt.
 5. **Arbeitstempo** = 75 % + Zufriedenheit × 50, im Beispiel 117 %. Es wird mit dem Tempo der Werkzeuge malgenommen.
    Träger tragen immer gleich schnell.
@@ -1806,8 +1808,8 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    |---|---|---|---|---|---|
    | Food | 0,75 | 0,875 | 1 | 1,125 | 1,25 |
    | Water | 0,5 | 0,75 | 1 | 1 | 1 |
-   | Warmth bei Temperatur 0 | 0,5 | 0,75 | 1 | 1 | 1 |
-   | Warmth bei Temperatur 16,5 | 0,75 | 0,875 | 1 | 1 | 1 |
+   | Warmth bei Temperatur 0 | 0,75 | 0,875 | 1 | 1 | 1 |
+   | Warmth bei Temperatur 16,5 | 0,875 | 0,94 | 1 | 1 | 1 |
    | Warmth ab Temperatur 33 | 1 | 1 | 1 | 1 | 1 |
 
    *Beispiel:* Nahrung 1,2 und Wärme 0,5 ergeben 0,6. Danach bremsen „Unemployment“ (Siedler ohne Arbeit in Prozent aller
@@ -2038,6 +2040,63 @@ sehr wenig (Karte 5, 2 Stunden) 2 374 → 2 206. Dort bleibt eine KI ganz stehen
 
 Bekannte Schwächen der KI: Nach 3 Stunden sind 29 % ihrer Siedler ohne Arbeit. Eine von 16 KI baute am Ende zu
 langsam Wohnhäuser (1316 Siedler, 948 Betten).
+
+## Siedler nach Bedarf auf Gebäude verteilen (T100, Stand 2026-12-31)
+
+Regeln des Nutzers (F-283 bis F-288, alle „ja“). Sie gelten im Zivilisationsmodus mit Bevölkerung (`civ::usesPopulation`).
+Code: `GamePlayer::FillBestJobs`, `nobUsual::UpdateStaff`, `WareValues::GetJobIncome`, `civ::Haulage`,
+`WareDistribution::OrderForSoldiers`. Tests: `CivPopulationSuite`, ab `StoppedBuildingsReleaseTheirPeople`.
+
+Begriffe: *Stelle* = Platz für einen Arbeiter, Träger, Bauarbeiter oder Soldaten. *Angehalten* = das Gebäude arbeitet nicht,
+weil seine Ware Überschuss ist, weil es Verlust macht oder weil der Spieler es angehalten hat.
+
+1. **Freigabe (F-283).** Ist ein Gebäude 1 Minute am Stück angehalten (`releaseTime` in `population.lua`), gehen sein Arbeiter und
+   seine Träger nach Hause und sind frei. Wer gerade etwas trägt oder Pause macht, geht danach. Darf es wieder arbeiten, ruft es
+   einen neuen Arbeiter. Werkzeuge, Waren und Wissenspunkte bleiben, und wer dort wohnt, behält sein Bett.
+   *Beispiel:* 3 VegetableFarms sind wegen Überschuss angehalten. Nach 1 Minute sind 3 Bauern frei, einer geht in den Hunter.
+   Ein neues Gebäude, das gleich angehalten ist, bekommt niemanden, bis es arbeiten darf.
+2. **Reihenfolge (F-284).** Jeder freie Siedler geht an die offene Stelle, die je Arbeitsminute am meisten einbringt: Wert der
+   hergestellten Waren zum heutigen Preis minus verbrauchte Waren und Verschleiß, geteilt durch die Arbeitszeit aller Leute des
+   Gebäudes. Kann ein Gebäude mehrere Waren herstellen, zählt die beste. Bei Gleichstand, wer länger wartet.
+   - Eine Baustelle zählt wie das fertige Gebäude. Was nichts herstellt (Wohnhaus, Lager, Militärgebäude, Forester, Library),
+     zählt 1, so viel wie der Durchschnitt aller Stellen.
+   - Ein weiterer Träger eines Arbeitsgebäudes bringt so viel ein, wie er ihm spart: *Beispiel:* Die Stelle der Bakery bringt 2 ein,
+     ihr Arbeiter verbringt 30 % der Zeit mit Holen: 0,6.
+   - *Beispiel:* Nahrung ist knapp, 1 Fish ist 8 wert. Die neue Fishery bringt 4 je Minute, der Quarry 0,7: Die Fishery bekommt den
+     Siedler, auch wenn der Quarry zuerst gefragt hat.
+   - Was Baustellen und neue Gebäude herstellen würden, die selbst noch auf ihre Leute warten, zählt bei diesem Preis nicht als
+     Angebot (`ForecastStatus::openProduction`). *Beispiel:* 10 Hunter warten auf Arbeiter. Zählte ihr Meat schon mit, wäre
+     Nahrung billig, und niemand ginge hin. Der Preis in den Fenstern zählt sie weiter mit.
+   - Ist die beste Stelle nicht zu besetzen (keine Straße, kein Hammer im Lager), kommt die nächste dran.
+3. **Kein Abwerben (F-285).** Wer in einem arbeitenden Gebäude ist, bleibt. Fehlen Siedler, steigt der Lohn, die schlechtesten
+   Gebäude machen Verlust, halten nach 10 Minuten an (Abschnitt „Warenwerte“, „Verlust“) und geben ihre Leute frei.
+4. **Lagerträger zuletzt (F-286).** Hat ein Lager Aufträge und keinen einzigen Träger, bekommt es den nächsten freien Siedler vor
+   allen anderen (`PorterCrew::NeedsFirst`). Jeden weiteren stellt es nur ein, wenn keine andere Stelle ihn nehmen kann.
+   Die KI darf Gebäude für Nahrung, Wasser und Wärme (Ziel „Versorgung“ mit allen Zulieferern) auch ohne freien Siedler beginnen
+   (`EconomyPlanner::MayWaitForPeople`), solange nur Leute fehlen und kein Hammer. So steht die Stelle in der Reihe und kommt nach
+   Regel 2 zuerst dran. Vorher wurde der freie Siedler Lagerträger: Die KI plant 1-mal je Minute, ein Lager stellt alle 10 Sekunden
+   jemanden ein.
+5. **Soldaten bestellen (F-287).** Im Fenster „Ware distribution“, Zeile „Soldiers“. Was fehlt, wird mitbestellt und bleibt im Blick:
+   alle 10 Sekunden wird neu gezählt (Lager, unterwegs, bestellt, gerade in Arbeit). *Beispiel:* 5 bestellt, 2 Schwerter, 5 Schilde und
+   kein Beer im Lager: 3 Schwerter und 5 Beer. Gibt es mehrere Schwerter, das billigste, das ein Gebäude hier herstellen kann.
+   Rekrutiert wird, sobald ein Siedler und ein Soldatenplatz frei sind und die Waren in einem Lager liegen, unabhängig vom Regler
+   der Rekrutierung. Liegen sie verteilt, bringen Lagerträger sie zusammen. Der Soldat steht mit 1 in der Reihe von Regel 2, wie
+   ein Militärgebäude. Ohne Platz bleibt die Bestellung offen.
+6. **Siedler in den Kosten (F-288).** Baumenü und „Wares and buildings“ nennen unter den Baukosten die Leute mit ihrem Stand:
+   „1 Tribesfolk (worker), up to 2 porters“. Nur eine Anzeige, im Preis der Waren steckt die Arbeit schon.
+
+**Gemessen** (3 Karten, 12 KI, 3 Stunden, je Karte 1 Partie, vor den neuen Werten des Nutzers vom 2026-12-31):
+
+| | vor T100 | nur Regel 1 | alle Regeln |
+|---|---|---|---|
+| Land je KI | 8 620 | 9 808 | 9 114 |
+| Siedler je KI | 572 | 588 | 568 |
+| Tote aller KI | 403 | 297 | 335 |
+| kleinste KI, Siedler | 172 | 157 | 216 |
+| Waren ohne Ziel an Fahnen je KI, Minute 60 / 120 | 21 / 82 | 25 / 65 | 133 / 195 |
+| ältester wartender Auftrag eines Lagers, Minute 60 / 120 | 1 / 3 Minuten | 1 / 2 Minuten | 10 / 21 Minuten |
+
+Regel 4 lässt Waren also länger liegen. Offen ist F-289 „Wartegrenze für Lagerträger“ (`claude/aufgaben.md` im Projekt).
 
 ## Gebiet und Klima im Spiel (Notizen des Nutzers, 2026-11-09)
 

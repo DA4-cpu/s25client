@@ -116,6 +116,14 @@ public:
     static std::vector<NearestSource> FindSources(GamePlayer& player, const std::vector<GoodType>& wares,
                                                   const noBaseBuilding& goal);
 
+    /// Arbeitsgebäude, die einen Träger einstellen dürfen, und wie viele GFs in 10 Minuten ihr Arbeiter mit Holen
+    /// verbringt (ab TransportRules::lossLimit), die meisten zuerst
+    static std::vector<std::pair<nobUsual*, unsigned>> GetOpenPorterPlaces(GamePlayer& player);
+    /// Stellt einen Träger in diesem Arbeitsgebäude ein. False: Es ist niemand frei
+    static bool HireFor(GamePlayer& player, nobUsual& building);
+    /// Lager, die Aufträge haben, aber keinen einzigen Träger, stellen einen ein
+    void HireFirstPorters(GamePlayer& player);
+
     /// Straßen oder Lager haben sich geändert, gespeicherte Wege gelten nicht mehr
     void NetworkChanged() { ++networkVersion_; }
     unsigned GetNetworkVersion() const { return networkVersion_; }
@@ -206,6 +214,9 @@ private:
     void SupplyFuel(GamePlayer& player, bool fromOthers);
     /// Schickt 1 Stück der ersten dieser Waren, die ein anderes Lager hat, in dieses Lager. False: Kein Lager hat eine
     bool TransferTo(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh) const;
+    /// Bestellte Soldaten (T100, F-287): Schwert, Schild und Beer müssen im selben Lager liegen. Liegt nirgends alles
+    /// zusammen, bringen Träger das Fehlende in das Lager, das schon am meisten davon hat
+    void SupplyRecruits(GamePlayer& player) const;
     /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie
     void Restock(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
                  const WarehouseFilter& filter);

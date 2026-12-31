@@ -66,6 +66,7 @@
 #include <functional>
 #include <limits>
 #include <list>
+#include <numeric>
 #include <set>
 #include <sstream>
 
@@ -6581,7 +6582,7 @@ std::string EconomyPlanner::CheckRules(const Order& order, RetryCondition& retry
         retry = {RetryCondition::Kind::Material, GetSituation()};
         return material;
     }
-    if(!aijh_.GetConstruction().HasEnoughBuildersAvailable())
+    if(!HasBuilderFor(order))
     {
         retry = {RetryCondition::Kind::Builder, GetSituation()};
         return "kein Bauarbeiter";
@@ -6603,6 +6604,24 @@ std::string EconomyPlanner::CheckRules(const Order& order, RetryCondition& retry
         return toolsAndHelpers;
     }
     return std::string();
+}
+
+bool EconomyPlanner::MayWaitForPeople(const Order& order) const
+{
+    return order.cause == OrderCause::Goal && order.goal == PlanGoal::Supply
+           && civ::usesPopulation(player_.GetGameWorld());
+}
+
+bool EconomyPlanner::HasBuilderFor(const Order& order) const
+{
+    if(aijh_.GetConstruction().HasEnoughBuildersAvailable())
+        return true;
+    if(!MayWaitForPeople(order))
+        return false;
+    // Es fehlen nur Leute, nicht der Hammer: Ein Bauarbeiter arbeitet noch, oder für den nächsten liegt einer bereit
+    const GoodType tool = JOB_CONSTS[Job::Builder].tool.value_or(GoodType::Nothing);
+    return player_.GetInventory()[Job::Builder] > 0 || tool == GoodType::Nothing
+           || civ::getActiveContent().IsRecruitedWithoutTool(Job::Builder) || GetToolStock(tool) > 0;
 }
 
 unsigned EconomyPlanner::GetAvailableBuilders() const
@@ -6730,6 +6749,8 @@ std::string EconomyPlanner::CheckToolsAndHelpers(const Order* order, const Build
 std::string EconomyPlanner::CheckHelpers(const Order* order, const BuildingType bld, const bool withList,
                                          const bool counted) const
 {
+    if(order && MayWaitForPeople(*order))
+        return std::string();
     const bool needsHelper = counted ? helpers::contains(plannedHelpers_, order->id) : NeedsHelper(bld);
     if(needsHelper)
     {
@@ -6738,7 +6759,7 @@ std::string EconomyPlanner::CheckHelpers(const Order* order, const BuildingType 
             available += static_cast<double>(helpers_.plannedByOrders) - helpersClaimed_;
         // Bevölkerung: Die letzten freien Siedler bleiben für Gebäude, die Nahrung, Wasser und Wärme liefern. Ohne
         // Nahrung kommen keine neuen Siedler
-        if(order && order->goal != PlanGoal::Supply && civ::usesPopulation(player_.GetGameWorld()))
+        if(order && civ::usesPopulation(player_.GetGameWorld()))
             available -= SUPPLY_WORKER_RESERVE;
         const double own = (counted && !withList) ? 0. : 1.;
         if(available - own < 0)
@@ -7114,7 +7135,7 @@ bool EconomyPlanner::IsRetryMet(const RetryCondition& retry, const Order& order)
     {
         case RetryCondition::Kind::Now: return true;
         case RetryCondition::Kind::Material: return HasMaterial(bld);
-        case RetryCondition::Kind::Builder: return aijh_.GetConstruction().HasEnoughBuildersAvailable();
+        case RetryCondition::Kind::Builder: return HasBuilderFor(order);
         // The forecasts change every step: checked again
         case RetryCondition::Kind::Helpers:
         case RetryCondition::Kind::Tool: return CheckToolsAndHelpers(&order, bld, true).empty();
@@ -9219,6 +9240,32 @@ std::string EconomyPlanner::GetReport() const
         const std::string mismatch = population.CheckConsistency();
         if(!mismatch.empty())
             out << ", ABWEICHUNG " << mismatch;
+        out << "\n";
+        // Stellen (T100): was eine Arbeitsminute je Gebäudetyp einbringt, die beste zuerst. Danach verteilt das Spiel
+        // die freien Siedler. Dahinter besetzte und fertige Gebäude, freigegebene und Baustellen
+        const civ::WareValues& worths = player_.GetWareDistribution().GetWorths();
+        std::vector<BuildingType> types;
+        for(const auto bld : helpers::enumRange<BuildingType>())
+        {
+            if(BuildingProperties::IsUsual(bld)
+               && snapshot_.buildings[bld].numBuildings + snapshot_.buildings[bld].numSites > 0)
+                types.push_back(bld);
+        }
+        std::stable_sort(types.begin(), types.end(), [&worths](const BuildingType lhs, const BuildingType rhs) {
+            return worths.GetJobIncome(lhs) > worths.GetJobIncome(rhs);
+        });
+        out << "  STELLEN: Lohn " << worths.GetCosts().GetWage() / 1000. << ", offen "
+            << std::accumulate(snapshot_.jobsWanted.begin(), snapshot_.jobsWanted.end(), 0u);
+        for(const BuildingType bld : types)
+        {
+            const auto& buildings = player_.GetBuildingRegister().GetBuildings(bld);
+            const auto released =
+              helpers::count_if(buildings, [](const nobUsual* building) { return building->IsStaffReleased(); });
+            const BuildingTypeState& state = snapshot_.buildings[bld];
+            out << ", " << buildingName(bld) << " " << worths.GetJobIncome(bld) / 1000. << " ("
+                << state.numBuildings - state.withoutWorker << "/" << state.numBuildings << ", frei " << released
+                << ", Bau " << state.numSites << ")";
+        }
         out << "\n";
     }
     // Zielplanung: die Ziele, die Zielwirtschaft (Soll: so viele Gebäude braucht der Plan; Ist: vorhanden, also fertig

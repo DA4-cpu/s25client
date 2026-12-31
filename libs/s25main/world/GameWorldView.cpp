@@ -426,7 +426,8 @@ void GameWorldView::DrawProductivity(const noBaseBuilding& no, const DrawPoint& 
         std::string text;
         unsigned color = COLOR_0_PERCENT;
 
-        if(!n.HasWorker())
+        // Angehalten steht vor unbesetzt: Seine Leute sind dann absichtlich weg (T100)
+        if(!n.HasWorker() && !n.IsStaffReleased())
             text = _("(House unoccupied)");
         else if(n.IsProductionDisabledVirtual())
             text = _("(stopped)");

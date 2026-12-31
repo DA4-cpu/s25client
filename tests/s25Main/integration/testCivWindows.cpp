@@ -20,6 +20,7 @@
 #include "buildings/nobHouse.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Identifiers.h"
 #include "civ/PlaceSurvey.h"
 #include "civ/PlayerResearch.h"
@@ -1083,6 +1084,52 @@ BOOST_FIXTURE_TEST_CASE(LandAndPeopleStandAmongTheWares, CivWindowFixture)
     BOOST_TEST(wnd.GetSpecialTexts().size() == 1u);
     wnd.SetNarrow(false);
     WINDOWMANAGER.Draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(SoldiersAreOrderedLikeWares, CivWindowFixture)
+{
+    // „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“ (T100, F-287, Nutzer 2026-12-28)
+    auto& wnd =
+      static_cast<iwWareDistribution&>(WINDOWMANAGER.Show(std::make_unique<iwWareDistribution>(viewer, *this)));
+    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    for(const bool isNarrow : {false, true})
+    {
+        wnd.SetNarrow(isNarrow);
+        wnd.SelectSoldiers(true);
+        WINDOWMANAGER.Draw();
+        const unsigned before = distribution.GetSoldierOrders();
+        wnd.ChangeSoldierOrders(1);
+        BOOST_TEST(distribution.GetSoldierOrders() == before + 1u);
+        WINDOWMANAGER.Draw();
+    }
+    wnd.SetFilter(iwWareDistribution::Filter::SetByPlayer);
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(containsText(wnd.GetSpecialTexts(), "Soldiers"));
+    wnd.ChangeSoldierOrders(-1);
+    wnd.ChangeSoldierOrders(-1);
+    wnd.ChangeSoldierOrders(-1);
+    BOOST_TEST(distribution.GetSoldierOrders() == 0u);
+    wnd.SetFilter(iwWareDistribution::Filter::All);
+    wnd.SetFilter(iwWareDistribution::Filter::SetByPlayer);
+    BOOST_TEST(wnd.GetSpecialTexts().empty());
+}
+
+BOOST_FIXTURE_TEST_CASE(CostsNameTheSettlers, CivWindowFixture)
+{
+    // T100, F-288: Unter den Baukosten stehen auch die Leute mit ihrem Stand
+    const BuildingType sawmill = building("Sawmill");
+    const unsigned porters = civ::getNumPorterPlaces(world, sawmill);
+    BOOST_TEST_REQUIRE(porters > 0u);
+    const std::string people =
+      "1 Tribesfolk (worker), up to " + std::to_string(porters) + (porters == 1u ? " porter" : " porters");
+    BOOST_TEST(guide->GetBuilding(sawmill).people == people);
+    BOOST_TEST(guide->DescribeBuilding(sawmill).find("Settlers: " + people) != std::string::npos);
+    auto& wnd = static_cast<iwGuide&>(WINDOWMANAGER.Show(std::make_unique<iwGuide>(viewer, sawmill)));
+    BOOST_TEST(containsText(wnd.GetPageTexts(), "Settlers:"));
+    BOOST_TEST(containsText(wnd.GetPageTexts(), people));
+    WINDOWMANAGER.Draw();
+    BOOST_TEST(guide->GetBuilding(BuildingType::Storehouse).people.find("Tribesfolk (porters)") != std::string::npos);
+    BOOST_TEST(guide->GetBuilding(building("Hut")).people.empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(BuildingListCountsAllBuildings, CivWindowFixture)

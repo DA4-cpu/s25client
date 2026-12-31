@@ -168,6 +168,14 @@ public:
     {
         return recipe < lossRounds_.size() && lossRounds_[recipe] >= LOSS_ROUNDS;
     }
+    /// Was eine Stelle in diesem Gebäudetyp je Arbeitsminute einbringt (T100, F-284): der Wert der hergestellten Waren
+    /// zum heutigen Preis minus die verbrauchten, durch die Arbeitszeit seiner Leute. Kann das Gebäude mehrere Waren
+    /// herstellen, zählt die beste. Was Gebäude herstellen würden, die selbst noch auf ihre Leute warten, zählt dabei
+    /// nicht als Angebot: Sonst machte eine neue Fishery den Fisch schon billig, bevor dort jemand arbeitet, und bekäme
+    /// deshalb niemanden. Beispiel: Eine Fishery fängt je Minute 0,5 Fish, 1 Fish ist gerade 8 wert: Die Stelle bringt
+    /// 4 ein. Gebäude, die nichts herstellen (Wohnhaus, Lager, Militärgebäude, Forester), zählen WORTH_UNIT, so viel
+    /// wie der Durchschnitt. Vor der ersten Rechnung alle
+    Worth GetJobIncome(BuildingType bld) const { return computed_ ? jobIncomes_[bld] : WORTH_UNIT; }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
     bool IsObtainable(GoodType good) const { return obtainable_[good]; }
     /// Wert einer Einheit für einen Abnehmer, der jede der Waren nimmt: die billigste, die der Spieler gezielt
@@ -252,6 +260,9 @@ private:
     /// Mittel der Knappheit über 10 Minuten in Tausendsteln: Danach verteilen sich die Kosten eines Arbeitsschritts auf
     /// seine Waren. Langsamer als die Knappheit selbst, damit die normalen Preise nicht springen
     helpers::EnumArray<uint16_t, GoodType> costShares_{};
+    /// So viele Tausendstel des Preises zählen für die Stellen: mehr als 1000, wenn ein Teil des Angebots aus Gebäuden
+    /// kommt, die noch auf ihre Leute warten (bei jeder Rechnung neu, nicht gespeichert)
+    helpers::EnumArray<unsigned, GoodType> openPriceRise_{};
     /// Der Abnehmer, dem die Ware am meisten fehlt, nimmt jede dieser Waren (bei jeder Rechnung neu, nicht gespeichert)
     helpers::EnumArray<std::vector<GoodType>, GoodType> neediestGroup_;
     helpers::EnumArray<bool, GoodType> obtainable_{};
@@ -259,6 +270,8 @@ private:
     helpers::EnumArray<bool, GoodType> canBeOrdered_{};
     /// Je Rezept: Rechnungen hintereinander mit Verlust, höchstens LOSS_ROUNDS
     std::vector<uint8_t> lossRounds_;
+    /// Je Gebäudetyp, was eine Stelle dort je Arbeitsminute einbringt
+    helpers::EnumArray<Worth, BuildingType> jobIncomes_{};
     helpers::EnumArray<ValueEntry, PlaceSize> places_;
     ValueEntry worker_, bed_, soldier_;
     /// Je Gruppe (DistributionData::groups)
@@ -277,7 +290,11 @@ struct DemandGroup
 {
     std::vector<GoodType> wares;
     int64_t demand = 0, supply = 0;
+    /// Von supply der Teil aus Gebäuden, die noch auf ihre Leute warten (ForecastStatus::openProduction)
+    int64_t openSupply = 0;
     unsigned GetScarcity() const { return calcScarcity(demand, supply); }
+    /// So knapp bliebe es, wenn dort niemand anfinge
+    unsigned GetScarcityWithoutOpen() const { return calcScarcity(demand, supply - openSupply); }
 };
 /// Bedarf und Angebot nach Abnehmern, zuerst Waren allein, dann Gruppen. Eine Ware ist so knapp wie die knappste davon,
 /// zu der sie gehört:

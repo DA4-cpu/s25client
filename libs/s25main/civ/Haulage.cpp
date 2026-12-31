@@ -827,14 +827,30 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
         ++waiting.num;
         waiting.longest = std::max(waiting.longest, job.overdue);
     }
-    // Wer noch gar keinen Träger hat, stellt sofort einen ein. Sonst, wenn ein Auftrag lange wartet
+    // Wer noch gar keinen Träger hat, stellt sofort einen ein. Ist niemand frei, bekommt er den nächsten freien Siedler
+    // (GamePlayer::FillBestJobs)
+    for(nobBaseWarehouse* wh : warehouses)
+        wh->GetPorterCrew()->SetNeedsFirst(false);
+    for(const auto& entry : busy)
+    {
+        PorterCrew& crew = *entry.first->GetPorterCrew();
+        crew.SetNeedsFirst(crew.GetNumHired() == 0 && getNumPorterPlaces(world, entry.first->GetBuildingType()) > 0);
+    }
+    HireFirstPorters(player);
+    // Sonst, wenn ein Auftrag lange wartet. Mit Bevölkerung zuletzt: Zuerst bekommt jede andere offene Stelle einen
+    // Siedler (T100, F-286)
+    bool areOthersServed = !usesPopulation(world);
     for(const auto& [wh, overdue] : busy)
     {
         PorterCrew& crew = *wh->GetPorterCrew();
-        const bool isFirst = crew.GetNumHired() == 0;
-        if(crew.GetNumHired() >= getNumPorterPlaces(world, wh->GetBuildingType())
-           || (!isFirst && (overdue < rules.hireDelay || gf - crew.GetLastHireGF() < HIRE_INTERVAL)))
+        if(crew.GetNumHired() == 0 || crew.GetNumHired() >= getNumPorterPlaces(world, wh->GetBuildingType())
+           || overdue < rules.hireDelay || gf - crew.GetLastHireGF() < HIRE_INTERVAL)
             continue;
+        if(!areOthersServed)
+        {
+            player.FindWarehouseForAllJobs();
+            areOthersServed = true;
+        }
         if(Hire(player, *wh))
             crew.SetLastHireGF(gf);
     }
@@ -947,6 +963,44 @@ bool Haulage::TransferTo(GamePlayer& player, const std::vector<GoodType>& wares,
     return false;
 }
 
+void Haulage::SupplyRecruits(GamePlayer& player) const
+{
+    const Population& population = player.GetPopulation();
+    if(player.GetWareDistribution().GetSoldierOrders() == 0 || !usesPopulation(player.GetGameWorld())
+       || population.GetNumSoldiers() >= population.GetNumSoldierPlaces())
+        return;
+    const std::vector<std::vector<GoodType>>& recruitWares = getActiveContent().GetRecruitmentWares();
+    const auto isThere = [](const nobBaseWarehouse& wh, const std::vector<GoodType>& wares) {
+        return helpers::contains_if(wares, [&wh](const GoodType good) { return wh.GetNumRealWares(good) > 0; });
+    };
+    const auto isComing = [](const nobBaseWarehouse& wh, const std::vector<GoodType>& wares) {
+        return helpers::contains_if(wares, [&wh](const GoodType good) { return wh.CountWaresOnTheWay(good) > 0; });
+    };
+    nobBaseWarehouse* best = nullptr;
+    unsigned most = 0;
+    for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+    {
+        if(!wh->StoresPeople())
+            continue;
+        const auto num = static_cast<unsigned>(
+          std::count_if(recruitWares.begin(), recruitWares.end(), [&](const std::vector<GoodType>& wares) {
+              return isThere(*wh, wares) || isComing(*wh, wares);
+          }));
+        if(!best || num > most)
+        {
+            best = wh;
+            most = num;
+        }
+    }
+    if(!best)
+        return;
+    for(const std::vector<GoodType>& wares : recruitWares)
+    {
+        if(!isThere(*best, wares) && !isComing(*best, wares))
+            TransferTo(player, wares, *best);
+    }
+}
+
 Haulage::WaitingJobs Haulage::GetWaitingJobs(const nobBaseWarehouse& warehouse) const
 {
     const auto it = waiting_.find(&warehouse);
@@ -976,11 +1030,31 @@ bool Haulage::Hire(GamePlayer& player, noBaseBuilding& employer)
     return true;
 }
 
-void Haulage::HireForBuildings(GamePlayer& player)
+void Haulage::HireFirstPorters(GamePlayer& player)
 {
-    GameWorld& world = player.GetGameWorld();
+    for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
+    {
+        PorterCrew& crew = *wh->GetPorterCrew();
+        if(!crew.NeedsFirst() || crew.GetNumHired() > 0 || !Hire(player, *wh))
+            continue;
+        crew.SetNeedsFirst(false);
+        crew.SetLastHireGF(player.GetGameWorld().GetEvMgr().GetCurrentGF());
+    }
+}
+
+bool Haulage::HireFor(GamePlayer& player, nobUsual& building)
+{
+    if(!Hire(player, building))
+        return false;
+    building.ResetFetchLoss();
+    return true;
+}
+
+std::vector<std::pair<nobUsual*, unsigned>> Haulage::GetOpenPorterPlaces(GamePlayer& player)
+{
+    const GameWorld& world = player.GetGameWorld();
     const unsigned lossLimit = getActiveContent().GetTransport().lossLimit;
-    std::vector<std::pair<unsigned, nobUsual*>> candidates;
+    std::vector<std::pair<nobUsual*, unsigned>> candidates;
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
         if(!BuildingProperties::IsUsual(bld))
@@ -992,17 +1066,27 @@ void Haulage::HireForBuildings(GamePlayer& player)
         for(nobUsual* building : buildings)
         {
             const unsigned loss = building->GetFetchLoss();
-            if(loss >= lossLimit && building->GetPorterCrew()->GetNumHired() < places && building->HasWorker())
-                candidates.emplace_back(loss, building);
+            // Ein angehaltenes Gebäude gibt seine Leute bald frei (T100)
+            if(loss >= lossLimit && building->GetPorterCrew()->GetNumHired() < places && building->HasWorker()
+               && !building->IsProductionStopped())
+                candidates.emplace_back(building, loss);
         }
     }
     std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
-    for(const auto& candidate : candidates)
+                     [](const auto& lhs, const auto& rhs) { return lhs.second > rhs.second; });
+    return candidates;
+}
+
+void Haulage::HireForBuildings(GamePlayer& player)
+{
+    // Mit Bevölkerung stehen sie mit allen anderen offenen Stellen in einer Reihe (T100)
+    if(usesPopulation(player.GetGameWorld()))
     {
-        if(Hire(player, *candidate.second))
-            candidate.second->ResetFetchLoss();
+        player.FindWarehouseForAllJobs();
+        return;
     }
+    for(const auto& candidate : GetOpenPorterPlaces(player))
+        HireFor(player, *candidate.first);
 }
 
 void Haulage::DismissIfNeeded(GamePlayer& player)
@@ -1052,6 +1136,7 @@ void Haulage::Run(GamePlayer& player, const unsigned gf)
     if(gf >= nextHireGF_)
     {
         nextHireGF_ = gf + HIRE_INTERVAL;
+        SupplyRecruits(player);
         HireForBuildings(player);
         DismissIfNeeded(player);
     }

@@ -1212,6 +1212,21 @@ unsigned Population::SendRecruits(nobBaseWarehouse& warehouse, const unsigned co
     return result;
 }
 
+bool Population::PrepareRecruit()
+{
+    if(GetNumAvailable(Job::Helper) > 0)
+        return true;
+    // Die Reserve an Bauarbeitern usw. bleibt
+    if(GetNumFree() == 0)
+        return false;
+    const auto givenUp = GiveUpJob(Job::Helper);
+    if(!givenUp)
+        return false;
+    if(givenUp->second != GoodType::Nothing)
+        ReturnTools(*givenUp->first->building, {givenUp->second});
+    return true;
+}
+
 unsigned Population::CountRecruitsComing(const nobBaseWarehouse& warehouse) const
 {
     unsigned result = 0;
@@ -1413,10 +1428,23 @@ void Population::Run(const unsigned gf)
     UpdateFairLimits();
     UpdateKeptWares();
     Supply();
+    UpdateStaff();
     if(GetNumIdle() > 0)
         GetPlayer().FindWarehouseForAllJobs();
     for(nobBaseWarehouse* wh : GetPlayer().GetBuildingRegister().GetStorehouses())
         wh->CheckRecruiting();
+}
+
+void Population::UpdateStaff()
+{
+    const unsigned releaseAfter = getActiveContent().GetPopulation()->releaseGFs;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        if(!BuildingProperties::IsUsual(bld))
+            continue;
+        for(nobUsual* building : GetPlayer().GetBuildingRegister().GetBuildings(bld))
+            building->UpdateStaff(releaseAfter);
+    }
 }
 
 void Population::CountUnemployed(const bool isNewSlice)

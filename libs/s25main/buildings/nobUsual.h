@@ -197,6 +197,9 @@ protected:
     /// GF the building was finished and since which its worker is there (NO_GF: none). For the measured values per
     /// building of the forecast (civ::EconomyForecast)
     unsigned finishedGF_ = 0, workerSinceGF_ = 0xFFFFFFFF;
+    /// Seit wann es angehalten ist (NO_GF: gar nicht)
+    unsigned stoppedSinceGF_ = 0xFFFFFFFF;
+    bool isStaffReleased_ = false;
 
     friend class SerializedGameData;
     friend class BuildingFactory;
@@ -234,6 +237,11 @@ public:
     void WorkerArrived();
     /// Wird vom Arbeiter aufgerufen, wenn er nicht (mehr) zur Arbeit kommen kann
     void WorkerLost();
+    /// Ein angehaltenes Gebäude gibt nach so vielen GFs seinen Arbeiter und seine Träger frei. Darf es wieder arbeiten,
+    /// ruft es einen neuen Arbeiter (T100, Konzept des Nutzers vom 2026-12-28)
+    void UpdateStaff(unsigned releaseAfter);
+    /// Seine Leute sind weg, weil es angehalten ist
+    bool IsStaffReleased() const { return isStaffReleased_; }
 
     /// Number of wares in the building of the input (all its wares together)
     unsigned GetNumWares(unsigned input) const;
@@ -341,6 +349,8 @@ public:
     void CraftsmanLost();
     /// Der Arbeiter auf dem Weg, um etwas zu holen (sonst nullptr)
     const nofPorter* GetFetchingCraftsman() const { return porters_.GetCraftsman(); }
+    /// So viele GFs (10 Minuten) zählt GetFetchLoss
+    static constexpr unsigned FETCH_LOSS_GFS = 12000;
     /// So viele GF Arbeitszeit hat das Holen in den letzten 10 Minuten gekostet (seit dem letzten neuen Träger)
     unsigned GetFetchLoss() const;
     void ResetFetchLoss();

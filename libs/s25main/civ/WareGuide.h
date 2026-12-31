@@ -135,6 +135,9 @@ struct GuideBuilding
     /// Betten und der Stand derer, die hier wohnen (T18 „Wohnhäuser“). 0: Hier wohnt niemand
     unsigned beds = 0;
     std::string estate;
+    /// Wer hier arbeitet, mit dem Stand (T100, F-288): „1 Tribesfolk (worker), up to 2 porters“. Leer: niemand. Bezahlt
+    /// wird damit nichts
+    std::string people;
 };
 
 /// Wer eine Ware braucht oder macht

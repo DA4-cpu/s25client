@@ -101,7 +101,8 @@ void iwBuilding::Msg_PaintBefore()
     IngameWindow::Msg_PaintBefore();
 
     // Haus unbesetzt ggf ausblenden
-    GetCtrl<ctrlText>(10)->SetVisible(!building->HasWorker());
+    // Angehalten: Seine Leute sind absichtlich weg (T100)
+    GetCtrl<ctrlText>(10)->SetVisible(!building->HasWorker() && !building->IsStaffReleased());
 }
 
 void iwBuilding::Msg_PaintAfter()

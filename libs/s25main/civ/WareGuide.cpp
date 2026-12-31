@@ -10,6 +10,7 @@
 #include "GlobalGameSettings.h"
 #include "addons/const_addons.h"
 #include "civ/Content.h"
+#include "civ/Haulage.h"
 #include "civ/Identifiers.h"
 #include "civ/TechTree.h"
 #include "helpers/EnumRange.h"
@@ -322,6 +323,42 @@ std::string WareGuide::DescribeSource(const civai::Source& source) const
     return "";
 }
 
+namespace {
+    /// Alle Stände, die diese Arbeit tun dürfen: „Tribesfolk / Craftsmen“
+    std::string describeEstates(const std::string& jobGroup)
+    {
+        std::string result;
+        for(const Estate& estate : getActiveContent().GetEstates())
+        {
+            if(estate.Allows(jobGroup))
+                result += (result.empty() ? "" : " / ") + std::string(_(estate.title));
+        }
+        return result;
+    }
+
+    std::string describePeople(const GameWorldBase& world, const BuildingType bld)
+    {
+        if(!usesPopulation(world))
+            return "";
+        const std::string porterEstates = describeEstates(JOB_GROUP_LABOUR);
+        std::string result, workerEstates;
+        if(BuildingProperties::IsUsual(bld) && BLD_WORK_DESC[bld].job)
+        {
+            workerEstates = describeEstates(getActiveContent().GetJobGroup(bld));
+            result = "1 " + workerEstates + " (" + _("worker") + ")";
+        }
+        if(const unsigned porters = getNumPorterPlaces(world, bld))
+        {
+            // Der Stand steht nur dabei, wenn er nicht schon dasteht
+            const std::string number = std::string(_("up to")) + " " + helpers::toString(porters) + " ";
+            const std::string title = porters == 1u ? _("porter") : _("porters");
+            result += (result.empty() ? "" : ", ") + number
+                      + (porterEstates == workerEstates ? title : porterEstates + " (" + title + ")");
+        }
+        return result;
+    }
+} // namespace
+
 void WareGuide::DescribeBuildings(const GameWorldBase& world)
 {
     const Content& content = getActiveContent();
@@ -337,6 +374,7 @@ void WareGuide::DescribeBuildings(const GameWorldBase& world)
 
         for(const CostEntry& entry : BUILDING_COSTS[bld])
             result.costs.push_back({sortedWares(entry.wares), GetGroupTitle(entry.wares), entry.amount * 100u, ""});
+        result.people = describePeople(world, bld);
 
         if(const auto& dwelling = content.GetDwelling(bld))
         {
@@ -756,6 +794,8 @@ std::string WareGuide::DescribeBuilding(const BuildingType bld) const
         costs += (costs.empty() ? "" : ", ") + formatHundredths(cost.amount) + " " + cost.title;
     if(!costs.empty())
         result += "\n" + std::string(_("Costs:")) + " " + costs;
+    if(!guide.people.empty())
+        result += "\n" + std::string(_("Settlers:")) + " " + guide.people;
     for(unsigned r = 0; r < guide.recipes.size() && r < MAX_RECIPES; ++r)
         result += "\n" + DescribeRecipe(guide.recipes[r]);
     if(guide.recipes.size() > MAX_RECIPES)

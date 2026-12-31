@@ -717,6 +717,12 @@ void iwGuide::MakeBuildingPage(const BuildingType bld)
     AddHeading(_("Construction costs"));
     for(const civ::GuideAmount& cost : building.costs)
         AddAmount(cost, INDENT);
+    if(!building.people.empty())
+    {
+        NewLine(INDENT);
+        AddText(_("Settlers:"), flat::TEXT_DIM, INDENT);
+        AddText(building.people, flat::TEXT, INDENT);
+    }
 
     // Wer hier wohnt und was er braucht (T18 „Wohnhäuser“)
     if(building.beds > 0)

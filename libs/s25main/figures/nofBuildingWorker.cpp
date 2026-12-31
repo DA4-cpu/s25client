@@ -396,6 +396,30 @@ bool nofBuildingWorker::DieAtWork()
     return true;
 }
 
+bool nofBuildingWorker::LeaveStoppedWork()
+{
+    if(!workplace || IsGoingHome() || state != State::WaitingForWaresOrProductionStopped)
+        return false;
+    GetEvMgr().RemoveEvent(current_ev);
+    WorkAborted();
+    noRoadNode& here = *workplace;
+    AbrogateWorkplace();
+    state = State::FigureWork;
+    cur_rs = nullptr;
+    rs_pos = 0;
+    goal_ = nullptr;
+    if(noBaseBuilding* home = world->GetPlayer(player).FindHomeFor(*this, here))
+    {
+        SetGoalHome(*home);
+        WalkToGoal();
+    } else
+    {
+        StartWandering();
+        Wander();
+    }
+    return true;
+}
+
 void nofBuildingWorker::VanishWhileFetching()
 {
     RTTR_Assert(state == State::Fetching);

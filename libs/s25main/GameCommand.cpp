@@ -52,6 +52,7 @@ GameCommandPtr GameCommand::Deserialize(Deserializer& ser)
         case GCType::ChangeWareOrders: gc = new ChangeWareOrders(ser); break;
         case GCType::SetPlannedDemand: gc = new SetPlannedDemand(ser); break;
         case GCType::SetInputShare: gc = new SetInputShare(ser); break;
+        case GCType::ChangeSoldierOrders: gc = new ChangeSoldierOrders(ser); break;
         case GCType::SetClearingWoodcutter: gc = new SetClearingWoodcutter(ser); break;
         case GCType::SetProductionEnabled: gc = new SetProductionEnabled(ser); break;
         case GCType::SetInventorySetting: gc = new SetInventorySetting(ser); break;

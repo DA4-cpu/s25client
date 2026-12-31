@@ -330,6 +330,10 @@ private:
     /// Verlust: Was die Waren eines Arbeitsschritts wert sind, minus verbrauchte Waren, Arbeit und Weg. Das beste
     /// Produkt, wenn das Gebäude wählt
     bool IsLoss(const Prices& prices, unsigned i) const;
+    /// Was eine Stelle in jedem Gebäudetyp je Arbeitsminute einbringt (WareValues::GetJobIncome)
+    void CalcJobIncomes(const Prices& prices);
+    /// Dasselbe für ein Rezept. Nichts: Der Spieler kann es nicht nutzen, oder ein Eingang hat keinen Wert
+    std::optional<Worth> CalcJobIncome(const Prices& prices, unsigned i) const;
 
     static Worth GetSum(const PriceParts& parts) { return parts.wares + parts.work + parts.building + parts.transport; }
 
@@ -856,6 +860,58 @@ bool WareValues::PriceCalculation::IsLoss(const Prices& prices, const unsigned i
     return isLoss;
 }
 
+std::optional<Worth> WareValues::PriceCalculation::CalcJobIncome(const Prices& prices, const unsigned i) const
+{
+    const civai::Recipe& recipe = recipes_[i];
+    const RecipeInfo& info = infos_[i];
+    std::optional<Worth> best;
+    for(unsigned k = 0; k < recipe.outputs.size(); ++k)
+    {
+        const GoodType first = recipe.outputs[k];
+        if(!isProductUnlocked(player_, recipe.outputTechs[k]) || prices[first] == UNKNOWN)
+            continue;
+        const std::optional<PriceParts> step = CalcStep(prices, i, k, true);
+        if(!step)
+            continue;
+        Worth income = prices[first] - step->wares;
+        for(const auto& [j, pieces] : info.others)
+        {
+            const GoodType good = recipe.byproducts[j];
+            if(isProductUnlocked(player_, recipe.byproductTechs[j]) && prices[good] != UNKNOWN)
+                income += pieces * prices[good] / 100;
+        }
+        // Arbeitszeit für 1 Stück und Leute dabei, beides in Tausendsteln
+        const Worth labour = info.workTime[k] * static_cast<Worth>(values_.costs_.GetLabour(recipe.building));
+        const Worth perMinute = income * 1000 * WORTH_UNIT / std::max<Worth>(1, labour);
+        if(!best || perMinute > *best)
+            best = perMinute;
+    }
+    return best;
+}
+
+void WareValues::PriceCalculation::CalcJobIncomes(const Prices& prices)
+{
+    helpers::EnumArray<std::optional<Worth>, BuildingType> usable, others;
+    helpers::EnumArray<bool, BuildingType> makesWares{};
+    for(unsigned i = 0; i < recipes_.size(); ++i)
+    {
+        const BuildingType bld = recipes_[i].building;
+        makesWares[bld] = true;
+        // Was er nicht nutzen kann, zählt nur, wenn das Gebäude gar nichts anderes hat
+        auto& best = infos_[i].allowed ? usable[bld] : others[bld];
+        const std::optional<Worth> income = CalcJobIncome(prices, i);
+        if(income && (!best || *income > *best))
+            best = income;
+    }
+    // Höchstens so viel, wie im Spielstand Platz hat
+    constexpr Worth MAX_INCOME = 1000 * WORTH_UNIT;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const Worth income = usable[bld] ? *usable[bld] : others[bld].value_or(0);
+        values_.jobIncomes_[bld] = makesWares[bld] ? std::clamp<Worth>(income, 0, MAX_INCOME) : WORTH_UNIT;
+    }
+}
+
 void WareValues::PriceCalculation::CalcPricesNow()
 {
     // Beginn: jede Ware für sich
@@ -912,6 +968,16 @@ void WareValues::PriceCalculation::CalcPricesNow()
         uint8_t& rounds = values_.lossRounds_[i];
         rounds = IsLoss(prices, i) ? static_cast<uint8_t>(std::min<unsigned>(rounds + 1u, LOSS_ROUNDS)) : uint8_t(0);
     }
+    // Für die Stellen: Was Gebäude ohne Leute herstellen würden, zählt nicht als Angebot
+    Prices jobPrices = prices;
+    for(const auto good : helpers::enumRange<GoodType>())
+    {
+        if(prices[good] == UNKNOWN)
+            continue;
+        const Worth highest = std::max(prices[good], values_.wares_[good].base * MAX_SCARCITY / SCARCITY_UNIT);
+        jobPrices[good] = std::min(highest, prices[good] * values_.openPriceRise_[good] / SCARCITY_UNIT);
+    }
+    CalcJobIncomes(jobPrices);
     for(const auto good : helpers::enumRange<GoodType>())
         values_.prices_[good] = std::max<Worth>(0, prices[good]);
     for(const auto good : helpers::enumRange<GoodType>())
@@ -999,7 +1065,8 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         const ForecastStatus status = forecast.GetGroup(wares);
         const Amount consumption =
           std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
-        return DemandGroup{wares, status.openDemand + status.planned + consumption, getSupply(status)};
+        return DemandGroup{wares, status.openDemand + status.planned + consumption, getSupply(status),
+                           status.openProduction};
     };
     // Die Gruppen, die ein Abnehmer genau so anfragt
     std::vector<std::vector<GoodType>> groups;
@@ -1031,7 +1098,7 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         }
         const Amount demand = forecast.GetDemandAlone(good);
         if(demand > 0)
-            result.push_back({{good}, demand, getSupply(status)});
+            result.push_back({{good}, demand, getSupply(status), status.openProduction});
         else if(!isAsked[good] && status.consumptionPerMinute > 0)
         {
             // In der letzten Bilanzlänge verbraucht, aber gerade fragt sie niemand an: Es zählt der Eingang, der von
@@ -1071,27 +1138,33 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
 void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast,
                                   const EconomySnapshot& snapshot)
 {
-    helpers::EnumArray<unsigned, GoodType> scarcities{};
+    // withoutOpen: ohne das Angebot der Gebäude, die noch auf ihre Leute warten (für GetJobIncome)
+    helpers::EnumArray<unsigned, GoodType> scarcities{}, withoutOpen{};
     for(const auto good : getActiveContent().GetGoods())
     {
         neediestGroup_[good].clear();
         if(good != GoodType::Nothing)
-            scarcities[good] = MIN_SCARCITY;
+            scarcities[good] = withoutOpen[good] = MIN_SCARCITY;
     }
     const DistributionData& data = player.GetGameWorld().GetDistributionData();
-    std::vector<std::optional<unsigned>> groupScarcities(data.groups.size());
+    std::vector<std::optional<unsigned>> groupScarcities(data.groups.size()), groupsWithoutOpen(data.groups.size());
     // Eine Ware ist so knapp wie die knappste Gruppe, die sie decken kann
     for(const DemandGroup& group : calcDemandGroups(player, forecast))
     {
         const unsigned scarcity = group.GetScarcity();
+        const unsigned scarcityWithoutOpen = group.GetScarcityWithoutOpen();
         if(const std::optional<unsigned> idx = data.FindGroup(group.wares))
+        {
             groupScarcities[*idx] = std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), scarcity);
+            groupsWithoutOpen[*idx] = std::max(groupsWithoutOpen[*idx].value_or(MIN_SCARCITY), scarcityWithoutOpen);
+        }
         for(const GoodType good : group.wares)
         {
             // Der Abnehmer, dem sie am meisten fehlt, bestimmt auch, was sie wert ist (GetUseWorth)
             if(scarcity > scarcities[good] && !getActiveContent().IsEquipment(good))
                 neediestGroup_[good] = group.wares;
             scarcities[good] = std::max(scarcities[good], scarcity);
+            withoutOpen[good] = std::max(withoutOpen[good], scarcityWithoutOpen);
         }
     }
     // Die Haushalte haben zu wenig verschiedene Waren: Ihr Bedürfnis ist knapp, auch wenn von einer davon viel da ist
@@ -1100,20 +1173,36 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         const std::optional<unsigned> idx = data.FindGroup(getActiveContent().GetNeeds()[entry.need].wares);
         if(idx && entry.usable < entry.demand)
         {
-            groupScarcities[*idx] =
-              std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), calcScarcity(entry.demand, entry.usable));
+            for(auto* groups : {&groupScarcities, &groupsWithoutOpen})
+            {
+                (*groups)[*idx] =
+                  std::max((*groups)[*idx].value_or(MIN_SCARCITY), calcScarcity(entry.demand, entry.usable));
+            }
         }
     }
     // Fehlt, was die Siedler zum Leben brauchen, steigt sein Preis steiler (Need::priceRise)
-    helpers::EnumArray<unsigned, GoodType> urgencies = scarcities;
-    for(const Need& need : getActiveContent().GetNeeds())
+    const auto calcUrgencies = [&data](const auto& wareScarcities, const auto& scarcitiesOfGroups) {
+        helpers::EnumArray<unsigned, GoodType> result = wareScarcities;
+        for(const Need& need : getActiveContent().GetNeeds())
+        {
+            const std::optional<unsigned> idx = data.FindGroup(need.wares);
+            const unsigned scarcity = need.wares.size() == 1u         ? wareScarcities[need.wares.front()] :
+                                      idx && scarcitiesOfGroups[*idx] ? *scarcitiesOfGroups[*idx] :
+                                                                        MIN_SCARCITY;
+            for(const GoodType good : need.wares)
+                result[good] = std::max(result[good], calcPriceRise(scarcity, need.priceRise));
+        }
+        return result;
+    };
+    helpers::EnumArray<unsigned, GoodType> urgencies = calcUrgencies(scarcities, groupScarcities);
+    const helpers::EnumArray<unsigned, GoodType> urgenciesWithoutOpen = calcUrgencies(withoutOpen, groupsWithoutOpen);
+    for(const auto good : helpers::enumRange<GoodType>())
     {
-        const std::optional<unsigned> idx = data.FindGroup(need.wares);
-        const unsigned scarcity = need.wares.size() == 1u      ? scarcities[need.wares.front()] :
-                                  idx && groupScarcities[*idx] ? *groupScarcities[*idx] :
-                                                                 MIN_SCARCITY;
-        for(const GoodType good : need.wares)
-            urgencies[good] = std::max(urgencies[good], calcPriceRise(scarcity, need.priceRise));
+        // Der Preis steigt höchstens so weit wie die Knappheit
+        const uint64_t before = std::max(1u, urgencies[good]);
+        openPriceRise_[good] = static_cast<unsigned>(
+          std::clamp<uint64_t>(uint64_t(urgenciesWithoutOpen[good]) * SCARCITY_UNIT / before, SCARCITY_UNIT,
+                               uint64_t(SCARCITY_UNIT) * MAX_SCARCITY / MIN_SCARCITY));
     }
     // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
@@ -1204,7 +1293,9 @@ void WareValues::UpdatePlacesAndPeople(const GamePlayer& player, const EconomySn
     int64_t soldiers = 0;
     for(const Job job : SOLDIER_JOBS)
         soldiers += snapshot.inWarehousesPeople[job];
-    soldier_.scarcity.Add(calcScarcity(static_cast<int64_t>(snapshot.openSoldiers) + SOLDIER_RESERVE, soldiers));
+    const unsigned ordered = player.GetWareDistribution().GetSoldierOrders();
+    soldier_.scarcity.Add(
+      calcScarcity(static_cast<int64_t>(snapshot.openSoldiers) + ordered + SOLDIER_RESERVE, soldiers));
 
     // Bauplätze: Kosten der Ausdehnung ÷ Bauplätze, die das Neuland eines Militärgebäudes bringt
     const std::optional<BuildingType> military = getCheapestMilitaryBuilding(player, *this);
@@ -1299,6 +1390,8 @@ void WareValues::Serialize(SerializedGameData& sgd) const
         sgd.PushBool(canBeOrdered_[good]);
     }
     helpers::pushContainer(sgd, lossRounds_);
+    for(const auto bld : helpers::enumRange<BuildingType>())
+        pushWorth(jobIncomes_[bld]);
     for(const auto size : helpers::enumRange<PlaceSize>())
         pushEntry(places_[size]);
     pushEntry(worker_);
@@ -1347,6 +1440,8 @@ void WareValues::Deserialize(SerializedGameData& sgd)
         canBeOrdered_[good] = sgd.PopBool();
     }
     helpers::popContainer(sgd, lossRounds_);
+    for(const auto bld : helpers::enumRange<BuildingType>())
+        jobIncomes_[bld] = sgd.PopUnsignedInt();
     for(const auto size : helpers::enumRange<PlaceSize>())
         popEntry(places_[size]);
     popEntry(worker_);

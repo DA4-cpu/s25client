@@ -119,7 +119,21 @@ public:
     unsigned GetOrders(GoodType good) const { return orders_[good]; }
     void ChangeOrders(GoodType good, int change);
     /// One ordered ware was started. Returns true if no order is left at all
-    bool OrderProcessed(GoodType good);
+    bool OrderProcessed(GoodType good, unsigned gf);
+    /// Soldaten, die der Spieler bestellt hat (T100, F-287, Nutzer 2026-12-31). Sie werden rekrutiert, sobald ein
+    /// Siedler und ein Soldatenplatz frei sind, auch wenn der Regler der Rekrutierung niedriger steht. Sonst bleibt die
+    /// Bestellung offen
+    unsigned GetSoldierOrders() const { return soldierOrders_; }
+    void ChangeSoldierOrders(int change);
+    /// So viele Soldaten wurden rekrutiert. True: Damit ist die Bestellung erledigt
+    bool SoldiersRecruited(unsigned num);
+    /// Bestellt mit, was den bestellten Soldaten noch fehlt, und nimmt zurück, was sie nicht mehr brauchen. Beispiel: 5
+    /// Soldaten, 2 Schwerter, 5 Schilde und kein Beer im Lager: 3 Schwerter und 5 Beer. Kommt mehr als eine Ware in
+    /// Frage (BronzeSword oder IronSword), die billigste, die ein Gebäude des Spielers herstellen kann. Zurück kommen
+    /// die Waren, von denen jetzt mehr bestellt sind
+    std::vector<GoodType> OrderForSoldiers(const GamePlayer& player, unsigned gf);
+    /// Von GetOrders die, die für bestellte Soldaten sind
+    unsigned GetOrdersForSoldiers(GoodType good) const { return ordersForSoldiers_[good]; }
     /// Planned demand of the AI (empty for a human player)
     const std::vector<PlannedDemand>& GetPlanned() const { return planned_; }
     void SetPlanned(std::vector<PlannedDemand> planned) { planned_ = std::move(planned); }
@@ -178,6 +192,11 @@ private:
 
     helpers::EnumArray<WareSetting, GoodType> settings_;
     helpers::EnumArray<uint16_t, GoodType> orders_{};
+    uint16_t soldierOrders_ = 0;
+    helpers::EnumArray<uint16_t, GoodType> ordersForSoldiers_{};
+    /// Bestellte Waren, die ein Gebäude gerade herstellt: Ware und GF des Beginns. Nach IN_WORK_GFS liegen sie im Lager
+    /// oder sind unterwegs. Nur solange Soldaten bestellt sind
+    std::vector<std::pair<GoodType, unsigned>> inWork_;
     helpers::EnumArray<Amount, GoodType> numbers_{};
     /// Je Gruppe (DistributionData::groups)
     std::vector<Amount> groupNumbers_;

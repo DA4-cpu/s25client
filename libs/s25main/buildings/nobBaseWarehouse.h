@@ -87,6 +87,8 @@ protected:
     const GameEvent* porterEvent_ = nullptr;
 
 private:
+    /// Von allem, was ein Soldat braucht, liegt hier mindestens 1 Stück
+    bool HasRecruitmentWares() const;
     /// Check if soldiers can be recruited
     bool CanRecruitSoldiers();
     /// So viele von den Waren liegen hier zusammen
@@ -229,6 +231,12 @@ public:
     void RemoveSettlers(Job job, unsigned count);
     /// Bevölkerung: Könnten jetzt Soldaten rekrutiert werden? Die Siedler dafür wohnen in Behausungen
     void CheckRecruiting();
+    /// Bevölkerung: So viele der bestellten Soldaten (civ::WareDistribution::GetSoldierOrders) kann dieses Lager noch
+    /// rekrutieren: Plätze für Soldaten und Waren sind da. Rekruten auf dem Weg hierher zählen schon als Soldaten
+    unsigned GetNumOrderedRecruits() const;
+    /// Ein freier Siedler wird bestellter Soldat. Wohnt er im Lager, sofort, sonst, wenn er ankommt. False: Niemand ist
+    /// frei
+    bool RecruitOrdered();
     /// Returns true, if the given job can be recruited. Excludes soldiers and carriers!
     bool CanRecruit(Job job) const;
     /// Tool reform (civilization mode): True if a helper can take the job without a tool

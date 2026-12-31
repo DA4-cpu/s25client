@@ -803,7 +803,13 @@ void iwWorkplace::DrawContent()
     const bool hasWorker = building_->HasWorker();
     std::string state;
     unsigned color = flat::TEXT;
-    if(!hasWorker)
+    if(building_->IsStaffReleased() && building_->IsProductionStopped())
+    {
+        // Seine Leute sind weg, weil es angehalten ist (T100). Warum es angehalten ist, steht in der Liste
+        state = building_->IsProductionDisabledVirtual() ? _("Stopped, its settlers do other work") :
+                                                           _("Paused, its settlers do other work");
+        color = flat::WARN;
+    } else if(!hasWorker)
     {
         state = std::string(_("Waits for its worker")) + (job ? ": " + civ::splitName(_(JOB_NAMES[*job])) : "");
         color = flat::BAD;

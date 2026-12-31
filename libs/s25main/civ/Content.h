@@ -292,6 +292,8 @@ struct PopulationRules
     /// Pendeln (T107): Nach workGFs Arbeit geht jeder nach Hause, ruht restGFs lang und geht höchstens maxErrands-mal
     /// los, um dem Haushalt etwas zu holen
     unsigned workGFs = 12000, restGFs = 1200, maxErrands = 3;
+    /// Ist ein Gebäude so lange angehalten, gehen seine Leute nach Hause und sind frei (T100, F-283)
+    unsigned releaseGFs = 1200;
     /// Stand der Soldaten (Nummer in Content::GetEstates). Nichts: Sie haben keine Bedürfnisse
     std::optional<unsigned> soldierEstate;
     /// So viel verbraucht ein Soldat im Vergleich zu einem Siedler (Hundertstel)

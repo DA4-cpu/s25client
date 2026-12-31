@@ -1290,6 +1290,12 @@ private:
     /// von denen eine reicht
     std::string CheckToolsAndHelpers(const Order* order, BuildingType bld, bool withList,
                                      std::vector<std::vector<GoodType>>* lacking = nullptr) const;
+    /// Ein Gebäude für Nahrung, Wasser oder Wärme darf auch ohne freien Siedler beginnen (T100, F-286). Dann wartet es
+    /// sichtbar, und der nächste freie Siedler geht dorthin, weil diese Waren fehlen und teuer sind. Vorher wurde er
+    /// Lagerträger, denn die KI plant nur 1-mal je Minute, ein Lager stellt alle 10 Sekunden jemanden ein
+    bool MayWaitForPeople(const Order& order) const;
+    /// Ein Bauarbeiter ist frei, oder der Auftrag darf auf einen warten
+    bool HasBuilderFor(const Order& order) const;
     /// The helper part of CheckToolsAndHelpers (counted: the order is planned)
     std::string CheckHelpers(const Order* order, BuildingType bld, bool withList, bool counted) const;
     /// An order processed without being placed keeps its tools and helper for itself (orders below must not take them)
