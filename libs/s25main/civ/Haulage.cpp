@@ -827,14 +827,16 @@ void Haulage::AssignJobs(GamePlayer& player, std::vector<Job>& jobs)
         ++waiting.num;
         waiting.longest = std::max(waiting.longest, job.overdue);
     }
-    // Wer noch gar keinen Träger hat, stellt sofort einen ein. Ist niemand frei, bekommt er den nächsten freien Siedler
-    // (GamePlayer::FillBestJobs)
+    // Wer noch gar keinen Träger hat, stellt sofort einen ein. Ebenso, wessen Auftrag schon urgentDelay wartet (F-289,
+    // Nutzer 2026-12-31). Ist niemand frei, bekommt er den nächsten freien Siedler (GamePlayer::FillBestJobs)
     for(nobBaseWarehouse* wh : warehouses)
         wh->GetPorterCrew()->SetNeedsFirst(false);
     for(const auto& entry : busy)
     {
         PorterCrew& crew = *entry.first->GetPorterCrew();
-        crew.SetNeedsFirst(crew.GetNumHired() == 0 && getNumPorterPlaces(world, entry.first->GetBuildingType()) > 0);
+        const bool isUrgent = entry.second >= rules.urgentDelay && gf - crew.GetLastHireGF() >= HIRE_INTERVAL;
+        crew.SetNeedsFirst((crew.GetNumHired() == 0 || isUrgent)
+                           && crew.GetNumHired() < getNumPorterPlaces(world, entry.first->GetBuildingType()));
     }
     HireFirstPorters(player);
     // Sonst, wenn ein Auftrag lange wartet. Mit Bevölkerung zuletzt: Zuerst bekommt jede andere offene Stelle einen
@@ -1035,7 +1037,7 @@ void Haulage::HireFirstPorters(GamePlayer& player)
     for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
     {
         PorterCrew& crew = *wh->GetPorterCrew();
-        if(!crew.NeedsFirst() || crew.GetNumHired() > 0 || !Hire(player, *wh))
+        if(!crew.NeedsFirst() || !Hire(player, *wh))
             continue;
         crew.SetNeedsFirst(false);
         crew.SetLastHireGF(player.GetGameWorld().GetEvMgr().GetCurrentGF());

@@ -448,6 +448,7 @@ void GameDataLoader::SetTransport(const kaguya::LuaTable& data)
     read(desc.hireDelay, "hireDelay", 0, 3600);
     read(desc.lossLimit, "lossLimit", 0, 600);
     read(desc.assistDelay, "assistDelay", 0, 3600);
+    read(desc.urgentDelay, "urgentDelay", 0, 3600);
     read(desc.detour, "detour", 0, 100);
     read(desc.helpSpeed, "helpSpeed", 0, 1000);
     luaData.checkUnused();

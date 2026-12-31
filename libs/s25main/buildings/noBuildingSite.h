@@ -81,6 +81,8 @@ public:
     static std::pair<unsigned, unsigned> GetMaxProgress(BuildingType type);
     /// Ist bereits ein Bauarbeiter (oder Planierer) dieser Baustelle zugewiesen, oder wartet sie noch auf einen?
     bool HasBuilder() const { return builder != nullptr; }
+    /// Das Land wird noch eingeebnet: Die Baustelle braucht einen Planierer, keinen Bauarbeiter
+    bool IsPlaning() const { return state == BuildingSiteState::Planing; }
 
     noBuildingSite(BuildingType type, MapPoint pos, unsigned char player);
     /// Konstruktor für Hafenbaustellen vom Schiff aus

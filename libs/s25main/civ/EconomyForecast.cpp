@@ -290,11 +290,6 @@ void addToolDemand(const EconomySnapshot& snapshot, std::vector<OpenDemand>& dem
     }
 }
 
-bool countsStoppedBuildings(const GamePlayer& player)
-{
-    return !player.HasStartedAsHuman();
-}
-
 bool countsSitesFully(const GamePlayer& player)
 {
     return !player.HasStartedAsHuman();
@@ -589,7 +584,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
         // Stopped buildings (by the player or the distribution of all wares, also those gone since) count with their
         // full work (Nutzer, 2026-11-22): in the minutes they stood stopped what one makes per minute, extrapolated
         // like the measured production. Not what they would use: they take their inputs once they work again
-        // Für einen Menschen zählen sie nicht (countsStoppedBuildings)
+        // In der Gesamtverteilung zählen sie nicht (getForecastExtra)
         const Amount stoppedGFs = measures_[recipe.building].stoppedGFs;
         if(extra.countStopped && (stoppedGFs > 0 || comingStopped > 0))
         {
@@ -695,13 +690,11 @@ void EconomyForecast::AddHouseholds(const GamePlayer& player, const EconomySnaps
             AddConsumption({entry->ware}, units * 100 / static_cast<Amount>(entry->gives));
         }
         const Amount rest = static_cast<Amount>(demand.amount) - covered;
+        // In Einheiten: Erst die Zuteilung (ComputeStatuses) weiß, wie viele Stück welcher Ware das sind. Bis 2026-12-31
+        // stand hier der Mittelwert aller Waren. Ohne Felle und ohne Firewood im Lager galt 1 Stück als 4,7 Wärme (13
+        // Felle mit 5, Firewood mit 1): Firewood sah wie Überschuss aus, und die Siedler froren
         if(rest > 0 && !others.empty())
-        {
-            // In Stück der Waren, die der Spieler hat und herstellt: 1 Bread ist so viel wie 2 Fish
-            const unsigned gives = getMeanGives(
-              need, [&](const GoodType good) { return helpers::contains(others, good) ? getSupply(good) : 0; });
-            AddConsumption(others, rest * 100 / static_cast<Amount>(gives));
-        }
+            AddConsumption(others, rest, &need);
     }
 }
 
@@ -728,14 +721,15 @@ bool EconomyForecast::DoHouseholdsHaveEnough(const GoodType good) const
     return true;
 }
 
-void EconomyForecast::AddConsumption(const std::vector<GoodType>& wares, const Amount amount)
+void EconomyForecast::AddConsumption(const std::vector<GoodType>& wares, const Amount amount, const Need* const need)
 {
     if(wares.size() == 1u)
     {
-        consumption_[wares.front()] += amount;
-        consumptionAlone_[wares.front()] += amount;
+        const Amount pieces = need ? amount * 100 / static_cast<Amount>(need->GetGives(wares.front())) : amount;
+        consumption_[wares.front()] += pieces;
+        consumptionAlone_[wares.front()] += pieces;
     } else
-        groupConsumption_.emplace_back(sorted(wares), amount);
+        groupConsumption_.push_back({sorted(wares), amount, need});
 }
 
 void EconomyForecast::ComputeUsedAlone(const GamePlayer& player)
@@ -937,8 +931,8 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
     // Von coming die, die noch auf ihre Leute warten
     PerGroup open(numGroups, 0);
     // Kommende, die gerade angehalten sind, und Baustellen, an deren Platz nichts gebraucht wird: Sie zählen wie
-    // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen. Angehaltene zählen für
-    // einen Menschen gar nicht (countsStoppedBuildings), Baustellen schon
+    // angehaltene mit dem, was sie herstellen könnten, aber nicht mit dem, was sie brauchen. Angehaltene zählen in
+    // der Gesamtverteilung gar nicht (getForecastExtra), Baustellen schon
     PerGroup comingStopped(numGroups, 0), unwantedSites(numGroups, 0);
     // Wie anyState, aber mit voller Ernte überall: Beide zusammen ergeben die mittlere Ernte der Plantagen
     PerGroup allFields(numGroups, 0);
@@ -1161,6 +1155,19 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         Amount amount;
         Part part;
         bool byOrder;
+        /// amount sind Einheiten dieses Bedürfnisses (GroupConsumption::need)
+        const Need* need = nullptr;
+
+        /// Stück dieser Ware für so viele Einheiten, aufgerundet
+        Amount GetPieces(const GoodType good, const Amount units) const
+        {
+            const Amount gives = need ? static_cast<Amount>(need->GetGives(good)) : 100;
+            return (units * 100 + gives - 1) / gives;
+        }
+        Amount GetUnits(const GoodType good, const Amount pieces) const
+        {
+            return need ? pieces * static_cast<Amount>(need->GetGives(good)) / 100 : pieces;
+        }
     };
     std::vector<Entry> entries;
     const auto addEntry = [&entries](std::vector<GoodType> wares, const Amount amount, const Part part,
@@ -1185,8 +1192,13 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         if(good != GoodType::Nothing)
             addEntry({good}, consumption_[good], Part::Consumption, false);
     }
-    for(const auto& [anyOf, amount] : groupConsumption_)
-        addEntry(anyOf, amount, Part::Consumption, false);
+    for(const GroupConsumption& entry : groupConsumption_)
+    {
+        if(entry.amount <= 0 || entry.wares.empty())
+            continue;
+        addEntry(entry.wares, entry.amount, Part::Consumption, false);
+        entries.back().need = entry.need;
+    }
     // Building sites: the tools they will ask for (their construction costs the game asks for: open)
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -1205,9 +1217,9 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
     // geht niemand los, und niemand fragt danach. Deshalb wird das Werkzeug für den nächsten geplant
     for(const Job job : {Job::Geologist, Job::Scout})
     {
-        const auto tool = JOB_CONSTS[job].tool;
-        if(tool && snapshot.inWarehousesPeople[job] == 0 && !getActiveContent().IsRecruitedWithoutTool(job))
-            addEntry({*tool}, AMOUNT_UNIT, Part::Planned, false);
+        const std::vector<GoodType> tools = getActiveContent().GetJobTools(job);
+        if(!tools.empty() && snapshot.inWarehousesPeople[job] == 0)
+            addEntry(tools, AMOUNT_UNIT, Part::Planned, false);
     }
     requestedAlone_ = {};
     for(const Entry& entry : entries)
@@ -1231,9 +1243,9 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
         for(const GoodType good : entry.wares)
             ++numTaking[good];
     }
-    // Die Rekrutierung nimmt je Eintrag eine seiner Waren (rttr:SetRecruitment, z. B. jede Waffe). Sie fragt nichts an,
-    // ihr Verbrauch ist gemessen. Die Waren eines Eintrags sind trotzdem eine Gruppe: Zusammen sind sie knapp oder
-    // Überschuss. Beispiel: Werden je Minute 2 Eisenschwerter verbraucht und nur noch 5 liegen da, ist auch das
+    // Die Rekrutierung nimmt je Eintrag eine seiner Waren (rttr:SetRecruitment, z. B. jede Waffe). Sie fragt nichts an:
+    // Was sie braucht, steht in den Aufträgen für freie Soldatenplätze (getForecastExtra), dazu ihr gemessener
+    // Verbrauch. Die Waren eines Eintrags sind auch ohne beides eine Gruppe: Zusammen sind sie knapp oder Überschuss. Beispiel: Werden je Minute 2 Eisenschwerter verbraucht und nur noch 5 liegen da, ist auch das
     // Bronzeschwert knapp, obwohl bisher keins verbraucht wurde
     for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
     {
@@ -1241,8 +1253,16 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
             entrySets_.push_back(wares);
     }
     // Share out a list of entries among the wares (`left`: what each ware has), returns per ware what it got
-    const auto shareOut = [&numTaking](const std::vector<const Entry*>& list, helpers::EnumArray<Amount, GoodType> left,
-                                       const auto& give, const auto& lack) {
+    // In welcher Ware zählt, was einem Haushalt fehlt? In der, von der es am meisten gibt oder die am meisten kommt.
+    // Gibt es keine davon, in der, die am wenigsten bringt: Lieber zu viel herstellen als zu wenig
+    const auto getLackingWare = [this](const Entry& entry) {
+        return *std::min_element(entry.wares.begin(), entry.wares.end(), [&](const GoodType lhs, const GoodType rhs) {
+            const Amount left = entry.GetUnits(lhs, available_[lhs]), right = entry.GetUnits(rhs, available_[rhs]);
+            return left != right ? left > right : entry.need->GetGives(lhs) < entry.need->GetGives(rhs);
+        });
+    };
+    const auto shareOut = [&](const std::vector<const Entry*>& list, helpers::EnumArray<Amount, GoodType> left,
+                              const auto& give, const auto& lack) {
         std::vector<GoodType> order;
         for(const Entry* entry : list)
         {
@@ -1257,15 +1277,15 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
             {
                 if(need <= 0)
                     break;
-                const Amount taken = std::min(need, std::max<Amount>(0, left[good]));
+                const Amount taken = std::min(entry->GetPieces(good, need), std::max<Amount>(0, left[good]));
                 if(taken <= 0)
                     continue;
                 left[good] -= taken;
                 give(*entry, good, taken);
-                need -= taken;
+                need -= entry->GetUnits(good, taken);
             }
             if(need > 0)
-                lack(*entry, need);
+                lack(*entry, entry->need ? entry->GetPieces(getLackingWare(*entry), need) : need);
         }
     };
     const auto addShare = [](Shares& shares, const Entry& entry, const Amount amount) {

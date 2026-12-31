@@ -108,6 +108,10 @@ struct NeedState
 /// mit 1,5, 1 und 1: die beiden mit 1. Zurück kommen ihre Nummern
 std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, int neededSlots);
 
+/// Fußweg von jedem Knoten der Karte zum nächsten Süßwasserufer, höchstens maxDistance. NO_SHORE: keins so nah
+constexpr unsigned NO_SHORE = 255;
+std::vector<uint8_t> getShoreDistances(const GameWorldBase& world, unsigned maxDistance);
+
 /// Behausung: ein Gebäude mit Betten (Wohnhaus, Arbeitsgebäude, Hauptquartier) und alle, die dort wohnen. Auch ein
 /// Militärgebäude oder Lager ohne Betten mit seinen Soldaten (Population::GetGarrisons): Sie sind keine Siedler, haben
 /// aber dieselben Bedürfnisse. Die Soldaten des Hauptquartiers gehören zu dessen Haushalt
@@ -384,6 +388,10 @@ private:
     /// Gibt es niemanden ohne Beruf mehr, gibt jemand einen anderen Beruf auf und hat dann keinen. Zurück kommt, wo er
     /// wohnt und welches Werkzeug er noch hat (GoodType::Nothing: keins). Nichts: Alle haben Arbeit
     std::optional<std::pair<Dwelling*, GoodType>> GiveUpJob(Job except);
+    /// Merkt sich, mit welchem Werkzeug jemand diesen Beruf ergriffen hat
+    void AddJobTool(Job job, GoodType tool);
+    /// Das Werkzeug, das einer mit diesem Beruf zurückgibt: das einfachste von denen, die in Gebrauch sind
+    GoodType TakeJobTool(Job job);
 
     /// Wer auf Waren, einen Auftrag oder Platz an der Fahne wartet, kann seine Pause jetzt machen
     void SendOnBreak();
@@ -513,6 +521,14 @@ private:
     /// Soldaten unter den Toten: für die nächste Meldung je Bedürfnis und alle seit Beginn
     std::vector<unsigned> newDeadSoldiers_;
     unsigned numDeadSoldiers_ = 0;
+    /// Werkzeuge, mit denen Siedler einen Beruf ergriffen haben (Bauarbeiter, Planierer, Geologen, Späher)
+    struct JobTool
+    {
+        Job job;
+        GoodType tool;
+        unsigned count;
+    };
+    std::vector<JobTool> jobTools_;
     /// Je Bedürfnis: Ab dieser Erfüllung in Prozent holt ein Haushalt nichts mehr (HasMoreThanOthers)
     std::vector<unsigned> fairLimit_;
     /// Je Bedürfnis: Lager und Zahl der Waren, die dort für Häuser in Not liegen bleiben (GetNumKept)

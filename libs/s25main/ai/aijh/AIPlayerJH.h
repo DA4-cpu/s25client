@@ -14,6 +14,7 @@
 #include <boost/container/static_vector.hpp>
 #include <functional>
 #include <list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -255,7 +256,8 @@ public:
                           bool allowcircle = true, bool keepstartflag = false);
     // finds all unused flags and roads, removes flags or reconnects them as neccessary
     void RemoveAllUnusedRoads(MapPoint pt);
-    void CheckForUnconnectedBuildingSites();
+    /// Schließt Baustellen ohne Weg zu einem Lager an und reißt sie nach MAX_UNCONNECTED_MINUTES ab
+    void CheckForUnconnectedBuildingSites(unsigned gf);
     // check if there are free soldiers (in hq/storehouses)
     unsigned SoldierAvailable(int rank = -1);
 
@@ -308,6 +310,10 @@ private:
     /// building planner, which asks it for the plan (also in its constructor)
     std::unique_ptr<civai::CivAI> civAI_;
     std::unique_ptr<civai::EconomyPlanner> economyPlanner_;
+    /// So lange darf eine Baustelle ohne Weg zu einem Lager sein, bevor sie abgerissen wird
+    static constexpr unsigned MAX_UNCONNECTED_MINUTES = 5;
+    /// Baustellen ohne Weg zu einem Lager und seit welchem Spielschritt (CheckForUnconnectedBuildingSites)
+    std::map<MapPoint, unsigned, MapPointLess> unconnectedSites_;
     std::unique_ptr<BuildingPlanner> bldPlanner;
     std::unique_ptr<AIConstruction> construction;
 

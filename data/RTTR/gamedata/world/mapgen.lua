@@ -62,18 +62,21 @@ rttr:SetMapClimate{
 	-- Streuung von Temperatur und Feuchtigkeit um den Mittelwert der Voreinstellung im Generatorfenster
 	-- (Kalt 27,5 / Kühl 37,5 / Gemäßigt 50 / Warm 62,5 / Heiß 72,5; Feucht 72,5 / Gemäßigt 50 / Trocken 27,5).
 	-- 68 % der Karte liegen innerhalb Mittelwert +- Streuung, 95 % innerhalb +- doppelter Streuung.
-	temperatureSpread = 33,
-	humiditySpread = 33,
+	temperatureSpread = 25,
+	humiditySpread = 25,
 	-- Abstand in Knoten für "near_fresh", "near_salt" und "near_river" (Gelände in den Ressourcenregeln). Die höhere
 	-- Feuchtigkeit an Seen und Flüssen (waterHumidity) hängt nicht davon ab
 	nearWaterDistance = 1,
 	-- Gewässer bis zu dieser Größe (Anzahl Knoten, unabhängig von der Kartengröße) sind Seen (Süßwasser, ohne Strand),
 	-- größere sind Meer (Salzwasser, mit Sandstrand)
 	lakeMaxSize = 500,
-	-- So viele Punkte steigt die Feuchtigkeit direkt an Seen und Flüssen (0 = keine Änderung). Mit dem Abstand nimmt das
-	-- ab (waterHumidityFalloff) und reicht so weit, bis nichts mehr übrig ist. Nicht am Meer.
+	-- So viel Prozent dessen, was der Feuchtigkeit bis 100 fehlt, kommt direkt an Seen und Flüssen dazu (0 = keine
+	-- Änderung). Beispiele mit 75: Land mit 20 hat am Fluss 80 (es fehlen 80, 75 % davon sind 60), Land mit 60 hat 90.
+	-- Mit dem Abstand nimmt das ab (waterHumidityFalloff) und reicht so weit, bis nichts mehr übrig ist. Nicht am Meer.
+	-- Bis 2026-12-31 kamen feste 75 Punkte dazu: 28 % des Lands hatten 90 bis 100, und über 8 Knoten änderte sich die
+	-- Feuchtigkeit an jedem zehnten Ort um mindestens 40 Punkte
 	waterHumidity = 75,
-	-- Abnahme mit dem Abstand: alle waterHumidityStep Knoten um waterHumidityFalloff Punkte weniger (größer als 0, wenn
+	-- Abnahme mit dem Abstand: alle waterHumidityStep Knoten um waterHumidityFalloff Prozent weniger (größer als 0, wenn
 	-- waterHumidity gesetzt ist). Beispiele mit waterHumidity = 50: Falloff 10, Step 1 = 50, 40, 30, 20, 10, ab 5 Knoten
 	-- nichts mehr; Falloff 10, Step 2 = 50, 50, 40, 40, 30, 30, 20, 20, 10, 10, ab 10 Knoten nichts mehr.
 	waterHumidityFalloff = 8,
@@ -341,7 +344,7 @@ rttr:AddMapZone{
 --     Temperatur 10: 0 (egal was die Feuchtigkeit ergibt)
 --   Eine einzelne Zahl gilt überall: factor = 0.5.
 -- exceptions: für zwei Bedingungen zugleich, das können Kurven nicht. Der erste passende Eintrag ersetzt das Ergebnis der
---   Kurven. Beispiel: exceptions = { { temperature = {80, 100}, humidity = {95, 100}, factor = 0 } } heißt: im heißen und
+--   Kurven. Beispiel: exceptions = { { temperature = {80, 100}, humidity = {90, 100}, factor = 0 } } heißt: im heißen und
 --   zugleich nassen Regenwald gar nicht.
 --   Faktor 0 heißt auch: Eine Plantage kann das Objekt dort nicht pflanzen (siehe Mögliche Objekte).
 --   Bei Pflanzen, die eine Plantage anbauen kann, ist der Faktor auch ihr Wachstum: Faktor 0.48 heißt, sie wächst dort
@@ -1063,10 +1066,10 @@ rttr:AddMapResource{
 		humidity = { [10] = 0.25, [30] = 0.5, [50] = 0.75, [70] = 1 },
 		height = { [30] = 1, [50] = 0.5, [70] = 0 },
 	},
-	-- Im Regenwald (sehr heiß und sehr feucht) wächst kein Schilf. Am Ufer ist die Feuchtigkeit überall hoch, weil das Wasser sie
-	-- um rund 67 Punkte hebt (waterHumidity). 95 bis 100 heißt dort: Das Land ringsum hat mindestens etwa 28. In einer heißen
-	-- Wüste ist es trockener, an ihren Flüssen wächst Schilf wie am Nil und am Euphrat
-	exceptions = { { temperature = {80, 100}, humidity = {95, 100}, factor = 0 } }
+	-- Im Regenwald (sehr heiß und sehr feucht) wächst kein Schilf. Am Ufer ist die Feuchtigkeit überall hoch, weil das Wasser
+	-- rund 70 % dessen dazugibt, was bis 100 fehlt (waterHumidity). 90 bis 100 heißt dort: Das Land ringsum hat mindestens
+	-- etwa 67. In einer heißen Wüste ist es trockener, an ihren Flüssen wächst Schilf wie am Nil und am Euphrat
+	exceptions = { { temperature = {80, 100}, humidity = {90, 100}, factor = 0 } }
 }
 
 rttr:AddMapResource{

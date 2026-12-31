@@ -1813,6 +1813,11 @@ BOOST_FIXTURE_TEST_CASE(SettlersDrinkAtALake, PopulationFixture)
     RTTR_SKIP_GFS(2 * GFS_10_MINUTES);
     BOOST_TEST_REQUIRE(population().GetWaterDistance(home(hut)).has_value());
     BOOST_TEST(*population().GetWaterDistance(home(hut)) <= 9u);
+    // Damit sucht die KI Plätze für Wohnhäuser: derselbe Weg, ab der Fahne gezählt
+    const unsigned fromFlag = *population().GetWaterDistance(home(hut)) - 1u;
+    const unsigned flagIdx = world.GetIdx(hut.GetFlagPos());
+    BOOST_TEST(civ::getShoreDistances(world, 40)[flagIdx] == fromFlag);
+    BOOST_TEST(civ::getShoreDistances(world, fromFlag - 1u)[flagIdx] == civ::NO_SHORE);
     BOOST_TEST(fulfilment(hut, WATER) == 100u);
     BOOST_TEST(fulfilment(hut, FOOD) == 100u);
     // Was sie am Ufer trinken, muss kein Brunnen liefern
@@ -1866,6 +1871,43 @@ BOOST_FIXTURE_TEST_CASE(SoldiersNeedPlaces, PopulationFixture)
     BOOST_TEST(population().GetNumSoldiers() == soldiers + 2u);
     BOOST_TEST(population().GetNumSettlers() == 28u);
     checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(FreeSoldierPlacesNeedTheirWares, PopulationFixture)
+{
+    // Testpartien 2026-12-31: 8 KI hatten 3 Stunden lang 36 Soldaten für 108 Plätze, mit Beer und Speeren im Lager, aber
+    // ohne Schilde. Schilde galten als unnötig, weil ohne sie niemand rekrutiert wurde und so keiner verbraucht wurde
+    init(makeLua());
+    addSettlers(30);
+    addWares(GoodType::Sword, 20);
+    addWares(GoodType::Beer, 20);
+    addWares(GoodType::Bread, 50);
+    addWares(GoodType::Water, 50);
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 10), true);
+    RTTR_SKIP_GFS(2000);
+    const auto getScarcity = [&](const GoodType good) {
+        for(unsigned i = 0; i < 20; ++i)
+            civ::updateDistribution(world, 0);
+        return player().GetWareDistribution().GetScarcity(good);
+    };
+    // Kein freier Platz: Niemand braucht Schilde
+    BOOST_TEST(getScarcity(GoodType::ShieldRomans) < civ::SCARCITY_UNIT);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(8, 0));
+    RTTR_EXEC_TILL(3000, !barracks.IsNewBuilt());
+    BOOST_TEST_REQUIRE(population().GetNumSoldierPlaces() == population().GetNumSoldiers() + 2u);
+    BOOST_TEST(getScarcity(GoodType::ShieldRomans) > 5u * civ::SCARCITY_UNIT);
+    // Schwerter liegen genug da
+    BOOST_TEST(getScarcity(GoodType::Sword) < civ::SCARCITY_UNIT);
+    BOOST_TEST(player().GetWareDistribution().IsUnwanted(GoodType::Sword));
+    // 30 bestellte Soldaten, 20 Schwerter: Mehr als 16 liegen da, trotzdem sind sie kein Überschuss. Vorher stand die
+    // Brewery neben 17 Beer still, obwohl für 60 Plätze Beer fehlte
+    this->ChangeSoldierOrders(30);
+    getScarcity(GoodType::Sword);
+    BOOST_TEST(!player().GetWareDistribution().IsUnwanted(GoodType::Sword));
+    this->ChangeSoldierOrders(-30);
+    // Der Regler der Rekrutierung steht auf 0: kein Bedarf
+    stopRecruiting();
+    BOOST_TEST(getScarcity(GoodType::ShieldRomans) < civ::SCARCITY_UNIT);
 }
 
 BOOST_FIXTURE_TEST_CASE(RecruitsWalkFromTheirHomes, PopulationFixture)
@@ -1995,6 +2037,71 @@ BOOST_FIXTURE_TEST_CASE(ToolsAreBroughtBackOnFoot, PopulationFixture)
     RTTR_EXEC_TILL(2000, home(hut).GetNumIdle() == 1u);
     BOOST_TEST(player().GetInventory()[GoodType::Hammer] == 1u);
     checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(SimpleToolsMakeBuildersAndPlaners, PopulationFixture)
+{
+    // Nutzer 2026-12-31: „Was ist mit den Diggern los?“ Bauarbeiter und Planierer wurden nur mit genau dem IronHammer
+    // und der IronShovel ausgebildet. Jetzt reicht jedes Werkzeug der Art, das einfachste zuerst
+    init(makeLua() + R"(
+rttr:AddWare{ name = "Wedge", title = "Wedge", kind = { "Hammer", "Shovel" }, look = "Stones", transport = "PickAxe" }
+rttr:AddToolMaterial{ name = "Rock", title = "Rock" }
+rttr:AddTool{ ware = "Wedge", material = "Rock", durability = 100, speed = 12 }
+rttr:AddTool{ ware = "Hammer", material = "Rock", durability = 100, speed = 30 }
+)");
+    const GoodType WEDGE = getCustomGood(3);
+    const civ::Content& content = civ::getActiveContent();
+    BOOST_TEST_REQUIRE(content.HasToolReform());
+    const std::vector<GoodType> builderTools = {WEDGE, GoodType::Hammer};
+    BOOST_TEST((content.GetJobTools(Job::Builder) == builderTools));
+    BOOST_TEST(helpers::contains(content.GetJobTools(Job::Planer), WEDGE));
+    BOOST_TEST(!helpers::contains(content.GetJobTools(Job::Scout), WEDGE));
+    BOOST_TEST(content.GetJobTools(Job::Porter).empty());
+    auto& hut = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(hut, 1);
+    const MapPoint sitePos = world.MakeMapPoint(hqPos + Position(-14, 0));
+    world.SetBuildingSite(HUT, sitePos, 0);
+    this->BuildRoadForBlds(sitePos, hut.GetPos());
+    // Ohne Werkzeug kommt niemand, und die Rechnung kennt den Bedarf: eines der beiden
+    RTTR_SKIP_GFS(500);
+    const auto& site = *world.GetSpecObj<noBuildingSite>(sitePos);
+    BOOST_TEST(player().IsJobWanted(site));
+    const EconomySnapshot snapshot = takeEconomySnapshot(player());
+    BOOST_TEST(helpers::contains_if(snapshot.openDemand, [&](const OpenDemand& demand) {
+        return demand.purpose == WareUse::Tool && demand.wares.size() == 2u && helpers::contains(demand.wares, WEDGE);
+    }));
+    addWares(WEDGE, 1);
+    addWares(GoodType::Hammer, 1);
+    RTTR_EXEC_TILL(500, !home(hut).away.empty());
+    BOOST_TEST((home(hut).away.front()->GetJobType() == Job::Builder));
+    BOOST_TEST(hq().GetNumRealWares(WEDGE) == 0u);
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Hammer) == 1u);
+    em.ExecuteNextGF();
+    saveAndLoad();
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(JobsGiveBackTheirOwnTool, PopulationFixture)
+{
+    // Wer seinen Beruf aufgibt, legt das Werkzeug ins Lager, mit dem er ihn ergriffen hat: Aus einem Wedge wird kein
+    // Hammer
+    init(makeLua() + R"(
+rttr:AddWare{ name = "Wedge", title = "Wedge", kind = { "Hammer", "Shovel" }, look = "Stones", transport = "PickAxe" }
+rttr:AddToolMaterial{ name = "Rock", title = "Rock" }
+rttr:AddTool{ ware = "Wedge", material = "Rock", durability = 100, speed = 12 }
+rttr:AddTool{ ware = "Hammer", material = "Rock", durability = 100, speed = 30 }
+)");
+    const GoodType WEDGE = getCustomGood(3);
+    addSettlers(1);
+    addWares(GoodType::Hammer, 1);
+    BOOST_TEST_REQUIRE(population().SendWorker(Job::Geologist, *hq().GetFlag()));
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Hammer) == 0u);
+    RTTR_EXEC_TILL(12000, population().GetNumIdle(Job::Geologist) == 1u);
+    auto& shop = place(SHOP, Position(6, 0));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    BOOST_TEST(player().GetInventory()[Job::Geologist] == 0u);
+    BOOST_TEST(hq().GetNumRealWares(GoodType::Hammer) == 1u);
+    BOOST_TEST(hq().GetNumRealWares(WEDGE) == 0u);
 }
 
 namespace {
@@ -2478,6 +2585,57 @@ BOOST_FIXTURE_TEST_CASE(WarehousePortersComeLast, PopulationFixture)
     BOOST_TEST(!player().IsJobWanted(loadedShop));
     BOOST_TEST(hq().GetPorterCrew()->GetNumHired() == 1u);
     checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(LongWaitingOrdersGetAPorterFirst, PopulationFixture)
+{
+    // F-289 „Wartegrenze für Lagerträger“ (Nutzer 2026-12-31: „Ja“): Wartet der älteste Auftrag eines Lagers seit
+    // urgentDelay (2 Minuten), bekommt es den nächsten freien Siedler vor allen anderen Stellen, auch wenn es schon
+    // einen Träger hat
+    init(replaced(makeLua(), R"("Headquarters", porters = 0)", R"("Headquarters", porters = 3)"));
+    BOOST_TEST(civ::getActiveContent().GetTransport().urgentDelay == 2u * GFS_PER_MINUTE);
+    const auto& shop = place(SHOP, Position(-6, 0));
+    const auto& farShop = place(SHOP, Position(20, 0));
+    noFlag& flag = *farShop.GetFlag();
+    const auto addBoards = [&](const unsigned count) {
+        for(unsigned i = 0; i < count; ++i)
+        {
+            auto boards = std::make_unique<Ware>(GoodType::Boards, nullptr, &flag);
+            boards->WaitAtFlag(&flag);
+            player().IncreaseInventoryWare(GoodType::Boards, 1, WareSource::Added);
+            flag.AddWare(std::move(boards));
+        }
+    };
+    addBoards(8);
+    // Den ersten bekommt es sofort
+    RTTR_EXEC_TILL(3000, hq().GetPorterCrew()->NeedsFirst());
+    addSettlers(1);
+    RTTR_EXEC_TILL(200, hq().GetPorterCrew()->GetNumHired() == 1u);
+    BOOST_TEST(!hq().GetPorterCrew()->NeedsFirst());
+    // Der eine Träger schafft es nicht: Nach 2 Minuten ist das Lager zuerst dran
+    RTTR_EXEC_TILL(4 * GFS_PER_MINUTE, hq().GetPorterCrew()->NeedsFirst());
+    BOOST_TEST(player().IsJobWanted(shop));
+    BOOST_TEST(player().IsJobWanted(farShop));
+    addSettlers(1);
+    RTTR_SKIP_GFS(100);
+    BOOST_TEST(hq().GetPorterCrew()->GetNumHired() == 2u);
+    BOOST_TEST(player().IsJobWanted(shop));
+    BOOST_TEST(player().IsJobWanted(farShop));
+    checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(HouseholdsNeedAsMuchAsTheirWaresGive, PopulationFixture)
+{
+    // Nutzer 2026-12-31: „Bei vollem Lager bekommt trotzdem kaum jemand etwas.“ Die Rechnung teilte den Bedarf an Wärme
+    // durch das Mittel aller Waren, die Wärme bringen, auch derer, die es gar nicht gibt. Mit Fellen zu je 9 Wärme
+    // galten so 2 Firewood als genug für 10 Einheiten
+    init(replaced(makeLua(), R"(gives = 0.5)", R"(gives = 9)"));
+    addSettlers(100);
+    addWares(FIREWOOD, 2);
+    // 100 Siedler brauchen mindestens 10 Wärme in 10 Minuten, und nur 2 Firewood sind da: mindestens x4
+    for(unsigned i = 0; i < 20; ++i)
+        civ::updateDistribution(world, 0);
+    BOOST_TEST(player().GetWareDistribution().GetScarcity(FIREWOOD) >= 4u * civ::SCARCITY_UNIT);
 }
 
 BOOST_FIXTURE_TEST_CASE(SoldiersCanBeOrdered, PopulationFixture)

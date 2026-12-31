@@ -23,6 +23,8 @@ class nobUsual;
 
 namespace civ {
 
+struct Need;
+
 /// Amounts of wares in hundredths. Whole numbers: all computers of a network game must compute the same (the
 /// distribution of all wares is a rule of the game, DESIGN.md "Gesamtverteilung")
 using Amount = int64_t;
@@ -162,10 +164,6 @@ struct TypeMeasure
 /// Construction costs are counted with a share in 1/CONSTRUCTION_SHARE_FULL (EconomyForecast::Extra::constructionShare)
 constexpr uint32_t CONSTRUCTION_SHARE_FULL = 10000;
 
-/// Zählen angehaltene Gebäude in der Prognose dieses Spielers mit dem, was sie herstellen könnten (Nutzer, 2026-12-25)?
-/// Bei einer KI ja, sonst baute sie neue, während vorhandene nur angehalten sind (Nutzer, 2026-11-22). Bei einem
-/// Menschen nein: Er will sehen, was wirklich kommt
-bool countsStoppedBuildings(const GamePlayer& player);
 /// Zählen Baustellen in der Prognose dieses Spielers, als wären sie schon fertig (Nutzer, 2026-12-25)? Bei einer KI ja:
 /// Sie plant danach, was sie noch bauen muss. Bei einem Menschen zählen sie nur für die Zeit, in der sie
 /// voraussichtlich fertig sind. Beispiel: noch 4 Minuten Bau, das Gebäude schafft 6 Stämme in 10 Minuten: 3,6 Stämme
@@ -196,7 +194,9 @@ public:
         std::function<Diagnosis(const nobUsual&, const civai::Recipe&)> diagnose;
         /// Building types whose coming and standing buildings count. Empty: all
         std::function<bool(BuildingType)> counts;
-        /// Angehaltene Gebäude zählen mit dem, was sie herstellen könnten (countsStoppedBuildings)
+        /// Angehaltene Gebäude zählen mit dem, was sie herstellen könnten. Nur für den Bauplaner der KI, sonst baute er
+        /// neue, während vorhandene nur angehalten sind (Nutzer, 2026-11-22). In der Gesamtverteilung nie
+        /// (getForecastExtra)
         bool countStopped = true;
         /// Baustellen zählen, als wären sie schon fertig (countsSitesFully). Sonst nur mit der Zeit, in der sie in der
         /// Bilanzlänge voraussichtlich fertig sind
@@ -280,8 +280,9 @@ private:
     void ComputeUsedAlone(const GamePlayer& player);
     /// Was die Haushalte in der Bilanzlänge brauchen (T18 „Wohnhäuser“)
     void AddHouseholds(const GamePlayer& player, const EconomySnapshot& snapshot);
-    /// Verbrauch eines Eingangs kommender und stehender Gebäude
-    void AddConsumption(const std::vector<GoodType>& wares, Amount amount);
+    /// Verbrauch eines Eingangs kommender und stehender Gebäude. need: Haushalte, amount sind dann Einheiten dieses
+    /// Bedürfnisses statt Stück
+    void AddConsumption(const std::vector<GoodType>& wares, Amount amount, const Need* need = nullptr);
     /// ComputeFlows für einen Gebäudetyp, dessen Gruppen Verschiedenes von der Karte nehmen (Index seines Rezepts in
     /// GetBuildingRecipes): Es zählt je Gebäude und Baustelle, was es an ihrem Platz gibt. Beispiel: Eine Baustelle
     /// eines OreCollector am Kupfer bringt CopperOre, kein TinOre
@@ -307,7 +308,15 @@ private:
     /// Der Teil von production_, den angehaltene Gebäude und Baustellen, an deren Platz nichts gebraucht wird,
     /// herstellen könnten
     helpers::EnumArray<Amount, GoodType> stoppedProduction_{}, openProduction_{};
-    std::vector<std::pair<std::vector<GoodType>, Amount>> groupConsumption_;
+    struct GroupConsumption
+    {
+        std::vector<GoodType> wares;
+        Amount amount;
+        /// Haushalte: amount sind Einheiten dieses Bedürfnisses. Wie viele Stück das sind, hängt davon ab, welche Ware
+        /// sie bekommen. Beispiel: 10 Wärme sind 10 Firewood oder 2 Felle
+        const Need* need;
+    };
+    std::vector<GroupConsumption> groupConsumption_;
     /// Der Teil des Bedarfs von Abnehmern, die nur diese Ware nehmen (GetDemandAlone)
     helpers::EnumArray<Amount, GoodType> consumptionAlone_{}, requestedAlone_{};
     std::vector<std::vector<GoodType>> usedGroups_;

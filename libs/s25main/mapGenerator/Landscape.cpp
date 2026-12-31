@@ -39,6 +39,17 @@ double SmoothStep(double edge0, double edge1, double x)
 
 /// Hills of land and mountains are at most this high (map height units) on large maps
 constexpr double maxHillHeight = 12.;
+/// Hochland: Weites Land liegt in Stufen über der Küstenebene, so hoch ist eine Stufe. Auf den Stufen ist es so flach
+/// wie an der Küste, dort gibt es große Bauplätze. Dazwischen liegt ein Hang
+constexpr double highlandStep = 10.;
+/// Die Küstenebene, zwei Stufen und Hänge zu einer dritten
+constexpr double numHighlandSteps = 3.;
+/// So viel vom Weg zur nächsten Stufe ist Hang
+constexpr double highlandSlope = 0.4;
+/// Knoten vom Wasser bis zur höchsten Stufe, mindestens
+constexpr double highlandCoast = 42.;
+/// Größe der Hochländer in Knoten
+constexpr double highlandSize = 130.;
 /// Mountains rise at least this much above their foot ...
 constexpr double minMountainHeight = 8.;
 /// ... and at most this much
@@ -159,6 +170,9 @@ void CreateHeights(Map& map, RandomUtility& rnd, const MapSettings& settings)
     // Hills, and per region how hilly it is (flat plains vs. hilly land)
     const auto hills = ToUniform(CreateFractalNoise(rnd, size, 12., 3, 0.5));
     const auto hilliness = ToUniform(CreateFractalNoise(rnd, size, 40., 2, 0.5));
+    // Hochland und Tiefland: Ohne sie lagen zwei Drittel des Lands unter 20 % der Höhe, und über 50 % gab es fast nichts
+    // (Nutzer 2026-12-31: „Height wird auch sehr ungleichmäßig verteilt.“)
+    const auto highland = ToUniform(CreateFractalNoise(rnd, size, highlandSize, 2, 0.25));
     // Per mountain range: steepness and height
     const auto steepness = ToUniform(CreateFractalNoise(rnd, size, 30., 2, 0.5));
     const auto mountainHeight = ToUniform(CreateFractalNoise(rnd, size, 30., 2, 0.5));
@@ -184,7 +198,10 @@ void CreateHeights(Map& map, RandomUtility& rnd, const MapSettings& settings)
         const double region = SmoothStep(0.25, 0.85, hilliness[pt]);
         const double hillHeight =
           maxHillHeight * scale * unevenness * region * std::min(1., coastDistance / 6.) * hills[pt];
-        double height = 1. + coastRise + hillHeight;
+        const double level = std::min(highland[pt], distanceToWater[pt] / highlandCoast) * numHighlandSteps;
+        const double highlandHeight = highlandStep * scale * unevenness
+                                      * (std::floor(level) + SmoothStep(1. - highlandSlope, 1., level - std::floor(level)));
+        double height = 1. + coastRise + hillHeight + highlandHeight;
 
         if(map.nodeKind[pt] == NodeKind::Mountain)
         {

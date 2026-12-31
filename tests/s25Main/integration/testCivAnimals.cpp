@@ -853,13 +853,13 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
         }
     }
     BOOST_TEST(numPlants == 33u);
-    // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut
+    // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut (dort hat das Ufer unter 90)
     BOOST_TEST_REQUIRE(reed);
     BOOST_TEST(reed->factor.get(70, 100, 10) == 1.);
     BOOST_TEST(reed->factor.get(70, 70, 10) == 1.);
     BOOST_TEST(reed->factor.get(50, 100, 10) == 0.8);
     BOOST_TEST(reed->factor.get(90, 100, 10) == 0.);
-    BOOST_TEST(reed->factor.get(90, 90, 10) == 0.8);
+    BOOST_TEST(reed->factor.get(90, 85, 10) == 0.8);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

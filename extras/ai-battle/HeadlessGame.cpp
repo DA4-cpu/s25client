@@ -11,6 +11,7 @@
 #include "PlayerInfo.h"
 #include "RttrForeachPt.h"
 #include "Savegame.h"
+#include "SenseCheck.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
@@ -103,6 +104,8 @@ void HeadlessGame::Run(unsigned maxGF)
     game_.Start(false);
     NumberCheck numberCheck(world_);
     IdleCheck idleCheck(world_);
+    SenseCheck senseCheck(world_);
+    senseCheck.PrintMap();
 
     while(em_.GetCurrentGF() < maxGF && !game_.IsGameFinished())
     {
@@ -137,6 +140,7 @@ void HeadlessGame::Run(unsigned maxGF)
         game_.RunGF();
         numberCheck.RunGF(em_.GetCurrentGF());
         idleCheck.RunGF(em_.GetCurrentGF());
+        senseCheck.RunGF(em_.GetCurrentGF());
 
         if(replay_.IsRecording())
             replay_.UpdateLastGF(em_.GetCurrentGF());
@@ -151,6 +155,7 @@ void HeadlessGame::Run(unsigned maxGF)
     PrintCivSummary();
     numberCheck.PrintSummary();
     idleCheck.PrintSummary();
+    senseCheck.PrintSummary();
 }
 
 void HeadlessGame::PrintCivSummary()

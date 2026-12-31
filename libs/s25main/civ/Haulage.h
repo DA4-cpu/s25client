@@ -121,7 +121,8 @@ public:
     static std::vector<std::pair<nobUsual*, unsigned>> GetOpenPorterPlaces(GamePlayer& player);
     /// Stellt einen Träger in diesem Arbeitsgebäude ein. False: Es ist niemand frei
     static bool HireFor(GamePlayer& player, nobUsual& building);
-    /// Lager, die Aufträge haben, aber keinen einzigen Träger, stellen einen ein
+    /// Lager, die Aufträge haben, aber keinen einzigen Träger, oder deren ältester Auftrag schon urgentDelay wartet,
+    /// stellen einen ein
     void HireFirstPorters(GamePlayer& player);
 
     /// Straßen oder Lager haben sich geändert, gespeicherte Wege gelten nicht mehr

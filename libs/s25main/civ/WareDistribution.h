@@ -211,8 +211,8 @@ private:
     std::unique_ptr<InputDistribution> inputs_;
 };
 
-/// Was die Gesamtverteilung der Prognose eines Spielers dazugibt: den geplanten Bedarf der KI, ob angehaltene
-/// Gebäude zählen (countsStoppedBuildings) und wie Baustellen zählen (countsSitesFully)
+/// Was die Gesamtverteilung der Prognose eines Spielers dazugibt: den geplanten Bedarf der KI, dass angehaltene Gebäude
+/// nicht zählen, und wie Baustellen zählen (countsSitesFully)
 EconomyForecast::Extra getForecastExtra(const GamePlayer& player);
 /// Is the distribution of all wares active (civilization mode)?
 bool isDistributionActive(const GameWorldBase& world);

@@ -5,6 +5,7 @@
 #include "AIPlayerJH.h"
 #include "AIConstruction.h"
 #include "BuildingPlanner.h"
+#include "EconomyStatistics.h"
 #include "FindWhConditions.h"
 #include "GamePlayer.h"
 #include "Jobs.h"
@@ -384,7 +385,7 @@ void AIPlayerJH::RunGF(const unsigned gf, bool gfisnwf)
 
     if((gf + playerId * 7) % build_interval == 0) // plan new buildings
     {
-        CheckForUnconnectedBuildingSites();
+        CheckForUnconnectedBuildingSites(gf);
         PlanNewBuildings(gf);
     }
 }
@@ -2511,26 +2512,41 @@ void AIPlayerJH::RemoveAllUnusedRoads(const MapPoint pt)
         construction->AddConnectFlagJob(flag);
 }
 
-void AIPlayerJH::CheckForUnconnectedBuildingSites()
+void AIPlayerJH::CheckForUnconnectedBuildingSites(const unsigned gf)
 {
-    if(construction->GetConnectJobNum() > 0 || construction->GetBuildJobNum() > 0)
+    // Zu einer Baustelle ohne Weg zu einem Lager kommen weder Planierer noch Bauarbeiter noch Material. Bis 2026-12-31
+    // geschah hier nichts, solange irgendein Bauauftrag lief, und eine Straße, die nirgends hinführt, zählte als
+    // Anschluss. Beispiel (Testpartie, 8 KI): Der erste FirewoodSplitter einer KI stand 3 Stunden ohne Straße da. Er
+    // zählte als „im Bau“, also kam kein zweiter, und 51 Siedler erfroren
+    if(aii.GetStorehouses().empty())
         return;
-    for(noBuildingSite* bldSite : player.GetBuildingRegister().GetBuildingSites()) //-V807
+    const unsigned gfsPerMinute = EconomyStatistics::GetGFsPerMinute();
+    std::vector<std::pair<BuildingType, MapPoint>> hopeless;
+    std::map<MapPoint, unsigned, MapPointLess> unconnected;
+    for(const noBuildingSite* site : player.GetBuildingRegister().GetBuildingSites())
     {
-        noFlag* flag = bldSite->GetFlag();
-        bool foundRoute = false;
-        for(const auto dir : helpers::EnumRange<Direction>{})
+        // Die erste Straße baut der Bauauftrag selbst (BuildJob)
+        const noFlag* flag = site->GetFlag();
+        if(site->GetBuildingType() == BuildingType::HarborBuilding || site->GetAge(gf) < gfsPerMinute
+           || construction->IsConnectedToRoadSystem(flag))
+            continue;
+        const auto it = unconnectedSites_.find(site->GetPos());
+        const unsigned since = it == unconnectedSites_.end() ? gf : it->second;
+        if(gf - since >= MAX_UNCONNECTED_MINUTES * gfsPerMinute)
+            hopeless.emplace_back(site->GetBuildingType(), site->GetPos());
+        else
         {
-            if(dir == Direction::NorthWest)
-                continue;
-            if(flag->GetRoute(dir))
-            {
-                foundRoute = true;
-                break;
-            }
-        }
-        if(!foundRoute)
+            unconnected.emplace(site->GetPos(), since);
             construction->AddConnectFlagJob(flag);
+        }
+    }
+    unconnectedSites_ = std::move(unconnected);
+    // Kein Anschluss möglich: Der Bauplaner sperrt die Umgebung eine Weile und plant einen anderen Platz
+    for(const auto& [type, pos] : hopeless)
+    {
+        aii.DestroyBuilding(pos);
+        aii.DestroyFlag(gwb.GetNeighbour(pos, Direction::SouthEast));
+        OnPlannerSiteNotConnected(type, pos);
     }
 }
 

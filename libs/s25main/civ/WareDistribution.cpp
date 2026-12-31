@@ -325,20 +325,23 @@ void DistributionData::FindReplacingTools(const GameWorldBase& world)
                 slots.push_back(std::move(wares));
         }
     }
+    // Auch wer Bauarbeiter, Planierer, Geologe oder Späher wird, nimmt eines von mehreren Werkzeugen (GetJobTools)
+    for(const auto job : helpers::enumRange<Job>())
+    {
+        std::vector<GoodType> wares = content.GetJobTools(job);
+        std::sort(wares.begin(), wares.end());
+        if(!wares.empty() && !helpers::contains(slots, wares))
+            slots.push_back(std::move(wares));
+    }
     helpers::EnumArray<std::vector<unsigned>, GoodType> slotsOf;
     for(unsigned i = 0; i < slots.size(); ++i)
     {
         for(const GoodType good : slots[i])
             slotsOf[good].push_back(i);
     }
-    const auto isNeededByJob = [&](const GoodType good) {
-        return helpers::contains_if(helpers::enumRange<Job>(), [&](const Job job) {
-            return !isCustomJob(job) && !content.IsRecruitedWithoutTool(job) && JOB_CONSTS[job].tool == good;
-        });
-    };
     for(const GoodType good : content.GetGoods())
     {
-        if(good == GoodType::Nothing || !content.GetTool(good) || slotsOf[good].empty() || isNeededByJob(good))
+        if(good == GoodType::Nothing || !content.GetTool(good) || slotsOf[good].empty())
             continue;
         const auto takesAll = [](const std::vector<unsigned>& taking, const std::vector<unsigned>& needed) {
             return std::includes(taking.begin(), taking.end(), needed.begin(), needed.end());
@@ -662,9 +665,11 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     // Die Warenzahl: die eigene, oder die niedrigere einer Gruppe mit ihr, die ein Abnehmer genau so anfragt (was keine
     // Ware der Gruppe hat, fehlt jeder von ihnen)
     // Surplus: the number of wares is above SURPLUS_FACTOR x consumption per minute, at least MIN_STOCK (the start
-    // stock counts, Nutzer 2026-11-21)
+    // stock counts, Nutzer 2026-11-21). Und sie reicht für alles, was angefragt und geplant ist: Sonst hielte ein Gebäude
+    // an, obwohl das Fenster „Ware distribution“ seine Ware als fehlend zeigt. Beispiel (Testpartie 2026-12-31): Für 60
+    // freie Soldatenplätze fehlt Beer, 17 liegen da. Die Brewery stand 2 Stunden, weil 17 mehr als 16 ist
     const auto isSurplus = [](const ForecastStatus& status) {
-        return status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
+        return status.free >= 0 && status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
                                                SURPLUS_FACTOR * status.consumptionPerMinute);
     };
     helpers::EnumArray<Amount, GoodType> numbers{};
@@ -917,13 +922,40 @@ void WareDistribution::Deserialize(SerializedGameData& sgd)
     inputs_->Deserialize(sgd);
 }
 
+namespace {
+    /// So viele Soldaten soll der Spieler noch bekommen: für die freien Plätze seiner Militärgebäude, solange er
+    /// rekrutiert (Regler der Rekrutierung über 0), mindestens die bestellten
+    unsigned getNumMissingSoldiers(const GamePlayer& player)
+    {
+        const unsigned ordered = player.GetWareDistribution().GetSoldierOrders();
+        if(player.GetMilitarySetting(0) == 0 || !usesPopulation(player.GetGameWorld()))
+            return ordered;
+        const unsigned places = player.GetPopulation().GetNumSoldierPlaces();
+        return std::max(ordered, places - std::min(places, player.GetPopulation().GetNumSoldiers()));
+    }
+} // namespace
+
 EconomyForecast::Extra getForecastExtra(const GamePlayer& player)
 {
     EconomyForecast::Extra extra;
     // What only the AI knows counts fully, as in its planner (Nutzer, 2026-11-21)
     for(const PlannedDemand& demand : player.GetWareDistribution().GetPlanned())
         extra.planned.push_back({demand.wares, static_cast<Amount>(demand.amount) * AMOUNT_UNIT, true});
-    extra.countStopped = countsStoppedBuildings(player);
+    // Soldaten: Ihnen fehlt je Eintrag der Rekrutierung eine Ware (Beer, eine Waffe, ein Schild). Die Rekrutierung fragt
+    // nichts an, und bis 2026-12-31 zählte nur, was sie in den letzten 10 Minuten verbraucht hatte. Fehlten Schilde,
+    // wurde niemand Soldat, also verbrauchte sie nichts, also galten Schilde als unnötig (x0.10), und kein Gebäude
+    // machte welche. Beispiel (Testpartien): 8 KI hatten 3 Stunden lang 36 Soldaten für 108 Plätze, dazu 8 Beer und 40
+    // Speere im Lager, aber kein Schild
+    if(const unsigned missing = getNumMissingSoldiers(player); missing > 0)
+    {
+        for(const std::vector<GoodType>& wares : getActiveContent().GetRecruitmentWares())
+            extra.planned.push_back({wares, static_cast<Amount>(missing) * AMOUNT_UNIT, true});
+    }
+    // Was angehaltene Gebäude herstellen könnten, ist kein Angebot, auch nicht bei einer KI: Sonst gälte ihre Ware als
+    // reichlich da, solange sie stehen, sie wäre nichts wert, und die Gebäude blieben wegen Verlust für immer
+    // angehalten. Beispiel (Partie des Nutzers, 2026-12-31): Wärme zu 5 % erfüllt, alle Splitter angehalten, Firewood
+    // x0.58. Der Bauplaner der KI zählt sie weiter mit, damit er keine neuen baut (EconomyPlanner)
+    extra.countStopped = false;
     extra.countSitesFully = countsSitesFully(player);
     return extra;
 }

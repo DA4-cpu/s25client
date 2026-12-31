@@ -76,16 +76,14 @@ void addWaiting(BuildingTypeState& state, std::vector<GoodType> wares)
     state.waitingForInput.push_back({std::move(wares), 1});
 }
 
-/// Tool a warehouse needs to recruit a worker of the job. Nothing: none
-GoodType getRecruitTool(const GameWorld& world, const Job job)
+/// Werkzeuge, mit denen jemand diesen Beruf ergreifen kann, eines genügt. Leer: Er braucht keines
+std::vector<GoodType> getRecruitTools(const GameWorld& world, const Job job)
 {
-    const bool civMode = civ::isEnabled(world);
-    if(civMode && civ::getActiveContent().IsRecruitedWithoutTool(job))
-        return GoodType::Nothing;
+    if(civ::isEnabled(world))
+        return civ::getActiveContent().GetJobTools(job);
     // Workers of workshops need no tool
-    if(isCustomJob(job))
-        return GoodType::Nothing;
-    return JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
+    const GoodType tool = isCustomJob(job) ? GoodType::Nothing : JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
+    return tool == GoodType::Nothing ? std::vector<GoodType>{} : std::vector<GoodType>{tool};
 }
 
 void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
@@ -280,9 +278,9 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
     {
         if(snapshot.jobsWanted[job] == 0)
             continue;
-        const GoodType tool = getRecruitTool(world, job);
-        if(tool != GoodType::Nothing)
-            addDemand(snapshot, {tool}, snapshot.jobsWanted[job], WareUse::Tool);
+        const std::vector<GoodType> tools = getRecruitTools(world, job);
+        if(!tools.empty())
+            addDemand(snapshot, tools, snapshot.jobsWanted[job], WareUse::Tool);
     }
 
     // Military buildings: coins (only where they are allowed), armor, soldiers

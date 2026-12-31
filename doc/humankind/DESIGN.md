@@ -124,6 +124,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-30 | **Worth neu aufgebaut** (T109, F-275 bis F-280, Nutzer: „Es sollte halt so wie in der echten Welt berechnet werden, damit eine realistische Wirtschaft entstehen kann“, „Womit begründest du den Lohn von Siedlern 0.25-4? […] Das sollte realistisch berechnet werden. Nebenprodukte gibt es nicht mehr. Jede Ware hat ihren eigenen Preis“): Der Preis einer Ware enthält alle Kosten: Waren, Arbeit × Lohn, Ertrag von Gebäude und Boden, Weg. Lohn und Ertrag rechnet das Spiel aus der Partie: ohne Arbeitslose steigt der Lohn, mit Arbeitslosen deckt er genau das Leben eines Siedlers. Knappheit wandert durch die Warenkette, Nahrung, Wasser und Wärme steigen steiler. Alle benutzen denselben Preis. Ein Werkzeug muss mehr sparen, als es kostet, ein Gebäude hält nach 10 Minuten Verlust an. Abschnitt „Warenwerte“. Spielstand-Version 65. |
 | 2026-12-31 | **Siedler nach Bedarf auf Gebäude verteilen** (T100, F-281 bis F-288, Nutzer: „Siedler angehaltener Gebäude werden wieder zu freien Siedlern und können andere Jobs übernehmen“, „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery“, „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“): Angehaltene Gebäude geben ihre Leute nach 1 Minute frei. Freie Siedler gehen an die Stelle, die je Arbeitsminute am meisten einbringt. Lager stellen weitere Träger zuletzt ein. Soldaten lassen sich bestellen. Die Kosten der Gebäude nennen die Leute. Abschnitt „Siedler nach Bedarf“. Spielstand-Version 66. |
 | 2026-12-31 | **Worth, Antworten des Nutzers** (T109 „Worth neu aufbauen“): (1) Lebenskosten rechnen mit den Preisen von heute, nicht mit den normalen („Ist das nicht genau der realistischste Effekt“): Hunger hebt den Lohn. (2) Kein durchschnittliches Gebäude mehr, das beim Ertrag immer mitzählt („Nein, das verfälscht. Lieber sollten die Gebäude eine Anlaufzeit bekommen“): Die ersten 5 Minuten eines Gebäudes zählen in keinem Preis. (3) Werkzeuge entstehen nur, wenn jemand sie braucht („Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden“), ersetzt den Werkzeugvorrat (F-96, F-99) und F-210 für Werkzeuge. Wissensmedien weiter, solange einer Technologie Punkte fehlen. (4) Neue Spalte „Shortage“: Preis × fehlende Menge. Abschnitte „Warenwerte“, „Gesamtverteilung“ (Regel 4) und „Oberfläche“. Spielstand-Version 67. |
+| 2026-12-31 | **Versorgung, Digger, Bronzeworks, Fischer, Mint, Klima** (F-289, T81, T105, T118 und neue Punkte des Nutzers: „Die Versorgung funktioniert nicht richtig. Bei vollem Lager bekommt trotzdem kaum jemand etwas.“, „Was ist mit den Diggern los?“, „Wieso hält diese Bronzeworks an?“): Bedarf an Wärme richtig gerechnet, keine gekürzte Nahrung bei der KI, Wartegrenze für Lagerträger, einfache Werkzeuge für Bauarbeiter und Planierer, Baustellen ohne Weg werden angeschlossen oder abgerissen, Waffen und Schilde für freie Soldatenplätze, Ziel „Beförderung“, sanfteres Klima und Hochland im Kartengenerator, Sinnprüfung in `ai-battle`. Spielstand-Version 68. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -828,16 +829,15 @@ die Pflanzen an.“ Dazu seine Notiz in `mapgen.lua`: „Grenzen sind doof, lieb
    bei Cabbage, Potato, Tomato und Reed die Temperatur. Lin, Cabbage und Potato bleiben bei Wärme (60 bis 80) bei 0,6, obwohl EcoCrop
    dort fast 1 ergibt: In der Wärme bilden Kartoffeln weniger Knollen und Kohl schlechtere Köpfe.
 5. **Bewusste Abweichungen von EcoCrop:**
-   - Feuchtigkeit 80 bis 100 ist zu einem großen Teil Land an Seen und Flüssen (39 % allen Landes, `waterHumidity`). Getreide und
+   - Feuchtigkeit 80 bis 100 ist zu einem großen Teil Land an Seen und Flüssen (rund 20 % allen Landes, `waterHumidity`). Getreide und
      Gemüse aus Flusstälern bekommen dort 0,5 statt 0.
    - Mehrjährige Pflanzen, die keinen Frost vertragen (Banana, Cassava, Coca, Taro, Yam, Agave, Papyrus), wachsen im gemäßigten Klima
      schlechter, als der Sommer erwarten lässt.
    - Agave: EcoCrop nennt die Regenmenge für Faserplantagen, hier gilt die wilde Agave der Trockengebiete.
 6. **Reed** wächst bei Feuchtigkeit 60 bis 100 voll. Ausnahme ist der Regenwald (Nutzer: „nur weiß ich, dass Reed im Regenwald (sehr hohe
-   Humidity und Temperatur) nicht wächst“): Temperatur ab 80 und Feuchtigkeit ab 95 zusammen ergeben 0. Warum 95 und nicht 80: Am Ufer
-   liegt die Feuchtigkeit rund 67 Punkte über der des Landes ringsum, höchstens bei 100. Ab 95 hat das Umland mindestens etwa 28. An
-   einem Fluss in einer heißen Wüste (Nil, Euphrat) liegt sie darunter, dort wächst Reed mit 80 %. **Grenze dieser Regel:** Auch am Ufer
-   einer heißen Savanne (Umland 28 bis 60) wächst kein Reed, weil das Spiel dort denselben Wert 100 speichert wie im Regenwald.
+   Humidity und Temperatur) nicht wächst“): Temperatur ab 80 und Feuchtigkeit ab 90 zusammen ergeben 0. Warum 90 und nicht 80: Am Ufer
+   kommen rund 70 % dessen dazu, was der Feuchtigkeit des Landes ringsum bis 100 fehlt. Ab 90 hat das Umland mindestens etwa 67. An
+   einem Fluss in einer heißen Wüste (Nil, Euphrat) oder Savanne liegt sie darunter, dort wächst Reed mit 80 %.
 7. **Zahl der wilden Pflanzen:** `amount` ist so angepasst, dass auf der Karte so viele stehen wie vorher. Beispiel Reed: 35 mit den alten
    und 14,5 mit den neuen Faktoren ergeben auf 8 Karten im Mittel 316 und 343 Pflanzen je Karte.
 
@@ -1166,7 +1166,9 @@ Kartenauswahlmenü).
 
 1. **Klima zuerst:** Temperatur und Feuchtigkeit sind **normalverteilt** um den Mittelwert der Voreinstellung
    (Gemäßigt = 50) mit der Streuung `temperatureSpread`/`humiditySpread`: der größte Teil der Karte ist gemäßigt,
-   Extreme sind selten. Das Klima entsteht vor dem Land, weil es bestimmt, wo es weniger Gebirge gibt.
+   Extreme sind selten. Es ändert sich langsam: ein großes Rauschen (`climateZoneSize`, 120 Knoten) und ein halb so großes mit einem
+   Viertel seiner Stärke (Nutzer 2026-12-31: „Temperatur und Humidity wechseln viel zu schnell im Mapgenerator.“; bis dahin 85 Knoten, drei
+   Rauschen mit je knapp halber Stärke und Streuung 33 statt 25). Das Klima entsteht vor dem Land, weil es bestimmt, wo es weniger Gebirge gibt.
    **Wasser, Land, Gebirge wie im Online-Generator** (`Landscape.cpp`, `CreateLandMasses`): ein fraktales Rauschen
    (wiederholt sich an den Kartenrändern, Zeilen halb so hoch wie Spalten wie im Spiel) wird nach Rang geschnitten:
    die untersten `Wasser %` werden Wasser, die obersten `Gebirge %` des Landes Gebirge. Landmasse bestimmt die Größe
@@ -1180,6 +1182,8 @@ Kartenauswahlmenü).
    manche Gegenden sind Ebenen, andere hügelig. Gebirge stehen auf dem Land und steigen vom Fuß an; jede Bergkette hat
    eigene Steilheit und Höhe (flache niedrige und steile hohe Berge), Berge sind nie niedriger als das Land daneben.
    Die Hänge bleiben so, dass auf fast allen Bergknoten Minen gehen (Nachbar im Südosten höchstens 3 höher).
+   Weites Land liegt seit 2026-12-31 in Stufen über der Küstenebene (Hochland, `highlandStep` 10 Höheneinheiten je Stufe, zwei Stufen
+   und Hänge zur dritten): auf den Stufen so flach wie an der Küste, dazwischen Hänge.
    Regler **„Unebenheit (in %)“**: 0 = alles flach, 100 = sehr hügelig und steile Berge (Standard 50).
 3. **Seen** (`MarkLakes`): Gewässer bis `lakeMaxSize` Knoten (absolut, unabhängig von der Kartengröße) sind Seen
    (Süßwasser, kein Strand), größere sind Meer (Salzwasser).
@@ -1199,8 +1203,9 @@ Kartenauswahlmenü).
    keinen Sand und keinen Sumpf. Kürzere als `riverMinLength` Schritte entfallen. Regler „Flüsse“: bei 100 % etwa ein
    Fluss je 2000 Knoten.
 4. **Klima nach Höhe und Wasser:** Mit der Höhe wird es kälter (`heightCooling`). An Seen und Flüssen steigt die
-   Feuchtigkeit um `waterHumidity` Punkte, alle `waterHumidityStep` Knoten Abstand um `waterHumidityFalloff` Punkte
-   weniger, so weit, bis nichts mehr übrig ist (nicht am Meer). Die Abnahme muss größer als 0 sein. Seit 2026-11-10
+   Feuchtigkeit um `waterHumidity` Prozent dessen, was bis 100 fehlt (75: Land mit 20 hat am Fluss 80, Land mit 60 hat 90; bis
+   2026-12-31 feste 75 Punkte, 28 % des Lands lagen dadurch bei 90 bis 100), alle `waterHumidityStep` Knoten Abstand um
+   `waterHumidityFalloff` Prozent weniger, so weit, bis nichts mehr übrig ist (nicht am Meer). Die Abnahme muss größer als 0 sein. Seit 2026-11-10
    begrenzt `nearWaterDistance` das nicht mehr; es gilt nur für die Gelände „near_fresh“, „near_salt“, „near_river“.
 5. **Texturen:** Dreieck = Wasser, wenn alle Ecken Wasser sind, Gebirge, wenn mindestens 2 Ecken Gebirge sind, sonst
    Land nach Klima. Gebirgstexturen nach Temperatur (Grönland/Ödland/Winter), innerhalb nach Höhe über dem Bergfuß;
@@ -1949,17 +1954,17 @@ jede andere Kleidung.
 ### KI
 
 - **Ziel „Versorgung“** steht vor allen anderen Zielen. Die KI plant Nahrung, Wasser und Wärme für alle, die arbeiten oder
-  gebraucht werden, × 1,2 + 12, höchstens für das 1,5-Fache und mindestens für 80 % der heutigen Siedler. Der Vorrat im
+  gebraucht werden, × 1,2 + 12, höchstens für das 1,5-Fache und mindestens für alle heutigen Siedler. Der Vorrat im
   Lager zählt für 20 Minuten.
 - **Verschiedene Waren** (`EconomyPlanner::PlanNeed`): Jede Ware deckt höchstens ihre Plätze. Zuerst zählt, was es gibt, dann
   plant die KI die Ware, die je Einheit am wenigsten kostet, bis der Bedarf gedeckt ist. *Beispiel:* Sie hat nur Fish, das
   deckt 50 %. Für den Rest plant sie Jäger oder eine Bäckerei.
-- **Mehr Siedler, als gebraucht werden:** Die KI legt in der Inputverteilung fest, dass die Haushalte nur so viel Nahrung
-  bekommen, dass kaum neue Siedler kommen und niemand stirbt: 10 Prozentpunkte mehr als die Erfüllung, bei der die Kurve der
-  Nahrung 1 erreicht, also 60 %. Haben sie noch mehr als 65 %, bekommen sie nur 50 %. Ein Mensch kann das im Fenster „Input
-  distribution“ auch. *Beispiel:* 400 Siedler brauchen 120 Nahrung in 10 Minuten, 160 sind da: Die Haushalte bekommen
-  0,6 × 120 ÷ 160 = 45 % jeder Nahrungsware. Ohne diese Regel hatte eine KI nach 3 Stunden 1836 Siedler, davon 1582 ohne
-  Arbeit, die ihr Nahrung, Brennholz und Baumaterial nahmen.
+- **Mehr Siedler, als gebraucht werden:** Auch wer keine Arbeit hat, wird versorgt. Bis 2026-12-31 gab die KI den Haushalten dann nur
+  50 bis 60 % der Nahrung, damit kaum neue Siedler kamen. Das war eine eigene Regel von Claude (T18), der Nutzer hatte sie nie
+  bestätigt. Folge: Food war im Mittel zu 60 bis 70 % erfüllt, während 100 bis 270 Nahrung in den Lagern lagen, die Hälfte der
+  Gebäude für Nahrung stand wegen „Überschuss“ still, und Soldaten, die aus demselben Anteil aßen, verhungerten (Nutzer:
+  „massenweise Soldaten sterben“, „Bei vollem Lager bekommt trotzdem kaum jemand etwas“). Ohne sie wächst die Bevölkerung, bis die
+  Nahrung nicht mehr reicht (F-292, Abschnitt „Sinnprüfung“).
 - **Betten:** für das 1,1-Fache der heutigen Siedler, höchstens 2 Aufträge für Wohnhäuser gleichzeitig, das Haus mit den
   kleinsten Baukosten je Bett.
 - 3 freie Siedler bleiben für Gebäude der Versorgung übrig. Der alte Teil der KI baut keine Wohnhäuser.
@@ -2097,7 +2102,21 @@ weil seine Ware Überschuss ist, weil es Verlust macht oder weil der Spieler es 
 | Waren ohne Ziel an Fahnen je KI, Minute 60 / 120 | 21 / 82 | 25 / 65 | 133 / 195 |
 | ältester wartender Auftrag eines Lagers, Minute 60 / 120 | 1 / 3 Minuten | 1 / 2 Minuten | 10 / 21 Minuten |
 
-Regel 4 lässt Waren also länger liegen. Offen ist F-289 „Wartegrenze für Lagerträger“ (`claude/aufgaben.md` im Projekt).
+Regel 4 ließ Waren also länger liegen. Deshalb gilt seit 2026-12-31 eine Wartegrenze:
+
+7. **Wartegrenze für Lagerträger (F-289, Nutzer: „Ja“).** Wartet der älteste Auftrag eines Lagers seit `urgentDelay` (`transport.lua`,
+   120 Sekunden), bekommt dieses Lager den nächsten freien Siedler vor allen anderen Stellen, auch wenn es schon Träger hat, aber
+   höchstens einen je 10 Sekunden und nie mehr, als es Stellen hat. *Beispiel:* 3 Boards für eine Baustelle warten seit 2 Minuten,
+   beide Träger sind unterwegs. Der nächste freie Siedler wird der dritte Träger, danach gilt wieder Regel 2. Code:
+   `Haulage::AssignJobs`, `Haulage::HireFirstPorters`. Test: `LongWaitingOrdersGetAPorterFirst`.
+8. **Einfache Werkzeuge genügen (Nutzer 2026-12-31: „Was ist mit den Diggern los?“).** Bauarbeiter und Geologen brauchen irgendein
+   Werkzeug der Art Hammer, Planierer eines der Art Shovel, Späher eines der Art Bow (`kind` in `wares.lua`,
+   `Content::GetJobTools`). Sie nehmen das langsamste, das im Lager liegt, die besseren bleiben für die Werkstätten. *Beispiel:*
+   Im Lager liegen 20 RockWedge (Arten Cleaver, Shovel, Knife, Hammer) und kein IronShovel: Der nächste freie Siedler nimmt einen
+   RockWedge und wird Planierer. Vorher ging das nur mit genau IronHammer, IronShovel und Bow. Mit den Startwaren „normal“ blieb
+   es deshalb bis zur Eisenzeit bei 5 Bauarbeitern und 3 Planierern, und Baustellen warteten stundenlang neben Siedlern ohne
+   Arbeit. Wer den Beruf aufgibt, legt das Werkzeug ins Lager, mit dem er ihn ergriffen hat (`Population::TakeJobTool`). Nur mit
+   Bevölkerung, sonst gilt das Werkzeug des Originalspiels. Tests: `SimpleToolsMakeBuildersAndPlaners`, `JobsGiveBackTheirOwnTool`.
 
 ## Gebiet und Klima im Spiel (Notizen des Nutzers, 2026-11-09)
 
@@ -2667,11 +2686,14 @@ Beträge unter 0,005 gelten als 0 (2026-11-18): Rundungsfehler der Anteile und d
   Kupfererz Prognose −2 = frei 10 + Herstellung 0,0 − Verbrauch 12,0 (neuer Bronzeschmelzer) → benötigte Kupfermine.
   Neu: mit angenommen 0,5 Erz/min je Sammler +35, Prognose 33, keine Mine. Eine Sperre „kein weiterer Auftrag eines
   Typs, solange eines angehalten ist“ gibt es nicht (Nutzer: „Overkill“).
-  **Nur bei einer KI** (Nutzer, 2026-12-25: „Ein Mensch braucht keine angehalten Gebäude in der Rechnung, Baustellen
-  schon.“): Bei einem Menschen zählen angehaltene Gebäude in der Prognose der Gesamtverteilung gar nicht
-  (`civ::countsStoppedBuildings`, `EconomyForecast::Extra::countStopped`), Baustellen anteilig (nächster Absatz). Beispiel:
-  1 Ofen arbeitet und bringt 12 Ziegel in 10 Minuten, 2 sind angehalten, 1 ist noch 5 Minuten im Bau. KI: 12 + 24 + 12 =
-  48, Mensch: 12 + 6 = 18. Mensch ist,
+  **Nur im Bauplaner der KI** (`EconomyForecast::Extra::countStopped`). In der Gesamtverteilung, also für „Needed“, Überschuss und
+  Preise, zählen angehaltene Gebäude gar nicht: bei Menschen seit 2026-12-25 (Nutzer: „Ein Mensch braucht keine angehalten Gebäude
+  in der Rechnung, Baustellen schon.“), bei einer KI seit 2026-12-31. Vorher hielt sich ein Stillstand bei der KI selbst: Stehen alle
+  FirewoodSplitter, zählte ihr Firewood trotzdem als Angebot. Firewood galt als reichlich da (x0.58), war fast nichts wert, die Splitter
+  machten damit Verlust und blieben angehalten, während die Siedler zu 5 % mit Wärme versorgt waren (Partie des Nutzers).
+  Baustellen zählen bei einem Menschen anteilig (nächster Absatz). Beispiel:
+  1 Ofen arbeitet und bringt 12 Ziegel in 10 Minuten, 2 sind angehalten, 1 ist noch 5 Minuten im Bau. KI: 12 + 12 =
+  24, Mensch: 12 + 6 = 18. Mensch ist,
   wer es beim Start oder Laden der Partie war (`GamePlayer::HasStartedAsHuman`). Verlässt er eine Mehrspielerpartie,
   bleibt es dabei: Die Rechner erfahren davon zu verschiedenen Spielschritten und würden sonst verschieden rechnen. Der
   Bauplaner der KI zählt sie immer mit.
@@ -3728,6 +3750,9 @@ mindestens die Fixkosten des Sammlers deckt (`GetUnitsToPayOff`):
   knapp, reichen 10.
 - Gezählt werden nur Einheiten, die der Arbeiter erreicht, geteilt durch die Sammler, die sie auch erreichen. Teilt er
   sie mit anderen, braucht er weiter mindestens 28 (`UNITS_PER_HARVESTER`).
+- **Fisch, den sich mehrere teilen** (T105, Nutzer: „Die KI baut 8 Fischer nebeneinander an kleines Vorkommen“): Es zählt nur, was in
+  30 Minuten nachwächst (6 je Knoten), nicht der Vorrat von 4 je Knoten, denn der ist bald gefangen (`getUnitsShare`). *Beispiel:* 14
+  Knoten bringen 84 Fische in 30 Minuten, das reicht für 3 Fisheries, vorher durften es 5 sein.
 - **Ausnahme:** Der erste Erzeuger einer Ware, die sonst niemand herstellt (kein Gebäude, keine Baustelle), darf an jedes
   Vorkommen.
 - **Nicht betroffen:** Quellen, die nachwachsen (Bäume mit Förster, Harz, Bienenstöcke). Nachwachsende Vorkommen und
@@ -4176,6 +4201,19 @@ für `NO_ROAD_GFS` = 12000 GF (10 Minuten bei normaler Geschwindigkeit), für Wi
 und Militärgebäude (`SearchMilitaryPlace`). Log: `KEIN ANSCHLUSS Barracks bei (64,218): Baustelle ohne Anschluss an das
 Straßennetz abgerissen, Plätze im Umkreis 3 für 12000 GF gesperrt`. Baustellen der alten KI selbst (ohne Planer)
 verhalten sich wie bisher.
+
+**Wohnhäuser der KI am Wasser** (2026-12-31): Die KI sucht für ein Wohnhaus zuerst in ihrem ganzen Land einen Platz, von dem die
+Bewohner zu Fuß ein Ufer mit Süßwasser erreichen (`fetchDistance`, 40 Knoten; `EconomyPlanner::NeedsShore`, `civ::getShoreDistances`).
+Erst wenn keiner frei ist, nimmt sie einen anderen. Dort hängen die Bewohner allein an den Brunnen, und die beliefern auch Kitchen und
+Brewery. *Beispiel (Testpartie, Karte 3):* Bei einer KI verdursteten 169 Leute, die meisten in Hütten ohne Ufer, während ihr Land im
+Mittel zu 94 % mit Water versorgt war. Test: `SettlersDrinkAtALake`.
+
+**Baustellen, die ihren Weg verlieren oder nie einen bekommen** (2026-12-31): Alle paar Sekunden prüft
+`AIPlayerJH::CheckForUnconnectedBuildingSites` jede Baustelle, die älter als 1 Minute ist, auf einen Weg zu einem Lager. Fehlt er, baut
+die KI eine Straße. Ist nach 5 Minuten (`MAX_UNCONNECTED_MINUTES`) keine möglich, reißt sie die Baustelle ab, und der Planer sucht einen
+anderen Platz. Vorher geschah nichts, solange irgendein Bauauftrag lief, also fast immer, und eine Straße, die nirgends hinführt, zählte
+als Anschluss. *Beispiel (Testpartie):* Der erste FirewoodSplitter einer KI stand 3 Stunden ohne Straße da. Er zählte als „im Bau“, also
+kam kein zweiter, die Wärme lag bei 1 %, und 51 Siedler erfroren.
 
 #### Tests und Ergebnisse
 
@@ -5099,7 +5137,9 @@ können? Das passt nicht zum Spiel.“
      Forschung will 1 Eisenaxt, 6 Plätze „Axe“ sind leer, 2 Baustellen planen je eine Axt: Einzeln stehen alle drei Äxte bei 0,
      die Gruppe bei −5. Alle drei bekommen −5, also sehen Schlosserei, Kupferwerk und Obsidianwerkstatt die Axt als
      knappstes Produkt; sobald eine davon eine Axt herstellt, steigt die Gruppenzahl für alle drei.
-4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), nicht nach der Prognose (Entscheidung
+4. **Überschuss:** Warenzahl > max(16, 10 × Verbrauch pro Minute in der Bilanzlänge) (`civ::MIN_STOCK`), und seit 2026-12-31 außerdem
+   genug für alles, was angefragt und geplant ist. *Beispiel:* Für 60 freie Soldatenplätze fehlt Beer (Needed x3.5), 17 liegen da: kein
+   Überschuss. Vorher stand die Brewery daneben still, weil 17 mehr als 16 ist. Nicht nach der Prognose (Entscheidung
    des Nutzers, 2026-11-21: Mit der Prognose hielte ein Gebäude sonst wegen seiner eigenen Herstellung an, z. B. Holz
    Lager 3 + Herstellung 13 = Prognose 16 > 8). Für
    Gruppen gilt (Nutzer, 2026-12-22, F-121): Jede Gruppe, die ein Abnehmer genau so anfragt, hat ihre eigene Schwelle aus
@@ -5128,6 +5168,11 @@ können? Das passt nicht zum Spiel.“
    - *Bessere ersetzen schlechtere* (F-158, Nutzer, 2026-12-23, `DistributionData::replacingTools`): Im Lager zählen nur Werkzeuge,
      die mindestens so gut sind (Tempo und Ausbeute zusammen, bei Gleichstand die Haltbarkeit). *Beispiel:* Eine Baustelle braucht
      eine Axt, 1 CopperAxe liegt da: Mehr CopperAxe braucht niemand, eine IronAxe schon.
+   - *Berufe:* Bauarbeiter, Planierer, Geologen und Späher nehmen jedes Werkzeug ihrer Art (`Content::GetJobTools`, Abschnitt „Siedler
+     nach Bedarf“, Regel 8). Ihr Bedarf zählt wie ein Werkzeugplatz.
+   - *Bronzeworks, die trotz „Needed x10“ steht* (Nutzer 2026-12-31: „Wieso hält diese Bronzeworks an? Es werden doch BronzeTools
+     gebraucht und es ist schon alles da.“): Der Vorrat von 2 je Werkzeugart zählte im Fenster als Bedarf (x10), beim Anhalten aber
+     nicht. Seit es keinen Werkzeugvorrat mehr gibt, zeigen beide dasselbe: „Needed“ steigt nur, wenn jemand das Werkzeug braucht.
    - *Geologe und Späher:* Der Spieler ruft sie zu einer Fahne. Ist keiner im Lager, wird das Werkzeug für den nächsten geplant,
      denn sonst fragt niemand danach.
    - Waren der Rekrutierung (Speere) sind mehr als ein Werkzeug: Für sie gilt zusätzlich die Schwelle aller Waren.
@@ -5256,6 +5301,23 @@ Entscheidungen des Nutzers: F-16, F-17 (Schreibweise und Regeln) und F-130 vom 2
 
 Code: `Content::GetRecruitmentWares`, `nobBaseWarehouse::HandleRecrutingEvent`, `EconomyForecast` (Gruppen),
 `EconomyPlanner::PlanGoals`. Tests: `CivRecruitmentSuite`.
+
+**Freie Soldatenplätze sind Bedarf** (2026-12-31): Je freiem Platz in den Militärgebäuden fehlt von jedem Eintrag der Rekrutierung eine
+Ware, solange der Regler der Rekrutierung über 0 steht (`getForecastExtra` in `civ/WareDistribution.cpp`), mindestens so viele wie
+bestellte Soldaten. *Beispiel:* 36 Soldaten für 108 Plätze, 8 Beer, 40 Speere und kein Schild im Lager: 72 Schilde fehlen (x10), 64
+Beer (x9), 32 Waffen (x1.8). Die Schmieden machen zuerst Schilde. Vorher zählte nur, was die Rekrutierung in den letzten 10 Minuten
+verbraucht hatte: Ohne Schilde wurde niemand Soldat, also wurde keiner verbraucht, also galten Schilde als unnötig (x0.10), und kein
+Gebäude machte welche. In einer Testpartie mit 8 KI und Startwaren „normal“ kam auch deshalb in 3 Stunden kein einziger Soldat dazu. Test:
+`FreeSoldierPlacesNeedTheirWares`.
+
+**Soldaten ohne Getreide:** Liegt kein Getreide im Gebiet einer KI, gibt es kein Beer und damit keinen neuen Soldaten. Das ist so
+gewollt bis zur Militärreform (F-149 „Weg zu Soldaten ohne Getreide“). Der Bericht der KI nennt es: „zu Beer gibt es noch keinen Weg“.
+
+**Ziel „Beförderung“ der KI** (T81, Nutzer: „Warum baut die KI keine Münzpräge?“): Ein Ziel der KI gab es für Nahrung, Baumaterial,
+Werkzeuge, Soldaten, Transportmittel, Forschung und Wissen, aber keines für Coins. Deshalb kamen weder die Technologie „Coinage“
+noch Goldgrube und Mint. `EconomyPlanner::PlanPromotion` zählt die Militärgebäude, die Coins annehmen und in denen noch Soldaten im
+Rang steigen können: Ihre freien Plätze für Coins, ohne den Vorrat im Lager, sollen in 30 Minuten gefüllt sein. *Beispiel:* 6 Plätze, 1
+Münze liegt darin: 5 fehlen, 0,17 je Minute. Das Ziel kommt nach „Soldaten“ und vor „Transport“.
 
 ### Warenwerte (Stand 2026-12-30)
 
@@ -5705,6 +5767,29 @@ Seit 2026-12-29 steht am Ende jedes Testspiels zusätzlich die Tabelle „Leerla
 Gebäudeart, wie viel Prozent der Soll-Arbeitszeit auf Eingänge gewartet wurde, welche fehlten und wie viele Gebäude nie etwas
 hergestellt haben, dazu der Anteil der Bewohner ohne Lager in Reichweite. Sie zeigt Regeln, die richtig gerechnet sind und im Spiel
 keinen Sinn ergeben. *Beispiel:* „AdobeProducer: 48 % gewartet, Fibers fehlten 116 Minuten“.
+
+#### Sinnprüfung
+
+Seit 2026-12-31 (Nutzer: „Du hast sogar in deinen Antworten die Zahl der Toten gemeldet, aber warum diese Tot sind hast du nie
+hinterfragt.“) sucht `SenseCheck` (`extras/ai-battle/SenseCheck.*`) in jedem Testspiel nach Zuständen, die keinen Sinn ergeben. Alle 30
+Minuten steht je Spieler eine Zeile `SINN` mit Siedlern, Arbeitslosen, Betten, Soldaten, Erfüllung und Vorrat je Bedürfnis und Toten.
+Am Anfang stehen Klima, Höhen und Bauplätze der Karte, am Ende Zeilen `AUFFÄLLIG`. **Jede davon muss erklärt oder behoben werden**
+(`grep -a "SINN\|AUFF"`). Gemeldet wird:
+
+- Leute sind unter 50 % versorgt oder sterben, obwohl die Lager für 10 Minuten genug haben.
+- Ein Bedürfnis ist unter 75 % erfüllt, und mindestens die Hälfte der Gebäude dafür steht still.
+- Eine Baustelle hat nach 5 Minuten keinen Weg zu einem Lager, oder sie wartet auf Leute, obwohl Siedler frei sind (mit Grund).
+- Ein Gebäude steht, obwohl alle Eingänge da sind und sein Produkt mindestens x2 gebraucht wird.
+- 60 Minuten am Stück kommt kein neuer Soldat dazu.
+- Ab 10 Toten je Bedürfnis: die drei Gebäude, in denen es am meisten fehlte, mit Weg zum Ufer und zum Lager. Der Durchschnitt des
+  Reichs verdeckt einzelne Orte ohne Versorgung.
+- Mehr als ein Fünftel der Fisheries hat weniger als 3 Fischgründe für sich (jeder Fischgrund geteilt durch die, die ihn erreichen).
+
+**Offen: Bremse des Wachstums (F-292).** Arbeitslose und fehlende Betten bremsen das Wachstum zusammen um höchstens 36 % (je 20 %, F-265).
+Solange die Nahrung reicht, wächst die Bevölkerung deshalb weiter, bis die Nahrung nicht mehr reicht. Gemessen (Karte 5, 8 KI, 3
+Stunden, Mittel je KI) heute gegen einen Versuch, in dem 50 % Arbeitslose oder 20 % Siedler ohne Bett das Wachstum ganz anhalten:
+1 201 gegen 628 Siedler, davon Arbeitende 433 gegen 420, ohne Arbeit 767 gegen 207, Food 79 % gegen 92 %, Tote aller KI 33 gegen 13.
+Der Versuch ist nicht im Spiel, der Nutzer entscheidet.
 
 Eine aufgezeichnete Partie lässt sich mit geänderten Regeln weiterspielen und speichern, um sie im Spiel anzusehen:
 `ai-battle --play-replay <Datei> --ignore-checksums --save <Datei>`.

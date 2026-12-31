@@ -119,7 +119,7 @@ struct MapSettings
     /// Smaller values produce many small zones, larger values produce few large, near-uniform zones.
     /// Unlike the two presets above this is exposed as a fine-grained slider in the UI rather than a
     /// small fixed set of options.
-    unsigned short climateZoneSize = 53+32;
+    unsigned short climateZoneSize = 120;
 };
 
 } // namespace rttr::mapGenerator

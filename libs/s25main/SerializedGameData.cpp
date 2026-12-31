@@ -187,7 +187,8 @@
 /// 66: Siedler nach Bedarf (T100): seit wann Gebäude angehalten sind und ob ihre Leute frei sind, Ertrag je Stelle, Lager
 /// ohne Träger, bestellte Soldaten mit ihren Waren
 /// 67: Lebenskosten zu Preisen von heute und zu normalen Preisen, benötigte Bauplätze, Werkzeuge ohne Bedarf (NotNeeded)
-static const unsigned currentGameDataVersion = 67;
+/// 68: Mit welchen Werkzeugen Siedler Bauarbeiter, Planierer, Geologe oder Späher wurden
+static const unsigned currentGameDataVersion = 68;
 /// Oldest game data that can still be loaded
 static const unsigned minGameDataVersion = 67;
 // clang-format on

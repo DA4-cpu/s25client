@@ -11,6 +11,15 @@
 
 namespace rttr::mapGenerator {
 
+namespace {
+/// Das Klima ist ein großes Rauschen (Klimagebiete) und ein halb so großes mit einem Viertel seiner Stärke. Bis
+/// 2026-12-31 waren es drei mit fast halber Stärke: Über 8 Knoten änderten sich Temperatur und Feuchtigkeit an jedem
+/// zehnten Ort um mindestens 20 Punkte, und gemäßigtes Klima (35 bis 65) gab es fast nur als schmalen Streifen
+/// zwischen heiß und kalt (Nutzer: „Temperatur und Humidity wechseln viel zu schnell im Mapgenerator.“)
+constexpr unsigned climateOctaves = 2;
+constexpr double climatePersistence = 0.25;
+} // namespace
+
 double GetTemperatureMean(ClimateTemperature temperature)
 {
     // Centers of the former value ranges of the presets
@@ -70,7 +79,7 @@ NodeMapBase<uint8_t> GenerateClimateMap(RandomUtility& rnd, const MapExtent& siz
                                          double spread)
 {
     // Smooth noise, made uniform by rank and then mapped to a normal distribution
-    const auto uniform = ToUniform(CreateFractalNoise(rnd, size, std::max(4u, zoneSize), 3, 0.45));
+    const auto uniform = ToUniform(CreateFractalNoise(rnd, size, std::max(4u, zoneSize), climateOctaves, climatePersistence));
     const unsigned numNodes = static_cast<unsigned>(size.x) * size.y;
     NodeMapBase<uint8_t> climate;
     climate.Resize(size, 0);

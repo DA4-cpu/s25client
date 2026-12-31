@@ -8,6 +8,7 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
+#include "RttrForeachPt.h"
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "buildings/BurnedWarehouse.h"
@@ -89,14 +90,16 @@ namespace {
     }
 
     /// Werkzeug, das ein Siedler ohne Beruf für diesen Beruf mitnehmen muss. Nichts: Er kann ihn nicht ergreifen
-    std::optional<GoodType> getNeededTool(const Job job)
+    /// Kann ein Siedler ohne Beruf diesen Beruf ergreifen, wenn er eines seiner Werkzeuge bekommt (GetJobTools)?
+    bool canLearnJob(const Job job)
     {
-        if(job == Job::Helper || job == Job::Porter)
-            return GoodType::Nothing;
-        const auto& tool = JOB_CONSTS[job].tool;
-        if(!tool)
-            return std::nullopt;
-        return getActiveContent().IsRecruitedWithoutTool(job) ? GoodType::Nothing : *tool;
+        return job == Job::Helper || job == Job::Porter || JOB_CONSTS[job].tool.has_value();
+    }
+
+    std::vector<GoodType> getJobTools(const Job job)
+    {
+        return job == Job::Helper || job == Job::Porter ? std::vector<GoodType>{} :
+                                                          getActiveContent().GetJobTools(job);
     }
 
     /// So viele Leute mit diesem Beruf behalten ihn, auch wenn sie gerade nichts zu tun haben
@@ -188,6 +191,41 @@ const NeedState::WareStock* NeedState::FindWare(const GoodType ware) const
 {
     const auto it = helpers::find_if(wares, [ware](const WareStock& entry) { return entry.ware == ware; });
     return it == wares.end() ? nullptr : &*it;
+}
+
+std::vector<uint8_t> getShoreDistances(const GameWorldBase& world, const unsigned maxDistance)
+{
+    // Breitensuche von allen Ufern zugleich, mit denselben Regeln wie Population::UpdateWater
+    const PathConditionHuman condition(world);
+    std::vector<uint8_t> result(world.GetWidth() * static_cast<std::size_t>(world.GetHeight()),
+                                static_cast<uint8_t>(NO_SHORE));
+    std::vector<MapPoint> nodes;
+    RTTR_FOREACH_PT(MapPoint, world.GetSize())
+    {
+        if(hasFreshWater(world, pt))
+        {
+            result[world.GetIdx(pt)] = 0;
+            nodes.push_back(pt);
+        }
+    }
+    const unsigned limit = std::min(maxDistance, NO_SHORE - 1u);
+    for(std::size_t i = 0; i < nodes.size(); ++i)
+    {
+        const MapPoint cur = nodes[i];
+        const unsigned distance = result[world.GetIdx(cur)];
+        if(distance >= limit)
+            continue;
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            const MapPoint next = world.GetNeighbour(cur, dir);
+            uint8_t& entry = result[world.GetIdx(next)];
+            if(entry != NO_SHORE || !condition.IsEdgeOk(cur, dir) || !condition.IsNodeOk(next))
+                continue;
+            entry = static_cast<uint8_t>(distance + 1u);
+            nodes.push_back(next);
+        }
+    }
+    return result;
 }
 
 std::vector<unsigned> chooseSlotWares(const std::vector<int>& filled, const int neededSlots)
@@ -480,7 +518,36 @@ std::optional<std::pair<Dwelling*, GoodType>> Population::GiveUpJob(const Job ex
     GetPlayer().DecreaseInventoryJob(best, 1);
     GetPlayer().IncreaseInventoryJob(Job::Helper, 1);
     AddIdle(dwelling, Job::Helper, 1);
-    return std::make_pair(&dwelling, getNeededTool(best).value_or(GoodType::Nothing));
+    return std::make_pair(&dwelling, TakeJobTool(best));
+}
+
+void Population::AddJobTool(const Job job, const GoodType tool)
+{
+    const auto it =
+      helpers::find_if(jobTools_, [&](const JobTool& entry) { return entry.job == job && entry.tool == tool; });
+    if(it == jobTools_.end())
+        jobTools_.push_back({job, tool, 1u});
+    else
+        ++it->count;
+}
+
+GoodType Population::TakeJobTool(const Job job)
+{
+    // Wer schon zu Beginn der Partie den Beruf hatte, hat das einfachste Werkzeug dafür
+    const std::vector<GoodType> tools = getJobTools(job);
+    if(tools.empty())
+        return GoodType::Nothing;
+    for(const GoodType tool : tools)
+    {
+        const auto it =
+          helpers::find_if(jobTools_, [&](const JobTool& entry) { return entry.job == job && entry.tool == tool; });
+        if(it == jobTools_.end())
+            continue;
+        if(--it->count == 0)
+            jobTools_.erase(it);
+        return tool;
+    }
+    return tools.front();
 }
 
 void Population::AddIdle(Dwelling& dwelling, const Job job, const unsigned count)
@@ -1070,16 +1137,19 @@ bool Population::SendWorker(const Job job, noRoadNode& goal)
     const Content& content = getActiveContent();
     const std::string& group = getJobGroup(job, goal);
     // Wer den Beruf noch nicht hat, braucht vielleicht ein Werkzeug aus einem Lager
-    const std::optional<GoodType> tool = getNeededTool(job);
+    const std::vector<GoodType> tools = getJobTools(job);
+    // Das einfachste, das da ist: Die besseren bleiben für die Werkstätten
+    GoodType tool = GoodType::Nothing;
     nobBaseWarehouse* toolSource = nullptr;
-    if(tool && *tool != GoodType::Nothing)
+    for(unsigned i = 0; i < tools.size() && !toolSource; ++i)
     {
+        tool = tools[i];
         const auto& storehouses = GetPlayer().GetBuildingRegister().GetStorehouses();
         const auto it =
-          helpers::find_if(storehouses, [&tool](const nobBaseWarehouse* wh) { return wh->GetNumRealWares(*tool) > 0; });
+          helpers::find_if(storehouses, [tool](const nobBaseWarehouse* wh) { return wh->GetNumRealWares(tool) > 0; });
         toolSource = it == storehouses.end() ? nullptr : *it;
     }
-    const bool canLearn = tool && (*tool == GoodType::Nothing || toolSource);
+    const bool canLearn = canLearnJob(job) && (tools.empty() || toolSource);
     // Niemand ohne Beruf mehr da: Wer einen anderen hat und nichts tut, legt sein Werkzeug weg
     std::optional<std::pair<Dwelling*, GoodType>> givenUp;
     if(GetNumAvailable(Job::Helper) == 0 && GetNumAvailable(job) == 0)
@@ -1146,9 +1216,10 @@ bool Population::SendWorker(const Job job, noRoadNode& goal)
     {
         if(toolSource)
         {
-            nobBaseWarehouse* const nearest = FindNearestStore(*home->building, *tool);
+            nobBaseWarehouse* const nearest = FindNearestStore(*home->building, tool);
             firstStop = nearest;
-            (nearest ? nearest : toolSource)->TakeWares(*tool, 1, WareUse::Tool);
+            (nearest ? nearest : toolSource)->TakeWares(tool, 1, WareUse::Tool);
+            AddJobTool(job, tool);
         }
         RemoveIdle(*home, Job::Helper, 1);
         GetPlayer().DecreaseInventoryJob(Job::Helper, 1);
@@ -1729,6 +1800,8 @@ bool Population::KillOne(Dwelling& dwelling, const unsigned need)
     {
         RemoveIdle(dwelling, *victim, 1);
         GetPlayer().DecreaseInventoryJob(*victim, 1);
+        // Sein Werkzeug geht mit ihm verloren
+        TakeJobTool(*victim);
     } else
     {
         bool found = false;
@@ -2944,6 +3017,13 @@ void Population::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedInt(*startSoldiers_);
     }
     sgd.PushUnsignedInt(numDeadSoldiers_);
+    sgd.PushVarSize(static_cast<unsigned>(jobTools_.size()));
+    for(const JobTool& entry : jobTools_)
+    {
+        helpers::pushEnum<uint8_t>(sgd, entry.job);
+        helpers::pushEnum<uint16_t>(sgd, entry.tool);
+        sgd.PushUnsignedInt(entry.count);
+    }
     sgd.PushUnsignedInt(numBorn_);
     sgd.PushUnsignedInt(unemployed_);
     sgd.PushUnsignedInt(withoutBed_);
@@ -3028,6 +3108,14 @@ void Population::Deserialize(SerializedGameData& sgd)
         startSoldiers_ = sgd.PopUnsignedInt();
     }
     numDeadSoldiers_ = sgd.PopUnsignedInt();
+    jobTools_.clear();
+    jobTools_.resize(sgd.GetGameDataVersion() >= 68 ? sgd.PopVarSize() : 0u);
+    for(JobTool& entry : jobTools_)
+    {
+        entry.job = helpers::popEnum<Job>(sgd);
+        entry.tool = helpers::popEnum<GoodType>(sgd);
+        entry.count = sgd.PopUnsignedInt();
+    }
     numBorn_ = sgd.PopUnsignedInt();
     unemployed_ = sgd.PopUnsignedInt();
     withoutBed_ = sgd.PopUnsignedInt();

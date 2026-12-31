@@ -40,6 +40,7 @@
 #include "figures/nofFarmer.h"
 #include "figures/nofFarmhand.h"
 #include "figures/nofHunter.h"
+#include "figures/nofPassiveSoldier.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "pathfinding/PathConditionHuman.h"
@@ -93,6 +94,8 @@ namespace {
     constexpr unsigned OVERLOADED_WAITING_WARES = 16;
     /// Ein Lager lohnt sich nur so weit vom nächsten entfernt (Knoten, wie AIPlayerJH::FindPositionForBuildingAround)
     constexpr unsigned MIN_WAREHOUSE_DISTANCE = 15;
+    /// So oft wird neu berechnet, wo ein Ufer zu Fuß erreichbar ist (5 Minuten): Gebäude und Wald versperren Wege
+    constexpr unsigned SHORE_MAP_GFS = 6000;
     /// Ab so viel Prozent Füllung erforscht die KI das erste Lagerhaus, wenn sie noch keins bauen darf
     constexpr unsigned STORAGE_RESEARCH_PERCENT = 70;
     /// So lange gilt: Ein guter Platz liegt nur außerhalb der Reichweite der Lagerträger (10 Minuten)
@@ -318,6 +321,19 @@ namespace {
         return 0;
     }
 
+    /// Der Anteil eines weiteren Sammlers an den Einheiten eines Knotens, den schon numOthers andere erreichen. Fisch:
+    /// Teilen sich mehrere einen Fischgrund, sind die 4 Fische jedes Knotens bald gefangen, und es bleibt, was
+    /// nachwächst (Nutzer: „Die KI baut 8 Fischer nebeneinander an kleines Vorkommen“). Beispiel: 14 Knoten, je 1 Fisch
+    /// in 5 Minuten, also 84 in 30 Minuten. Eine Fishery fängt in dieser Zeit bis 28: Es reicht für 3, nicht für 7
+    double getUnitsShare(const GameWorldBase& world, const Source& source, const unsigned units,
+                         const unsigned numOthers)
+    {
+        const bool regrows = source.kind == SourceKind::Fish && numOthers > 0 && civ::doFishGroundsRegrow(world);
+        const unsigned lasting =
+          regrows ? std::min(units, getRegrownUnits(civ::getActiveContent().GetFishRegrowGFs())) : units;
+        return static_cast<double>(lasting) / (numOthers + 1u);
+    }
+
     const char* causeName(const OrderCause cause)
     {
         switch(cause)
@@ -505,7 +521,6 @@ void EconomyPlanner::Step()
     UpdatePlanned();
     RecomputeForecast();
     SendPlannedDemand();
-    UpdateRation();
     // Material needed orders wait for: no other building takes it (also not the military buildings of the old AI)
     aijh_.GetConstruction().SetPlannerReservation(reservedMaterial_);
     ++numSteps_;
@@ -2141,11 +2156,9 @@ namespace {
     /// an
     constexpr double PLAN_SAFETY = 1.0;
     /// Versorgung (T18 „Wohnhäuser“): Nahrung für so viele Siedler, wie Arbeit haben oder gebraucht werden, mal
-    /// SUPPLY_RESERVE_FACTOR und SUPPLY_RESERVE mehr, höchstens das SUPPLY_GROWTH-Fache der heutigen, mindestens das
-    /// SUPPLY_AT_LEAST-Fache
-    constexpr double SUPPLY_RESERVE_FACTOR = 1.2, SUPPLY_RESERVE = 12, SUPPLY_GROWTH = 1.5, SUPPLY_AT_LEAST = 0.8;
-    /// Zu viele Siedler: So viel mehr Nahrung, als sie zum Leben brauchen, bekommen sie
-    constexpr double RATION_RESERVE = 0.1;
+    /// SUPPLY_RESERVE_FACTOR und SUPPLY_RESERVE mehr, höchstens das SUPPLY_GROWTH-Fache der heutigen, mindestens für
+    /// alle, die da sind
+    constexpr double SUPPLY_RESERVE_FACTOR = 1.2, SUPPLY_RESERVE = 12, SUPPLY_GROWTH = 1.5;
     /// Wohnhäuser: So viele Knoten weiter ist ein Platz wert, dessen Klima um 1 leichter ist (getClimateHardship)
     constexpr double PLACE_NODES_PER_HARDSHIP = 4.;
     /// Der Vorrat im Lager zählt für den Bedarf so vieler Minuten: Bis dahin stehen neue Erzeuger
@@ -2253,6 +2266,7 @@ namespace {
             case PlanGoal::Material: return "Baumaterial";
             case PlanGoal::Tools: return "Werkzeuge";
             case PlanGoal::Soldiers: return "Soldaten";
+            case PlanGoal::Promotion: return "Beförderung";
             case PlanGoal::Transport: return "Transport";
             case PlanGoal::Research: return "Forschung";
             case PlanGoal::Knowledge: return "Wissen";
@@ -4712,16 +4726,9 @@ void EconomyPlanner::PlanGoals()
         buildersMissing += static_cast<unsigned>(std::count_if(orders_.begin(), orders_.end(), [](const Order& order) {
             return order.state == OrderState::Blocked && order.retry.kind == RetryCondition::Kind::Builder;
         }));
-        const GoodType builderTool = JOB_CONSTS[Job::Builder].tool.value_or(GoodType::Nothing);
-        if(buildersMissing > 0 && builderTool != GoodType::Nothing && !content.IsRecruitedWithoutTool(Job::Builder)
-           && GetToolStock(builderTool) == 0)
-        {
-            const auto kind = getToolOf(builderTool);
-            const unsigned group = kind ? toolKindGroup_[*kind] : NO_GROUP;
-            const std::vector<GoodType> wares =
-              group != NO_GROUP ? groups_[group].wares : std::vector<GoodType>{builderTool};
-            lacking[sorted(wares)] += buildersMissing;
-        }
+        const std::vector<GoodType> builderTools = content.GetJobTools(Job::Builder);
+        if(buildersMissing > 0 && !builderTools.empty() && GetBuilderToolStock() == 0)
+            lacking[sorted(builderTools)] += buildersMissing;
         std::ostringstream out;
         for(const auto& [wares, count] : lacking)
         {
@@ -4817,6 +4824,10 @@ void EconomyPlanner::PlanGoals()
         }
         goalNotes_.push_back(out.str());
     }
+
+    // Goldmünzen: Sie machen die vorhandenen Soldaten stärker
+    supplyCache_.clear();
+    PlanPromotion();
 
     // Es gibt noch kein Lager, das man bauen darf: Forschung dahin. Ohne Bevölkerung erzeugen Lager Gehilfen. Sonst
     // früh genug, bevor das Hauptquartier voll ist, oder wenn das Land weiter reicht als die Lagerträger. Beispiel
@@ -5188,6 +5199,41 @@ void EconomyPlanner::PlanTransport()
     goalNotes_.push_back(note);
 }
 
+void EconomyPlanner::PlanPromotion()
+{
+    // Nutzer 2026-12-31: „Warum baut die KI keine Münzpräge? (...) Lohnen tun sich die Gebäude eigentlich.“ Münzen
+    // brauchen keine Haushalte und keine Werkstatt, und kein Ziel verlangte sie: Mint, Goldgrube und die Technologie
+    // „Coinage“ kamen deshalb nie. Beispiel: Das Militärgebäude, in dem die KI ihre Soldaten ausbildet
+    // (AIPlayerJH::MilUpgradeOptim), hat 6 Plätze für Münzen, 1 liegt darin, 0 im Lager: 5 fehlen, sie sollen in
+    // TOOL_FILL_MINUTES da sein
+    if(!managed_[BuildingType::Mint])
+        return;
+    const unsigned maxRank = player_.GetGameWorld().GetGGS().GetMaxMilitaryRank();
+    unsigned promotable = 0, wanted = 0;
+    for(const nobMilitary* building : player_.GetBuildingRegister().GetMilitaryBuildings())
+    {
+        const auto troops = building->GetTroops();
+        const auto num = static_cast<unsigned>(std::count_if(
+          troops.begin(), troops.end(), [maxRank](const auto& soldier) { return soldier.GetRank() < maxRank; }));
+        if(num == 0 || building->IsGoldDisabled())
+            continue;
+        promotable += num;
+        const unsigned present = building->GetNumCoins() + building->GetNumOrderedCoins();
+        wanted += building->GetMaxCoinCt() - std::min(building->GetMaxCoinCt(), present);
+    }
+    const unsigned stock = snapshot_.inWarehouses[GoodType::Coins];
+    const unsigned missing = wanted - std::min(wanted, stock);
+    goalNotes_.push_back("Beförderung: " + std::to_string(promotable) + " Soldaten können im Rang steigen, "
+                         + std::to_string(missing) + " Münzen fehlen");
+    // Was in den letzten 10 Minuten verbraucht wurde, fehlt auch in den nächsten
+    const double perMinute =
+      std::max(missing / TOOL_FILL_MINUTES, GetWareStatus(GoodType::Coins).consumptionPerMinute);
+    if(promotable == 0 || missing == 0 || perMinute <= 0)
+        return;
+    PlanDemand({GoodType::Coins}, perMinute, PlanGoal::Promotion,
+               wareName(GoodType::Coins) + " für die Beförderung von Soldaten", 0);
+}
+
 void EconomyPlanner::PlanDisposal()
 {
     // Ein Gebäude mit einem Eingang „nur Überschuss“ (Composter) verwertet Waren, die die Gesamtverteilung nicht will
@@ -5286,11 +5332,12 @@ double EconomyPlanner::GetNeededSettlers() const
 
 unsigned EconomyPlanner::GetPlannedSettlers() const
 {
-    // So viele Siedler sollen ernährt werden. Gibt es mehr, als gebraucht werden, mindestens SUPPLY_AT_LEAST davon:
-    // Das ist zu wenig für neue Siedler, aber genug, dass niemand hungert
+    // So viele Siedler sollen versorgt werden: alle, die da sind, auch die ohne Arbeit. Bis 2026-12-31 plante die KI für
+    // Überzählige nur 80 % und gab den Haushalten nur so viel Nahrung, dass keine neuen dazukamen, auch bei vollen
+    // Lagern. Die Soldaten aßen aus demselben Anteil und verhungerten (Nutzer 2026-12-31: „massenweise Soldaten
+    // sterben“, „Bei vollem Lager bekommt trotzdem kaum jemand etwas“)
     const double settlers = player_.GetPopulation().GetNumSettlers();
-    return static_cast<unsigned>(
-      std::ceil(std::max(settlers * SUPPLY_AT_LEAST, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
+    return static_cast<unsigned>(std::ceil(std::max(settlers, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
 }
 
 void EconomyPlanner::PlanSupply()
@@ -5406,70 +5453,6 @@ std::string EconomyPlanner::PlanNeed(const civ::Need& need, const double perMinu
     if(rest > tiny && !others.empty())
         PlanDemand(others, rest * 100. / civ::getMeanGives(need, [](GoodType) { return 0; }), PlanGoal::Supply, why, 0);
     return out.str();
-}
-
-void EconomyPlanner::UpdateRation()
-{
-    // Gibt es mehr Siedler, als gebraucht werden, bekommen sie nur so viel Nahrung, dass kaum neue dazukommen und
-    // niemand stirbt: RATION_RESERVE mehr als die Erfüllung, bei der die Kurve der Nahrung 1 erreicht. Dafür legt die
-    // KI den Anteil der Haushalte in der Inputverteilung fest, wie ein Mensch im Fenster. Beispiel: 400 Siedler
-    // brauchen 80 Nahrung in 10 Minuten, 160 sind da, bei 50 % bleibt die Zahl gleich: 0,6 * 80 / 160 = 30 %. Solange
-    // sie mehr haben, essen sie auch ihren Vorrat zu Hause auf: Dann bekommen sie nur, was sie zum Leben brauchen. Jede
-    // Ware deckt höchstens ihre Plätze: Von 160 Fish allein (0,5 Plätze) kämen sie nur auf 50 %
-    if(!civ::usesPopulation(player_.GetGameWorld()))
-        return;
-    const civ::Population& population = player_.GetPopulation();
-    const std::vector<civ::Need>& needs = civ::getActiveContent().GetNeeds();
-    const civ::InputDistribution& inputs = player_.GetWareDistribution().GetInputs();
-    const bool isTooMany = population.GetNumSettlers() > GetNeededSettlers();
-    const std::vector<civ::Population::Demand> demands = population.GetDemand();
-    for(unsigned i = 0; i < needs.size(); ++i)
-    {
-        const civ::Need& need = needs[i];
-        if(!need.MakesGrowth())
-            continue;
-        unsigned enough = 0;
-        while(enough < 100u && need.GetPopulationFactor(enough) < Curve::ONE)
-            enough += 5u;
-        double wanted = 0, perSlot = 0;
-        for(const civ::Population::Demand& demand : demands)
-        {
-            wanted += demand.need == i ? demand.amount : 0u;
-            perSlot += demand.need == i ? demand.perSlot : 0u;
-        }
-        // Je Ware: so viele Einheiten gibt es, und so viele decken ihre Plätze höchstens
-        std::vector<std::pair<double, double>> supplies;
-        for(const civ::Need::Satisfier& entry : need.satisfiers)
-        {
-            const civ::ForecastStatus& status = forecast_->GetWare(entry.ware);
-            const civ::Amount amount = static_cast<civ::Amount>(status.stock) * civ::AMOUNT_UNIT + status.onTheWay
-                                       + forecast_->GetRunningProduction(entry.ware);
-            supplies.emplace_back(static_cast<double>(amount) * entry.gives / 100., perSlot * entry.slots / Curve::ONE);
-        }
-        const unsigned fulfilment = population.GetFulfilment(i, std::nullopt).value_or(100u);
-        const bool isGrowing = fulfilment > enough + 1.5 * RATION_RESERVE * 100.;
-        const double share = std::min(1., enough / 100. + (isGrowing ? 0. : RATION_RESERVE));
-        // Der kleinste Anteil, mit dem sie genug bekommen. Reichen die verschiedenen Waren auch ganz nicht, oder haben
-        // sie schon zu wenig, legt die KI nichts fest
-        std::optional<uint8_t> percent;
-        for(unsigned part = 1; part < 100u && isTooMany && wanted > 0 && fulfilment > enough && !percent; ++part)
-        {
-            double units = 0;
-            for(const auto& [available, most] : supplies)
-                units += std::min(available * part / 100., most);
-            if(units >= wanted * share)
-                percent = static_cast<uint8_t>(part);
-        }
-        ration_ = percent;
-        for(const civ::Need::Satisfier& entry : need.satisfiers)
-        {
-            const std::optional<uint8_t> old = inputs.GetManualPercent(entry.ware, civ::InputTarget::HOUSEHOLDS);
-            // Kleine Änderungen lohnen keinen Befehl
-            if(old == percent || (old && percent && std::abs(*old - *percent) * 10 <= *old))
-                continue;
-            aijh_.GetInterface().SetInputShare(entry.ware, civ::InputTarget::HOUSEHOLDS, percent);
-        }
-    }
 }
 
 unsigned EconomyPlanner::GetNumMissingBeds() const
@@ -6619,9 +6602,8 @@ bool EconomyPlanner::HasBuilderFor(const Order& order) const
     if(!MayWaitForPeople(order))
         return false;
     // Es fehlen nur Leute, nicht der Hammer: Ein Bauarbeiter arbeitet noch, oder für den nächsten liegt einer bereit
-    const GoodType tool = JOB_CONSTS[Job::Builder].tool.value_or(GoodType::Nothing);
-    return player_.GetInventory()[Job::Builder] > 0 || tool == GoodType::Nothing
-           || civ::getActiveContent().IsRecruitedWithoutTool(Job::Builder) || GetToolStock(tool) > 0;
+    return player_.GetInventory()[Job::Builder] > 0 || civ::getActiveContent().GetJobTools(Job::Builder).empty()
+           || GetBuilderToolStock() > 0;
 }
 
 unsigned EconomyPlanner::GetAvailableBuilders() const
@@ -6629,9 +6611,9 @@ unsigned EconomyPlanner::GetAvailableBuilders() const
     // Builders in the warehouses and the free helpers who can become builders (with the tool of the builder, if he
     // needs one)
     const int freeHelpers = std::max(0, GetFreeHelpers());
-    const GoodType tool = JOB_CONSTS[Job::Builder].tool.value_or(GoodType::Nothing);
-    const unsigned recruitable =
-      tool == GoodType::Nothing ? freeHelpers : std::min<unsigned>(freeHelpers, GetToolStock(tool));
+    const unsigned recruitable = civ::getActiveContent().GetJobTools(Job::Builder).empty() ?
+                                   freeHelpers :
+                                   std::min<unsigned>(freeHelpers, GetBuilderToolStock());
     return snapshot_.inWarehousesPeople[Job::Builder] + recruitable;
 }
 
@@ -6659,18 +6641,11 @@ bool EconomyPlanner::NeedsHelper(const BuildingType bld) const
     return snapshot_.inWarehousesPeople[*job] <= snapshot_.jobsWanted[*job] + workersPlanned_[*job];
 }
 
-unsigned EconomyPlanner::GetToolStock(const GoodType tool) const
+unsigned EconomyPlanner::GetBuilderToolStock() const
 {
-    // All wares of the kind of tool (e.g. iron and copper axes)
-    const auto kind = getToolOf(tool);
-    if(!kind)
-        return snapshot_.inWarehouses[tool];
     unsigned result = 0;
-    for(const auto good : civ::getActiveContent().GetGoods())
-    {
-        if(good != GoodType::Nothing && snapshot_.inWarehouses[good] > 0 && getToolOf(good) == kind)
-            result += snapshot_.inWarehouses[good];
-    }
+    for(const GoodType tool : civ::getActiveContent().GetJobTools(Job::Builder))
+        result += snapshot_.inWarehouses[tool];
     return result;
 }
 
@@ -7295,6 +7270,11 @@ MapPoint EconomyPlanner::SearchPlace(Order& order, unsigned& searchBudget, bool&
         if(order.centersTried >= anchors.size())
         {
             order.centersTried = 0;
+            if(NeedsShore(order))
+            {
+                order.withoutShore = true;
+                continue;
+            }
             searchedAll = true;
             OnOnlyFarPlace();
             return MapPoint::Invalid();
@@ -7381,6 +7361,14 @@ std::vector<MapPoint> EconomyPlanner::GetPartners(const Recipe& recipe, const un
     return result;
 }
 
+bool EconomyPlanner::NeedsShore(const Order& order) const
+{
+    return !order.withoutShore && BuildingProperties::IsHouse(order.building)
+           && civ::usesPopulation(player_.GetGameWorld())
+           && helpers::contains_if(civ::getActiveContent().GetNeeds(),
+                                   [](const civ::Need& need) { return need.drink > 0; });
+}
+
 bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, const MapPoint pt)
 {
     const GameWorldBase& world = player_.GetGameWorld();
@@ -7397,6 +7385,20 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     {
         rejectedFar_ = pt;
         return false;
+    }
+    // Wohnhäuser zuerst dorthin, wo die Bewohner am Ufer trinken können. Sonst hängen sie allein an den Brunnen, und die
+    // versorgen auch Kitchen und Brewery. Testpartie 2026-12-31: In solchen Häusern verdursteten die meisten der 169
+    // verdursteten Leute einer KI, während ihr Land im Mittel zu 87 % mit Water versorgt war
+    if(NeedsShore(order))
+    {
+        const unsigned gf = world.GetEvMgr().GetCurrentGF();
+        if(shoreDistances_.empty() || gf >= shoreGF_ + SHORE_MAP_GFS)
+        {
+            shoreDistances_ = civ::getShoreDistances(world, civ::getActiveContent().GetPopulation()->fetchDistance);
+            shoreGF_ = gf;
+        }
+        if(shoreDistances_[world.GetIdx(world.GetNeighbour(pt, Direction::SouthEast))] == civ::NO_SHORE)
+            return false;
     }
     // The reach of a charburner never overlaps that of a forester (Nutzer, both ways)
     // Nur Förster in der Arbeitsweise des Originals pflanzen Bäume
@@ -7859,7 +7861,8 @@ const EconomyPlanner::FreeSourceInfo& EconomyPlanner::GetFreeSource(const Recipe
                     if(world.CalcDistance(pos, pt) <= reach)
                         ++reachedBy;
                 }
-                regionUnits += static_cast<double>(units) / (reachedBy + 1);
+                const double share = getUnitsShare(world, recipe.source, units, reachedBy);
+                regionUnits += share;
                 if(reachedBy == 0)
                 {
                     ++info.freeNodes;
@@ -7867,7 +7870,7 @@ const EconomyPlanner::FreeSourceInfo& EconomyPlanner::GetFreeSource(const Recipe
                         break;
                     continue;
                 }
-                info.sharedUnits += static_cast<double>(units) / (reachedBy + 1);
+                info.sharedUnits += share;
             }
         }
         info.bestUnits = std::max(info.bestUnits, regionUnits);
@@ -8022,7 +8025,7 @@ bool EconomyPlanner::HasLongSource(const Recipe& recipe) const
                 const auto reachedBy = std::count_if(harvesters.begin(), harvesters.end(), [&](const auto& harvester) {
                     return world.CalcDistance(harvester.first, pt) <= harvester.second;
                 });
-                units += static_cast<double>(amount) / static_cast<double>(reachedBy + 1);
+                units += getUnitsShare(world, recipe.source, amount, static_cast<unsigned>(reachedBy));
             }
         }
         unitsOfRegion.emplace(idx, units);
@@ -8084,7 +8087,7 @@ bool EconomyPlanner::HasUnitsForHarvester(const Recipe& recipe, const MapPoint p
                   ++numOthers;
           }
           shared |= numOthers > 0;
-          nodes.emplace_back(curPt, static_cast<double>(amount) / (numOthers + 1));
+          nodes.emplace_back(curPt, getUnitsShare(world, recipe.source, amount, numOthers));
           upperBound += nodes.back().second;
           return false;
       },
@@ -9232,8 +9235,6 @@ std::string EconomyPlanner::GetReport() const
             << helpers::count_if(militaryBuildings,
                                  [](const nobMilitary* bld) { return !bld->IsNewBuilt() && bld->GetNumTroops() == 0; })
             << " Gebäude leer)";
-        if(ration_)
-            out << ", mehr als nötig: Haushalte bekommen " << static_cast<unsigned>(*ration_) << "% der Nahrung";
         const std::string mismatch = population.CheckConsistency();
         if(!mismatch.empty())
             out << ", ABWEICHUNG " << mismatch;

@@ -18,6 +18,7 @@
 #include "buildings/nobMilitary.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Research.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "world/GameWorld.h"
@@ -919,17 +920,19 @@ bool AIConstruction::HasEnoughBuildersAvailable() const
     // Bestand noch mit - dann würde die KI für ihn eine zweite Baustelle eröffnen.
     unsigned availableBuilders = 0, availableHammers = 0, availableHelpers = 0;
     // Werkzeug, das ein Träger braucht, um Bauarbeiter zu werden (aus den Spieldaten)
-    std::optional<GoodType> builderTool = JOB_CONSTS[Job::Builder].tool;
-    if(builderTool && *builderTool == GoodType::Nothing)
-        builderTool.reset();
+    std::vector<GoodType> builderTools;
+    if(civ::isEnabled(aii.gwb))
+        builderTools = civ::getActiveContent().GetJobTools(Job::Builder);
+    else if(const auto tool = JOB_CONSTS[Job::Builder].tool; tool && *tool != GoodType::Nothing)
+        builderTools.push_back(*tool);
     for(const nobBaseWarehouse* wh : aii.GetStorehouses())
     {
         // Bauarbeiter, die schon ausgebildet und einsatzbereit in einem Lagerhaus/HQ liegen
         availableBuilders += wh->GetNumRealFigures(Job::Builder);
         // Werkzeuge (Hammer), mit denen bei Bedarf noch ein freier Träger zum Bauarbeiter ausgebildet werden könnte
-        if(builderTool)
-            availableHammers += wh->GetNumRealWares(*builderTool);
-        else
+        for(const GoodType tool : builderTools)
+            availableHammers += wh->GetNumRealWares(tool);
+        if(builderTools.empty())
             availableHammers += wh->GetNumRealFigures(Job::Helper);
         // Dafür wird zusätzlich ein freier Träger benötigt - ohne den nützt der Hammer nichts
         availableHelpers += wh->GetNumRealFigures(Job::Helper);
@@ -940,7 +943,7 @@ bool AIConstruction::HasEnoughBuildersAvailable() const
     {
         availableBuilders = player.GetPopulation().GetNumIdle(Job::Builder);
         availableHelpers = player.GetPopulation().GetNumFree();
-        if(!builderTool)
+        if(builderTools.empty())
             availableHammers = availableHelpers;
     }
     const unsigned potentialBuilders = availableBuilders + std::min(availableHammers, availableHelpers);

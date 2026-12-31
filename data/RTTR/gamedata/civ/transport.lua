@@ -34,6 +34,10 @@
 --   lossLimit     Hat das Holen ein Arbeitsgebäude in 10 Minuten so viele Sekunden Arbeitszeit gekostet, stellt es einen
 --                 Träger ein
 --   assistDelay   Wartet ein Auftrag so lange, helfen freie Träger anderer Lager aus
+--   urgentDelay   Freie Siedler gehen zuerst an die anderen offenen Stellen, ein Lager bekommt seinen zweiten und jeden
+--                 weiteren Träger zuletzt. Wartet sein ältester Auftrag aber schon so lange, bekommt es den nächsten freien
+--                 Siedler vor allen anderen. Beispiel: 3 Boards für eine Baustelle warten seit 2 Minuten, alle Träger sind
+--                 unterwegs
 --   detour        Größter Umweg, um eine weitere Ware mitzunehmen
 --   helpSpeed     So viel Prozent schneller ist ein Arbeitsschritt je Träger, der bei seinem Beginn im Haus ist
 rttr:SetTransport{
@@ -45,6 +49,7 @@ rttr:SetTransport{
     hireDelay = 30,
     lossLimit = 30,
     assistDelay = 120,
+    urgentDelay = 120,
     detour = 8,
     helpSpeed = 25,
 }

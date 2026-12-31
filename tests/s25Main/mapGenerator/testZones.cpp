@@ -213,9 +213,10 @@ BOOST_FIXTURE_TEST_CASE(ApplyWaterHumidity_raises_humidity_at_lakes_and_rivers, 
     map.nodeKind[MapPoint(15, 10)] = NodeKind::Water;
     map.riverCourse[MapPoint(30, 10)] = 1;
 
-    // 10 points at the water, 2 less per node, nothing from 5 nodes on
+    // Everywhere 50, so 50 are missing: 20 % of them at the water (10 points), 4 % less per node (2 points), nothing from
+    // 5 nodes on
     reset();
-    ApplyWaterHumidity(map, 10, 2, 1);
+    ApplyWaterHumidity(map, 20, 4, 1);
     BOOST_TEST(map.climate[MapPoint(15, 10)] == 60u);
     BOOST_TEST(map.climate[MapPoint(16, 10)] == 58u);
     BOOST_TEST(map.climate[MapPoint(19, 10)] == 52u);
@@ -225,9 +226,9 @@ BOOST_FIXTURE_TEST_CASE(ApplyWaterHumidity_raises_humidity_at_lakes_and_rivers, 
     // Not at the sea
     BOOST_TEST(map.climate[MapPoint(5, 10)] == 50u);
 
-    // It reaches as far as something is left: 1 less per node -> up to 9 nodes away
+    // It reaches as far as something is left: 2 % less per node -> up to 9 nodes away
     reset();
-    ApplyWaterHumidity(map, 10, 1, 1);
+    ApplyWaterHumidity(map, 20, 2, 1);
     BOOST_TEST(map.climate[MapPoint(15, 10)] == 60u);
     BOOST_TEST(map.climate[MapPoint(21, 10)] == 54u); // 6 nodes from the lake
     BOOST_TEST(map.climate[MapPoint(39, 10)] == 51u); // 9 nodes from the river
@@ -236,7 +237,7 @@ BOOST_FIXTURE_TEST_CASE(ApplyWaterHumidity_raises_humidity_at_lakes_and_rivers, 
 
     // No decrease: the same on the whole map
     reset();
-    ApplyWaterHumidity(map, 10, 0, 1);
+    ApplyWaterHumidity(map, 20, 0, 1);
     RTTR_FOREACH_PT(MapPoint, map.size)
     {
         BOOST_TEST_REQUIRE(map.climate[pt] == 60u);
@@ -244,7 +245,7 @@ BOOST_FIXTURE_TEST_CASE(ApplyWaterHumidity_raises_humidity_at_lakes_and_rivers, 
 
     // Decrease only every 2 nodes
     reset();
-    ApplyWaterHumidity(map, 10, 3, 2);
+    ApplyWaterHumidity(map, 20, 6, 2);
     BOOST_TEST(map.climate[MapPoint(30, 10)] == 60u);
     BOOST_TEST(map.climate[MapPoint(31, 10)] == 60u);
     BOOST_TEST(map.climate[MapPoint(32, 10)] == 57u);
@@ -255,13 +256,16 @@ BOOST_FIXTURE_TEST_CASE(ApplyWaterHumidity_raises_humidity_at_lakes_and_rivers, 
     BOOST_TEST(map.climate[MapPoint(37, 10)] == 51u);
     BOOST_TEST(map.climate[MapPoint(38, 10)] == 50u);
 
-    // Never below the original value or above 100
+    // Never below the original value. The wetter the land, the less is added, so there are no large areas with 100
     reset();
-    ApplyWaterHumidity(map, 10, 6, 1);
+    ApplyWaterHumidity(map, 20, 12, 1);
     BOOST_TEST(map.climate[MapPoint(32, 10)] == 50u);
     map.climate[MapPoint(30, 10)] = 95;
-    ApplyWaterHumidity(map, 10, 2, 1);
-    BOOST_TEST(map.climate[MapPoint(30, 10)] == 100u);
+    ApplyWaterHumidity(map, 20, 4, 1);
+    BOOST_TEST(map.climate[MapPoint(30, 10)] == 96u);
+    map.climate[MapPoint(30, 10)] = 10;
+    ApplyWaterHumidity(map, 75, 8, 1);
+    BOOST_TEST(map.climate[MapPoint(30, 10)] == 77u);
 }
 
 BOOST_FIXTURE_TEST_CASE(HeightPercent_and_cooling, MapGenFixture)

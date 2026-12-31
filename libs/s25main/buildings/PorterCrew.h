@@ -140,8 +140,8 @@ public:
     /// Wann zuletzt ein Träger eingestellt wurde
     unsigned GetLastHireGF() const { return lastHireGF_; }
     void SetLastHireGF(unsigned gf) { lastHireGF_ = gf; }
-    /// Lager: Es hat Aufträge, aber noch keinen einzigen Träger, und niemand war frei. Der nächste freie Siedler ist
-    /// für dieses Lager (civ::Haulage::HireFirstPorters)
+    /// Lager: Es hat Aufträge, aber noch keinen einzigen Träger, oder sein ältester Auftrag wartet schon urgentDelay.
+    /// Der nächste freie Siedler ist für dieses Lager (civ::Haulage::HireFirstPorters)
     bool NeedsFirst() const { return needsFirst_; }
     void SetNeedsFirst(bool needsFirst) { needsFirst_ = needsFirst; }
     /// Ein Auftrag ging los, nachdem er so viele GF überfällig war (Lager)

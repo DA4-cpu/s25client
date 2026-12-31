@@ -76,6 +76,26 @@ BOOST_AUTO_TEST_CASE(CreateHeights_water_land_and_mountains)
     BOOST_TEST(numMountains > 0u);
 }
 
+BOOST_AUTO_TEST_CASE(Land_lies_on_several_levels)
+{
+    // Nutzer 2026-12-31: „Height wird auch sehr ungleichmäßig verteilt.“ Weit vom Wasser gibt es Tiefland und Hochland
+    unsigned low = 0, high = 0;
+    for(const unsigned seed : {1u, 2u, 3u})
+    {
+        const Map map = createLandscape(worldDesc, 100, seed);
+        RTTR_FOREACH_PT(MapPoint, map.size)
+        {
+            if(map.nodeKind[pt] != NodeKind::Land)
+                continue;
+            low += map.z[pt] < 10 ? 1u : 0u;
+            high += map.z[pt] >= 15 ? 1u : 0u;
+        }
+    }
+    BOOST_TEST(low > high);
+    // Auf dieser kleinen Karte ist das Wasser fast überall nah
+    BOOST_TEST(high * 30u > low);
+}
+
 BOOST_AUTO_TEST_CASE(Mountains_are_never_lower_than_the_land_next_to_them)
 {
     const Map map = createLandscape(worldDesc, 100, 2);

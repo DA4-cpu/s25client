@@ -43,6 +43,8 @@ struct TransportDesc
     unsigned lossLimit = 30;
     /// Wartet ein Auftrag so lange, helfen Träger anderer Lager aus
     unsigned assistDelay = 120;
+    /// Wartet ein Auftrag so lange, bekommt das Lager den nächsten freien Siedler vor allen anderen Stellen
+    unsigned urgentDelay = 120;
     /// Größter Umweg für eine zusätzliche Ware
     unsigned detour = 8;
     /// Prozent mehr Arbeitstempo je Träger, der beim Beginn eines Arbeitsschritts im Haus ist

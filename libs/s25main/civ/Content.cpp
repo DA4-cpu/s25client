@@ -735,6 +735,7 @@ Content::Content(const WorldDescription& desc) : Content()
     transport_.hireDelay = toGFs(desc.transport.hireDelay);
     transport_.lossLimit = toGFs(desc.transport.lossLimit);
     transport_.assistDelay = toGFs(desc.transport.assistDelay);
+    transport_.urgentDelay = toGFs(desc.transport.urgentDelay);
     applyTransport(desc);
     applyPopulation(desc);
     applyStartWares(desc);
@@ -1447,6 +1448,31 @@ bool Content::IsRecruitedWithoutTool(const Job job) const
         return false;
     // Only jobs which are recruited from helpers at all
     return JOB_CONSTS[job].tool.has_value();
+}
+
+std::vector<GoodType> Content::GetJobTools(const Job job) const
+{
+    const GoodType original = isCustomJob(job) ? GoodType::Nothing : JOB_CONSTS[job].tool.value_or(GoodType::Nothing);
+    if(original == GoodType::Nothing || IsRecruitedWithoutTool(job))
+        return {};
+    std::vector<GoodType> result{original};
+    if(!HasToolReform() || !GetPopulation())
+        return result;
+    // Die Art heißt wie das Werkzeug des Originalspiels (Hammer, Shovel, Bow), auch wenn die Ware umbenannt ist
+    const std::string kind = getIdentifier(original);
+    for(const GoodType good : GetGoods())
+    {
+        if(good != GoodType::Nothing && good != original && GetTool(good) && helpers::contains(tags_[good], kind))
+            result.push_back(good);
+    }
+    const auto getSpeed = [this](const GoodType good) {
+        const ToolInfo* info = GetTool(good);
+        return info ? static_cast<int>(info->speed) : 0;
+    };
+    std::stable_sort(result.begin(), result.end(), [&](const GoodType lhs, const GoodType rhs) {
+        return getSpeed(lhs) < getSpeed(rhs);
+    });
+    return result;
 }
 
 std::string Content::getIdentifierOf(GoodType good) const

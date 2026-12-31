@@ -165,9 +165,9 @@ struct MapClimateDesc
     unsigned nearWaterDistance = 4;
     /// Bodies of water up to this size (nodes) are lakes (fresh water), larger ones are the sea (salt water)
     unsigned lakeMaxSize = 500;
-    /// Humidity points added directly at lakes and rivers ...
+    /// Percent of what the humidity lacks to 100 added directly at lakes and rivers ...
     unsigned waterHumidity = 10;
-    /// ... decreasing by this many points every waterHumidityStep nodes, as far as something is left (must be > 0 if
+    /// ... decreasing by this many percent every waterHumidityStep nodes, as far as something is left (must be > 0 if
     /// waterHumidity is set)
     unsigned waterHumidityFalloff = 2;
     unsigned waterHumidityStep = 1;

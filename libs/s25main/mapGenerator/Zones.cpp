@@ -127,12 +127,14 @@ void ApplyWaterHumidity(Map& map, unsigned humidity, unsigned falloff, unsigned 
     const auto distance = DistancesTo(freshWater, map.size);
     RTTR_FOREACH_PT(MapPoint, map.size)
     {
-        // Less by `falloff` points every `step` nodes
+        // Less by `falloff` percent every `step` nodes
         const unsigned decrease = falloff * (distance[pt] / std::max(1u, step));
         if(decrease >= humidity)
             continue;
-        const unsigned increase = humidity - decrease;
-        map.climate[pt] = static_cast<uint8_t>(std::min(100u, map.climate[pt] + increase));
+        // Der Anteil dessen, was bis 100 fehlt: Trockenes Land wird viel feuchter, feuchtes nur wenig, und nirgends
+        // entsteht eine große Fläche mit genau 100
+        const unsigned missing = 100u - std::min<unsigned>(100u, map.climate[pt]);
+        map.climate[pt] = static_cast<uint8_t>(100u - missing + missing * (humidity - decrease) / 100u);
     }
 }
 

@@ -155,6 +155,8 @@ enum class PlanGoal : uint8_t
     Tools,
     /// Laufende Soldatenproduktion (Waffen und Bier für die Rekrutierung)
     Soldiers,
+    /// Goldmünzen, mit denen Soldaten im Rang steigen (T81, Nutzer 2026-12-31)
+    Promotion,
     /// Transportmittel für Träger und Arbeiter (T85), z. B. Körbe
     Transport,
     /// Warenkosten der gewünschten Forschung
@@ -324,6 +326,8 @@ struct Order
     /// How many anchors of the place search were searched in this round (the search is spread over several steps if the
     /// computing budget runs out)
     unsigned centersTried = 0;
+    /// Wohnhaus: Im ganzen Land war kein Platz mit einem Ufer in Reichweite frei, jetzt gilt jeder
+    bool withoutShore = false;
     /// Where it was placed and when the start-up time ends (renewers)
     MapPoint placedAt = MapPoint::Invalid();
     unsigned startupEndGF = 0;
@@ -1027,6 +1031,8 @@ private:
                            const std::vector<MapPoint>& partners);
     /// All rules for the place of the building of the order
     bool IsPlaceValid(const Order& order, const Recipe* recipe, MapPoint pt);
+    /// Ein Wohnhaus, das einen Platz mit Süßwasserufer in Reichweite seiner Bewohner sucht (Order::withoutShore)
+    bool NeedsShore(const Order& order) const;
     /// Enough units of the source of the harvester in its reach at the place: only nodes its worker can walk to (path
     /// of at most 20 like the worker), each node shared with the other harvesters of the source reaching it (buildings,
     /// sites, sites ordered). At least UNITS_PER_HARVESTER, 1 if no other harvester reaches its nodes. In beiden Fällen
@@ -1096,8 +1102,6 @@ private:
     /// Plant die Waren für ein Bedürfnis der Siedler, jede bis zu den Plätzen, die sie füllt. perMinute: Einheiten je
     /// Minute, perSlot: so viele davon deckt eine Ware mit 1 Platz. Zurück kommt, was geplant ist, für das Protokoll
     std::string PlanNeed(const civ::Need& need, double perMinute, double perSlot);
-    /// Mehr Siedler, als gebraucht werden: Die Haushalte bekommen weniger Nahrung, damit keine neuen dazukommen
-    void UpdateRation();
     /// Betten, die mit den Baustellen noch fehlen
     unsigned GetNumMissingBeds() const;
     void AddHousingOrder();
@@ -1232,6 +1236,9 @@ private:
     void PlanDisposal();
     /// Forschung für mehr Waren je Gang, wenn viele Lagerträger arbeiten (PlanGoals)
     void PlanTransport();
+    /// Goldmünzen für die Militärgebäude, die welche annehmen und in denen Soldaten noch im Rang steigen können
+    /// (PlanGoals)
+    void PlanPromotion();
     /// Was die Siedler brauchen (T18 „Wohnhäuser“)
     void PlanSupply();
     /// Kosten eines Transportmittels samt Futter je Knoten und 1 Volumen, das man damit mehr trägt (Arbeitsminuten)
@@ -1280,8 +1287,8 @@ private:
     unsigned GetAvailableBuilders() const;
     /// A building of the type needs a helper for its worker: no worker of its job is free in a warehouse
     bool NeedsHelper(BuildingType bld) const;
-    /// Tools of the kind of the ware in the warehouses (all materials)
-    unsigned GetToolStock(GoodType tool) const;
+    /// Werkzeuge in den Lagern, mit denen ein Siedler Bauarbeiter werden kann (Content::GetJobTools)
+    unsigned GetBuilderToolStock() const;
     /// The forecast of the tools the building needs to work and of the helpers allows it. Tools it needs: the tool to
     /// recruit its worker; tool reform: a tool of any of its slots if it does not work without tools (base speed 0),
     /// none otherwise. withList: only the planned entries of the building sites and of the orders above it in the list
@@ -1431,8 +1438,6 @@ private:
 
     /// The calculation of the game (also for the distribution of all wares)
     std::unique_ptr<civ::EconomyForecast> forecast_;
-    /// Anteil der Haushalte an der Nahrung in Prozent, wenn es zu viele Siedler gibt (UpdateRation)
-    std::optional<uint8_t> ration_;
     mutable std::map<MapPoint, std::pair<Diagnosis, std::vector<GoodType>>, MapPointLess> diagnosisCache_;
     mutable std::map<std::tuple<MapCoord, MapCoord, BuildingType>, SourceInfo> sourceCache_;
     /// The ware is construction material of any building
@@ -1443,6 +1448,9 @@ private:
 
     double lastStepUs_ = 0, maxStepUs_ = 0;
     unsigned numSteps_ = 0;
+    /// Fußweg zum nächsten Ufer (civ::getShoreDistances) und wann das berechnet wurde
+    std::vector<uint8_t> shoreDistances_;
+    unsigned shoreGF_ = 0;
 
     /// Zielplanung: die Zielwirtschaft, die Ziele (für den Bericht), was keinen Erzeuger hat (Ware: warum) und die
     /// Waren, deren Bedarf gerade weitergegeben wird (Kreise)

@@ -26,8 +26,8 @@ void ComputeHeightPercent(Map& map);
 void ApplyHeightCooling(Map& map, unsigned cooling);
 
 /**
- * Raise map.climate (humidity) at lakes (map.lakes) and rivers (map.riverCourse): By `humidity` points at the water,
- * `falloff` points less every `step` nodes away from it, as far as something is left (falloff 0 = the same on the
+ * Raise map.climate (humidity) at lakes (map.lakes) and rivers (map.riverCourse): By `humidity` percent of what it
+ * lacks to 100 at the water, `falloff` percent less every `step` nodes away from it, as far as something is left (falloff 0 = the same on the
  * whole map).
  */
 void ApplyWaterHumidity(Map& map, unsigned humidity, unsigned falloff, unsigned step);

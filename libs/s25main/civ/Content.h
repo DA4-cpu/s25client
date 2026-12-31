@@ -180,7 +180,7 @@ struct MilitaryValues
 struct TransportRules
 {
     unsigned capacity = 100, maxDistance = 100, porterDistance = 200, fullFlag = 6, detour = 8, helpSpeed = 25;
-    unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400;
+    unsigned collectDelay = 600, hireDelay = 600, lossLimit = 600, assistDelay = 2400, urgentDelay = 2400;
 };
 
 /// Ein Effekt, den ein Bedürfnis oder die ganze Bevölkerung nutzt (rttr:AddEffect, siehe EffectUse)
@@ -714,6 +714,12 @@ public:
     /// True if a helper can take this job without a tool (tool reform: all jobs of buildings).
     /// Builder, planer, geologist and scout still need their tool
     bool IsRecruitedWithoutTool(Job job) const;
+    /// Mit welchen Waren jemand diesen Beruf ergreifen kann, eine davon genügt. Die einfachste (langsamste) steht vorn.
+    /// Leer: Er braucht keine, oder niemand kann ihn ergreifen. Mit Bevölkerung zählt jedes Werkzeug der Art, die der
+    /// Beruf braucht (Nutzer 2026-12-31: „Was ist mit den Diggern los?“). Beispiel: RockWedge hat die Arten Hammer und
+    /// Shovel: Damit wird ein Siedler Bauarbeiter oder Planierer. Bis dahin ging das nur mit IronHammer und IronShovel,
+    /// also erst in der Eisenzeit
+    std::vector<GoodType> GetJobTools(Job job) const;
 
     /// Ware (built-in or custom) for the identifier
     std::optional<GoodType> FindGood(const std::string& identifier) const;
