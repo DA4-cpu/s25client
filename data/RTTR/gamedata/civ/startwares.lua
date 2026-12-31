@@ -46,15 +46,14 @@ rttr:SetStartWares{
     },
     normal = {
         wares = {
-            PineLog = 24, Boards = 44, Cobblestones = 68, -- Baumaterial
-            Fish = 4, Meat = 6, Bread = 8, Beer = 6, -- Nahrung und Getränke
-            IronOre = 16, Coal = 16, -- Rohstoffe
+            PineLog = 68, Boards = 0, Cobblestones = 68, -- Baumaterial
+            Fish = 16, Meat = 16, Bread = 8, Firewood = 8, BearSkin = 8, Water = 16, -- Nahrung und Bedürfniswaren
+            -- Rohstoffe
+            Yarn = 8,
             -- Werkzeuge
-            IronHammer = 20, IronAxe = 14, IronSaw = 6, IronPickAxe = 16, IronShovel = 8, IronTongs = 2,
-            IronCrucible = 4, IronScythe = 8, IronCleaver = 2, RodAndLine = 6, Rollingpin = 2, Bow = 4,
-            IronSword = 6, IronShield = 6, Boat = 12, -- Waffen und Boote
+            RockWedge = 20, RockAxe = 10, RockSpear = 10, 
         },
-        people = { Builder = 10, Planer = 6, Geologist = 6, Scout = 2, PackDonkey = 8, Private = 46 },
+        people = { Builder = 5, Planer = 3, Geologist = 6, Scout = 3, Private = 36 },
     },
     alot = {
         wares = {

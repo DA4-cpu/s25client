@@ -77,8 +77,8 @@ Baumaterial hat diese Eigenschaften bspw. hat Rope keine Eigenschaften. Dieses B
 rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial", "Toolstone" } } }
-rttr:SetWare{ Fish = { kind = { "Ingredient", { "Food", gives = 0.5, slots = 0.5 } } } }
-rttr:SetWare{ Meat = { kind = { "Ingredient", { "Food", gives = 0.5, slots = 0.5 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
+rttr:SetWare{ Fish = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } }
+rttr:SetWare{ Meat = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 
 -- Fodder: Futter der Tierzuchten (workshops.lua, z.B. PigFarm). Alle Getreide tragen den Tag, dazu die Eicheln (Acorn)
@@ -104,6 +104,8 @@ rttr:SetWare{ Shield = { name = "IronShield", kind = { "Shield" } } }
 rttr:SetWare{ Armor = { name = "LeatherArmor", kind = { "Armor" } } }
 -- Eine Person zieht ein kleines Boot allein. Mit mehr als 2 bekäme die Fishery ihr Boot erst mit einem Handkarren
 rttr:SetWare{ Boat = { volume = 2 } }
+rttr:SetWare{ Bow = { kind = {"HuntingTool"} } }
+rttr:SetWare{ RodAndLine = { kind = {"FishingTool"} } }
 
 
 rttr:AddWare{ name = "Loam", title = "Loam", properties = { "muddy" }, look = "Leather", transport = "Boards" }
@@ -132,7 +134,7 @@ rttr:AddWare{ name = "TinOre", title = "Tin Ore", kind = "Ore", look = "Gold", t
 rttr:AddWare{ name = "Limestone", title = "Limestone", kind = "Stones", look = "Stones", transport = "Stones" }
 
 rttr:AddWare{ name = "BoneWedge", title = "Bone Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
-rttr:AddWare{ name = "BoneSpear", title = "Bone Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "BoneSpear", title = "Bone Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "BoneArrow", title = "Bone Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "BonePickAxe", title = "Bone PickAxe", kind = "PickAxe", look = "PickAxe", transport = "PickAxe" }
 rttr:AddWare{ name = "BoneLissoirs", title = "Bone Lissoirs", kind = "Lissoirs", look = "Axe", transport = "Axe" }
@@ -141,20 +143,20 @@ rttr:AddWare{ name = "BoneHook", title = "Bone Hook", kind = "Hook", properties 
 
 rttr:AddWare{ name = "Flint", title = "Flint", kind = {"Toolstone"}, look = "Stones", transport = "PickAxe" }
 rttr:AddWare{ name = "FlintWedge", title = "Flint Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
-rttr:AddWare{ name = "FlintSpear", title = "Flint Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "FlintSpear", title = "Flint Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "FlintArrow", title = "Flint Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "FlintScythe", title = "Flint Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
 rttr:AddWare{ name = "FlintAxe", title = "Flint Axe", kind = "Axe", look = "Axe", transport = "Axe" }
 
 rttr:AddWare{ name = "Quartzite", title = "Quartzite", kind = {"Toolstone"}, look = "Stones", transport = "PickAxe" }
 rttr:AddWare{ name = "QuartziteWedge", title = "Quartzite Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
-rttr:AddWare{ name = "QuartziteSpear", title = "Quartzite Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "QuartziteSpear", title = "Quartzite Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "QuartziteArrow", title = "Quartzite Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "QuartziteScythe", title = "Quartzite Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
 rttr:AddWare{ name = "QuartziteAxe", title = "Quartzite Axe", kind = "Axe", look = "Axe", transport = "Axe" }
 
 rttr:AddWare{ name = "RockWedge", title = "Rock Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
-rttr:AddWare{ name = "RockSpear", title = "Rock Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword" }
+rttr:AddWare{ name = "RockSpear", title = "Rock Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "RockArrow", title = "Rock Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "RockScythe", title = "Rock Scythe", kind = "Scythe", look = "Scythe", transport = "Scythe" }
 rttr:AddWare{ name = "RockAxe", title = "Rock Axe", kind = "Axe", look = "Axe", transport = "Axe" }
@@ -164,7 +166,7 @@ rttr:AddWare{ name = "CopperOre", title = "Copper Ore", kind = "Ore", look = "Ir
 
 rttr:AddWare{name = "CopperSword", title = "Copper Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "CopperShield", title = "Copper Shield", kind = "Shield", look = "Shield", transport = "Shield"}
-rttr:AddWare{name = "CopperSpear", title = "Copper Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "CopperSpear", title = "Copper Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "CopperArmor", title = "Copper Armor", kind = "Armor", look = "Armor", transport = "Armor"} -- Armour soll später eine andere Funktionsweise haben und die Stats der Einheit beeifnlussen, aber das sollen sowieso alle Ausrüstungen für Einheiten
 
 rttr:AddWare{ name = "CopperAxe", title = "Copper Axe", kind = "Axe", look = "Axe", transport = "Axe" }
@@ -182,7 +184,7 @@ rttr:AddWare{name = "BronzeIngot", title = "Bronze Ingot", look = "Iron", transp
 
 rttr:AddWare{name = "BronzeSword", title = "Bronze Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "BronzeShield", title = "Bronze Shield", kind = "Shield", look = "Shield", transport = "Shield"}
-rttr:AddWare{name = "BronzeSpear", title = "Bronze Spear", kind = { "Spear", "Weapon" }, look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "BronzeSpear", title = "Bronze Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword"}
 rttr:AddWare{name = "BronzeArmor", title = "Bronze Armor", kind = "Armor", look = "Armor", transport = "Armor"} -- Armor soll später eine andere Funktionsweise haben und die Stats der Einheit beeifnlussen, aber das sollen sowieso alle Ausrüstungen für Einheiten
 
 rttr:AddWare{ name = "BronzeAxe", title = "Bronze Axe", kind = "Axe", look = "Axe", transport = "Axe" }
@@ -200,9 +202,9 @@ rttr:AddWare{name = "BronzeKnife", title = "Bronze Knife", kind = "Knife", look 
 rttr:AddWare{name = "Obsidian", title = "Obsidian", look = "Coal", transport = "Coal"}
 
 rttr:AddWare{name = "ObsidianSword", title = "Obsidian Sword", kind = { "Sword", "Weapon" }, look = "Sword", transport = "Sword"}
-rttr:AddWare{name = "ObsidianSpear", title = "Obsidian Spear", kind = "Weapon", look = "Sword", transport = "Sword"}
-rttr:AddWare{name = "ObsidianArrow", title = "Obsidian Arrow", kind = "Arrow", look = "Bow", transport = "Bow"} -- Pfeile (Tag Arrow) sind Werkzeuge des Jägers (tools.lua)
-rttr:AddWare{ name = "CopperArrow", title = "Copper Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
+rttr:AddWare{name = "ObsidianSpear", title = "Obsidian Spear", kind = {"Spear", "Weapon", "FishingTool", "HuntingTool"}, look = "Sword", transport = "Sword"}
+rttr:AddWare{name = "ObsidianArrow", title = "Obsidian Arrow", kind = "Arrow", look = "Bow", transport = "Bow"} 
+rttr:AddWare{ name = "CopperArrow", title = "Copper Arrow", kind = "Arrow", look = "Bow", transport = "Bow" } -- Arrows sollten vom Bogen verbraucht werden. Ähnlich wie bei Transportmitteln können auch Werkzeuge Verbrauchsmaterialien haben, ohne die sie nicht funktionieren
 rttr:AddWare{ name = "BronzeArrow", title = "Bronze Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "IronArrow", title = "Iron Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 
@@ -258,14 +260,14 @@ rttr:AddWare{ name = "Honey", title = "Honey", kind = { { "Food", gives = 0.5, s
 -- Nahrungspflanzen
 rttr:AddWare{ name = "Cabbage", title = "Cabbage", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
 rttr:AddWare{ name = "WarrigalGreens", title = "WarrigalGreens", kind = {"Ingredient"}, look = "IronOre", transport = "IronOre"} 
-rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {{ "Food", gives = 0.5, slots = 0.5 }, "Ingredient"}, look = "IronOre", transport = "Gold"} 
+rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {{ "Food", gives = 0.7, slots = 1 }, "Ingredient"}, look = "IronOre", transport = "Gold"} 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
 
 --Getreide
-rttr:AddWare{ name = "Corn", title = "Corn", kind = {{ "Food", gives = 0.5, slots = 0.5 }, "Ingredient", "Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {{ "Food", gives = 0.8, slots = 1 }, "Ingredient", "Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
 rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
 
-rttr:AddWare{ name = "Meal", title = "Meal", kind = {"Food"},  look = "Meat", transport = "Meat"} 
+rttr:AddWare{ name = "Meal", title = "Meal", kind = {{"Food", gives = 1.5}},  look = "Meat", transport = "Meat"} 
 
 -- Tierprodukte
 rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham", volume = 2, walks = true}
@@ -339,7 +341,7 @@ rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }
 rttr:AddWare{ name = "Torch", title = "Torch", kind = "Light", look = "Wood", transport = "Wood" }
 rttr:AddWare{ name = "Bellows", title = "Bellows", look = "Leather", transport = "Leather" }
 rttr:AddWare{ name = "ClayCrucible", title = "Clay Crucible", kind = "Crucible", look = "Crucible", transport = "Crucible" }
-rttr:AddWare{ name = "FishingNet", title = "Fishing Net", kind = "Net", look = "RodAndLine", transport = "RodAndLine" }
+rttr:AddWare{ name = "FishingNet", title = "Fishing Net", kind = {"Net", "FishingTool"}, look = "RodAndLine", transport = "RodAndLine" }
 
 rttr:AddWare{ name = "Quicklime", title = "Quicklime", look = "Flour", transport = "Flour" } -- gebrannter Kalk aus dem LimeKiln, für Pergament (Tannery)
 
@@ -395,7 +397,7 @@ rttr:AddWare{ name = "Cassava", title = "Cassava", kind = "Ingredient", properti
 rttr:AddWare{ name = "CassavaSeed", title = "Cassava Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
 rttr:AddWare{ name = "Taro", title = "Taro", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien
 rttr:AddWare{ name = "TaroSeed", title = "Taro Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Banana", title = "Banana", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Ozeanien
+rttr:AddWare{ name = "Banana", title = "Banana", kind = { { "Food", gives = 0.5, slots = 1 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Ozeanien
 rttr:AddWare{ name = "BananaSeed", title = "Banana Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
 rttr:AddWare{ name = "YamDaisy", title = "Yam Daisy", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Murnong, essbare Wurzel, Australia
 rttr:AddWare{ name = "YamDaisySeed", title = "Yam Daisy Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
@@ -414,16 +416,16 @@ rttr:AddWare{ name = "Cacao", title = "Cacao", kind = "Stimulant", properties = 
 -- Früchte der Bäume (Gäste in mapobjects.lua): Der FruitPicker sammelt sie, der Baum bleibt stehen
 rttr:AddWare{ name = "Hazelnut", title = "Hazelnut", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Europa, HazelTree
 rttr:AddWare{ name = "CrabApple", title = "Crab Apple", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Holzapfel, Europa, CrabAppleTree
-rttr:AddWare{ name = "Date", title = "Date", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Dattel, Orient, DatePalm
+rttr:AddWare{ name = "Date", title = "Date", kind = { { "Food", gives = 0.7, slots = 0.8 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Dattel, Orient, DatePalm
 rttr:AddWare{ name = "Olive", title = "Olive", kind = "Ingredient", properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Orient, OliveTree
-rttr:AddWare{ name = "BaobabFruit", title = "Baobab Fruit", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Africa, BaobabTree
-rttr:AddWare{ name = "Peach", title = "Peach", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Pfirsich, Asia, PeachTree
+rttr:AddWare{ name = "BaobabFruit", title = "Baobab Fruit", kind = { { "Food", gives = 0.7, slots = 0.7 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Africa, BaobabTree
+rttr:AddWare{ name = "Peach", title = "Peach", kind = { { "Food", gives = 0.7, slots = 0.7 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Pfirsich, Asia, PeachTree
 rttr:AddWare{ name = "SilkCocoon", title = "Silk Cocoon", kind = "Fibers", look = "Stones", transport = "Stones" } -- Kokon des wilden Seidenspinners, Asia, MulberryTree
 rttr:AddWare{ name = "MapleSyrup", title = "Maple Syrup", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, look = "Beer", transport = "Beer" } -- Ahornsirup, Northamerica, SugarMaple
 rttr:AddWare{ name = "Pecan", title = "Pecan", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Northamerica, PecanTree
 rttr:AddWare{ name = "BrazilNut", title = "Brazil Nut", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Paranuss, Southamerica, BrazilNutTree
-rttr:AddWare{ name = "Breadfruit", title = "Breadfruit", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Bread", transport = "Bread" } -- Brotfrucht, Ozeanien, BreadfruitTree
-rttr:AddWare{ name = "Coconut", title = "Coconut", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien, CoconutPalm
+rttr:AddWare{ name = "Breadfruit", title = "Breadfruit", kind = { { "Food", gives = 0.8, slots = 1 }, "Ingredient" }, properties = { "compostable" }, look = "Bread", transport = "Bread" } -- Brotfrucht, Ozeanien, BreadfruitTree
+rttr:AddWare{ name = "Coconut", title = "Coconut", kind = { { "Food", gives = 0.8, slots = 0.8 }, "Ingredient" }, properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien, CoconutPalm
 rttr:AddWare{ name = "Macadamia", title = "Macadamia", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Australia, MacadamiaTree
 rttr:AddWare{ name = "Wattleseed", title = "Wattleseed", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Akaziensamen, Australia, WattleTree: das einzige Getreide, das auf einem Baum wächst
 rttr:AddWare{ name = "Acorn", title = "Acorn", kind = "Fodder", properties = { "compostable" }, look = "Gold", transport = "Grain" } -- Eichel, von jeder Oak: Schweinefutter ohne Getreide

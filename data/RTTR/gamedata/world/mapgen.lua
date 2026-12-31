@@ -1072,13 +1072,13 @@ rttr:AddMapResource{
 rttr:AddMapResource{
 	name = "SealColony",
 	object = "SealColony",
-	amount = 7.4, 
+	amount = 8, 
     terrain = { "shore_salt" },
-	cluster = 6, 
-	density = 80, 
+	cluster = 8, 
+	density = 90, 
 	factor = {
-		temperature = { [10] = 1, [30] = 0.66, [50] = 0.33, [70] = 0 },
-		height = { [30] = 1, [50] = 0.5, [70] = 0 },
+		temperature = { [17] = 1, [33] = 0.66, [66] = 0 },
+		height = { [30] = 1, [70] = 0 },
 	}
 }
 

@@ -73,7 +73,7 @@
 --   deathText   Satz für die Meldung, wenn es jemanden tötet, z. B. "3 settlers died of hunger."
 --   effects     Name des Effekts und eine oder mehrere Kurven, ihre Ergebnisse werden malgenommen. Dazu optional
 --               strength: Kurven von 0 bis 1, wie stark er zählt. Bei 0 wirkt er nicht. Beispiel Wärme: Ganz ohne Wärme ist
---               der Faktor 0.5, bei Temperatur 0 zählt das ganz, bei 16 zur Hälfte (0.75), ab 33 gar nicht (1)
+--               der Faktor 0.75, bei Temperatur 0 zählt das ganz, bei 16 zur Hälfte (0.75), ab 33 gar nicht (1)
 --
 -- rttr:AddEstate{ ... }   ein Stand
 --   rank        "lower", "middle" oder "upper"
@@ -152,10 +152,10 @@ rttr:AddNeed{
     priceRise = 2.5,
     deathText = "froze to death",
     effects = {
-        popgrowth = { fulfilment = { [0] = 0.5, [50] = 1 }, strength = { temperature = { [0] = 1, [33] = 0 } } },
+        popgrowth = { fulfilment = { [0] = 0.75, [50] = 1 }, strength = { temperature = { [0] = 1, [33] = 0 } } },
         consumption = { temperature = { [0] = 3, [40] = 1, [80] = 0.25 } },
         -- Bis Temperatur 20 braucht ein Haus zwei verschiedene Waren, zum Beispiel Firewood und ein Fell
-        slots = { temperature = { [20] = 2, [21] = 1 } },
+        slots = { temperature = { [0] = 2, [17] = 1 } },
     },
 }
 
@@ -182,10 +182,11 @@ rttr:SetPopulation{
     start = { verylow = 30, low = 40, normal = 50, alot = 70 },
     effects = {
         workspeed = { satisfaction = { [0] = 0.75, [100] = 1.25 } },
-        -- Arbeitslose machen alle unzufriedener: bis 10 % stört es niemanden, 40 % kosten 15 Prozentpunkte
-        discontent = { unemployed = { [10] = 0, [100] = -0.45 } },
+        -- Arbeitslose machen alle unzufriedener: bis 5 % stört es niemanden, 40 % kosten 15 Prozentpunkte
+        discontent = { unemployed = { [5] = 0, [100] = -0.45 } },
         -- Beide bremsen das Wachstum um höchstens 20 % und zählen immer zusammen: aus 1.25 wird 1.2 und dann 1.16
-        unemployment = { unemployed = { [0] = 1, [100] = 0.8 } },
+        unemployment = { unemployed = { [5] = 1, [100] = 0.8 } },
         nohousing = { homeless = { [0] = 1, [100] = 0.8 } },
+        -- bei anderen Bevölkerungsgruppen möchte ich auch die Slots der einzelnen Bedürfnisse steuern 
     },
 }
