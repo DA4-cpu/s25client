@@ -299,18 +299,32 @@ void SenseCheck::CheckStopped(const GamePlayer& player, PlayerSum& sum) const
         if(!BuildingProperties::IsUsual(bld) || inputs.empty())
             continue;
         const civ::BuildingProducts& products = civ::getBuildingProducts(world_, bld);
-        std::string needed;
+        std::vector<GoodType> neededWares;
         for(unsigned i = 0; i < products.products.size(); ++i)
         {
             const GoodType good = products.products[i];
             if(products.IsUnlocked(player, i) && !products.IsOnlyReturned(good) && !products.IsOnlyOwnSeed(good)
-               && distribution.GetScarcity(good) >= 2u * civ::SCARCITY_UNIT && needed.empty())
-                needed = civ::getIdentifier(good) + " " + getStateText(distribution.GetState(good));
+               && distribution.GetScarcity(good) >= 2u * civ::SCARCITY_UNIT)
+                neededWares.push_back(good);
         }
-        if(needed.empty())
+        if(neededWares.empty())
             continue;
         for(const nobUsual* building : player.GetBuildingRegister().GetBuildings(bld))
         {
+            // Nur, was dieses Gebäude an seinem Platz machen kann. Beispiel: Coal fehlt, aber diese Mine steht auf Kupfer
+            const auto canMake = [&](const GoodType good) {
+                const auto& graph = world_.GetDistributionData().graph;
+                return helpers::contains_if(graph.GetRecipesOf(bld), [&](const unsigned idx) {
+                    const auto& recipe = graph.GetRecipes()[idx];
+                    return (helpers::contains(recipe.outputs, good) || helpers::contains(recipe.byproducts, good))
+                           && building->HasSourceForRecipe(recipe.group);
+                });
+            };
+            const auto itNeeded = helpers::find_if(neededWares, canMake);
+            if(itNeeded == neededWares.end())
+                continue;
+            const std::string needed =
+              civ::getIdentifier(*itNeeded) + " " + getStateText(distribution.GetState(*itNeeded));
             bool hasInputs = building->IsPausedByDistribution();
             for(unsigned k = 0; k < inputs.size() && hasInputs; ++k)
                 hasInputs = inputs[k].surplusOnly || inputs[k].fertilizer || building->GetNumWares(k) > 0;
