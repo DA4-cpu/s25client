@@ -6420,3 +6420,19 @@ Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), an
 - **Milch** geben auch Pferd, Dromedar und Trampeltier, Wolle auch Trampeltier, Lama und Yak. Das geht ohne die Technologie `pack_animals`. Das
   Wildpferd in Northamerica (AmericanHorse) fängt kein Hof.
 - **Bilder:** Alle Packtiere zeigen den eingefärbten Packesel (`tint`). Ein Bild für den Wagen gibt es nicht, er ist nicht zu sehen.
+
+### Messung des Inhaltsupdates (2027-01-01)
+
+Drei Karten (3, 4 und 5; 512 × 512, viele Startwaren, je 4 KI, 3 Stunden), Summe der drei Karten. „Nur Schritt 1 bis 6“ ist
+`8e6658a`, „jetzt“ ist `b8b274b` mit der Korrektur „Baumaterial an Fahnen zählt mit“ (Abschnitt „Lagerkapazität“).
+
+| | vorher (`6a6b8c8`) | nur Schritt 1 bis 6 | jetzt |
+|---|---|---|---|
+| Land | 133 220 | 116 716 | 129 601 |
+| Gebäude | 3 077 | 3 033 | 3 113 |
+| Siedler | 16 828 | 15 365 | 16 600 |
+| Tote | 52 | 322 | 31 |
+| Militärstärke | 2 686 | 2 574 | 1 997 |
+
+Je Fassung und Karte gibt es nur eine Partie. Das Land liegt je Karte 7 % höher, 16 % niedriger und 2 % höher als vorher. Die
+kleinere Militärstärke ist nicht untersucht.
