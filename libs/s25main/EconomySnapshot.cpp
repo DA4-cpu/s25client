@@ -448,6 +448,8 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         const noBaseBuilding* goal = ware->GetGoal();
         if(goal && !BuildingProperties::IsWareHouse(goal->GetBuildingType()) && ware->type != GoodType::Nothing)
             ++snapshot.inTransit[ware->type];
+        else if(ware->IsLostWare() && ware->IsWaitingAtFlag() && ware->type != GoodType::Nothing)
+            ++snapshot.withoutGoal[ware->type];
     }
 
     bool unlimited = false;

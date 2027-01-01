@@ -6097,6 +6097,11 @@ Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellunge
   - Die KI baut solche Lager noch nicht.
 - **KI:** `rttr:SetAIStorageFull(90)` in `ai.lua`. Ab 90 % Belegung aller Lager zusammen gibt es nur noch benötigte
   Aufträge, und ein benötigter Auftrag „Lagerhaus“ entsteht (einer zur Zeit, auch direkt neben einem anderen Lager).
+  - **Baumaterial an Fahnen zählt mit** (2027-01-01, `AIConstruction::GetFreeConstructionMaterial`): Die KI rechnet als
+    freies Baumaterial, was in den Lagern und was ohne Ziel an Fahnen liegt, denn beides bekommt eine Baustelle. Vorher
+    zählte nur das Lager. War das Hauptquartier voll, kam dort kein Baumaterial mehr an, und das Lagerhaus, das Platz
+    schaffen sollte, wurde nie gebaut. Beispiel (Testpartie, Karte 4): voll ab Minute 30, nach 3 Stunden noch kein
+    Lagerhaus. Das entspricht der Regel „Waren ohne Ziel zählen zum Bestand“ (Nutzer, 2026-11-21).
 - **Vergleich** (7 Karten, 2 KI, 2 h): Land 74 238 (ohne Kapazität 74 559). Die KI erreicht die 90 % selten, weil die
   alte KI weiter eigene Lagerhäuser baut. Das Hauptquartier startet mit 308 von 500 Waren.
 

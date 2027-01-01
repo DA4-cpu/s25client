@@ -129,7 +129,8 @@ public:
     static unsigned GetMaxMilitarySites();
     /// Soldiers in the warehouses per military building site (MIN_SOLDIERS_PER_MILITARY_SITE in AIConstruction.cpp)
     static unsigned GetMinSoldiersPerMilitarySite();
-    /// Boards and stones in the warehouses minus what the existing and the just ordered building sites still need
+    /// Boards and stones in the warehouses and without a goal at flags minus what the existing and the just ordered
+    /// building sites still need
     ConstructionMaterial GetFreeConstructionMaterial() const;
     /// True if the free material suffices for the building. For non-important buildings the material reserved for
     /// important buildings (which are waiting for material) is not available

@@ -6968,12 +6968,14 @@ std::string EconomyPlanner::DescribeMissingMaterial(const BuildingType bld, std:
     for(const unsigned i : AIJH::getEntryOrder(costs))
     {
         const CostEntry& entry = costs[i];
-        int available = 0, stock = 0, forSites = 0, forOrdersAbove = 0;
+        int available = 0, stock = 0, atFlags = 0, forSites = 0, forOrdersAbove = 0;
         for(const GoodType good : entry.wares)
         {
             available += std::max(0, free[good]);
             stock += static_cast<int>(snapshot_.inWarehouses[good]);
-            forSites += static_cast<int>(snapshot_.inWarehouses[good]) - stepFreeMaterial_[good];
+            atFlags += static_cast<int>(snapshot_.withoutGoal[good]);
+            forSites +=
+              static_cast<int>(snapshot_.inWarehouses[good] + snapshot_.withoutGoal[good]) - stepFreeMaterial_[good];
             forOrdersAbove += std::max(0, stepFreeMaterial_[good]) - std::max(0, freeMaterial_[good]);
         }
         int amount = entry.amount;
@@ -6993,8 +6995,8 @@ std::string EconomyPlanner::DescribeMissingMaterial(const BuildingType bld, std:
         }
         std::ostringstream out;
         out << wareNames(BUILDING_COSTS[bld][i].wares) << " fehlt: " << static_cast<unsigned>(entry.amount)
-            << " nötig, " << available << " frei (Lager " << stock << ", Baustellen brauchen noch " << forSites
-            << ", für Aufträge darüber " << forOrdersAbove << ")";
+            << " nötig, " << available << " frei (Lager " << stock << ", ohne Ziel an Fahnen " << atFlags
+            << ", Baustellen brauchen noch " << forSites << ", für Aufträge darüber " << forOrdersAbove << ")";
         result += (result.empty() ? "" : "; ") + out.str();
     }
     return result;

@@ -7,6 +7,7 @@
 #include "PointOutput.h"
 #include "RttrConfig.h"
 #include "SerializedGameData.h"
+#include "Ware.h"
 #include "addons/const_addons.h"
 #include "ai/AIPlayer.h"
 #include "ai/aijh/AIConstruction.h"
@@ -26,6 +27,7 @@
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "nodeObjs/noFlag.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
@@ -283,6 +285,25 @@ BOOST_FIXTURE_TEST_CASE(AIKnowsTheMaterial, CostFixture)
     const auto free = construction.GetFreeConstructionMaterial();
     BOOST_TEST(free[LEAF_BOARDS] + free[NEEDLE_BOARDS] == 0);
     BOOST_TEST(!construction.HasMaterialFor(BuildingType::Woodcutter));
+}
+
+BOOST_FIXTURE_TEST_CASE(AICountsMaterialAtFlags, CostFixture)
+{
+    // Testpartie 2027-01-01: Das Hauptquartier war ab Minute 30 voll, neues Baumaterial blieb ohne Ziel an den Fahnen.
+    // Die KI zählte nur die 0 bis 4 Stück im Lager und baute 2,5 Stunden lang kein Lagerhaus
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), curPlayer, world);
+    AIJH::AIConstruction& construction = static_cast<AIJH::AIPlayerJH&>(*ai).GetConstruction();
+    noFlag& flag = *world.GetSpecObj<noFlag>(world.GetNeighbour(hqPos, Direction::SouthEast));
+    for(const GoodType good : {LEAF_BOARDS, LEAF_BOARDS, NEEDLE_BOARDS})
+    {
+        BOOST_TEST(!construction.HasMaterialFor(BuildingType::Woodcutter));
+        auto ware = std::make_unique<Ware>(good, nullptr, &flag);
+        ware->WaitAtFlag(&flag);
+        world.GetPlayer(curPlayer).IncreaseInventoryWare(good, 1, WareSource::Added);
+        flag.AddWare(std::move(ware));
+    }
+    BOOST_TEST(construction.HasMaterialFor(BuildingType::Woodcutter));
+    BOOST_TEST(construction.GetFreeConstructionMaterial()[LEAF_BOARDS] == 2);
 }
 
 BOOST_FIXTURE_TEST_CASE(ConsumerLeavesTheLastBuildingMaterial, CostFixture)
