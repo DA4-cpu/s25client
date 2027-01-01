@@ -244,6 +244,8 @@ public:
     /// disconnects 'inland' military buildings from road system(and sends out soldiers), sets stop gold, uses the
     /// upgrade building (order new private, kick out general)
     void MilUpgradeOptim();
+    /// Besatzungsregler eines Militärgebäudes: Rekruten (Rang 0) und alle höheren Ränge. Schickt nur, was sich ändert
+    void SetTroopLimits(const nobMilitary& building, unsigned recruits, unsigned others);
 
     void SetFarmedNodes(MapPoint pt, bool set);
     /// Hält den Umkreis eines Köhlers von Gebäuden und ihren Fahnen frei oder gibt ihn wieder her
