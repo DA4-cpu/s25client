@@ -1502,7 +1502,7 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
     über 70 Minuten, und so lange konnte sie niemand nehmen. Kommt schon eine passende Ware ohne Besteller in dasselbe Lager, zählt sie
     mit. Test: `OnlyWhatIsMissingGoesToAnotherWarehouse`. *Gemessen* (3 Karten 512 × 512, je 4 KI, 3 Stunden): Ab Minute 150 warten
     303 statt 448 Aufträge je KI auf einen Lagerträger. Rund die Hälfte davon sind Eingänge und Werkzeuge für Arbeitsgebäude, die
-    über 80 Knoten weit weg liegen. Das Land war 6 % kleiner, die Zahl der Gebäude 5 % größer, beides innerhalb der Schwankung zwischen zwei Partien.
+    über 40 Knoten weit weg liegen. Das Land war 6 % kleiner, die Zahl der Gebäude 5 % größer, beides innerhalb der Schwankung zwischen zwei Partien.
 11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
     Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
     oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
