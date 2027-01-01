@@ -17,7 +17,7 @@
 #include "figures/nofCustomPlanter.h"
 #include "figures/nofFarmhand.h"
 #include "helpers/containerUtils.h"
-#include "world/GameWorldBase.h"
+#include "world/GameWorld.h"
 #include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "nodeObjs/noTree.h"
@@ -214,30 +214,72 @@ std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, const Buildin
     return result;
 }
 
-void updatePlantShares(GamePlayer& player)
-{
-    for(const BuildingType bld : getActiveContent().GetPlantations())
+namespace {
+    bool isPlantationWorking(const nobUsual& plantation)
     {
-        const auto& plantations = player.GetBuildingRegister().GetBuildings(bld);
-        if(plantations.empty())
+        return plantation.HasWorker() && !plantation.IsProductionDisabled();
+    }
+} // namespace
+
+unsigned findBestPlantGrowth(const GamePlayer& player, const BuildingType bld, const unsigned recipe)
+{
+    unsigned best = 0;
+    for(const nobUsual* plantation : player.GetBuildingRegister().GetBuildings(bld))
+    {
+        if(isPlantationWorking(*plantation))
+            best = std::max(best, plantation->GetPlantGrowth(recipe));
+    }
+    return best;
+}
+
+FieldStock countFieldStock(const GamePlayer& player, const BuildingType bld)
+{
+    const GameWorldBase& world = player.GetGameWorld();
+    const Content& content = getActiveContent();
+    const LuaWork* work = content.GetLuaWork(bld);
+    FieldStock result;
+    if(!work || !work->IsPlanter())
+        return result;
+    const auto numPlants = static_cast<unsigned>(work->plantObjects.size());
+    result.numHarvests.resize(numPlants, 0u);
+    result.harvestPercent.resize(numPlants, 0u);
+    std::vector<bool> isCounted(static_cast<std::size_t>(world.GetWidth()) * world.GetHeight(), false);
+    for(const nobUsual* plantation : player.GetBuildingRegister().GetBuildings(bld))
+    {
+        if(!isPlantationWorking(*plantation))
             continue;
-        std::vector<unsigned> best(plantations.front()->GetNumRecipes(), 0u);
-        for(const nobUsual* plantation : plantations)
+        ++result.numPlantations;
+        for(const MapPoint pt : world.GetPointsInRadius(plantation->GetPos(), work->plantRadius))
         {
-            if(!plantation->HasWorker() || plantation->IsProductionDisabled())
+            const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+            if(!deposit || deposit->IsEmpty() || isCounted[world.GetIdx(pt)])
                 continue;
-            for(unsigned recipe = 0; recipe < best.size(); ++recipe)
-                best[recipe] = std::max(best[recipe], plantation->GetPlantGrowth(recipe));
-        }
-        for(nobUsual* plantation : plantations)
-        {
-            for(unsigned recipe = 0; recipe < best.size(); ++recipe)
+            isCounted[world.GetIdx(pt)] = true;
+            for(unsigned i = 0; i < numPlants; ++i)
             {
-                const unsigned growth = plantation->GetPlantGrowth(recipe);
-                plantation->SetPlantShare(recipe, growth >= best[recipe] ? 100u : growth * 100u / best[recipe]);
+                if(work->IsWildOnly(i) || deposit->GetObjectIdx() != work->plantObjects[i])
+                    continue;
+                const unsigned num = deposit->IsGrowing() ? deposit->GetFullAmount() : deposit->GetAmount();
+                result.numHarvests[i] += num;
+                result.harvestPercent[i] +=
+                  num
+                  * content.GetHarvestPercent(nofCustomPlanter::GetGrowthAt(world, pt, work->plantObjects[i]),
+                                              deposit->IsFertilized());
+                break;
             }
         }
+        const std::vector<unsigned> seeds = plantation->CountSeeds();
+        for(unsigned i = 0; i < numPlants && i < seeds.size(); ++i)
+        {
+            if(seeds[i] == 0 || work->IsWildOnly(i))
+                continue;
+            const CustomMapObject* plant = content.GetMapObject(work->plantObjects[i]);
+            const unsigned num = seeds[i] * std::max(1u, plant ? plant->plantSize : 1u);
+            result.numHarvests[i] += num;
+            result.harvestPercent[i] += num * content.GetHarvestPercent(plantation->GetPlantGrowth(i), false);
+        }
     }
+    return result;
 }
 
 bool isSeedForBetterPlace(const GameWorldBase& world, const nobUsual& plantation, const unsigned recipe)
@@ -254,9 +296,9 @@ bool isSeedForBetterPlace(const GameWorldBase& world, const nobUsual& plantation
             numSeeds += wh->GetNumRealWares(seed);
     }
     const auto getWorth = [&](const nobUsual& other) {
-        const std::vector<unsigned> counts = other.CountFieldsAndSeeds();
-        return calcPlaceWorth(world, other, recipe)
-               / static_cast<Worth>((recipe < counts.size() ? counts[recipe] : 0u) + 1u);
+        const std::vector<unsigned> own = other.CountSeeds();
+        return calcSowingWorth(world, other, recipe)
+               / static_cast<Worth>((recipe < own.size() ? own[recipe] : 0u) + 1u);
     };
     const Worth worth = getWorth(plantation);
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bld].inputs;

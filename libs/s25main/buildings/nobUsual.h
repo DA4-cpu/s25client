@@ -147,11 +147,18 @@ protected:
     std::vector<bool> sourcesHere_;
     /// Hof mit mehreren Tierarten: die Art, die er hält (Nummer in civ::Capture::breeds). Nichts: noch keine gewählt
     std::optional<uint8_t> breed_;
-    /// Seit wann niemand etwas von seiner Art braucht oder ihm Zuchttiere fehlen (GF). Nach BREED_CHANGE_MINUTES darf
-    /// er die Art wechseln. 0: Alles in Ordnung
-    unsigned breedIdleSince_ = 0;
-    /// Plantage: je Gruppe GetPlantGrowth und GetPlantShare in Prozent, neu bestimmt wie sourcesHere_. Sonst leer
-    std::vector<uint8_t> plantGrowth_, plantShare_;
+    /// Seit wann eine andere Tierart der Wirtschaft deutlich mehr brächte (GF, civ::updateBreeds). 0: Er hält die
+    /// richtige
+    unsigned betterBreedSince_ = 0;
+    /// Plantage: je Gruppe GetPlantGrowth in Prozent, neu bestimmt wie sourcesHere_. Sonst leer
+    std::vector<uint8_t> plantGrowth_;
+    /// Plantage mit mehreren Pflanzen: der Eingang mit dem Saatgut, das ihr fehlt, obwohl die Wirtschaft diese Pflanze
+    /// deutlich dringender braucht als alle, deren Saatgut hier liegt (UpdateBetterSeed). Nichts: keins
+    std::optional<uint8_t> betterSeed_;
+    /// Ihr fehlt das bessere Saatgut (betterSeed_), und es ist auch nicht unterwegs
+    bool IsBetterSeedMissing(unsigned input) const;
+    /// Hof mit Weide: je Tierart GetPastureShare in Prozent, neu bestimmt wie sourcesHere_. Sonst leer
+    std::vector<uint8_t> pastureShare_;
     /// Nummer des Eingangs mit den Zuchttieren seiner Art oder nichts
     std::optional<unsigned> GetBreedingInput() const;
     /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
@@ -446,11 +453,15 @@ public:
     /// Hof mit mehreren Arten ohne ein einziges Tier (auch keins unterwegs): wählt die beste, mit der er hier anfangen
     /// kann (civ::chooseBreed). Gibt es keine, hat er danach keine. Mit Tieren bleibt es bei seiner Art
     void ChooseBreed();
-    /// Hof mit mehreren Arten, nach jeder Rechnung der Gesamtverteilung: Braucht BREED_CHANGE_MINUTES lang niemand
-    /// etwas von seiner Art, wird von einer anderen etwas gebraucht und liegen deren Zuchttiere im Lager, wechselt er
-    /// (Nutzer 2027-01-01, F-302). Die alten Tiere kommen als Ware an die Fahne. Ebenso, wenn ihm so lange Zuchttiere
-    /// fehlen
-    void UpdateBreed();
+    /// Hof mit mehreren Arten (civ::updateBreeds): Er hält ab jetzt diese Art. Die alten Tiere kommen als Ware an die
+    /// Fahne. False: gerade nicht möglich (er arbeitet, Tiere sind unterwegs, oder die Fahne ist voll)
+    bool ChangeBreed(unsigned breed);
+    /// Hof mit mehreren Arten: Er hat mindestens ein Zuchttier, oder es ist unterwegs
+    bool HasBreeders() const;
+    unsigned GetBetterBreedSince() const { return betterBreedSince_; }
+    void SetBetterBreedSince(unsigned gf) { betterBreedSince_ = gf; }
+    /// Hof: So viel Prozent ihres Futters findet die Tierart dieser Gruppe auf der Weide (civ::findPastureShares)
+    unsigned GetPastureShare(unsigned recipe) const;
     /// Zucht (capture): so viele Zuchttiere fehlen noch im Gebäude. Andere Gebäude: 0
     unsigned GetNumMissingBreeders() const;
     /// Zucht: so viele fehlen noch und sind auch nicht als Ware unterwegs
@@ -482,12 +493,6 @@ public:
     {
         return recipe < plantGrowth_.size() ? plantGrowth_[recipe] : 100u;
     }
-    /// Plantage: Wachstum hier ÷ bestes Wachstum bei allen eigenen Plantagen dieses Typs, in Prozent (T9, Nutzer
-    /// 2026-12-26: Eine Pflanze, die anderswo besser wächst, wird hier seltener angebaut). Beispiel: Corn wächst hier
-    /// zu 25 %, bei der besten GrainFarm zu 100 %: 25. Steht dort keine andere: 100. Andere Gebäude: 100
-    unsigned GetPlantShare(unsigned recipe) const { return recipe < plantShare_.size() ? plantShare_[recipe] : 100u; }
-    /// Von der Gesamtverteilung nach UpdateSources aller Plantagen (civ::updatePlantShares)
-    void SetPlantShare(unsigned recipe, unsigned percent);
     /// Gibt es hier die Quelle mit dieser Nummer (Gruppe, beim Holzfäller Baumart, beim Jäger Tierart)? Gebäude, die
     /// nichts unterscheiden: ja
     bool IsSourceHere(unsigned idx) const { return idx >= sourcesHere_.size() || sourcesHere_[idx]; }
@@ -500,8 +505,14 @@ public:
     /// da sein, wie ein Eingang fasst (Nutzer, F-203). Beispiel: 6 NewWorldCottonSeed im Gebäude: Es fehlt keins, auch
     /// wenn sie Lin anbauen würde
     unsigned GetNumMissingSeeds() const;
-    /// Plantage mit mehreren Pflanzen: je Gruppe ihre Felder im Umkreis und ihr Saatgut im Gebäude und unterwegs
-    std::vector<unsigned> CountFieldsAndSeeds() const;
+    /// Plantage mit mehreren Pflanzen: je Gruppe ihr Saatgut im Gebäude und unterwegs. Andere Gebäude: überall 0
+    std::vector<unsigned> CountSeeds() const;
+    /// Plantage mit mehreren Pflanzen, nach jeder Rechnung der Gesamtverteilung (Nutzer 2027-01-01): Bringt eine
+    /// Pflanze der Wirtschaft mindestens ein Viertel mehr (civ::calcSowingWorth) als alle, deren Saatgut hier liegt,
+    /// und gibt es ihr Saatgut, holt die Plantage es, auch wenn ihr Vorrat mit anderem voll ist. Beispiel: Hier liegen
+    /// 6 RyeSeed, und die Brewery braucht dringend Barley. Ohne diese Regel säte sie weiter Rye, solange davon
+    /// irgendetwas gebraucht wird
+    void UpdateBetterSeed();
     /// Kann der Arbeiter oder ein Träger gerade eine Ware des Eingangs holen?
     bool HasHandsForInput(unsigned input) const;
     /// Der Eingang hat noch Platz für eine Ware (mit denen unterwegs)

@@ -198,6 +198,11 @@ public:
     /// 4 ein. Gebäude, die nichts herstellen (Wohnhaus, Lager, Militärgebäude, Forester), zählen WORTH_UNIT, so viel
     /// wie der Durchschnitt. Vor der ersten Rechnung alle
     Worth GetJobIncome(BuildingType bld) const { return computed_ ? jobIncomes_[bld] : WORTH_UNIT; }
+    /// Plantagen: So viele Tausendstel des Preises zählen für ein weiteres Feld (calcSowingWorth, Nutzer 2027-01-01).
+    /// Statt dessen, was die Plantagen in den letzten 10 Minuten geerntet haben, zählt als Angebot, was auf ihren
+    /// Feldern steht. Beispiel: Corn fehlt zur Hälfte (x2), aber auf den Feldern steht schon genug für x1: 500. Die
+    /// Felder sind abgeerntet und niemand hat neue gesät, es fehlt also bald ganz (x10): 5000
+    unsigned GetSowingShare(GoodType good) const { return computed_ ? sowingShares_[good] : SCARCITY_UNIT; }
     /// Werkzeuge und Transportmittel: Jemand braucht sie (findNeededEquipment)
     bool IsEquipmentNeeded(GoodType good) const { return neededEquipment_[good]; }
     /// Der Spieler hat die Ware im Lager oder darf ein Gebäude bauen, das sie herstellt
@@ -296,6 +301,7 @@ private:
     /// So viele Tausendstel des Preises zählen für die Stellen: mehr als 1000, wenn ein Teil des Angebots aus Gebäuden
     /// kommt, die noch auf ihre Leute warten (bei jeder Rechnung neu, nicht gespeichert)
     helpers::EnumArray<unsigned, GoodType> openPriceRise_{};
+    helpers::EnumArray<uint32_t, GoodType> sowingShares_{};
     /// Ein Abnehmer, der jede dieser Waren nimmt, und wie sehr sie ihm fehlen, in Tausendsteln der Knappheit der Ware:
     /// 1000 beim Abnehmer, dem sie am meisten fehlt
     struct Buyer
@@ -336,7 +342,12 @@ struct DemandGroup
     int64_t demand = 0, supply = 0;
     /// Von supply der Teil aus Gebäuden, die noch auf ihre Leute warten (ForecastStatus::openProduction)
     int64_t openSupply = 0;
+    /// Um so viel ändert sich supply, wenn die Felder der Plantagen zählen statt ihrer letzten Ernten
+    /// (ForecastStatus::fieldChange)
+    int64_t fieldChange = 0;
     unsigned GetScarcity() const { return calcScarcity(demand, supply); }
+    /// So knapp ist es mit dem, was auf den Feldern steht
+    unsigned GetScarcityWithFields() const { return calcScarcity(demand, supply + fieldChange); }
     /// So knapp bliebe es, wenn dort niemand anfinge
     unsigned GetScarcityWithoutOpen() const { return calcScarcity(demand, supply - openSupply); }
 };

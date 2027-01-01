@@ -46,9 +46,9 @@ class nofCustomPlanter : public nofFarmhand
     /// is none
     bool HarvestPiece();
     PointQuality GetPointQuality(MapPoint pt, bool isBeforeWork) const override;
-    /// Mehrere Pflanzen (GrainFarm, T52): 1. reife Felder gewollter Gruppen, 2. Pflanzen für die gewollte Gruppe mit
-    /// dem höchsten Wert je Feld (civ::getRecipeOrder), deren Eingänge da sind und die hier irgendwo wachsen kann, 3.
-    /// reife Felder der anderen: Sie machen Platz
+    /// Mehrere Pflanzen (GrainFarm, T52): 1. reife Felder gewollter Gruppen, 2. Pflanzen für die gewollte Gruppe, die
+    /// der Wirtschaft am meisten bringt (civ::getSowingOrder), deren Eingänge da sind und die hier irgendwo wachsen
+    /// kann, 3. reife Felder der anderen: Sie machen Platz
     MapPoint FindWorkPoint(bool& wait) override;
     /// Der Platz, an dem ein neues Feld am meisten bringt (T9, Nutzer 2026-12-26: „möglichst nah an der Farm und auf
     /// den Knoten mit den möglichst besten Wachstumsbedingungen“): die größte Ernte ÷ (Arbeitszeit + Weg). Bei

@@ -534,6 +534,7 @@ void EconomyForecast::ComputeFlows(const GamePlayer& player, const EconomySnapsh
     householdSupplies_.clear();
     stoppedProduction_ = {};
     openProduction_ = {};
+    fieldChanges_ = {};
     ComputeUsedAlone(player);
     AddHouseholds(player, snapshot);
     // Coming: building sites, sites ordered, and buildings finished less than a balance length ago (the part of their
@@ -1049,6 +1050,8 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
                                         [&](const civai::RecipeInput& entry) { return entry.wares == input.wares; });
         });
     };
+    // Was neue Gebäude und Baustellen herstellen (für die Felder der Plantagen, unten)
+    Part ofPlantations{};
     for(const unsigned recipeIdx : indices)
     {
         const civai::Recipe& recipe = graph_.GetRecipes()[recipeIdx];
@@ -1057,7 +1060,7 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
             continue;
         const Amount comingSteps = coming[group] * steps * length / BUILDING;
         const Amount standingSteps = standing[group] * nominalSteps_[idx] * length / BUILDING;
-        addProducts(recipe, comingSteps, true, nullptr);
+        addProducts(recipe, comingSteps, true, &ofPlantations);
         // Sie stecken schon in comingSteps
         addProducts(recipe, open[group] * steps * length / BUILDING, false, &openProduction_);
         // Angehaltene Gebäude zählen mit ihrer vollen Arbeitskraft (Nutzer, 2026-11-22): was die, die gerade stehen, an
@@ -1073,6 +1076,7 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
             addProducts(recipe, stoppedSteps, true, &stoppedProduction_);
         }
         addProducts(recipe, unwantedSites[group] * steps * length / BUILDING, true, &stoppedProduction_);
+        addProducts(recipe, unwantedSites[group] * steps * length / BUILDING, false, &ofPlantations);
         for(const civai::RecipeInput& input : recipe.inputs)
         {
             if(!isCommonInput(input))
@@ -1090,6 +1094,43 @@ void EconomyForecast::ComputeFlowsByPlace(const GamePlayer& player, const Econom
         AddConsumption(input.wares,
                        numComing * used * length / AMOUNT_UNIT
                          + amountOf(nominalSteps_[idx] * numStanding * length / AMOUNT_UNIT, input.AverageAmount()));
+    }
+    // Was die Felder der Plantagen bringen (GetSowingShare). Der Bauplaner der KI braucht es nicht
+    if(!isPlantation || extra.countStopped)
+        return;
+    const FieldStock fields = countFieldStock(player, bld);
+    if(fields.numPlantations == 0)
+        return;
+    std::vector<bool> isWanted(numGroups, false);
+    Amount numHarvests = 0;
+    for(unsigned group = 0; group < numGroups && group < fields.numHarvests.size(); ++group)
+    {
+        // Felder, die niemand braucht, erntet der Bauer zuletzt
+        isWanted[group] = areRecipeProductsWanted(world, player.GetPlayerId(), bld, group);
+        if(isWanted[group])
+            numHarvests += static_cast<Amount>(fields.numHarvests[group]) * AMOUNT_UNIT;
+    }
+    // Mehr, als ihre Bauern in der Bilanzlänge ernten können, bringen sie nicht. Beispiel: 3 GrainFarms ernten in 10
+    // Minuten 21-mal. Auf ihren Feldern stehen 30 Ernten Corn und 12 Rye: Es kommen 15 und 6
+    const Amount capacity = std::max<Amount>(1, static_cast<Amount>(fields.numPlantations) * steps * length);
+    const Amount reaped = std::min(numHarvests, capacity);
+    Part ofFields{};
+    for(const unsigned recipeIdx : indices)
+    {
+        const civai::Recipe& recipe = graph_.GetRecipes()[recipeIdx];
+        if(recipe.group < numGroups && isWanted[recipe.group] && numHarvests > 0)
+        {
+            addProducts(recipe, static_cast<Amount>(fields.harvestPercent[recipe.group]) * reaped / numHarvests, false,
+                        &ofFields);
+        }
+    }
+    const EconomyStatistics& stats = player.GetEconomyStatistics();
+    for(const GoodType good : getBuildingProducts(world, bld).products)
+    {
+        // Was production_ für die Plantagen zählt: ihre letzten Ernten und die neuer Plantagen
+        const Amount harvested = static_cast<Amount>(stats.GetProducedBy(bld, good, BALANCE_MINUTES, gf_)) * AMOUNT_UNIT
+                                 * length * gfsPerMinute / measuredGFs_;
+        fieldChanges_[good] += ofFields[good] - harvested - ofPlantations[good];
     }
 }
 
@@ -1132,6 +1173,7 @@ void EconomyForecast::ComputeStatuses(const GamePlayer& player, const EconomySna
             }
             status.production = production_[good];
             status.openProduction = openProduction_[good];
+            status.fieldChange = fieldChanges_[good];
         }
         wares_[good] = status;
     }
@@ -1351,6 +1393,7 @@ ForecastStatus EconomyForecast::GetGroup(const std::vector<GoodType>& wares,
         status.startStockLeft += ware.startStockLeft;
         status.production += production_[good];
         status.openProduction += openProduction_[good];
+        status.fieldChange += fieldChanges_[good];
         shares.open += given_[good].open;
         shares.consumption += given_[good].consumption;
         shares.planned += given_[good].planned;

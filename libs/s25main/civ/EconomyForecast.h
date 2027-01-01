@@ -132,6 +132,9 @@ struct ForecastStatus
     /// Von production der Teil, für den noch Leute fehlen: Baustellen und neue Gebäude, die auf einen freien Siedler
     /// warten (T100). Niemand weiß, wann einer kommt
     Amount openProduction = 0;
+    /// Plantagen: was die Felder, die jetzt stehen, in der Bilanzlänge bringen, minus dem, was production für die
+    /// Plantagen zählt (ihre letzten Ernten). Nur in der Gesamtverteilung
+    Amount fieldChange = 0;
     /// free + production - consumption
     Amount forecast = 0;
     /// Number of wares ("Warenzahl"): stock + onTheWay - open requests (shared out the same way, only the open ones)
@@ -308,6 +311,8 @@ private:
     /// Der Teil von production_, den angehaltene Gebäude und Baustellen, an deren Platz nichts gebraucht wird,
     /// herstellen könnten
     helpers::EnumArray<Amount, GoodType> stoppedProduction_{}, openProduction_{};
+    /// ForecastStatus::fieldChange
+    helpers::EnumArray<Amount, GoodType> fieldChanges_{};
     struct GroupConsumption
     {
         std::vector<GoodType> wares;

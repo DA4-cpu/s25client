@@ -15,6 +15,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Herds.h"
 #include "civ/InputDistribution.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
@@ -1165,6 +1166,7 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
     if(!world.GetPlayer(playerId).GetWareDistribution().GetWorths().ArePlacesCounted())
         countPlaces(world);
     const auto before = getPauseStates(world, playerId);
+    updateBreeds(world.GetPlayer(playerId));
     // Was es an den Plätzen der Gebäude gibt, kann sich geändert haben: Vorkommen leer, erstes Saatgut gefunden
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -1182,10 +1184,15 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
                 building->OnOutOfResources();
         }
     }
-    updatePlantShares(world.GetPlayer(playerId));
     world.GetPlayer(playerId).GetWareDistribution().SetDistances(calcWarehouseDistances(world, playerId));
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
                                                            planInputs);
+    // Mit den neuen Preisen: Fehlt einer Plantage das Saatgut, das die Wirtschaft am meisten braucht?
+    for(const BuildingType bld : getActiveContent().GetPlantations())
+    {
+        for(nobUsual* plantation : world.GetPlayer(playerId).GetBuildingRegister().GetBuildings(bld))
+            plantation->UpdateBetterSeed();
+    }
     notifyChanged(before);
 }
 

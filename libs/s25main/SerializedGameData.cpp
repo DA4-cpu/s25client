@@ -191,9 +191,10 @@
 /// 69: Kosten zu heutigen Preisen, Verlust je Ware eines Gebäudes, Waren, die jetzt hergestellt werden können (T119)
 /// 70: Für welches Gebäude eine Ware in ein anderes Lager gebracht wird (T121)
 /// 71: Höfe (T122): die Tierart und seit wann sie niemand braucht, der Züchter auf der Weide
-static const unsigned currentGameDataVersion = 71;
+/// 72: Höfe: seit wann eine andere Tierart mehr brächte, und ihre Weide. Warenwerte: der Preis für das nächste Feld
+static const unsigned currentGameDataVersion = 72;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 71;
+static const unsigned minGameDataVersion = 72;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

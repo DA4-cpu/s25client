@@ -16,6 +16,7 @@
 #include "civ/Herds.h"
 #include "civ/Population.h"
 #include "civ/Recipes.h"
+#include "civ/SourcesAtPlace.h"
 #include "civ/ToolBenefit.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
@@ -334,10 +335,11 @@ void iwWorkplace::AddGrowth(Row& row, const unsigned plant) const
     row.note = std::string(_("growth")) + " " + helpers::toString(growth) + "%";
     row.tooltip += "\n" + std::string(_("Growth here:")) + " " + helpers::toString(growth) + "%, " + _("yield") + " "
                    + helpers::toString(civ::getHarvestAt(*building_, plant)) + "%";
-    if(const unsigned share = building_->GetPlantShare(plant); share < 100u)
+    const GamePlayer& owner = gwv_.GetWorld().GetPlayer(building_->GetPlayer());
+    if(const unsigned best = civ::findBestPlantGrowth(owner, type_, plant); best > growth)
     {
         row.tooltip += "\n" + std::string(_("It grows better at another building of this type:")) + " "
-                       + helpers::toString(growth * 100u / std::max(share, 1u)) + "%";
+                       + helpers::toString(best) + "%";
     }
 }
 

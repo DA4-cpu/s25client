@@ -565,24 +565,45 @@ BOOST_FIXTURE_TEST_CASE(AINeedsSeedOfEachPlant, SeveralSourcesFixture)
 
 BOOST_FIXTURE_TEST_CASE(SeedsOfAllPlantsShareTheSpace, SeveralSourcesFixture)
 {
-    // Zusammen höchstens 6 Saatgut im Gebäude und unterwegs, von beiden Pflanzen etwas
+    // Zusammen höchstens 6 Saatgut im Gebäude und unterwegs. Mit jeder Ernte kommt Saatgut zurück, der Vorrat füllt
+    // sich also mit dem der Pflanze, die sie anbaut
     init(seedFarmLua);
     add(RYE_SEED, 20);
     add(OAT_SEED, 20);
     const nobUsual& farm = placeShop();
-    civ::updateDistribution(world, 0);
+    const auto setNeeds = [&](const unsigned rye, const unsigned oat) {
+        for(const auto& [good, scarcity] : {std::make_pair(RYE, rye), std::make_pair(OAT, oat)})
+        {
+            civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+            setting.autoValue = false;
+            setting.manualScarcity = static_cast<uint16_t>(scarcity);
+            setting.autoPause = false;
+            BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
+        }
+        civ::updateDistribution(world, 0);
+    };
+    const auto run = [&](const unsigned gfs, const auto& check) {
+        for(unsigned gf = 0; gf < gfs; ++gf)
+        {
+            em.ExecuteNextGF();
+            civ::runDistributions(world, em.GetCurrentGF());
+            check();
+        }
+    };
+    setNeeds(1200, 1000);
     BOOST_TEST(farm.GetNumMissingSeeds() <= 6u);
-    unsigned most = 0, mostRye = 0, mostOat = 0;
-    for(unsigned gf = 0; gf < 8000; gf += 20)
-    {
-        RTTR_SKIP_GFS(20);
-        most = std::max(most, getNumSeeds(farm));
-        mostRye = std::max(mostRye, countDeposits(RYE_FIELD));
-        mostOat = std::max(mostOat, countDeposits(OAT_FIELD));
-    }
+    unsigned most = 0;
+    run(8000, [&] { most = std::max(most, getNumSeeds(farm)); });
     BOOST_TEST(most == 6u);
-    BOOST_TEST(mostRye > 0u);
-    BOOST_TEST(mostOat > 0u);
+    BOOST_TEST(countDeposits(RYE_FIELD) > 0u);
+    BOOST_TEST(countDeposits(OAT_FIELD) == 0u);
+    BOOST_TEST(farm.CountSeeds()[0] > 0u);
+
+    // Die Wirtschaft braucht jetzt Hafer viel dringender, Roggen aber auch noch. Der Vorrat ist voll mit Roggen: Sie
+    // holt trotzdem Hafer und sät ihn
+    setNeeds(1000, 3000);
+    run(4000, [] {});
+    BOOST_TEST(countDeposits(OAT_FIELD) > 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(CollectorStopsWithOnlySurplusInReach, SeveralSourcesFixture)
@@ -1091,50 +1112,114 @@ BOOST_FIXTURE_TEST_CASE(OnlyTheBestNodesCount, GrowthFixture)
     BOOST_TEST(civ::findPlantGrowthAt(world, BuildingType::Brewery, posA(), true).empty());
 }
 
-BOOST_FIXTURE_TEST_CASE(PlantsGoWhereTheyGrowBest, GrowthFixture)
+BOOST_FIXTURE_TEST_CASE(FarmSowsWhatTheEconomyNeeds, GrowthFixture)
 {
-    // Roggen wächst bei Farm A zu 100, bei Farm B zu 25 %, Hafer bei beiden zu 100 %
+    // Nutzer 2027-01-01: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung
+    // des Klimas. Das gilt auch für Pflanzenfarmen.“ Roggen wächst bei Farm A zu 100, bei Farm B zu 25 %, Hafer bei
+    // beiden zu 100 %
     init(twoHalves(25));
     nobUsual& farmA = placeFarm(posA());
     nobUsual& farmB = placeFarm(posB());
     RTTR_EXEC_TILL(4000, farmA.HasWorker() && farmB.HasWorker());
     add(RYE_SEED, 1);
     add(OAT_SEED, 1);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(farmA.GetPlantGrowth(0) == 100u);
-    BOOST_TEST(farmA.GetPlantShare(0) == 100u);
-    BOOST_TEST(farmB.GetPlantGrowth(0) == 25u);
-    BOOST_TEST(farmB.GetPlantShare(0) == 25u);
-    BOOST_TEST(farmB.GetPlantGrowth(1) == 100u);
-    BOOST_TEST(farmB.GetPlantShare(1) == 100u);
-    // Hafer ist überall gleich viel wert. Roggen bei Farm B nur 63 % (Ernte) × 25 % (besser bei Farm A) = 15,75 %. Nur
-    // die Produkte, das Saatgut zählt in der Wahl nicht
-    BOOST_TEST(civ::calcPlaceWorth(world, farmA, 1) == civ::calcPlaceWorth(world, farmB, 1));
-    const double full = static_cast<double>(civ::calcPlaceWorth(world, farmA, 0));
-    BOOST_TEST_REQUIRE(full > 0);
-    BOOST_TEST(static_cast<double>(civ::calcPlaceWorth(world, farmB, 0)) / full == 0.1575,
-               boost::test_tools::tolerance(0.02));
-    // 12 Felder: Farm A teilt sie auf beide auf, Farm B sät 1 Roggen und 11 Hafer (gleicher Wert beider Waren)
-    const auto countRye = [&](const nobUsual& farm) {
-        std::vector<unsigned> fields(2);
-        for(unsigned i = 0; i < 12u; ++i)
-            ++fields[civ::getRecipeOrder(world, farm, civ::RecipeInputs::Any, fields).front()];
-        return fields[0];
+    /// Der Spieler legt fest, wie sehr beide fehlen
+    const auto setNeeds = [&](const unsigned rye, const unsigned oat) {
+        for(const auto& [good, scarcity] : {std::make_pair(RYE, rye), std::make_pair(OAT, oat)})
+        {
+            civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+            setting.autoValue = false;
+            setting.manualScarcity = static_cast<uint16_t>(scarcity);
+            BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
+        }
+        civ::updateDistribution(world, 0);
     };
-    BOOST_TEST(countRye(farmA) == 6u);
-    BOOST_TEST(countRye(farmB) == 1u);
-    // Farm A ist angehalten: Jetzt ist Farm B die beste, der Vergleich fällt weg
-    this->SetProductionEnabled(posA(), false);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
-    BOOST_TEST(countRye(farmB) > 1u);
-    this->SetProductionEnabled(posA(), true);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(farmB.GetPlantShare(0) == 25u);
+    const auto next = [&](const nobUsual& farm) {
+        return civ::getSowingOrder(world, farm, civ::RecipeInputs::Any).front();
+    };
+    // Beide fehlen gleich sehr: Roggen wächst bei Farm A, Farm B macht aus Hafer mehr (63 % Ernte beim Roggen)
+    setNeeds(1100, 1000);
+    BOOST_TEST(farmB.GetPlantGrowth(0) == 25u);
+    BOOST_TEST(civ::findBestPlantGrowth(world.GetPlayer(0), SHOP, 0) == 100u);
+    BOOST_TEST(static_cast<double>(civ::calcSowingWorth(world, farmB, 0))
+                   / static_cast<double>(civ::calcSowingWorth(world, farmA, 0))
+                 == 0.63,
+               boost::test_tools::tolerance(0.02));
+    BOOST_TEST(next(farmA) == 0u);
+    BOOST_TEST(next(farmB) == 1u);
+    // Roggen fehlt doppelt so sehr: Auch Farm B sät ihn. Bis 2027-01-01 säte sie Hafer, weil Roggen bei Farm A besser
+    // wächst
+    setNeeds(2000, 1000);
+    BOOST_TEST(next(farmA) == 0u);
+    BOOST_TEST(next(farmB) == 0u);
+    // Hafer fehlt viel mehr: Auch Farm A sät ihn
+    setNeeds(1000, 2000);
+    BOOST_TEST(next(farmA) == 1u);
+    BOOST_TEST(next(farmB) == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FieldsOfAllFarmsCount, GrowthFixture)
+{
+    // Eine Mühle braucht Roggen, eine Presse Hafer, gleich viel. Steht im Reich schon viel Roggen, bringt Hafer der
+    // Wirtschaft mehr, auch wenn der Roggen auf den Feldern einer anderen Farm steht
+    init(twoHalves(100), growthLua + R"(
+rttr:AddWare{ name = "RyeMeal", look = "Flour", transport = "Flour" }
+rttr:AddWare{ name = "Oil", look = "Water", transport = "Water" }
+rttr:AddWorkshop{ name = "RyeMill", size = "small", cost = { Boards = 1 }, look = "Sawmill", worker = { look = "Carpenter" },
+    workTime = 6000, inputs = { "Rye" }, outputs = { "RyeMeal" } }
+rttr:AddWorkshop{ name = "OatPress", size = "small", cost = { Boards = 1 }, look = "Sawmill", worker = { look = "Carpenter" },
+    workTime = 6000, inputs = { "Oat" }, outputs = { "Oil" } })");
+    nobUsual& farmA = placeFarm(posA());
+    nobUsual& farmB = placeFarm(posB());
+    RTTR_EXEC_TILL(4000, farmA.HasWorker() && farmB.HasWorker());
+    for(const auto& [bld, offset] :
+        {std::make_pair(getCustomBuilding(1), Position(0, 4)), std::make_pair(getCustomBuilding(2), Position(0, -4))})
+    {
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
+        BuildingFactory::CreateBuilding(world, bld, pos, 0, Nation::Romans);
+        this->BuildRoadForBlds(pos, hqPos);
+    }
+    add(RYE_SEED, 1);
+    add(OAT_SEED, 1);
+    const civ::WareValues& worths = world.GetPlayer(0).GetWareDistribution().GetWorths();
+    const auto next = [&](const nobUsual& farm) {
+        return civ::getSowingOrder(world, farm, civ::RecipeInputs::Any).front();
+    };
+    const auto update = [&]() {
+        for(unsigned i = 0; i < civ::SCARCITY_SAMPLES; ++i)
+            civ::updateDistribution(world, 0);
+    };
+    update();
+    // Die Prognose rechnet schon mit den Ernten der neuen Farmen. Auf den Feldern steht aber noch nichts: Für das
+    // nächste Feld zählen beide mehr
+    BOOST_TEST(worths.GetSowingShare(RYE) > civ::SCARCITY_UNIT);
+    BOOST_TEST(worths.GetSowingShare(OAT) == worths.GetSowingShare(RYE));
+    const unsigned before = next(farmA);
+    const unsigned objIdx = before == 0u ? RYE_FIELD : OAT_FIELD;
+    unsigned numFields = 0;
+    for(const MapPoint pt : world.GetPointsInRadius(posB(), 3))
+    {
+        if(numFields < 6u && nofCustomPlanter::IsFreeForPlants(world, pt))
+        {
+            world.SetNO(pt, noDeposit::CreatePlanted(pt, objIdx));
+            ++numFields;
+        }
+    }
+    BOOST_TEST_REQUIRE(numFields == 6u);
+    const civ::FieldStock fields = civ::countFieldStock(world.GetPlayer(0), SHOP);
+    BOOST_TEST(fields.numPlantations == 2u);
+    BOOST_TEST(fields.numHarvests[before] > 0u);
+    BOOST_TEST(fields.harvestPercent[before] == fields.numHarvests[before] * 100u);
+    BOOST_TEST(fields.numHarvests[1u - before] == 0u);
+    const GoodType sown = before == 0u ? RYE : OAT;
+    const unsigned shareBefore = worths.GetSowingShare(sown);
+    update();
+    BOOST_TEST(worths.GetSowingShare(sown) < shareBefore / 2);
+    BOOST_TEST(next(farmA) == 1u - before);
+    BOOST_TEST(next(farmB) == 1u - before);
+    const unsigned share = worths.GetSowingShare(sown);
     saveAndLoad();
-    const nobUsual& loaded = *world.GetSpecObj<nobUsual>(posB());
-    BOOST_TEST(loaded.GetPlantGrowth(0) == 25u);
-    BOOST_TEST(loaded.GetPlantShare(0) == 25u);
+    BOOST_TEST(world.GetPlayer(0).GetWareDistribution().GetWorths().GetSowingShare(sown) == share);
 }
 
 BOOST_FIXTURE_TEST_CASE(SeedGoesToTheBetterFarm, GrowthFixture)
@@ -1166,11 +1251,11 @@ BOOST_FIXTURE_TEST_CASE(OnlyFarmGrowsWhatIsNeeded, GrowthFixture)
     add(RYE_SEED, 1);
     civ::updateDistribution(world, 0);
     RTTR_EXEC_TILL(6000, !findFields(posB()).empty());
-    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
-    // Farm A steht, hat aber keinen Arbeiter: Sie nimmt niemandem etwas weg
+    BOOST_TEST(farmB.GetPlantGrowth(0) == 25u);
+    // Farm A steht, hat aber keinen Arbeiter: Sie zählt in keinem Vergleich
     BuildingFactory::CreateBuilding(world, SHOP, posA(), 0, Nation::Romans);
     civ::updateDistribution(world, 0);
-    BOOST_TEST(farmB.GetPlantShare(0) == 100u);
+    BOOST_TEST(civ::findBestPlantGrowth(world.GetPlayer(0), SHOP, 0) == 25u);
 }
 
 BOOST_FIXTURE_TEST_CASE(ForecastCountsTheHarvestOfThePlace, GrowthFixture)

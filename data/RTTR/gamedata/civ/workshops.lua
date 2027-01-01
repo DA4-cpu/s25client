@@ -336,9 +336,10 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                           liegt. Werden nur andere Vorkommen gebraucht, wartet er.
                 Mine      dasselbe mit den Erzen im Umkreis von 2 Knoten.
                 Plantage  Zuerst erntet er reife Felder, deren Ware gebraucht wird. Dann pflanzt er: gewollte Pflanzen, die
-                          am Platz wachsen können und deren Eingänge da sind, die mit dem höchsten Wert je Feld zuerst
-                          (Wert geteilt durch Felder dieser Pflanze + 1). Reife Felder, die niemand braucht, erntet er
-                          nur, wenn er sonst nichts zu tun hat; das macht Platz. Er bestellt nur Saatgut für Pflanzen,
+                          am Platz wachsen können und deren Eingänge da sind, zuerst die, die der Wirtschaft am meisten
+                          bringt (Preis mit dem, was im ganzen Reich schon auf den Feldern steht, mal Ernte im Klima
+                          hier). Reife Felder, die niemand braucht, erntet er nur, wenn er sonst nichts zu tun hat; das
+                          macht Platz. Er bestellt nur Saatgut für Pflanzen,
                           die im Umkreis wachsen können.
                           wildOnly = true in der Gruppe: Diese Pflanze erntet er nur, wo sie wild steht, er pflanzt sie
                           nie. Die Gruppe hat keine inputs. Beispiel GrainFarm: GrasslandDeposit, aus Gras wird Heu (Hay).

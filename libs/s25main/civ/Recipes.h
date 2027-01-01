@@ -82,11 +82,15 @@ Worth calcInputsWorth(const GameWorldBase& world, const nobUsual& building, unsi
 /// Plantage: So viel Prozent der üblichen Ernte bringt die Pflanze der Gruppe hier im Mittel (Wachstum hier, ohne
 /// Dünger). Andere Gebäude: 100
 unsigned getHarvestAt(const nobUsual& building, unsigned recipe);
-/// Wert für die Wahl unter mehreren Gebäuden: bei einer Plantage calcRecipeWorth mal nobUsual::GetPlantShare, sonst
-/// calcRecipeWorth (T9, Nutzer 2026-12-26). Beispiel: Corn und Rye sind je 6 wert. Bei Farm A wachsen sie zu 100 und
-/// 90 %, bei Farm B zu 25 und 100 %. Mit halber Ernte bei schlechtestem Klima: Farm A Corn 6,0 und Rye 5,1, Farm B Corn
-/// 0,9 und Rye 6,0. Auf 12 Felder kommen bei Farm A 7 Corn und 5 Rye, bei Farm B 1 Corn und 11 Rye
-Worth calcPlaceWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
+/// Plantage: was ein weiteres Feld dieser Pflanze der Wirtschaft bringt (Nutzer 2027-01-01: „Es sollte das gewählt
+/// werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung des Klimas.“). Wie calcRecipeWorth, aber
+/// - mit den Preisen, die gelten, wenn alles geerntet ist, was auf den Feldern aller eigenen Plantagen steht
+///   (WareValues::GetSowingShare). Je mehr von einer Pflanze schon wächst, desto weniger bringt das nächste Feld,
+/// - je Arbeitsschritt des Bauern: Auch das Säen kostet einen. Wer 3-mal erntet, braucht 4 Schritte für 3 Ernten.
+/// Beispiel: Corn und Rye sind je 6 wert, die Wirtschaft braucht von beiden. Bei Farm A wachsen sie zu 100 und 90 %,
+/// bei Farm B zu 25 und 100 %. Farm A sät Corn (6,0 gegen 5,7), Farm B Rye (6,0 gegen 3,8). Fehlt Corn viel mehr und
+/// ist es 12 wert, sät auch Farm B Corn (7,5 gegen 6,0), bis genug davon wächst
+Worth calcSowingWorth(const GameWorldBase& world, const nobUsual& building, unsigned recipe);
 
 enum class RecipeInputs
 {
@@ -98,16 +102,17 @@ enum class RecipeInputs
     Any
 };
 /// Die Gruppe für den nächsten Arbeitsschritt (F-128): zuerst Gruppen mit einem bestellten Produkt, dann die gewollten
-/// (isRecipeWanted), davon die mit dem höchsten Wert (calcPlaceWorth), bei gleichem Wert die zuerst genannte. Nichts:
+/// (isRecipeWanted), davon die mit dem höchsten Wert (calcRecipeWorth), bei gleichem Wert die zuerst genannte. Nichts:
 /// Keine gewollte Gruppe hat ihre Waren
 std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs);
 /// Gebäude, dessen Arbeiter hinausgeht und je Gruppe Verschiedenes nimmt oder pflanzt (OreCollector, GrainFarm): alle
-/// gewollten Gruppen, die beste zuerst (wie chooseRecipe: Bestelltes vor allem anderen, dann der höchste Wert). fields:
-/// leer oder je Gruppe die Felder ihrer Pflanze im Umkreis. Der Wert zählt dann geteilt durch (Felder + 1), sonst
-/// stünde bis zur ersten Ernte nur eine Pflanze da. Beispiel: Wheat ist 6 wert, Corn 3. Auf 2 Felder Wheat kommt 1 Feld
-/// Corn
-std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs,
-                                     const std::vector<unsigned>& fields = {});
+/// gewollten Gruppen, die beste zuerst (wie chooseRecipe: Bestelltes vor allem anderen, dann der höchste Wert)
+std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs);
+/// Plantage: dieselbe Liste für das nächste Feld, nach calcSowingWorth. seeds: leer oder je Gruppe das Saatgut, das sie
+/// schon hat. Der Wert zählt dann geteilt durch (Saatgut + 1), sonst holte sie nur Saatgut einer Pflanze und könnte
+/// eine andere nicht säen, wenn die Wirtschaft sie braucht
+std::vector<unsigned> getSowingOrder(const GameWorldBase& world, const nobUsual& building, RecipeInputs inputs,
+                                     const std::vector<unsigned>& seeds = {});
 
 /// Soll ein Baum dieser Art gefällt oder gepflanzt werden (Nutzer 2026-12-23)? Ja, wenn sein Holz oder ein anderes
 /// Produkt, das der Holzfäller nur von ihm bekommt (LindenBast, BirchBark), gewollt oder bestellt ist. Sein Setzling

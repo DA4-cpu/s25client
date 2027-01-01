@@ -132,6 +132,8 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 2: Produkte, Futter und Mist** (T122, F-306, F-195, Nutzer: „eigentlich gibt jedes Tier Dünger ab.“, „1. Ja“): Jedes Schlachttier gibt Fleisch, Knochen, Sehnen, Talg und Haut oder Fell. Gleiche Produkte sind dieselbe Ware. Neu sind Mist, Heu, Luzerne, Ichu, Kalebasse und Eier. Der Skinner entfällt. Für ein Nebenprodukt allein arbeitet kein Gebäude. Abschnitt „Inhaltsupdate Nutztiere“. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 3: Rohstoffe** (T122, F-304, F-310, Nutzer: „Jade ist auf jeden Fall sinnvoll.“, „Ja, aber Quartzite und Rock Tools bleiben gleich.“): Küste, Salz, Gips und Beton, gediegenes Kupfer, Silber, Flussgold, Meteorite, Farben, Jade und Speckstein. Neue Gebäude ShoreGatherer, Saltworks und ConcreteWorks. Abschnitt „Inhaltsupdate Nutztiere“. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 4 bis 6: Höfe, Weide, Packtiere** (T122, F-299, F-302, F-307, F-309, Nutzer: „Was ist mit Ochsen? Die können Wägen ziehen. Der Wagen ist dann neben Futter als Verbrauchsgut für den Ochsen.“, „Es gibt ja wohl mehr Weidetiere als nur Yak und Rentier.“): 9 Höfe für 21 Tiere, ein Hof hält immer nur eine Art und wählt sie nach Wert und Klima. Herden weiden auf Grasland, Futter aus dem Lager nur, wo Gras fehlt. Packtiere mit eigenem Tempo, Ochse und Wagen. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Höfe und Farmen wählen nach dem Nutzen für die Wirtschaft** (Nutzer: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung des Klimas. Das gilt auch für Pflanzenfarmen.“): Preis im ganzen Reich × Menge im Klima hier. Höfe wechseln die Tierart, sobald eine andere dauerhaft mindestens ein Viertel mehr bringt. Farmen zählen, was auf allen Feldern des Reichs steht, und holen besseres Saatgut auch bei vollem Vorrat. Abschnitte „Wachstum nach Klima“ und „Schritt 4: Höfe für mehrere Tierarten“. Spielstand-Version 72. |
+| 2027-01-01 | **Soldaten im Landesinneren** (F-312, erster Teil von T14, Nutzer: „Ja“): Gebäude, die die KI ausdünnt, behalten 1 Soldaten und fordern keinen neuen an. Abschnitt „Besatzung im Landesinneren“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -759,21 +761,36 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 
 6. **Wie gut eine Pflanze bei einer Farm wächst:** das Mittel der `bestFields` = 8 besten Knoten im Umkreis, die frei sind oder ein
    gesätes Feld tragen. Fehlende zählen 0. Beispiel: Farm X hat 10 Knoten mit 100 % und 40 mit 0 %, Farm Y 50 mit 50 %. X zählt
    100 %, Y 50 %, denn eine Farm nutzt nur wenige Knoten gleichzeitig. Neu berechnet alle 200 GF mit der Gesamtverteilung.
-7. **Welche Pflanze:** Wert der Produkte × Ernte (Regel 3) × (Wachstum hier ÷ bestes Wachstum bei allen eigenen Farmen dieses Typs,
-   die einen Arbeiter haben und nicht angehalten sind) ÷ (Felder dieser Pflanze + 1). Überschuss wird wie bisher gar nicht angebaut.
-   Beispiel mit 12 Feldern, Corn und Rye je 6 wert:
+7. **Welche Pflanze** (neu seit 2027-01-01, Nutzer: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter
+   Berücksichtigung des Klimas. Das gilt auch für Pflanzenfarmen.“): die, deren nächstes Feld der Wirtschaft am meisten bringt
+   (`civ::calcSowingWorth`): **Preis der Waren × Ernte im Klima hier (Regel 3)**, je Arbeitsschritt des Bauern (Säen zählt mit).
+   - Der Preis ist der des ganzen Reichs (Bedarf ÷ Angebot). Als Angebot der Farmen zählt hier, **was auf den Feldern aller eigenen
+     Farmen steht** und als Saatgut in ihnen liegt, höchstens so viel, wie ihre Bauern in 10 Minuten ernten können
+     (`countFieldStock`, `WareValues::GetSowingShare`). Je mehr Corn schon wächst, desto weniger bringt das nächste Feld Corn.
+   - Was niemand braucht (Überschuss), sät sie wie bisher gar nicht.
 
-   | | Corn wächst | Rye wächst | Wert Corn | Wert Rye | Felder |
-   | --- | --- | --- | --- | --- | --- |
-   | Farm A | 100 % | 90 % | 6,0 | 5,1 | 7 Corn, 5 Rye |
-   | Farm B | 25 % | 100 % | 0,9 | 6,0 | 1 Corn, 11 Rye |
+   *Beispiel:* Corn wächst bei Farm A zu 100 %, bei Farm B zu 25 % (63 % Ernte), Rye bei A zu 90 % (95 % Ernte), bei B zu 100 %.
 
-   Gibt es Farm A nicht, ist Farm B die beste für Corn und baut es an, solange es gebraucht wird.
-8. **Wer das Saatgut bekommt:** Jede Farm holt ihr Saatgut selbst (Abschnitt „Transport“). Liegt davon in den Lagern höchstens so
-   viel, wie es eigene Farmen gibt, bei denen diese Pflanze besser wächst und mehr wert ist und die es gerade holen würden, lässt sie
-   es liegen. Beispiel: Im Lager liegt 1 CornSeed. Farm B fragt zuerst und lässt es liegen, Farm A holt es. Bei 2 CornSeed holt sich
-   auch Farm B eines. Eine Farm „würde es holen“, wenn sie einen Arbeiter hat, nicht angehalten ist, Platz dafür hat und entweder noch
-   gar kein Saatgut besitzt oder gerade jemand gehen kann. So wartet keine Farm auf eine, die gar nicht kommt.
+   | | Farm A: Corn | Farm A: Rye | Farm B: Corn | Farm B: Rye |
+   | --- | --- | --- | --- | --- |
+   | Corn und Rye je 6 wert | **6,0** | 5,7 | 3,8 | **6,0** |
+   | Corn fehlt: 12 wert, Rye 6 | **12,0** | 5,7 | **7,5** | 6,0 |
+
+   Sind beide gleich gefragt, sät jede Farm, was bei ihr besser wächst. Fehlt Corn doppelt so sehr, sät auch Farm B Corn, bis im Reich
+   genug davon wächst. Bis dahin galt zusätzlich „× Wachstum hier ÷ bestes Wachstum bei allen eigenen Farmen“ und „÷ (eigene Felder
+   dieser Pflanze + 1)“: Farm B hätte fast nur Rye gesät, auch wenn die Wirtschaft Corn viel dringender brauchte, und niemand zählte, was
+   auf den Feldern der anderen stand.
+8. **Saatgut:** Jede Farm holt ihr Saatgut selbst (Abschnitt „Transport“), das beste zuerst. Ihr Wert zählt dabei geteilt durch
+   (Saatgut dieser Pflanze im Haus + 1), damit sie mehrere Pflanzen säen kann.
+   - **Besseres Saatgut** (neu seit 2027-01-01, `nobUsual::UpdateBetterSeed`): Bringt eine Pflanze der Wirtschaft mindestens ein Viertel
+     mehr als alle, deren Saatgut im Haus liegt, holt die Farm es auch dann, wenn ihr Vorrat voll ist. *Beispiel:* Im Haus liegen 6
+     RyeSeed, und die Brewery braucht dringend Barley. Bis dahin säte sie weiter Rye, denn mit jeder Ernte kam RyeSeed zurück, und der
+     Vorrat war nie leer.
+   - **Wer knappes Saatgut bekommt:** Liegt davon in den Lagern höchstens so viel, wie es eigene Farmen gibt, bei denen diese Pflanze
+     besser wächst und mehr bringt und die es gerade holen würden, lässt eine Farm es liegen. Beispiel: Im Lager liegt 1 CornSeed.
+     Farm B fragt zuerst und lässt es liegen, Farm A holt es. Bei 2 CornSeed holt sich auch Farm B eines. Eine Farm „würde es holen“,
+     wenn sie einen Arbeiter hat, nicht angehalten ist, Platz dafür hat und entweder noch gar kein Saatgut besitzt oder gerade jemand
+     gehen kann. So wartet keine Farm auf eine, die gar nicht kommt.
 9. **Prognose und Warenwerte** rechnen mit der Ernte am Platz jeder Farm. Beispiel: Zwei GrainFarms,
    eine mit 100 % und eine mit 25 % Wachstum, zählen für dieses Getreide zusammen wie 1,63 GrainFarms mit 100 %.
 10. **KI:** Sie rechnet eine neue Farm mit der Ernte, die im eigenen Land zu erwarten ist: Mittel des Wachstums auf allen Knoten, auf
@@ -801,12 +818,13 @@ Die 10 % sind gewollt: Der bessere Knoten liegt dort so weit weg, dass der Weg m
 Farmtyp nur Saatgut einer Pflanze, muss jede dieser Farmen sie anbauen, auch an einem schlechten Ort. Die Messung
 entstand vor den neuen Klimawerten im nächsten Abschnitt. Damals wuchs Reed am nassen Ufer nur mit höchstens 25 %.
 
-**Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen.
+**Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen. Auch der
+Förster soll dann pflanzen, was der Wirtschaft am meisten bringt.
 
 **Code:** `ClimateMap::GetGrowth` (mit Zwischenspeicher je Pflanze und Knoten), `nofCustomPlanter::GetGrowthAt`, `FindPlantPoint`,
-`GetHarvestPercent`; `Content::GetHarvestPercent`; `civ::findPlantGrowthAt`, `updatePlantShares`, `isSeedForBetterPlace`
-(`civ/SourcesAtPlace.*`); `civ::calcPlaceWorth`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`, `GetPlantShare`;
-`EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
+`GetHarvestPercent`; `Content::GetHarvestPercent`; `civ::findPlantGrowthAt`, `countFieldStock`, `isSeedForBetterPlace`
+(`civ/SourcesAtPlace.*`); `civ::calcSowingWorth`, `getSowingOrder`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`,
+`UpdateBetterSeed`; `WareValues::GetSowingShare`; `EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
 `CivSeveralSourcesSuite/CivPlantGrowthSuite`, `CivFertilizerSuite/FertilizedFieldBringsMore`.
 
 ### Klimawerte der 33 Feldpflanzen (Stand 2026-12-26, F-242 „Abstufung“)
@@ -5406,6 +5424,15 @@ noch Goldgrube und Mint. `EconomyPlanner::PlanPromotion` zählt die Militärgeb�
 Rang steigen können: Ihre freien Plätze für Coins, ohne den Vorrat im Lager, sollen in 30 Minuten gefüllt sein. *Beispiel:* 6 Plätze, 1
 Münze liegt darin: 5 fehlen, 0,17 je Minute. Das Ziel kommt nach „Soldaten“ und vor „Transport“.
 
+**Besatzung im Landesinneren** (erster Teil von T14 „KI: Besatzung über den Regler“, F-312 „Soldaten im Landesinneren“, Nutzer 2027-01-01:
+„Ja“, `AIPlayerJH::MilUpgradeOptim`): In den Gebäuden im Landesinneren, die die KI ausdünnt, bleibt 1 Soldat. Ihr Besatzungsregler steht dann
+für jeden Rang auf 0: Der letzte Soldat geht nie, und das Gebäude fordert keinen neuen an. Kommt die Grenze näher, stellt die KI ihn wieder
+auf voll. Die letzten 6 Gebäude der Liste (oder ein Fünftel, wenn das mehr ist), die Gebäude an der Grenze und das Ausbildungsgebäude ändern
+sich nicht.
+- *Warum:* Hatte die KI Münzen, verlangte sie im Landesinneren volle Gebäude (Militäreinstellung 4) und schickte zugleich alle 73 GF alle
+  Soldaten bis auf einen weg. 17 bis 86 Soldaten je Minute liefen so im Kreis, und im Hauptquartier fehlten sie für neue Gebäude.
+- Offen bleibt F-58 „Soldaten je Gebäude“: welcher Rang wo stehen soll. Test: `InlandBuildingsKeepOneSoldier`.
+
 ### Warenwerte (Stand 2026-12-30)
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
@@ -6363,9 +6390,17 @@ Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), an
   GuineaPigFarm: GuineaPig, Rabbit), Dovecote (Pigeon) und Kennel (Dog, Cat).
 - **Lua:** `capture = { count = 2, radius = 19, breeds = { { ware = "Zebu", animals = { "IndianAurochs" } }, ... } }`, und jede Gruppe nennt ihre Art:
   `{ breed = "Zebu", inputs = ..., outputs = ... }`. Mit nur einer Art gilt die alte Schreibweise weiter.
-- **Ein Hof hält immer nur eine Art** (`civ/Herds`, `nobUsual::ChooseBreed`). Vor dem ersten Tier wählt er die, deren Produkte an seinem Platz am
-  meisten wert sind. Zur Wahl stehen nur Arten, von denen 2 Tiere im Lager liegen oder im Umkreis leben. Braucht 30 Minuten lang niemand etwas
-  von seiner Art, aber etwas von einer anderen, und liegen 2 Tiere der anderen im Lager, wechselt er. Die alten Tiere kommen ins Lager.
+- **Ein Hof hält immer nur eine Art: die, die der Wirtschaft am meisten bringt** (`civ::chooseBreed`, Nutzer 2027-01-01: „Es sollte das
+  gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung des Klimas.“). Ein Arbeitsschritt bringt den Preis seiner
+  Produkte (Bedarf ÷ Angebot im ganzen Reich) × Menge im Klima hier, minus Futter und andere Eingänge. Gras auf der Weide kostet nichts
+  (`findPastureShares`). Zur Wahl stehen nur Arten, von denen 2 Tiere im Lager liegen oder im Umkreis leben.
+  - *Beispiel in der Wüste (Temperatur 85):* Kühe geben dort je Schritt 0,58 Milk statt 1, von den Fleischrindern kommt wie üblich 1 in 4
+    Schritten dazu. Fehlt Milk (1 Milk ist 6 wert, 1 Fleischrind 10), hält der Hof Kühe (3,5 gegen 2,5), obwohl Fleischrinder dort besser
+    gedeihen.
+  - **Wechsel** (`civ::updateBreeds`): Brächte eine andere Art 10 Minuten lang ununterbrochen mindestens ein Viertel mehr, wechselt er. Die
+    alten Tiere kommen ins Lager. Je Hoftyp wechselt in 10 Minuten höchstens einer, zuerst der mit dem größten Gewinn: Sonst stellten alle
+    auf einmal um, und dann fehlte, was sie vorher machten. Bis dahin wechselte ein Hof erst, wenn 30 Minuten lang niemand etwas von
+    seiner Art brauchte.
 - **Klima der Tiere** (`climate` an der Ware, `Content::GetAnimalYield`): In seinem Bereich bringt ein Tier die volle Menge, 30 Punkte daneben die
   Hälfte, nie weniger. Das Futter bleibt gleich. Beispiel: In der Wüste mit Temperatur 85 gibt die Kuh (20 bis 60) 58 % Milch, das Zebu (60 bis
   100) 100 % und frisst dabei nur 0,6 statt 1 Futter. Die KI rechnet beim Bau mit der Menge am Bauplatz.

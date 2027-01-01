@@ -41,14 +41,28 @@ bool canPlantGrowAt(const GameWorldBase& world, BuildingType bld, MapPoint pos, 
 /// wird man nicht pflanzen können. Andere Gebäude: leer
 std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, BuildingType bld, MapPoint pos, bool placed);
 
-/// Vergleicht die Plantagen des Spielers (nobUsual::GetPlantShare): je Typ und Pflanze das Wachstum hier ÷ das beste
-/// aller, die gerade einen Arbeiter haben und nicht vom Spieler angehalten sind
-void updatePlantShares(GamePlayer& player);
+/// Das beste Wachstum dieser Pflanze (Gruppe) bei allen eigenen Plantagen des Typs, die gerade einen Arbeiter haben und
+/// nicht vom Spieler angehalten sind, in Prozent (Anzeige)
+unsigned findBestPlantGrowth(const GamePlayer& player, BuildingType bld, unsigned recipe);
+
+/// Was auf den Feldern der Plantagen eines Typs steht und in ihnen als Saatgut liegt (Nutzer 2027-01-01)
+struct FieldStock
+{
+    /// Je Gruppe: So viele Ernten stehen noch aus
+    std::vector<unsigned> numHarvests;
+    /// Je Gruppe: Was sie bringen, in Prozent einer vollen Ernte zusammengezählt (Klima und Dünger)
+    std::vector<unsigned> harvestPercent;
+    /// Plantagen, die arbeiten: Sie haben einen Arbeiter und sind nicht vom Spieler angehalten
+    unsigned numPlantations = 0;
+};
+/// Zählt die Felder im Umkreis aller arbeitenden Plantagen dieses Typs, jeden Knoten einmal. Dazu ihr Saatgut: Es wird
+/// gleich gesät. Was sie nur wild ernten (wildOnly), zählt nicht
+FieldStock countFieldStock(const GamePlayer& player, BuildingType bld);
 
 /// Soll diese Plantage das Saatgut der Gruppe einer anderen lassen (T9)? Ja, wenn in den Lagern höchstens so viel davon
-/// liegt, wie es eigene Plantagen gibt, die mehr daraus machen (Wert der Pflanze dort ÷ (Felder + Saatgut + 1)) und die
-/// es jetzt holen würden. Beispiel: 1 CornSeed im Lager. Bei Farm A wächst Corn zu 100 %, bei Farm B zu 25 %. Farm B
-/// fragt zuerst, lässt es aber liegen, Farm A holt es
+/// liegt, wie es eigene Plantagen gibt, die mehr daraus machen (calcSowingWorth dort ÷ (Saatgut davon + 1)) und die es
+/// jetzt holen würden. Beispiel: 1 CornSeed im Lager. Bei Farm A wächst Corn zu 100 %, bei Farm B zu 25 %. Farm B fragt
+/// zuerst, lässt es aber liegen, Farm A holt es
 bool isSeedForBetterPlace(const GameWorldBase& world, const nobUsual& plantation, unsigned recipe);
 
 /// Ruft use(Ware) für jedes erforschte Produkt auf, das das Gebäude mit dem, was es an seinem Platz gibt, herstellen

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "EconomyStatistics.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
 #include "PointOutput.h"
@@ -15,6 +16,7 @@
 #include "civ/Content.h"
 #include "civ/Herds.h"
 #include "civ/MapCodes.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/TechTree.h"
 #include "civ/WareDistribution.h"
@@ -32,6 +34,7 @@
 #include "libsiedler2/ArchivItem_Map_Header.h"
 #include "rttr/test/LogAccessor.hpp"
 #include "rttr/test/TmpFolder.hpp"
+#include <boost/algorithm/string/replace.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
@@ -64,10 +67,12 @@ rttr:AddWare{ name = "Hide", look = "Skins", transport = "Skins" }
 rttr:AddAnimal{ name = "Aurochs", look = "Stag" }
 rttr:AddAnimal{ name = "IndianAurochs", look = "Stag" }
 rttr:AddMapObject{ name = "Grass", sizes = 4, look = "Granite1", regrow = 3000 }
+rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }
 )";
 std::string farmLua(const std::string& capture, const std::string& recipes)
 {
-    return "rttr:AddWorkshop{ name = \"Farm\", size = \"large\", cost = { Boards = 1 }, look = \"PigFarm\", worker = { "
+    return "rttr:AddWorkshop{ name = \"CattleHut\", size = \"large\", cost = { Boards = 1 }, look = \"PigFarm\", "
+           "worker = { "
            "title = \"Breeder\", look = \"PigBreeder\" }, workTime = 50, waitTime = 400, capture = { count = 2, radius "
            "= 10, "
            + capture + " }, recipes = { " + recipes + " } }\n";
@@ -79,6 +84,11 @@ const std::string cowRecipe =
 const std::string zebuRecipe =
   R"({ breed = "Zebu", inputs = { { tags = "Forage", graze = true } }, outputs = { "Hide" } })";
 
+// Ohne einen Weg zu Hay hätten weder Hay noch Milk und Hide einen Preis
+const std::string mowerLua = R"(
+rttr:AddWorkshop{ name = "Mower", size = "small", cost = { Boards = 1 }, look = "Sawmill", worker = { look = "Carpenter" }, workTime = 50,
+    outputs = { "Hay" } })";
+
 constexpr GoodType HAY = GoodType::Custom0;
 const GoodType COW = getCustomGood(1);
 const GoodType ZEBU = getCustomGood(2);
@@ -88,11 +98,11 @@ constexpr BuildingType FARM = BuildingType::Custom0;
 
 struct HerdFixture : public WorldWithGCExecution1P
 {
-    HerdFixture()
+    explicit HerdFixture(const std::string& wares = waresLua)
     {
         WorldDescription desc;
         BOOST_TEST_REQUIRE(
-          loadLua(waresLua + farmLua("grazeRadius = 6, " + breeds, cowRecipe + ", " + zebuRecipe), desc));
+          loadLua(wares + farmLua("grazeRadius = 6, " + breeds, cowRecipe + ", " + zebuRecipe) + mowerLua, desc));
         ggs.setSelection(AddonId::CIVILIZATION, 1);
         world.SetTechTree(std::make_unique<civ::TechTree>(desc));
         civ::startGame(world);
@@ -102,9 +112,9 @@ struct HerdFixture : public WorldWithGCExecution1P
     nobBaseWarehouse& hq() { return *world.GetPlayer(0).GetHQ(); }
     void stock(GoodType good, unsigned num) { hq().AddToInventory(GoodCounts::make(good, num), true); }
     unsigned inInventory(GoodType good) { return world.GetPlayer(0).GetInventory()[good]; }
-    nobUsual& placeFarm()
+    nobUsual& placeFarm(const Position offset = Position(4, 2))
     {
-        const MapPoint pos = world.MakeMapPoint(hqPos + Position(4, 2));
+        const MapPoint pos = world.MakeMapPoint(hqPos + offset);
         BuildingFactory::CreateBuilding(world, FARM, pos, 0, Nation::Romans);
         BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
         this->BuildRoadForBlds(pos, hqPos);
@@ -118,13 +128,28 @@ struct HerdFixture : public WorldWithGCExecution1P
         world.SetNO(pt, new noDeposit(pt, 0, 3));
         return pt;
     }
-    void setPaused(GoodType good, bool paused)
+    /// Der Spieler legt fest, wie sehr beide Waren fehlen (in Tausendsteln)
+    void setNeeds(const unsigned milk, const unsigned hide)
     {
-        civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
-        setting.autoPause = false;
-        setting.paused = paused;
-        BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
+        for(const auto& [good, scarcity] : {std::make_pair(MILK, milk), std::make_pair(HIDE, hide)})
+        {
+            civ::WareSetting setting = world.GetPlayer(0).GetWareDistribution().GetSetting(good);
+            setting.autoValue = false;
+            setting.manualScarcity = static_cast<uint16_t>(scarcity);
+            setting.autoPause = false;
+            setting.paused = false;
+            BOOST_TEST_REQUIRE(this->SetWareDistribution({{good, setting}}));
+        }
         civ::updateDistribution(world, 0);
+    }
+    /// Die Gesamtverteilung rechnet mit wie in einer Partie
+    void run(const unsigned gfs)
+    {
+        for(unsigned i = 0; i < gfs; ++i)
+        {
+            em.ExecuteNextGF();
+            civ::runDistributions(world, em.GetCurrentGF());
+        }
     }
     /// Überall dieses Klima
     void setClimate(const unsigned temperature, const unsigned humidity)
@@ -238,23 +263,96 @@ BOOST_FIXTURE_TEST_CASE(FarmKeepsOneBreed, HerdFixture)
     BOOST_TEST_REQUIRE(farm.GetBreed().has_value());
     BOOST_TEST(*farm.GetBreed() == 1u);
     BOOST_TEST(farm.GetNumMissingBreeders() == 0u);
-    BOOST_TEST(inInventory(ZEBU) == 0u);
-    BOOST_TEST(inInventory(MILK) == 0u);
-    // Kühe im Lager ändern daran nichts, solange jemand Hide braucht
-    stock(COW, 2);
+    BOOST_TEST(hq().GetNumRealWares(ZEBU) == 0u);
     RTTR_SKIP_GFS(5000);
-    BOOST_TEST(*farm.GetBreed() == 1u);
     BOOST_TEST(inInventory(MILK) == 0u);
-    BOOST_TEST(inInventory(COW) == 2u);
+}
 
-    // Niemand braucht Hide: Nach 30 Minuten (36 000 GF) wechselt er zu Kühen. Die Zebus kommen ins Lager
-    setPaused(HIDE, true);
-    RTTR_SKIP_GFS(30000);
+BOOST_FIXTURE_TEST_CASE(FarmHoldsWhatTheEconomyNeeds, HerdFixture)
+{
+    // Nutzer 2027-01-01: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung
+    // des Klimas.“ Hier ist es kalt (Temperatur 30): Die Kuh gedeiht voll, das Zebu nur halb. Hide fehlt aber viel mehr
+    // als Milk: Der Hof nimmt Zebus
+    setClimate(30, 50);
+    stock(COW, 2);
+    stock(ZEBU, 2);
+    stock(HAY, 400);
+    setNeeds(1000, 8000);
+    nobUsual& farm = placeFarm();
+    BOOST_TEST(farm.GetBreedYield(0) == 100u);
+    BOOST_TEST(farm.GetBreedYield(1) == 50u);
+    run(4000);
+    BOOST_TEST_REQUIRE(farm.GetBreed().has_value());
     BOOST_TEST(*farm.GetBreed() == 1u);
-    RTTR_EXEC_TILL(12000, farm.GetBreed() == 0u);
-    RTTR_EXEC_TILL(10000, inInventory(MILK) >= 1u);
-    BOOST_TEST(inInventory(ZEBU) == 2u);
-    BOOST_TEST(inInventory(COW) == 0u);
+    BOOST_TEST(hq().GetNumRealWares(ZEBU) == 0u);
+
+    // Jetzt fehlt Milk mehr. Von Hide braucht die Wirtschaft weiter etwas: Erst nach 10 Minuten wechselt er zu Kühen
+    const unsigned minute = EconomyStatistics::GetGFsPerMinute();
+    setNeeds(8000, 1000);
+    run(9 * minute);
+    BOOST_TEST(*farm.GetBreed() == 1u);
+    run(3 * minute);
+    BOOST_TEST_REQUIRE(farm.GetBreed().has_value());
+    BOOST_TEST(*farm.GetBreed() == 0u);
+    run(2 * minute);
+    BOOST_TEST(hq().GetNumRealWares(ZEBU) == 2u);
+    BOOST_TEST(hq().GetNumRealWares(COW) == 0u);
+    BOOST_TEST(inInventory(MILK) >= 1u);
+
+    // Das Zebu brächte nur wenig mehr: Er bleibt bei den Kühen
+    const auto worthOf = [&](const unsigned breed) {
+        return static_cast<double>(civ::calcBreedWorth(world, farm, breed).value_or(0));
+    };
+    setNeeds(1000, 1000);
+    const double ratio = worthOf(0) / worthOf(1);
+    BOOST_TEST_REQUIRE(ratio > 0.5);
+    setNeeds(1000, static_cast<unsigned>(1000 * ratio * 1.15));
+    BOOST_TEST(worthOf(1) > worthOf(0));
+    run(12 * minute);
+    BOOST_TEST(*farm.GetBreed() == 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(FarmsChangeTheirBreedOneByOne, HerdFixture)
+{
+    // Zwei Höfe halten Zebus, dann fehlt Milk mehr: Zuerst wechselt einer, der andere frühestens 10 Minuten später
+    stock(ZEBU, 4);
+    stock(COW, 4);
+    stock(HAY, 800);
+    setNeeds(1000, 8000);
+    nobUsual& first = placeFarm();
+    nobUsual& second = placeFarm(Position(-5, 2));
+    run(4000);
+    BOOST_TEST_REQUIRE((first.GetBreed().has_value() && second.GetBreed().has_value()));
+    BOOST_TEST_REQUIRE((*first.GetBreed() == 1u && *second.GetBreed() == 1u));
+    const auto countCows = [&]() { return (first.GetBreed() == 0u ? 1u : 0u) + (second.GetBreed() == 0u ? 1u : 0u); };
+    const unsigned minute = EconomyStatistics::GetGFsPerMinute();
+    setNeeds(8000, 1000);
+    run(13 * minute);
+    BOOST_TEST(countCows() == 1u);
+    run(13 * minute);
+    BOOST_TEST(countCows() == 2u);
+}
+
+/// Hier wächst Gras alle 150 Sekunden (3000 GF) um eine Einheit nach
+struct QuickGrassFixture : public HerdFixture
+{
+    QuickGrassFixture() : HerdFixture(boost::algorithm::replace_all_copy(waresLua, "regrow = 3000", "regrow = 150")) {}
+};
+BOOST_FIXTURE_TEST_CASE(GrassCostsNothing, QuickGrassFixture)
+{
+    // Ein Schritt dauert rund 450 GF, auf einem Gras wächst alle 3000 GF eine Einheit nach: 15 % des Futters je Gras.
+    // Was die Herde auf der Weide findet, zählt nicht als Kosten
+    nobUsual& farm = placeFarm();
+    BOOST_TEST_REQUIRE(farm.GetStepGFs() * 100u / 3000u == 15u);
+    civ::updateDistribution(world, 0);
+    BOOST_TEST(farm.GetPastureShare(0) == 0u);
+    const civ::Worth costs = civ::calcInputsWorth(world, farm, 1, farm.GetToolsInUse());
+    BOOST_TEST_REQUIRE(costs > 0);
+    placeGrass(farm);
+    farm.UpdateSources();
+    BOOST_TEST(farm.GetPastureShare(0) == 15u);
+    BOOST_TEST(farm.GetPastureShare(1) == 15u);
+    BOOST_TEST(civ::calcInputsWorth(world, farm, 1, farm.GetToolsInUse()) == costs * 85 / 100);
 }
 
 BOOST_FIXTURE_TEST_CASE(HerdGrazes, HerdFixture)
@@ -313,7 +411,8 @@ BOOST_FIXTURE_TEST_CASE(HerdIsSaved, HerdFixture)
     civ::startGame(world);
 
     const auto& loaded = *world.GetSpecObj<nobUsual>(pos);
-    BOOST_TEST(loaded.GetBreed() == std::optional<unsigned>(1u));
+    BOOST_TEST_REQUIRE(loaded.GetBreed().has_value());
+    BOOST_TEST(*loaded.GetBreed() == 1u);
     BOOST_TEST((loaded.GetWorker()->GetState() == nofBuildingWorker::State::Grazing));
     RTTR_EXEC_TILL(10000, inInventory(HIDE) >= 2u);
 }

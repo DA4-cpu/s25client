@@ -2517,7 +2517,7 @@ unsigned Content::GetAnimalYield(const AnimalCare& care, const ClimateMap& clima
     const unsigned distance =
       std::min(care.GetDistance(climate.GetTemperature(pt), climate.GetHumidity(pt), climate.GetHeight(pt)),
                ANIMAL_CLIMATE_TOLERANCE);
-    return 100u - (100u - minPlantYield_) * distance / ANIMAL_CLIMATE_TOLERANCE;
+    return (100u * ANIMAL_CLIMATE_TOLERANCE - (100u - minPlantYield_) * distance) / ANIMAL_CLIMATE_TOLERANCE;
 }
 
 const AnimalCare& Content::GetAnimalCare(const GoodType good) const

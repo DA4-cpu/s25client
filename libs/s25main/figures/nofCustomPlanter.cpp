@@ -104,7 +104,7 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
     // Felder jeder Pflanze im Umkreis (wachsend und reif)
     const unsigned numRecipes = workplace->GetNumRecipes();
     const std::vector<unsigned> fields = civ::countFieldsOfRecipes(*world, *workplace);
-    for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding, fields))
+    for(const unsigned recipe : civ::getSowingOrder(*world, *workplace, civ::RecipeInputs::InBuilding))
     {
         workplace->SetChosenRecipe(recipe);
         const MapPoint result = FindPlantPoint();

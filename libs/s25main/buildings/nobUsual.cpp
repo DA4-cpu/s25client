@@ -47,8 +47,9 @@
 /// WorkTimeMeasure)
 constexpr unsigned numProductivityGFs = 400u;
 
-/// So lange braucht niemand etwas von der Tierart eines Hofs, bis er eine andere nimmt (F-302, Nutzer 2027-01-01)
-constexpr unsigned BREED_CHANGE_MINUTES = 30;
+/// So viel Prozent mehr muss eine Pflanze der Wirtschaft bringen, damit sich der Weg für ihr Saatgut lohnt, obwohl
+/// anderes da ist (UpdateBetterSeed)
+constexpr civ::Worth MIN_SEED_GAIN = 25;
 
 namespace {
 /// Hin und zurück geht jemand jeden Knoten zweimal, ein Knoten dauert 20 GF
@@ -182,12 +183,11 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     for(unsigned i = 0; i < sourcesHere_.size(); ++i)
         sourcesHere_[i] = sgd.PopBool();
     plantGrowth_.resize(sgd.PopUnsignedChar());
-    plantShare_.resize(plantGrowth_.size());
-    for(unsigned i = 0; i < plantGrowth_.size(); ++i)
-    {
-        plantGrowth_[i] = sgd.PopUnsignedChar();
-        plantShare_[i] = sgd.PopUnsignedChar();
-    }
+    for(uint8_t& growth : plantGrowth_)
+        growth = sgd.PopUnsignedChar();
+    pastureShare_.resize(sgd.PopUnsignedChar());
+    for(uint8_t& share : pastureShare_)
+        share = sgd.PopUnsignedChar();
     // The lua files may have changed (and older savegames have no tools): Buildings start without the new tools
     const std::size_t numSlots = GetToolsDesc().slots.size();
     for(std::size_t i = numSlots; i < toolSlots_.size(); ++i)
@@ -205,7 +205,9 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     isStaffReleased_ = sgd.PopBool();
     if(const unsigned breed = sgd.PopUnsignedChar())
         breed_ = static_cast<uint8_t>(breed - 1u);
-    breedIdleSince_ = sgd.PopUnsignedInt();
+    betterBreedSince_ = sgd.PopUnsignedInt();
+    if(sgd.PopBool())
+        betterSeed_ = sgd.PopUnsignedChar();
 }
 
 void nobUsual::Serialize(SerializedGameData& sgd) const
@@ -286,11 +288,11 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     for(const bool isHere : sourcesHere_)
         sgd.PushBool(isHere);
     sgd.PushUnsignedChar(static_cast<uint8_t>(plantGrowth_.size()));
-    for(unsigned i = 0; i < plantGrowth_.size(); ++i)
-    {
-        sgd.PushUnsignedChar(plantGrowth_[i]);
-        sgd.PushUnsignedChar(plantShare_[i]);
-    }
+    for(const uint8_t growth : plantGrowth_)
+        sgd.PushUnsignedChar(growth);
+    sgd.PushUnsignedChar(static_cast<uint8_t>(pastureShare_.size()));
+    for(const uint8_t share : pastureShare_)
+        sgd.PushUnsignedChar(share);
     porters_.Serialize(sgd);
     sgd.PushUnsignedInt(lossSince_);
     sgd.PushUnsignedInt(lossGFs_);
@@ -299,7 +301,10 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(stoppedSinceGF_);
     sgd.PushBool(isStaffReleased_);
     sgd.PushUnsignedChar(static_cast<uint8_t>(breed_ ? *breed_ + 1u : 0u));
-    sgd.PushUnsignedInt(breedIdleSince_);
+    sgd.PushUnsignedInt(betterBreedSince_);
+    sgd.PushBool(betterSeed_.has_value());
+    if(betterSeed_)
+        sgd.PushUnsignedChar(*betterSeed_);
 }
 
 nobUsual::~nobUsual() = default;
@@ -961,45 +966,33 @@ void nobUsual::ChooseBreed()
         return;
     if(const std::optional<unsigned> input = GetBreedingInput(); input && GetNumStoredAndOrdered(*input) > 0)
         return;
-    const std::optional<unsigned> best = civ::chooseBreed(*world, *this);
-    breed_ = best ? std::make_optional(static_cast<uint8_t>(*best)) : std::nullopt;
+    const std::optional<civ::BreedChoice> best = civ::chooseBreed(*world, *this);
+    breed_ = best ? std::make_optional(static_cast<uint8_t>(best->breed)) : std::nullopt;
 }
 
-void nobUsual::UpdateBreed()
+bool nobUsual::HasBreeders() const
 {
     const std::optional<unsigned> input = GetBreedingInput();
+    return input && GetNumStoredAndOrdered(*input) > 0;
+}
+
+unsigned nobUsual::GetPastureShare(const unsigned recipe) const
+{
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
-    // Ohne Tiere wählt der Züchter selbst (ChooseBreed)
-    if(!input || !work->HasSeveralBreeds() || GetNumStoredAndOrdered(*input) == 0)
-    {
-        breedIdleSince_ = 0;
-        return;
-    }
-    bool isWanted = false;
-    for(unsigned recipe = 0; recipe < GetNumRecipes() && !isWanted; ++recipe)
-    {
-        isWanted =
-          work->GetBreedOf(recipe) == *breed_ && civ::areRecipeProductsWanted(*world, player, bldType_, recipe);
-    }
-    const unsigned gf = GetEvMgr().GetCurrentGF();
-    if(isWanted && GetNumMissingBreeders() == 0)
-    {
-        breedIdleSince_ = 0;
-        return;
-    }
-    if(breedIdleSince_ == 0)
-    {
-        breedIdleSince_ = std::max(1u, gf);
-        return;
-    }
-    if(gf < breedIdleSince_ + BREED_CHANGE_MINUTES * EconomyStatistics::GetGFsPerMinute())
-        return;
-    // Fehlen ihm Zuchttiere, darf er auch eine Art nehmen, die hier wild lebt
-    const std::optional<unsigned> best = civ::chooseBreed(*world, *this, isWanted ? false : true);
+    if(!work || !work->capture)
+        return 0;
+    const unsigned breed = work->GetBreedOf(recipe);
+    return breed < pastureShare_.size() ? pastureShare_[breed] : 0u;
+}
+
+bool nobUsual::ChangeBreed(const unsigned breed)
+{
+    const std::optional<unsigned> input = GetBreedingInput();
+    RTTR_Assert(input);
     const unsigned numAnimals = GetNumWares(*input);
-    if(!best || *best == *breed_ || GetNumStoredAndOrdered(*input) != numAnimals || chosenRecipe_ || is_working
+    if(GetNumStoredAndOrdered(*input) != numAnimals || chosenRecipe_ || is_working
        || GetFlag()->GetNumFreeSpaces() < numAnimals)
-        return;
+        return false;
     // Sie gehörten die ganze Zeit zum Bestand des Spielers, hier wechselt nur ihr Ort
     const GoodType ware = BLD_WORK_DESC[bldType_].inputs[*input].wares.front();
     for(unsigned i = 0; i < numAnimals; ++i)
@@ -1014,11 +1007,13 @@ void nobUsual::UpdateBreed()
         GetFlag()->AddWare(std::move(animal));
     }
     inputs_[*input].counts.front() = 0;
-    breed_ = static_cast<uint8_t>(*best);
-    breedIdleSince_ = 0;
-    // Die neuen Zuchttiere kommen gleich aus dem Lager
+    breed_ = static_cast<uint8_t>(breed);
+    betterBreedSince_ = 0;
+    UpdateSources();
+    // Die neuen Zuchttiere kommen gleich aus dem Lager, oder er fängt sie
     if(worker && worker->GetState() != nofBuildingWorker::State::FigureWork)
         worker->GotWareOrProductionAllowed();
+    return true;
 }
 
 unsigned nobUsual::GetNumMissingBreeders() const
@@ -1149,17 +1144,10 @@ void nobUsual::UpdateSources()
 {
     if(civ::isDistributionActive(*world))
     {
-        UpdateBreed();
         sourcesHere_ = civ::findSourcesAt(*world, player, bldType_, pos);
         plantGrowth_ = civ::findPlantGrowthAt(*world, bldType_, pos, true);
-        plantShare_.resize(plantGrowth_.size(), 100u);
+        pastureShare_ = civ::findPastureShares(*world, *this);
     }
-}
-
-void nobUsual::SetPlantShare(const unsigned recipe, const unsigned percent)
-{
-    if(recipe < plantShare_.size())
-        plantShare_[recipe] = static_cast<uint8_t>(std::min(percent, 100u));
 }
 
 bool nobUsual::HasAnySourceHere() const
@@ -1199,8 +1187,49 @@ unsigned nobUsual::GetNumMissingSeeds() const
 
 bool nobUsual::HasSpaceInInput(const unsigned input) const
 {
-    return GetNumStoredAndOrdered(input) < BLD_WORK_DESC[bldType_].inputs[input].storage
-           && (!IsSharedSeedInput(input) || GetNumMissingSeeds() > 0);
+    const unsigned storage = BLD_WORK_DESC[bldType_].inputs[input].storage;
+    const unsigned num = GetNumStoredAndOrdered(input);
+    if(num >= storage)
+        return false;
+    // Für das bessere Saatgut ist auch in einem vollen Vorrat noch Platz, halb so viel wie sonst
+    return !IsSharedSeedInput(input) || GetNumMissingSeeds() > 0
+           || (betterSeed_ == static_cast<uint8_t>(input) && num < (storage + 1u) / 2u);
+}
+
+bool nobUsual::IsBetterSeedMissing(const unsigned input) const
+{
+    return betterSeed_ == static_cast<uint8_t>(input) && GetNumStoredAndOrdered(input) == 0;
+}
+
+void nobUsual::UpdateBetterSeed()
+{
+    betterSeed_ = std::nullopt;
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->IsPlanter() || !work->HasSeveralSources() || !worker || IsProductionStopped())
+        return;
+    const std::vector<unsigned> seeds = CountSeeds();
+    civ::Worth here = 0;
+    for(unsigned recipe = 0; recipe < seeds.size(); ++recipe)
+    {
+        if(seeds[recipe] > 0 && civ::isRecipeWanted(*world, *this, recipe))
+            here = std::max(here, civ::calcSowingWorth(*world, *this, recipe));
+    }
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(const unsigned recipe : civ::getSowingOrder(*world, *this, civ::RecipeInputs::Any))
+    {
+        const civ::Worth worth = civ::calcSowingWorth(*world, *this, recipe);
+        if(seeds[recipe] > 0 || worth <= 0 || worth * 100 < here * (100 + MIN_SEED_GAIN))
+            return;
+        for(unsigned i = 0; i < slots.size(); ++i)
+        {
+            if(slots[i].IsUsedBy(recipe) && IsSharedSeedInput(i) && IsInputAvailable(i)
+               && !civ::isSeedForBetterPlace(*world, *this, recipe))
+            {
+                betterSeed_ = static_cast<uint8_t>(i);
+                return;
+            }
+        }
+    }
 }
 
 bool nobUsual::HasWaresForRecipe(const unsigned recipe, const bool inStep) const
@@ -1394,10 +1423,9 @@ Ware* nobUsual::OrderInput(const unsigned input)
     return ware;
 }
 
-std::vector<unsigned> nobUsual::CountFieldsAndSeeds() const
+std::vector<unsigned> nobUsual::CountSeeds() const
 {
-    // Felder und Saatgut zählen zusammen: Sonst bestellte sie nur Saatgut der wertvollsten Pflanze
-    std::vector<unsigned> counts = civ::countFieldsOfRecipes(*world, *this);
+    std::vector<unsigned> counts(GetNumRecipes(), 0u);
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
     for(unsigned i = 0; i < slots.size(); ++i)
     {
@@ -1414,11 +1442,15 @@ std::vector<unsigned> nobUsual::CountFieldsAndSeeds() const
 
 Ware* nobUsual::OrderSeed()
 {
+    if(betterSeed_ && HasSpaceInInput(*betterSeed_))
+    {
+        if(Ware* ware = OrderInput(*betterSeed_))
+            return ware;
+    }
     if(GetNumMissingSeeds() == 0)
         return nullptr;
-    const std::vector<unsigned> counts = CountFieldsAndSeeds();
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
-    for(const unsigned recipe : civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any, counts))
+    for(const unsigned recipe : civ::getSowingOrder(*world, *this, civ::RecipeInputs::Any, CountSeeds()))
     {
         for(unsigned i = 0; i < slots.size(); ++i)
         {
@@ -2327,7 +2359,10 @@ bool nobUsual::IsInputMissing(const unsigned input) const
         return GetBreedingInput() == input && GetNumBreedersToCatch() > 0;
     const unsigned numRecipes = GetNumRecipes();
     const bool hasWares = WaresAvailable();
-    // Eine Plantage mit irgendeinem Saatgut pflanzt es, statt für ein besseres loszugehen
+    // Für deutlich besseres Saatgut lohnt sich der Weg
+    if(IsBetterSeedMissing(input))
+        return IsInputNeeded(input) && IsInputAvailable(input);
+    // Sonst pflanzt eine Plantage mit irgendeinem Saatgut dieses, statt loszugehen
     if((hasWares && (numRecipes == 1u || IsSharedSeedInput(input))) || !IsInputNeeded(input) || AreMissingWaresComing())
         return false;
     const std::vector<GoodType> tools = GetToolsInUse();
@@ -2339,7 +2374,9 @@ bool nobUsual::IsInputMissing(const unsigned input) const
         return isMissingFor(input, 0);
     // Mehrere Gruppen: Er holt für die beste, deren fehlende Waren es gerade gibt. Sind die Waren der besten schon da,
     // geht er nicht für eine schlechtere
-    const std::vector<unsigned> order = civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any);
+    const std::vector<unsigned> order = IsSharedSeedInput(input) ?
+                                          civ::getSowingOrder(*world, *this, civ::RecipeInputs::Any) :
+                                          civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any);
     for(const unsigned recipe : order)
     {
         bool isAnyMissing = false, isAvailable = true;

@@ -226,7 +226,11 @@ Worth calcInputsWorth(const GameWorldBase& world, const nobUsual& building, cons
             if(distribution.GetWorths().IsObtainable(slot.wares[w]) && (!cheapest || worth < *cheapest))
                 cheapest = worth;
         }
-        result += cheapest ? *cheapest : cheapestOfAll.value_or(0);
+        Worth worth = cheapest ? *cheapest : cheapestOfAll.value_or(0);
+        // Was die Herde auf der Weide findet, kostet nichts
+        if(slot.graze)
+            worth = worth * static_cast<Worth>(100u - building.GetPastureShare(recipe)) / 100;
+        result += worth;
     }
     return result;
 }
@@ -236,47 +240,73 @@ Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, cons
     return calcRecipeWorth(world, building, recipe, building.GetToolsInUse());
 }
 
+namespace {
+    /// getPrice: was 1 Stück eines Produkts wert ist
+    Worth calcWorthOfStep(const GameWorldBase& world, const nobUsual& building, const unsigned recipe,
+                          const std::vector<GoodType>& tools, const std::function<Worth(GoodType)>& getPrice)
+    {
+        const ProductionRecipe* desc = getRecipe(building, recipe);
+        if(!desc)
+            return 0;
+        const GamePlayer& owner = getOwner(world, building);
+        const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
+        const auto harvest = static_cast<Worth>(getHarvestAt(building, recipe));
+        // In Hundertsteln der Warenwerte gerechnet
+        Worth result = 0;
+        for(const RecipeProduct& product : desc->products)
+        {
+            if(!isProductUnlocked(owner, product.technology))
+                continue;
+            const auto worthOf = [&](const GoodType good) {
+                Worth perStep = product.fixedAmount > 0 ?
+                                  static_cast<Worth>(product.fixedAmount) :
+                                  static_cast<Worth>(building.CalcOutputRatio(tools, good)) * 100 / product.steps;
+                if(harvest != 100 && product.fixedAmount == 0 && !all.IsOwnSeed(recipe, good))
+                    perStep = perStep * harvest / 100;
+                return perStep * getPrice(good);
+            };
+            if(product.media.empty())
+            {
+                result += worthOf(product.ware);
+                continue;
+            }
+            const std::vector<unsigned> weights =
+              getMediaWeights(world, building.GetPlayer(), product.media, product.mediaTypes,
+                              [&](const GoodType good) { return building.CalcOutputRatio(tools, good) > 0; });
+            Worth sum = 0, total = 0;
+            for(unsigned i = 0; i < product.media.size(); ++i)
+            {
+                sum += static_cast<Worth>(weights[i]) * worthOf(product.media[i]);
+                total += weights[i];
+            }
+            result += sum / std::max<Worth>(1, total);
+        }
+        return result - calcInputsWorth(world, building, recipe, tools);
+    }
+} // namespace
+
 Worth calcRecipeWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe,
                       const std::vector<GoodType>& tools)
 {
-    const ProductionRecipe* desc = getRecipe(building, recipe);
-    if(!desc)
-        return 0;
-    const GamePlayer& owner = getOwner(world, building);
-    const WareDistribution& distribution = owner.GetWareDistribution();
-    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
-    const auto harvest = static_cast<Worth>(getHarvestAt(building, recipe));
-    // In Hundertsteln der Warenwerte gerechnet
-    Worth result = 0;
-    for(const RecipeProduct& product : desc->products)
-    {
-        if(!isProductUnlocked(owner, product.technology))
-            continue;
-        const auto worthOf = [&](const GoodType good) {
-            Worth perStep = product.fixedAmount > 0 ?
-                              static_cast<Worth>(product.fixedAmount) :
-                              static_cast<Worth>(building.CalcOutputRatio(tools, good)) * 100 / product.steps;
-            if(harvest != 100 && product.fixedAmount == 0 && !all.IsOwnSeed(recipe, good))
-                perStep = perStep * harvest / 100;
-            return perStep * getChoiceWorth(distribution, good);
-        };
-        if(product.media.empty())
-        {
-            result += worthOf(product.ware);
-            continue;
-        }
-        const std::vector<unsigned> weights =
-          getMediaWeights(world, building.GetPlayer(), product.media, product.mediaTypes,
-                          [&](const GoodType good) { return building.CalcOutputRatio(tools, good) > 0; });
-        Worth sum = 0, total = 0;
-        for(unsigned i = 0; i < product.media.size(); ++i)
-        {
-            sum += static_cast<Worth>(weights[i]) * worthOf(product.media[i]);
-            total += weights[i];
-        }
-        result += sum / std::max<Worth>(1, total);
-    }
-    return result - calcInputsWorth(world, building, recipe, tools);
+    const WareDistribution& distribution = getOwner(world, building).GetWareDistribution();
+    return calcWorthOfStep(world, building, recipe, tools,
+                           [&](const GoodType good) { return getChoiceWorth(distribution, good); });
+}
+
+Worth calcSowingWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe)
+{
+    const WareDistribution& distribution = getOwner(world, building).GetWareDistribution();
+    const Worth perHarvest =
+      calcWorthOfStep(world, building, recipe, building.GetToolsInUse(), [&](const GoodType good) {
+          return getChoiceWorth(distribution, good) * static_cast<Worth>(distribution.GetWorths().GetSowingShare(good))
+                 / SCARCITY_UNIT;
+      });
+    const Content& content = getActiveContent();
+    const LuaWork* work = content.GetLuaWork(building.GetBuildingType());
+    const CustomMapObject* plant =
+      work && work->IsPlanter() ? content.GetMapObject(work->GetPlantObject(recipe)) : nullptr;
+    const auto numHarvests = static_cast<Worth>(std::max(1u, plant ? plant->plantSize : 1u));
+    return perHarvest * numHarvests / (numHarvests + 1);
 }
 
 unsigned getHarvestAt(const nobUsual& building, const unsigned recipe)
@@ -287,12 +317,6 @@ unsigned getHarvestAt(const nobUsual& building, const unsigned recipe)
     if(work && work->capture)
         return building.GetBreedYield(recipe);
     return work && work->IsPlanter() ? content.GetHarvestPercent(building.GetPlantGrowth(recipe), false) : 100u;
-}
-
-Worth calcPlaceWorth(const GameWorldBase& world, const nobUsual& building, const unsigned recipe)
-{
-    const Worth worth = calcRecipeWorth(world, building, recipe);
-    return worth > 0 ? worth * static_cast<Worth>(building.GetPlantShare(recipe)) / 100 : worth;
 }
 
 std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs)
@@ -308,45 +332,59 @@ std::optional<unsigned> chooseRecipe(const GameWorldBase& world, const nobUsual&
     return order.empty() ? std::nullopt : std::make_optional(order.front());
 }
 
-std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs,
-                                     const std::vector<unsigned>& fields)
-{
-    const GamePlayer& owner = getOwner(world, building);
-    const WareDistribution& distribution = owner.GetWareDistribution();
-    const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
-    struct Entry
+namespace {
+    std::vector<unsigned> orderRecipes(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs,
+                                       const std::function<Worth(unsigned)>& calcWorth)
     {
-        unsigned recipe;
-        bool ordered;
-        Worth worth;
-    };
-    std::vector<Entry> entries;
-    for(unsigned r = 0; r < building.GetNumRecipes(); ++r)
-    {
-        if(!isRecipeWanted(world, building, r)
-           || (inputs != RecipeInputs::Any
-               && !building.HasWaresForRecipe(r, inputs == RecipeInputs::InBuildingForStep)))
-            continue;
-        const ProductionRecipe* desc = getRecipe(building, r);
-        const bool ordered = desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
-                                 return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
-                                        && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
-                                               return distribution.GetOrders(good) > 0;
-                                           });
-                             });
-        Worth worth = calcPlaceWorth(world, building, r);
-        if(r < fields.size() && worth > 0)
-            worth /= static_cast<Worth>(fields[r]) + 1;
-        entries.push_back({r, ordered, worth});
+        const GamePlayer& owner = getOwner(world, building);
+        const WareDistribution& distribution = owner.GetWareDistribution();
+        const BuildingProducts& all = getBuildingProducts(world, building.GetBuildingType());
+        struct Entry
+        {
+            unsigned recipe;
+            bool ordered;
+            Worth worth;
+        };
+        std::vector<Entry> entries;
+        for(unsigned r = 0; r < building.GetNumRecipes(); ++r)
+        {
+            if(!isRecipeWanted(world, building, r)
+               || (inputs != RecipeInputs::Any
+                   && !building.HasWaresForRecipe(r, inputs == RecipeInputs::InBuildingForStep)))
+                continue;
+            const ProductionRecipe* desc = getRecipe(building, r);
+            const bool ordered =
+              desc && helpers::contains_if(desc->products, [&](const RecipeProduct& product) {
+                  return isProductUnlocked(owner, product.technology) && !all.IsReturned(r, product.ware)
+                         && helpers::contains_if(product.GetWares(),
+                                                 [&](const GoodType good) { return distribution.GetOrders(good) > 0; });
+              });
+            entries.push_back({r, ordered, calcWorth(r)});
+        }
+        // Gleich gut: die erste
+        std::stable_sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
+            return lhs.ordered != rhs.ordered ? lhs.ordered : lhs.worth > rhs.worth;
+        });
+        std::vector<unsigned> result;
+        for(const Entry& entry : entries)
+            result.push_back(entry.recipe);
+        return result;
     }
-    // Gleich gut: die erste
-    std::stable_sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
-        return lhs.ordered != rhs.ordered ? lhs.ordered : lhs.worth > rhs.worth;
+} // namespace
+
+std::vector<unsigned> getRecipeOrder(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs)
+{
+    return orderRecipes(world, building, inputs,
+                        [&](const unsigned recipe) { return calcRecipeWorth(world, building, recipe); });
+}
+
+std::vector<unsigned> getSowingOrder(const GameWorldBase& world, const nobUsual& building, const RecipeInputs inputs,
+                                     const std::vector<unsigned>& seeds)
+{
+    return orderRecipes(world, building, inputs, [&](const unsigned recipe) {
+        const Worth worth = calcSowingWorth(world, building, recipe);
+        return recipe < seeds.size() && worth > 0 ? worth / (static_cast<Worth>(seeds[recipe]) + 1) : worth;
     });
-    std::vector<unsigned> result;
-    for(const Entry& entry : entries)
-        result.push_back(entry.recipe);
-    return result;
 }
 
 bool isTreeWanted(const GameWorldBase& world, const unsigned playerId, const unsigned species)
