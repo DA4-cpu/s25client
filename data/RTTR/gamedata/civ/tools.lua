@@ -105,7 +105,13 @@ rttr:AddTool{ ware = "RockSpear", material = "Rock", durability = 100, speed = 1
 rttr:AddTool{ ware = "RockArrow", material = "Rock", durability = 50, speed = 12, outputRatio = 0 } 
 rttr:AddTool{ ware = "RockScythe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
 rttr:AddTool{ ware = "RockAxe", material = "Rock", durability = 100, speed = 12, outputRatio = 0.12 } 
-rttr:AddTool{ ware = "Grindstone", material = "Rock", durability = 100, speed = 25, outputRatio = 0 } 
+rttr:AddTool{ ware = "Grindstone", material = "Rock", durability = 100, speed = 25, outputRatio = 0 } -- Mill und ObsidianWorkshop
+rttr:AddTool{ ware = "SoapstoneMold", material = "Rock", durability = 100, speed = 0, outputRatio = 0.25 } -- Gussform wie die ClayMold, hält doppelt so lange
+
+rttr:AddToolMaterial{ name = "Jade", title = "Jade" }
+
+rttr:AddTool{ ware = "JadeWedge", material = "Jade", durability = 150, speed = 14, outputRatio = 0.14 } -- so gut wie Flint, hält länger
+rttr:AddTool{ ware = "JadeAxe", material = "Jade", durability = 150, speed = 14, outputRatio = 0.14 }
 
 -- Kupferzeit
 rttr:AddToolMaterial{ name = "Clay", title = "Clay" }
@@ -115,6 +121,7 @@ rttr:AddTool{ ware = "ClayCrucible", material = "Clay", durability = 30, speed =
 
 rttr:AddToolMaterial{ name = "Plant", title = "Plant" }
 
+rttr:AddTool{ ware = "Calabash", material = "Plant", durability = 50, speed = 20 } -- Eimer wie der WoodenBucket
 rttr:AddTool{ ware = "FishingNet", material = "Plant", durability = 60, speed = 0, outputRatio = 0.30 } -- Netz des Fischers
 -- Genussmittel der Minen (Tag Stimulant): 10 Arbeitsschritte lang schneller, dann verbraucht. Ohne sie arbeitet die Mine wie sonst. 
 rttr:AddTool{ ware = "KolaNut", material = "Plant", durability = 10, speed = 20 }

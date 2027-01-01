@@ -535,11 +535,12 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "lime_burning",
     title = "Lime Burning",
-    description = "The Lime Kiln burns limestone to quicklime.",
+    description = "The Lime Kiln burns limestone and shells to quicklime and gypsum to plaster. The Concrete Works mixes them "
+        .. "with stones and water to concrete.",
     era = 0,
     knowledge = { IWP = 5 },
     time = 60,
-    unlocks = { buildings = { "LimeKiln" } },
+    unlocks = { buildings = { "LimeKiln", "ConcreteWorks" } },
     aiPriority = 50,
 }
 

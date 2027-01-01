@@ -1136,6 +1136,56 @@ rttr:AddMapResource{
 	exceptions = { { temperature = {75, 100}, humidity = {80, 100}, factor = 0.1 } }
 }
 
+-- Feigenkaktus: wild von Mexiko bis ins gemäßigte Südamerika
+rttr:AddMapResource{
+	name = "NopalDeposit",
+	object = "NopalDeposit",
+	amount = 2,
+	terrain = { "land" },
+	height = {0, 80},
+	zones = { "Northamerica", "Southamerica" },
+	cluster = 3,
+	density = 80,
+	factor = {
+		temperature = { [30] = 0, [50] = 0.5, [70] = 1, [90] = 1 },
+		humidity = { [5] = 0.25, [15] = 1, [35] = 1, [50] = 0.25, [65] = 0 },
+	}
+}
+
+-------------------------------------------------------------------------------
+-- Rohstoffe der Küste, Salz, Steine, Metalle und Farben (2027-01-01). Gestein und Erz hängen nicht an Zonen, sondern an
+-- Klima, Höhe und Gelände. Nur Tiere und Pflanzen stehen dort, wo sie vor 12 000 Jahren lebten (MurexBed, WildRiceDeposit)
+-------------------------------------------------------------------------------
+rttr:AddMapResource{ name = "Mussels", object = "MusselBed", amount = 6, terrain = { "shore_salt" }, cluster = 3, density = 70 }
+rttr:AddMapResource{ name = "Kelp", object = "KelpBed", amount = 5, terrain = { "shore_salt" }, temperature = {0, 60}, cluster = 3, density = 70 }
+rttr:AddMapResource{ name = "Guano", object = "GuanoDeposit", amount = 5, terrain = { "shore_salt" }, humidity = {0, 35}, cluster = 3, density = 70 }
+-- Treibholz: am häufigsten, wo es kalt oder trocken ist und deshalb Holz fehlt
+rttr:AddMapResource{ name = "Driftwood", object = "DriftwoodPile", amount = 4, terrain = { "shore_salt" }, cluster = 2, density = 80,
+	factor = { temperature = { [30] = 2, [40] = 1 }, humidity = { [30] = 1, [50] = 0.5 } } }
+-- Purpurschnecken: Mittelmeer
+rttr:AddMapResource{ name = "Murex", object = "MurexBed", amount = 3, terrain = { "shore_salt" }, zones = { "Orient", "Europa" }, temperature = {50, 100}, cluster = 2, density = 70 }
+-- Wildreis: in flachen Seen und langsamen Flüssen rund um die Großen Seen
+rttr:AddMapResource{ name = "WildRice", object = "WildRiceDeposit", amount = 12, terrain = { "shore_fresh" }, zones = { "Northamerica" }, cluster = 2, density = 90,
+	factor = { temperature = { [10] = 0.25, [30] = 1, [50] = 1, [70] = 0.25, [85] = 0 } } }
+
+rttr:AddMapResource{ name = "SaltPanCoast", object = "SaltPan", amount = 6, terrain = { "shore_salt" }, temperature = {50, 100}, humidity = {0, 35}, cluster = 3, density = 60 }
+rttr:AddMapResource{ name = "SaltPanInland", object = "SaltPan", amount = 0.5, terrain = { "land" }, humidity = {0, 20}, height = {0, 40}, cluster = 4, density = 60 }
+rttr:AddMapResource{ name = "TidePools", object = "TidePool", amount = 4, terrain = { "shore_salt" }, cluster = 2, density = 70 }
+rttr:AddMapResource{ name = "BrineSprings", object = "BrineSpring", amount = 0.3, terrain = { "land" }, humidity = {30, 100}, cluster = 1 }
+
+rttr:AddMapResource{ name = "Jade", object = "JadeDeposit", amount = 2, terrain = { "shore_fresh" }, cluster = 1 }
+rttr:AddMapResource{ name = "Soapstone", object = "SoapstoneDeposit", amount = 1.5, terrain = { "land", "mountain" }, height = {20, 100}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "Gypsum", object = "GypsumDeposit", amount = 2.5, terrain = { "land" }, humidity = {0, 45}, cluster = 5, density = 80 }
+
+rttr:AddMapResource{ name = "NativeCopperHighland", object = "NativeCopperDeposit", amount = 0.15, terrain = { "land", "mountain" }, height = {40, 100}, cluster = 2, density = 80 }
+rttr:AddMapResource{ name = "NativeCopperShore", object = "NativeCopperDeposit", amount = 0.5, terrain = { "shore_fresh" }, cluster = 1 }
+rttr:AddMapResource{ name = "GoldPlacer", object = "GoldPlacerDeposit", amount = 2, terrain = { "shore_fresh" }, cluster = 1 }
+-- Auf einer Karte mit 512 x 512 Knoten, zur Hälfte Land, liegen rund 13 Meteoriten
+rttr:AddMapResource{ name = "Meteorite", object = "MeteoriteDeposit", amount = 0.01, terrain = { "land" } }
+
+rttr:AddMapResource{ name = "Ochre", object = "OchreDeposit", amount = 2, terrain = { "land" }, humidity = {0, 60}, cluster = 3, density = 80 }
+rttr:AddMapResource{ name = "VolcanicAsh", object = "VolcanicAshDeposit", amount = 1, terrain = { "land", "mountain" }, height = {40, 100}, cluster = 6, density = 80 }
+
 rttr:AddMapResource{ name = "SeaTurtleColony", object = "SeaTurtleColony", amount = 8, terrain = { "shore_salt" }, zones = { "Ozeanien" },
 	temperature = {55, 100}, height = {0, 60}, cluster = 6, density = 80 }
 
@@ -1223,6 +1273,10 @@ rttr:AddMapResource{	name = "Copper",	object = "Copper",	amount = 15, terrain = 
 rttr:AddMapResource{	name = "Lime",	object = "Lime", 	amount = 10, 	terrain = { "mountain" },	cluster = 1, 	density = 60, }
 
 rttr:AddMapResource{	name = "Tin",	object = "Tin", 	amount = 10, 	terrain = { "mountain" },	cluster = 8, 	density = 90, } -- Wie ist die Verteilung wenn ich bei allen Ressourcen 100 angebe?
+
+rttr:AddMapResource{	name = "FlintOre",	object = "Flint", 	amount = 10, 	terrain = { "mountain" },	cluster = 5, 	density = 75, }
+rttr:AddMapResource{	name = "Salt",	object = "Salt", 	amount = 10, 	terrain = { "mountain" },	cluster = 6, 	density = 80, }
+rttr:AddMapResource{	name = "Silver",	object = "Silver", 	amount = 10, 	terrain = { "mountain" },	cluster = 4, 	density = 70, }
 
 rttr:AddMapResource{
 	name = "Decoration",

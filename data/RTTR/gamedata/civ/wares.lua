@@ -76,7 +76,8 @@ Baumaterial hat diese Eigenschaften bspw. hat Rope keine Eigenschaften. Dieses B
 -- Baukosten mit "Wood" nehmen jedes Holz.
 rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
-rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial", "Toolstone" } } }
+rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial", "Toolstone", "Rubble" } } } -- Rubble: Steine im Beton (ConcreteWorks)
+rttr:SetWare{ Gold = { kind = { "PreciousMetal" } } } -- PreciousMetal: was die Mint prägt (Gold und SilverOre)
 rttr:SetWare{ Fish = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } }
 rttr:SetWare{ Meat = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
 rttr:SetWare{ Bread = { kind = { "Food" } } }
@@ -135,14 +136,14 @@ rttr:AddWare{ name = "PapyrusScrollMWP", title = "Papyrus Scroll MWP", kind = {"
 
 -- Werkstoffe 
 rttr:AddWare{ name = "TinOre", title = "Tin Ore", kind = "Ore", look = "Gold", transport = "Gold" }
-rttr:AddWare{ name = "Limestone", title = "Limestone", kind = "Stones", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Limestone", title = "Limestone", kind = { "Stones", "LimeSource" }, look = "Stones", transport = "Stones" }
 
 rttr:AddWare{ name = "BoneWedge", title = "Bone Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
 rttr:AddWare{ name = "BoneSpear", title = "Bone Spear", kind = { "Spear", "Weapon", "FishingTool", "HuntingTool" }, look = "Sword", transport = "Sword" }
 rttr:AddWare{ name = "BoneArrow", title = "Bone Arrow", kind = "Arrow", look = "Bow", transport = "Bow" }
 rttr:AddWare{ name = "BonePickAxe", title = "Bone PickAxe", kind = "PickAxe", look = "PickAxe", transport = "PickAxe" }
 rttr:AddWare{ name = "BoneLissoirs", title = "Bone Lissoirs", kind = "Lissoirs", look = "Axe", transport = "Axe" }
-rttr:AddWare{ name = "BoneAwl", title = "Bone Awl", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "BoneAwl", title = "Bone Awl", kind = "Awl", properties = {"bone"}, look = "Axe", transport = "Axe" }
 rttr:AddWare{ name = "BoneHook", title = "Bone Hook", kind = "Hook", properties = {"bone"}, look = "Axe", transport = "Axe" }
 
 rttr:AddWare{ name = "Flint", title = "Flint", kind = {"Toolstone"}, look = "Stones", transport = "PickAxe" }
@@ -347,7 +348,7 @@ rttr:AddWare{ name = "Bellows", title = "Bellows", look = "Leather", transport =
 rttr:AddWare{ name = "ClayCrucible", title = "Clay Crucible", kind = "Crucible", look = "Crucible", transport = "Crucible" }
 rttr:AddWare{ name = "FishingNet", title = "Fishing Net", kind = {"Net", "FishingTool"}, look = "RodAndLine", transport = "RodAndLine" }
 
-rttr:AddWare{ name = "Quicklime", title = "Quicklime", look = "Flour", transport = "Flour" } -- gebrannter Kalk aus dem LimeKiln, für Pergament (Tannery)
+rttr:AddWare{ name = "Quicklime", title = "Quicklime", kind = "Binder", look = "Flour", transport = "Flour" } -- gebrannter Kalk aus dem LimeKiln, für Pergament (Tannery)
 
 -- Wissensmedien: Tontafel (Pottery), Knotenschnurbündel (CordageShop), Wachstafel (BoneCarver), Pergament (Tannery)
 rttr:AddWare{ name = "ClayTabletLWP", title = "Clay Tablet LWP", kind = { "ClayTablet", "KnowledgeMedium" }, properties = { "LWP" }, look = "Stones", transport = "Stones", knowledge = { LWP = 2 } }
@@ -519,3 +520,34 @@ rttr:AddWare{ name = "IchuSeed", title = "Ichu Seed", kind = "Seed", properties 
 -- Flaschenkürbis, Africa: Die getrocknete Frucht (Kalebasse) ist ein Eimer vom Feld, ohne Boards
 rttr:AddWare{ name = "Calabash", title = "Calabash", kind = "Bucket", look = "Water", transport = "Water" }
 rttr:AddWare{ name = "CalabashSeed", title = "Calabash Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+
+-- Küste
+rttr:AddWare{ name = "Mussel", title = "Mussel", kind = { "Food", "Ingredient" }, properties = { "compostable" }, look = "Fish", transport = "Fish" }
+rttr:AddWare{ name = "Shell", title = "Shell", kind = { "LimeSource", "CarvingMaterial" }, look = "Stones", transport = "Stones" } -- Muschelschale: brennt zu Kalk, lässt sich schnitzen. 2 zählen wie 1 Limestone oder 1 Bones
+rttr:AddWare{ name = "Kelp", title = "Kelp", kind = { "Fertilizer", "Fodder", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Tang: Dünger und Futter
+rttr:AddWare{ name = "Guano", title = "Guano", kind = "Fertilizer", look = "Flour", transport = "Grain" } -- Vogelkot
+rttr:AddWare{ name = "Driftwood", title = "Driftwood", kind = { "Wood", "BasicBuildingMaterial", "BasicRoofMaterial" }, look = "Wood", transport = "Wood" } -- Treibholz
+rttr:AddWare{ name = "WildRice", title = "Wild Rice", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Wildreis, Northamerica: Getreide ohne Feld
+-- Steine für Werkzeuge. Jade ist zäh und bricht kaum: lange zu schleifen, hält dafür am längsten von allen Steinen
+rttr:AddWare{ name = "Jade", title = "Jade", kind = {"Toolstone"}, look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "JadeWedge", title = "Jade Wedge", kind = {"Cleaver", "Shovel", "Knife", "Hammer"}, look = "Stones", transport = "PickAxe" }
+rttr:AddWare{ name = "JadeAxe", title = "Jade Axe", kind = "Axe", look = "Axe", transport = "Axe" }
+rttr:AddWare{ name = "Soapstone", title = "Soapstone", look = "Stones", transport = "Stones" } -- Speckstein: weich und hält Hitze aus
+rttr:AddWare{ name = "SoapstoneMold", title = "Soapstone Mold", kind = "Mold", look = "Wine", transport = "Wine" } -- Gussform, hält doppelt so lange wie die ClayMold
+-- Salz. Gepökeltes Fleisch braucht weder Wasser noch Feuerholz
+rttr:AddWare{ name = "Salt", title = "Salt", look = "Flour", transport = "Flour" }
+rttr:AddWare{ name = "SaltedMeat", title = "Salted Meat", kind = "Food", look = "Meat", transport = "Meat" }
+-- Metalle
+rttr:AddWare{ name = "NativeCopper", title = "Native Copper", look = "Gold", transport = "Gold" } -- gediegenes Kupfer: Die Copperworks hämmert es kalt, ohne Coal
+rttr:AddWare{ name = "SilverOre", title = "Silver Ore", kind = "PreciousMetal", look = "Gold", transport = "Gold" } -- 2 davon zählen in der Mint wie 1 Gold
+-- Farben: vorerst ohne Abnehmer (Nutzer 2026-12-24). Sind 16 auf Lager, holt niemand mehr welche
+rttr:AddWare{ name = "Ochre", title = "Ochre", kind = "Pigment", look = "IronOre", transport = "IronOre" }
+rttr:AddWare{ name = "MurexPurple", title = "Murex Purple", kind = "Pigment", look = "Wine", transport = "Wine" }
+rttr:AddWare{ name = "Cochineal", title = "Cochineal", kind = "Pigment", look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "NopalSeed", title = "Nopal Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+-- Gips und Beton: Beide Betone zählen als Steine. Aus 2 Cobblestones werden 3 Concrete oder 4 RomanConcrete
+rttr:AddWare{ name = "Gypsum", title = "Gypsum", look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "Plaster", title = "Plaster", kind = "Binder", look = "Flour", transport = "Flour" } -- gebrannter Gips. Binder: Bindemittel im Beton
+rttr:AddWare{ name = "VolcanicAsh", title = "Volcanic Ash", look = "Coal", transport = "Coal" }
+rttr:AddWare{ name = "Concrete", title = "Concrete", kind = { "Stones", "BasicBuildingMaterial" }, look = "Stones", transport = "Stones" }
+rttr:AddWare{ name = "RomanConcrete", title = "Roman Concrete", kind = { "Stones", "BasicBuildingMaterial" }, look = "Stones", transport = "Stones" }

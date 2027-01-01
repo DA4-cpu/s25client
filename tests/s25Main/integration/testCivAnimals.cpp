@@ -753,14 +753,24 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"IchuDeposit", southAmerica},
       {"BottleGourdDeposit", africa},
       {"GrasslandDeposit", everywhere},
+      {"MusselBed", everywhere},
+      {"KelpBed", everywhere},
+      // Purpurschnecken: im Mittelmeer
+      {"MurexBed", {"Orient", "Europa"}},
+      {"WildRiceDeposit", northAmerica},
+      {"NopalDeposit", {"Northamerica", "Southamerica"}},
       {"SealColony", everywhere},
       {"SeaTurtleColony", everywhere},
       // Honigbienen: Amerika, Ozeanien und Australia bekamen sie erst durch Siedler
       {"Beehive", {"Europa", "Orient", "Asia", "Africa"}}};
     // Vorkommen, die nicht leben: überall möglich
-    const std::set<std::string> lifeless = {"LoamDeposit",   "LimeDeposit",     "PeatDeposit", "ObsidianDeposit",
-                                            "CopperDeposit", "IronDeposit",     "TinDeposit",  "AsphaltLake",
-                                            "FlintDeposit",  "QuartziteDeposit"};
+    const std::set<std::string> lifeless = {
+      "LoamDeposit", "LimeDeposit", "PeatDeposit", "ObsidianDeposit", "CopperDeposit", "IronDeposit", "TinDeposit",
+      "AsphaltLake", "FlintDeposit", "QuartziteDeposit",
+      // seit 2027-01-01 (T122 "Inhaltsupdate Nutztiere")
+      "GuanoDeposit", "DriftwoodPile", "JadeDeposit", "SoapstoneDeposit", "GypsumDeposit", "SaltPan", "TidePool",
+      "BrineSpring", "NativeCopperDeposit", "GoldPlacerDeposit", "MeteoriteDeposit", "OchreDeposit",
+      "VolcanicAshDeposit"};
     for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
     {
         const auto idx = content.FindMapObject(rule.object);
@@ -870,8 +880,9 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
             BOOST_TEST(worst < 0.25);
         }
     }
-    BOOST_TEST(numPlants == 37u);
-    // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut (dort hat das Ufer unter 90)
+    BOOST_TEST(numPlants == 38u);
+    // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut (dort hat das Ufer unter
+    // 90)
     BOOST_TEST_REQUIRE(reed);
     BOOST_TEST(reed->factor.get(70, 100, 10) == 1.);
     BOOST_TEST(reed->factor.get(70, 70, 10) == 1.);

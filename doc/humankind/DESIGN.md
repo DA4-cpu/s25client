@@ -130,6 +130,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2027-01-01 | **Wer bei Mangel zuerst bekommt, kein Waffenvorrat, weniger Umlagern** (F-293, F-294, F-295, T121, Nutzer: „Ja“, „Ja“, „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“, „Analysiere warum jetzt mehr verhungern und behebe das Problem.“): Im Hauptquartier sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann alle anderen. In dieser Reihenfolge verzichten auch alle Häuser und Militärgebäude, wenn Nahrung, Wasser oder Wärme nicht reicht, sonst bekommt zuerst, wer schlechter versorgt ist. Vorher holten Bewohner ohne Arbeit alles weg, und wer arbeitete, verhungerte. Waffen entstehen nur noch für freie Soldatenplätze. In ein anderes Lager kommen nur so viele Stück, wie dem Besteller fehlen. Abschnitte „Wohnhäuser“ (Regeln 7, 8 und 13), „Gesamtverteilung“ (Regel 4) und „Transport: Träger in Gebäuden“ (Regeln 8 und 10). Spielstand-Version 70. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 1: Wildtiere** (T122, F-296, Nutzer: „Hier schon mal ein paar mehr Nutztiere.“, „Ok“): 13 neue Arten, Auerochse, Wildschwein, Wolf, Wildpferd und Rentier in weiteren Zonen, überall dieselben Klimagrenzen. Abschnitt „Inhaltsupdate Nutztiere“. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 2: Produkte, Futter und Mist** (T122, F-306, F-195, Nutzer: „eigentlich gibt jedes Tier Dünger ab.“, „1. Ja“): Jedes Schlachttier gibt Fleisch, Knochen, Sehnen, Talg und Haut oder Fell. Gleiche Produkte sind dieselbe Ware. Neu sind Mist, Heu, Luzerne, Ichu, Kalebasse und Eier. Der Skinner entfällt. Für ein Nebenprodukt allein arbeitet kein Gebäude. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 3: Rohstoffe** (T122, F-304, F-310, Nutzer: „Jade ist auf jeden Fall sinnvoll.“, „Ja, aber Quartzite und Rock Tools bleiben gleich.“): Küste, Salz, Gips und Beton, gediegenes Kupfer, Silber, Flussgold, Meteorite, Farben, Jade und Speckstein. Neue Gebäude ShoreGatherer, Saltworks und ConcreteWorks. Abschnitt „Inhaltsupdate Nutztiere“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -6328,3 +6329,22 @@ liefert, was andere auch können.“ Gleiche Produkte sind deshalb dieselbe Ware
   Manure (Mist), ruht die CowFarm. Auch die KI baut dafür kein Gebäude. Manure düngt Felder oder heizt Häuser, aus Tallow werden Fackeln.
 - **Test für alle Gruppen:** `EveryShippedRecipeCanBeMade` baut jedes Gebäude der Spieldaten für jede seiner Gruppen einmal auf und prüft, dass alle
   Produkte entstehen. Ausgenommen sind Minen, Steinhaufen, Gäste auf Bäumen, Köhler, Brunnen und Composter.
+
+### Schritt 3: Rohstoffe
+
+Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), angepasst an die Steinwerkzeuge des Nutzers. Nur Lua.
+
+- **Küste:** Der **ShoreGatherer** sammelt am Ufer Muscheln (Nahrung, dazu Shell), Tang (Dünger und Futter), Guano (Dünger), Treibholz (Holz),
+  Purpurschnecken und Wildreis (Northamerica, Getreide ohne Feld). Alles davon wächst nach.
+- **Salz:** Die **Saltworks** nimmt Salzpfannen (ohne Feuerholz), Gezeitenbecken (0,5 Firewood je Salt) und Solequellen (0,25). Steinsalz kommt aus der
+  Mine. Die Kitchen pökelt aus 4 Meat und 1 Salt 6 SaltedMeat, ohne Wasser und ohne Feuerholz.
+- **Gips und Beton:** Der LimeKiln brennt Kalk und Muschelschalen zu Quicklime, Gips zu Plaster. Die **ConcreteWorks** macht aus 2 Cobblestones 3
+  Concrete oder, mit Vulkanasche, 4 RomanConcrete. Beide zählen als Steine.
+- **Metalle:** Gediegenes Kupfer (NativeCopper) hämmert die Copperworks kalt zu Messer, Axt, Speer und Pfeilen, ohne Coal. Dafür hat sie jetzt je
+  Produkt eine Gruppe. Meteorite geben fertiges Eisen, Flussgold kommt aus der DiggingPit, Silber aus der Mine. Die Mint prägt 1 Gold oder 2
+  SilverOre.
+- **Steinwerkzeuge:** Neu sind JadeWedge und JadeAxe: so gut wie Feuerstein (14 %), halten 150 statt 100 Arbeitsschritte, brauchen aber 3 Arbeitsschritte
+  in der Herstellung. Die Werte von Quartzite und Rock sind unverändert (F-310). Aus Speckstein macht der Stone Workshop (früher Obsidian
+  Workshop) eine Gussform, die doppelt so lange hält wie die aus Ton. Der Schleifstein nützt jetzt Mill und Stone Workshop, die Ahle dem LeatherWorks,
+  der Glätter der Tannery.
+- **Farben** (Ocker, Purpur, Cochenille) haben noch keinen Abnehmer, so vom Nutzer gewünscht (2026-12-24).

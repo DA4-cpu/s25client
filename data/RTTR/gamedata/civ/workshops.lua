@@ -745,6 +745,9 @@ rttr:AddWorkshop{
         { object = "FlintDeposit",outputs = { {"Flint", steps = 1.2} } },
         { object = "ObsidianDeposit", outputs = { { "Obsidian", steps = 1.5 } } },
         { object = "QuartziteDeposit", outputs = { { "Quartzite", steps = 1 } } },
+        { object = "JadeDeposit", outputs = { "Jade" } },
+        { object = "SoapstoneDeposit", outputs = { "Soapstone" } },
+        { object = "GypsumDeposit", outputs = { "Gypsum" } },
     },
     tools = { baseSpeed = 100, tools = { "PickAxe" } },
     workTime = 129,
@@ -874,6 +877,7 @@ rttr:SetBuilding{
     storage = 6,
     outputs = { "Flour" },
     outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Grindstone" } },
     workTime = 470,
     waitTime = 595,
     waitAfterTime = 5,
@@ -1092,7 +1096,7 @@ rttr:SetBuilding{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 5, Stones = 5 },
     look = "Mint",
     worker = { title = "Minter", look = "Minter" },
-    inputs = { "Gold", "Coal" },
+    inputs = { { tags = "PreciousMetal", amounts = { SilverOre = 2 } }, "Coal" }, -- 1 Gold oder 2 SilverOre
     storage = 6,
     outputs = { "Coins" },
     outputRatio = 1,
@@ -1141,7 +1145,7 @@ rttr:SetBuilding{
         { inputs = { "Skins", "Boards", { tags = "Quicklime", amount = 0.5 } }, outputs = { { "Parchment", technology = "parchment" } } },
     },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Saw" } },
+    tools = { baseSpeed = 100, tools = { "Saw", "Lissoirs" } },
     workTime = 470,
     waitTime = 495,
     waitAfterTime = 5,
@@ -1161,7 +1165,7 @@ rttr:SetBuilding{
     storage = 6,
     outputs = { "LeatherArmor" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Tongs" } },
+    tools = { baseSpeed = 100, tools = { "Tongs", "Awl" } },
     workTime = 470,
     waitTime = 695,
     waitAfterTime = 5,
@@ -1218,7 +1222,7 @@ rttr:AddWorkshop{
     look = "Hunter",      
     worker = { title = "BoneCarver", look = "Butcher" },
     recipes = {
-        { inputs = { { tags = "CarvingMaterial", amounts = { Ivory = 0.33 } } }, outputs = { "GeritzterKnochen" } }, -- Bones oder Ivory: 1 Ivory reicht für 3 Stück
+        { inputs = { { tags = "CarvingMaterial", amounts = { Ivory = 0.33, Shell = 2 } } }, outputs = { "GeritzterKnochen" } }, -- Bones, Ivory oder Shell: 1 Ivory reicht für 3 Stück, 2 Shell für 1
         { inputs = { { tags = "Wood", amount = 0.5 }, "Beeswax" }, outputs = { { "WaxTablet", technology = "wax_tablets" } } },
         { inputs = { { tags = "Bones", amount = 2, separate = true  } }, outputs = { { "BoneWedge", steps = 0.5 } } },
         { inputs = { { tags = "Bones", amount = 1, separate = true  }, {tags="Wood", amount = 0.3} }, outputs = { { "BoneSpear" } } },
@@ -1284,6 +1288,9 @@ rttr:AddWorkshop{
     recipes = { -- je Gruppe ein Vorkommen. Er holt das, was am meisten gebraucht wird
         { object = "LoamDeposit", outputs = { "Loam" } },
         { object = "PeatDeposit", outputs = { { "Coal", steps = 1.5 } }, technology = "PeatCollector" }, -- Torf
+        { object = "GoldPlacerDeposit", outputs = { { "Gold", steps = 2 } } }, -- Flussgold: waschen dauert
+        { object = "VolcanicAshDeposit", outputs = { "VolcanicAsh" } }, -- für römischen Beton (ConcreteWorks)
+        { object = "OchreDeposit", outputs = { "Ochre" } },
     },
     outputRatio = 0.75,
     tools = { baseSpeed = 100, tools = { "Shovel", "Cart" } },
@@ -1307,6 +1314,8 @@ rttr:AddWorkshop{
         { object = "CopperDeposit",   outputs = { { "CopperOre", steps = 1.3 } } },
         { object = "TinDeposit",      outputs = { "TinOre" }, technology = "TinCollector" },
         { object = "IronDeposit",     outputs = { "IronOre" } },
+        { object = "NativeCopperDeposit", outputs = { "NativeCopper" } }, -- gediegenes Kupfer
+        { object = "MeteoriteDeposit", outputs = { "Iron" } }, -- fertiges Eisen ohne Schmelze
     },
     outputRatio = 0.6,
     tools = { baseSpeed = 100, tools = { "PickAxe", "Cart" } },
@@ -1338,6 +1347,9 @@ rttr:AddWorkshop{
         { resource = "Copper",  inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "CopperOre", steps = 0.75 } } },
         { resource = "Tin",     inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "TinOre", steps = 0.75 } } },
         { resource = "Lime",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { { "Limestone", steps = 0.8 } } },
+        { resource = "Flint",   inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "Flint" } },
+        { resource = "Salt",    inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "Salt" } },
+        { resource = "Silver",  inputs = { { tags = "Food", storage = 6 }, { tags = "Wood", amount = 0.5 } }, outputs = { "SilverOre" } },
     },
     outputRatio = 1.2,
     tools = { baseSpeed = 100, tools = { "PickAxe", "Light"} }, -- Stimulant gestrichen: zu unsinnig
@@ -1376,6 +1388,7 @@ rttr:AddWorkshop{
         { object = "TeaDeposit",            inputs = { "TeaLeavesSeed" },     outputs = { "TeaLeaves", "TeaLeavesSeed" } },
         { object = "CocaDeposit",           inputs = { "CocaLeavesSeed" },    outputs = { "CocaLeaves", "CocaLeavesSeed" } },
         { object = "BottleGourdDeposit",    inputs = { "CalabashSeed" },      outputs = { "Calabash", "CalabashSeed" } }, -- Eimer vom Feld
+        { object = "NopalDeposit",          inputs = { "NopalSeed" },         outputs = { "Cochineal", "NopalSeed" } }, -- roter Farbstoff
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1502,6 +1515,7 @@ rttr:AddWorkshop{
           outputs = { "Meal", { "WoodenBucket", amount = 0.9 } } },
         { inputs = { { tags = "Milk", amount = 2, amounts = { RichMilk = 1 } }, { tags = "Firewood", amount = 0.3 } }, -- fette Milch zählt doppelt
           outputs = { { "Cheese", steps = 1.5 } } },
+        { inputs = { { tags = "Meat", separate = true }, { tags = "Salt", amount = 0.25 } }, outputs = { { "SaltedMeat", steps = 2 } } }, -- pökeln: aus 4 Meat und 1 Salt werden 6, ohne Wasser und Feuerholz
     },
     outputRatio = 3,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1638,7 +1652,7 @@ rttr:AddWorkshop{
 rttr:AddWorkshop{
     name = "ObsidianWorkshop",
     jobGroup = "Craft", 
-    title = "ObsidianWorkshop",
+    title = "Stone Workshop",
     size = "small",
     cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 4 },
     look = "Metalworks",
@@ -1670,8 +1684,14 @@ rttr:AddWorkshop{
         { inputs = { { tags = "Quartzite", amount = 1.5 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.2} }, outputs = { "QuartziteScythe" } },
         { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="fastener", amount=0.4} }, outputs = { "QuartziteSpear" } },
         { inputs = { { tags = "Quartzite", amount = 1 }, {tags="Wood", amount = 0.2}, {tags="Feathers", amount=1} }, outputs = { {"QuartziteArrow", steps = 0.25} } },
+
+        -- Jade lässt sich nur schleifen: 3 Arbeitsschritte je Werkzeug
+        { inputs = { { tags = "Jade", amount = 0.33 } }, outputs = { {"JadeWedge", steps = 3} } },
+        { inputs = { { tags = "Jade", amount = 0.33 }, {tags="Wood", amount = 0.07}, {tags="fastener", amount=0.13} }, outputs = { { "JadeAxe", steps = 3 } } },
+        { inputs = { "Soapstone" }, outputs = { "SoapstoneMold" } },
     },
     outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Grindstone" } }, -- Schleifstein
     workTime = 600,
     knowledge = { IWP = 2 },
 }
@@ -1684,9 +1704,24 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 3, BasicRoofMaterial = 4, Stones = 4 },
     look = "Metalworks",
     worker = { title = "Metalworker", look = "Metalworker" },
-    inputs = { "CopperOre", "Coal" },
-    outputs = { "CopperTongs", "CopperHammer", "CopperAxe", "CopperSaw", "CopperPickAxe", "CopperKnife",
-         { "CopperArrow", steps = 0.25 }, "CopperSword", "CopperShield", "CopperSpear" },
+    -- Je Gruppe ein Produkt. Gediegenes Kupfer (NativeCopper) hämmert der Schmied kalt: ohne Coal, aber nur zu einfachen
+    -- Formen. Für alles andere muss er Erz schmelzen
+    recipes = {
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperTongs" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperHammer" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperAxe" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperSaw" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperPickAxe" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperKnife" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { { "CopperArrow", steps = 0.25 } } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperSword" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperShield" } },
+        { inputs = { "CopperOre", "Coal" }, outputs = { "CopperSpear" } },
+        { inputs = { "NativeCopper" }, outputs = { "CopperKnife" } },
+        { inputs = { "NativeCopper" }, outputs = { "CopperAxe" } },
+        { inputs = { "NativeCopper" }, outputs = { "CopperSpear" } },
+        { inputs = { "NativeCopper" }, outputs = { { "CopperArrow", steps = 0.25 } } },
+    },
     outputRatio = 0.5,
     tools = { baseSpeed = 100, tools = { "Tongs", "Bellows" } },
     workTime = 600,
@@ -1927,15 +1962,17 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 
 rttr:SetPlantGrowth{ minYield = 0.5, bestFields = 8 }
 
 rttr:AddWorkshop{
-    name = "LimeKiln", -- Kalkofen: brennt Kalkstein zu Quicklime für Pergament (Tannery)
+    name = "LimeKiln", -- Kalkofen: brennt Kalk zu Quicklime (Tannery, ConcreteWorks) und Gips zu Plaster (ConcreteWorks)
     jobGroup = "Craft",
     title = "Lime Kiln",
     size = "medium",
     cost = { BasicBuildingMaterial = 3, Stones = 4 },
     look = "Ironsmelter",
     worker = { title = "Lime Burner", look = "IronFounder" },
-    inputs = { "Limestone", "Firewood" },
-    outputs = { "Quicklime" },
+    recipes = {
+        { inputs = { { tags = "LimeSource", amounts = { Shell = 2 } }, "Firewood" }, outputs = { "Quicklime" } }, -- Limestone oder Muschelschalen
+        { inputs = { "Gypsum", { tags = "Firewood", amount = 0.3 } }, outputs = { "Plaster" } }, -- Gips brennt schon bei wenig Hitze
+    },
     outputRatio = 1,
     workTime = 900,
     knowledge = { IWP = 2 },
@@ -2061,6 +2098,77 @@ rttr:AddWorkshop{
     workTime = 120,
     waitTime = 1020,
     knowledge = { LWP = 2 },
+}
+
+-------------------------------------------------------------------------------------------------------------------
+-- Küste, Salz und Beton (2027-01-01, claude/konzept-2026-12-24-neue-vorkommen.md)
+-------------------------------------------------------------------------------------------------------------------
+
+rttr:AddWorkshop{
+    name = "ShoreGatherer", -- sammelt am Ufer, was gerade am meisten gebraucht wird. Alles davon wächst nach
+    jobGroup = "Land",
+    title = "Shore Gatherer",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Fishery",
+    worker = { title = "Shore Gatherer", look = "Forester" },
+    collect = { radius = 9 },
+    recipes = {
+        { object = "MusselBed", outputs = { "Mussel", { "Shell", steps = 2 } } },
+        { object = "KelpBed", outputs = { "Kelp" } },
+        { object = "GuanoDeposit", outputs = { "Guano" } },
+        { object = "DriftwoodPile", outputs = { "Driftwood" } },
+        { object = "MurexBed", outputs = { "MurexPurple" } },
+        { object = "WildRiceDeposit", outputs = { "WildRice" } },
+    },
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Knife" } },
+    workTime = 140,
+    waitTime = 540,
+    aiNearBorder = true,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "Saltworks", -- drei Wege zum Salz, der vierte ist die Mine (Steinsalz)
+    jobGroup = "Labour",
+    title = "Saltworks",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 2 },
+    look = "Fishery",
+    worker = { title = "Salter", look = "Planer" },
+    collect = { radius = 9 },
+    recipes = {
+        { object = "SaltPan", outputs = { "Salt" } }, -- Sonne und Wind trocknen es
+        { object = "TidePool", inputs = { { tags = "Firewood", amount = 0.5 } }, outputs = { "Salt" } }, -- Meerwasser sieden
+        { object = "BrineSpring", inputs = { { tags = "Firewood", amount = 0.25 } }, outputs = { "Salt" } }, -- Sole ist salziger: halb so viel Feuerholz
+    },
+    outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Shovel", "Bucket" } },
+    workTime = 140,
+    waitTime = 540,
+    aiNearBorder = true,
+    knowledge = { IWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "ConcreteWorks", -- streckt Steine: aus 2 Cobblestones werden 3 Concrete oder 4 RomanConcrete
+    jobGroup = "Craft",
+    title = "Concrete Works",
+    size = "medium",
+    cost = { BasicBuildingMaterial = 5, Stones = 4 },
+    look = "Metalworks",
+    worker = { title = "Concrete Mixer", look = "Builder" },
+    recipes = {
+        { inputs = { { tags = "Quicklime", amount = 0.5, separate = true }, "VolcanicAsh", { tags = "Rubble", amount = 2 }, { tags = "Water", amount = 0.5 } },
+          outputs = { { "RomanConcrete", steps = 0.75 }, { "WoodenBucket", amount = 0.45 } } },
+        { inputs = { { tags = "Binder", amounts = { Quicklime = 0.5 }, separate = true }, { tags = "Rubble", amount = 2 }, { tags = "Water", amount = 0.5 } },
+          outputs = { "Concrete", { "WoodenBucket", amount = 0.45 } } },
+    },
+    outputRatio = 3,
+    tools = { baseSpeed = 100, tools = { "Shovel", "Cart" } },
+    workTime = 600,
+    knowledge = { IWP = 3 },
 }
 
 -------------------------------------------------------------------------------------------------------------------

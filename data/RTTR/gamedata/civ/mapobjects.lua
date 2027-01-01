@@ -133,6 +133,34 @@ rttr:AddMapObject{ name = "BottleGourdDeposit", title = "Bottle Gourd", sizes = 
 rttr:AddMapObject{ name = "GrasslandDeposit", title = "Grassland", sizes = 4, look = "Granite1", tint = 0x90C050, growTime = 200, plantSize = 4, regrow = 100, overbuild = true }
 
 -------------------------------------------------------------------------------
+-- Rohstoffe (2027-01-01, claude/konzept-2026-12-24-neue-vorkommen.md, Pakete 1 bis 7). Mit regrow wachsen sie nach: Ein
+-- abgebautes Vorkommen bleibt leer stehen und bekommt alle regrow Sekunden 1 Ware zurück. Ohne regrow sind sie begrenzt
+-------------------------------------------------------------------------------
+-- Küste (ShoreGatherer)
+rttr:AddMapObject{ name = "MusselBed", title = "Mussels", sizes = 6, look = "Granite1", tint = 0x303050, regrow = 120 }
+rttr:AddMapObject{ name = "KelpBed", title = "Kelp", sizes = 6, look = "Granite1", tint = 0x506020, regrow = 90 }
+rttr:AddMapObject{ name = "GuanoDeposit", title = "Guano", sizes = 8, look = "Granite1", tint = 0xF0F0D0, regrow = 300 }
+rttr:AddMapObject{ name = "DriftwoodPile", title = "Driftwood", sizes = 4, look = "Granite1", tint = 0x907050, regrow = 300 }
+rttr:AddMapObject{ name = "MurexBed", title = "Murex Snails", sizes = 3, look = "Granite1", tint = 0x802070, regrow = 300 } -- Purpurschnecken
+rttr:AddMapObject{ name = "WildRiceDeposit", title = "Wild Rice", sizes = 4, look = "Granite1", tint = 0x80A040, regrow = 100 } -- am Ufer von Seen, sät sich selbst aus
+-- Steine (Quarryy)
+rttr:AddMapObject{ name = "JadeDeposit", title = "Jade", sizes = 4, look = "Granite2", tint = 0x40A070 }
+rttr:AddMapObject{ name = "SoapstoneDeposit", title = "Soapstone", sizes = 6, look = "Granite1", tint = 0xA0B0A0 } -- Speckstein
+rttr:AddMapObject{ name = "GypsumDeposit", title = "Gypsum", sizes = 8, look = "Granite1", tint = 0xF8E8E0 } -- Gips
+-- Salz (Saltworks)
+rttr:AddMapObject{ name = "SaltPan", title = "Salt Pan", sizes = 6, look = "Granite1", tint = 0xF0F0F8, regrow = 90 } -- Salzpfanne: Die Sonne trocknet das Wasser
+rttr:AddMapObject{ name = "TidePool", title = "Tide Pool", sizes = 4, look = "Granite1", tint = 0x4070B0, regrow = 40 } -- Gezeitenbecken mit Meerwasser
+rttr:AddMapObject{ name = "BrineSpring", title = "Brine Spring", sizes = 6, look = "Granite2", tint = 0x90B0C0, regrow = 40 } -- Solequelle
+-- Metalle (OreCollector, Flussgold: DiggingPit)
+rttr:AddMapObject{ name = "NativeCopperDeposit", title = "Native Copper", sizes = 4, look = "Granite2", tint = 0xE07830 } -- gediegenes Kupfer: fast reines Metall, ohne Schmelze zu hämmern
+rttr:AddMapObject{ name = "GoldPlacerDeposit", title = "River Gold", sizes = 4, look = "Granite1", tint = 0xE0C040 } -- Flussgold
+rttr:AddMapObject{ name = "MeteoriteDeposit", title = "Meteorite", sizes = 6, look = "Granite2", tint = 0x302820 } -- Eisenmeteorit
+-- Farben und Vulkanasche (DiggingPit), Feigenkaktus mit Cochenille-Läusen (VegetableFarm)
+rttr:AddMapObject{ name = "OchreDeposit", title = "Ochre", sizes = 6, look = "Granite1", tint = 0xC05020 }
+rttr:AddMapObject{ name = "VolcanicAshDeposit", title = "Volcanic Ash", sizes = 10, look = "Granite2", tint = 0x706060 }
+rttr:AddMapObject{ name = "NopalDeposit", title = "Nopal Cactus", sizes = 2, look = "Granite1", tint = 0x609040, growTime = 350, plantSize = 2, regrow = 350, overbuild = true }
+
+-------------------------------------------------------------------------------
 -- Früchte, Säfte und Harze (Gäste): Sie sitzen auf den Bäumen, die world/mapgen.lua mit host nennt, und wachsen nach.
 -- Früchte sammelt der FruitPicker, Säfte und Harze der ResinTapper
 -------------------------------------------------------------------------------
@@ -414,3 +442,6 @@ Ohne Zivilisationsmodus gibt es diese Erze im Spiel nicht (sie werden beim Laden
 rttr:AddOre{ name = "Copper", title = "Copper", look = "Iron", tint = 0xC01080 }
 rttr:AddOre{ name = "Lime", title = "Lime", look = "Granite", tint = 0x009e1b }
 rttr:AddOre{ name = "Tin", title = "Tin", look = "Granite", tint = 0x00a9cf }
+rttr:AddOre{ name = "Flint", title = "Flint", look = "Granite", tint = 0x505058 } -- dazu FlintDeposit über Tage
+rttr:AddOre{ name = "Salt", title = "Salt", look = "Granite", tint = 0xF0F0FF } -- Steinsalz
+rttr:AddOre{ name = "Silver", title = "Silver", look = "Iron", tint = 0xC0C8D0 }
