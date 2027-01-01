@@ -1500,7 +1500,9 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
     (`Ware::GetOrderedFor`), und das Gebäude nennt, was ihm fehlt (`noBaseBuilding::GetMissingWares`). *Beispiel:* Einem Hunter fehlt
     1 Speer: 1 Speer macht sich auf den Weg. Vorher waren es bis zu 6 jeder der 7 Speerarten. Sie warteten auf einen Träger, einige
     über 70 Minuten, und so lange konnte sie niemand nehmen. Kommt schon eine passende Ware ohne Besteller in dasselbe Lager, zählt sie
-    mit. Test: `OnlyWhatIsMissingGoesToAnotherWarehouse`.
+    mit. Test: `OnlyWhatIsMissingGoesToAnotherWarehouse`. *Gemessen* (3 Karten 512 × 512, je 4 KI, 3 Stunden): Ab Minute 150 warten
+    303 statt 448 Aufträge je KI auf einen Lagerträger. Rund die Hälfte davon sind Eingänge und Werkzeuge für Arbeitsgebäude, die
+    über 80 Knoten weit weg liegen. Das Land war 6 % kleiner, die Zahl der Gebäude 5 % größer, beides innerhalb der Schwankung zwischen zwei Partien.
 11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
     Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
     oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
@@ -1877,8 +1879,10 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
          liegen 2 Bread: B lässt sie liegen, bis jemand aus A Pause hat. Ein drittes Bread dürfte B nehmen.
       - *Warum:* Wo alle arbeiten, holt nur jemand etwas, der gerade Pause hat. Arbeitslose gehen sofort, direkt zu den Fahnen der
         Fisheries und Hunter. Bis dahin ließ nur etwas liegen, wer selbst mindestens 75 % hatte. Reichte die Nahrung nicht ganz, war immer
-        ein Haus mit Arbeitslosen darunter und nahm es. Gemessen in 2 Testpartien: 33 von 40 Verhungerten nach der ersten Stunde wohnten in
-        Häusern, in denen alle arbeiteten, bei bis zu 0 % Nahrung, während sie im ganzen Reich zu 78 bis 98 % erfüllt war.
+        ein Haus mit Arbeitslosen darunter und nahm es. Gemessen in 3 Testpartien: 64 von 108 Verhungerten nach der ersten Stunde wohnten
+        in Häusern, in denen alle arbeiteten, bei bis zu 0 % Nahrung, während sie im Mittel aller Häuser zu 64 bis 97 % erfüllt war. Mit
+        den neuen Regeln waren es 5 von 18. In denselben 3 Partien (512 × 512, je 4 KI, 3 Stunden) verhungerten 259 Siedler und Soldaten
+        vor T119 und T120 (`9b66bc9`), 121 danach (`dfccef2`) und 32 mit dieser Regel.
       - **Nicht mehr als die anderen** (`Population::HasMoreThanOthers`): Ein Haushalt holt außerdem nichts, wenn das Bedürfnis bei
         ihm um mehr als 20 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Über 80 % lässt er das Brot
         liegen. Wer unter 10 % hat, zählt im Mittel nicht mit.
