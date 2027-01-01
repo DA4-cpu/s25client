@@ -371,6 +371,7 @@ public:
 
     /// Wird aufgerufen, wenn eine neue Ware zum dem Gebäude geliefert wird (nicht wenn sie bestellt wurde vom Gebäude!)
     void TakeWare(Ware* ware) override;
+    MissingWares GetMissingWares(const std::vector<GoodType>& ordering) const override;
 
     /// Bestellte Waren
     bool AreThereAnyOrderedWares() const;

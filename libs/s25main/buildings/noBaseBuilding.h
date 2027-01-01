@@ -7,8 +7,10 @@
 #include "nodeObjs/noRoadNode.h"
 #include "gameTypes/BuildingQuality.h"
 #include "gameTypes/BuildingType.h"
+#include "gameTypes/GoodTypes.h"
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
+#include <vector>
 
 class ITexture;
 class noFlag;
@@ -71,6 +73,15 @@ public:
     virtual unsigned CalcDistributionPoints(noRoadNode * start,const GoodType type) = 0;*/
     /// Wird aufgerufen, wenn eine neue Ware zum dem Gebäude geliefert wird (nicht wenn sie bestellt wurde vom Gebäude!)
     virtual void TakeWare(Ware* ware) = 0;
+    /// Zivilisationsmodus: So viele Stück fehlen, jede dieser Waren ist recht
+    struct MissingWares
+    {
+        std::vector<GoodType> wares;
+        unsigned num = 1;
+    };
+    /// Was ihm fehlt, während es gerade diese Waren bestellt (GamePlayer::OrderWare). Beispiel: Ein Hunter fragt zuerst
+    /// nach einem IronSpear, dann nach jedem anderen: Ihm fehlt zusammen 1 Speer
+    virtual MissingWares GetMissingWares(const std::vector<GoodType>& ordering) const { return {ordering, 1u}; }
     /// Zivilisationsmodus: die hier angestellten Träger (Lager und Arbeitsgebäude, sonst nullptr)
     virtual PorterCrew* GetPorterCrew() { return nullptr; }
     /// Eine Figur ist hierher unterwegs, um hier zu bleiben, oder doch nicht mehr. Lager merken sie sich

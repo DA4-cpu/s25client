@@ -23,6 +23,7 @@ class GamePlayer;
 class GameWorld;
 class GameWorldBase;
 class SerializedGameData;
+class Ware;
 struct EconomySnapshot;
 class noBaseBuilding;
 class noFigure;
@@ -170,8 +171,8 @@ struct Dwelling
 /// - Soldaten wohnen in ihrem Militärgebäude und dürfen es nicht verlassen. Sie haben die Bedürfnisse ihres Standes
 ///   (rttr:SetPopulation, soldiers). Lagerträger bringen ihnen die Waren, gibt es kein Water, bringen Siedler es vom
 ///   Ufer. Sie vermehren sich nicht und sterben wie Siedler, auch der letzte eines Gebäudes. Soldaten in einem Lager
-///   essen aus dessen Waren. Reicht es im Hauptquartier nicht, sterben zuerst Soldaten: Siedler braucht man für die
-///   Nahrung (Nutzer 2026-12-30).
+///   essen aus dessen Waren. Reicht es im Hauptquartier nicht, sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann
+///   alle anderen (Nutzer 2027-01-01).
 /// Wer eine Ware bekommt, entscheidet die Inputverteilung: Die Haushalte eines Standes sind je Bedürfnis ein Abnehmer
 class Population
 {
@@ -351,6 +352,12 @@ public:
     bool IsWareForGarrison(const nobBaseWarehouse& warehouse, GoodType ware) const;
     /// Soldaten dort haben diese Ware bestellt, und ihnen fehlt sie (IsInNeed): Lagerträger bringen sie zuerst
     bool IsForSoldiersInNeed(const noBaseBuilding& building, GoodType ware) const;
+    /// Die Ware wird für die Leute in diesem Gebäude in ihr Lager gebracht (Ware::GetOrderedFor), und ohne sie stirbt
+    /// dort bald jemand: Lagerträger bringen sie zuerst
+    bool IsForDyingHome(const Ware& ware) const;
+    /// Leute, die sonst bald sterben, warten auf diese Ware, und in ihrem Lager oder im ganzen Land liegt nicht genug
+    /// davon: Lagerträger sammeln sie zuerst ein
+    bool IsNeededByDying(const nobBaseWarehouse& store, GoodType ware) const;
     /// Ein Siedler bringt den Soldaten dort Wasser vom Ufer, oder er kommt doch nicht
     void GarrisonGotWater(MapPoint pos, unsigned need);
     void DeliveryLost(MapPoint pos, unsigned need);
@@ -425,6 +432,11 @@ private:
     int GetCoveredSlots(const Dwelling& dwelling, unsigned needIdx) const;
     /// Von dieser Ware ist genug da: Mehr davon füllt keinen weiteren Platz
     bool HasEnoughOf(const Dwelling& dwelling, unsigned needIdx, GoodType ware) const;
+    /// So viel Vorrat reicht dem Haushalt homeMinutes lang, in Teilen (UNIT)
+    uint64_t GetWantedStock(const Dwelling& dwelling, unsigned needIdx) const;
+    /// So viel fehlt ihm daran für die Plätze, die noch keine Ware füllt, mit dem, was er schon hat oder was unterwegs
+    /// ist
+    uint64_t GetMissingStock(const Dwelling& dwelling, unsigned needIdx) const;
     /// Der Haushalt holt nach: Es sind nicht alle Plätze gedeckt
     bool NeedsMore(const Dwelling& dwelling, unsigned needIdx) const;
     /// So lange reicht der Vorrat noch (Minuten, unter einer Minute 0), dann die Erfüllung der letzten 10 Minuten. Der
@@ -433,7 +445,7 @@ private:
     std::pair<uint64_t, unsigned> GetUrgency(const Dwelling& dwelling, unsigned needIdx) const;
     void SupplyFromOwnStore(Dwelling& dwelling, unsigned needIdx);
     /// Kein Lager in Reichweite hat, was dem Haushalt fehlt: Sein Lager bestellt es bei einem anderen
-    void OrderFromFar(const Dwelling& dwelling, unsigned needIdx);
+    void OrderFromFar(const Dwelling& dwelling, unsigned needIdx, unsigned maxOrders);
     /// Was holt jemand aus diesem Haus für das Bedürfnis? Er bekommt den kürzeren Gang: Waren oder ans Ufer
     std::optional<Errand> ChooseErrand(Dwelling& dwelling, unsigned needIdx, const std::vector<const noFlag*>& flags);
     /// Reserviert die Waren, die er von dort mitnimmt
@@ -465,8 +477,9 @@ private:
     /// Alles, was der Abholer bringen sollte, kommt nicht mehr
     void LoseIncoming(Dwelling& dwelling, const std::vector<GoodType>& wares);
     void UpdateWater(Dwelling& dwelling);
-    /// Diese Ware darf der Haushalt nehmen (Anteil der Inputverteilung). take: Das Stück ist vergeben
-    bool MayTake(unsigned estate, unsigned need, GoodType ware, bool take);
+    /// Diese Ware darf der Haushalt nehmen (Anteil der Inputverteilung). Wo sonst bald jemand stirbt, auch im Voraus.
+    /// take: Das Stück ist vergeben
+    bool MayTake(const Dwelling& dwelling, unsigned needIdx, GoodType ware, bool take);
     /// 1 Stück dieser Ware kommt in den Vorrat aller Bedürfnisse, die es erfüllt
     void AddToStock(Dwelling& dwelling, GoodType ware);
     /// So viele leere Behälter (Eimer) bringt 1 verbrauchtes Stück für dieses Bedürfnis zurück. In dieses Lager,
@@ -478,24 +491,60 @@ private:
     /// Bei Mangel bekommen alle etwa gleich viel (Testpartie 2026-12-30: 77 Häuser hatten 100 % Nahrung und das
     /// Hauptquartier 7 %): Ein Haushalt holt nichts, wenn das Bedürfnis bei ihm um mehr als 20 Prozentpunkte besser
     /// erfüllt ist als im Mittel aller. Wer gar nichts bekommt (unter 10 %), zählt im Mittel nicht mit: Von ihm käme
-    /// die Ware auch so nicht an. Beispiel: Im Mittel 60 %: Über 80 % lässt er das Brot für die anderen liegen
+    /// die Ware auch so nicht an. Beispiel: Im Mittel 60 %: Über 80 % lässt er das Brot für die anderen liegen.
+    /// Stirbt irgendwo sonst bald jemand, weil in den Lagern nicht genug liegt (missingForDying_), ist die Grenze
+    /// höchstens 75 %: Dann bleibt etwas übrig, das Lagerträger dorthin bringen. Testpartie 2027-01-01: Die Nahrung war
+    /// im Mittel zu 88 % erfüllt, und in einer Siedlung weitab verhungerten 30 Siedler, weil alle anderen sich satt
+    /// aßen
     bool HasMoreThanOthers(const Dwelling& dwelling, unsigned needIdx) const;
     /// Rechnet das Mittel je Bedürfnis neu aus
     void UpdateFairLimits();
-    /// Not geht vor (Testpartie 2026-12-30): Häuser, in denen alle Arbeit haben, holen nur in ihrer Pause. Bis dahin
-    /// hatten Bewohner ohne Arbeit aus anderen Häusern jedes neue Stück schon geholt, und dort starben Siedler. Deshalb
-    /// lässt ein Haushalt, dem es gut geht (Erfüllung ab 75 %), so viele Stück für sie im nächsten Lager liegen
-    /// (GetNumKept). Von einer Fahne nimmt er nichts, solange das Lager sie noch nicht hat: Der Lagerträger bringt sie
-    /// dorthin. Beispiel: Ein Haus mit 2 Bewohnern hat kein Water. Im Lager daneben bleibt 1 Water liegen
+    /// Wer bei Mangel vor wem drankommt (F-295, Nutzer 2027-01-01: „erst Arbeitslose, dann Soldaten und dann der Rest“
+    /// sterben). Zuerst alle, bei denen sonst bald jemand stirbt, unter ihnen nach dem, wen es träfe: einen Siedler mit
+    /// Arbeit, einen Soldaten oder einen Siedler ohne Arbeit. Danach kommt zuerst, wer schlechter versorgt ist
+    struct Rank
+    {
+        enum class Victim : uint8_t
+        {
+            Worker,
+            Soldier,
+            Unemployed
+        };
+        /// Die Erfüllung liegt unter 60 % (ab unter 50 % sterben Leute), und der Vorrat reicht keine 10 Minuten
+        bool isDying = false;
+        /// Wer hier als Nächster stirbt (KillOne)
+        Victim victim = Victim::Worker;
+        /// Erfüllung der letzten 10 Minuten und der nächsten 10 mit dem, was da und unterwegs ist, im Mittel, in
+        /// Prozent. Beispiel: zuletzt 80 %, der Vorrat reicht noch 5 Minuten (50 %): 65
+        uint8_t supply = 100;
+        bool ComesBefore(const Rank& rhs) const;
+    };
+    Rank GetRank(const Dwelling& dwelling, unsigned needIdx) const;
+    /// Davon reicht der Vorrat mit dem, was unterwegs ist, für die nächsten 10 Minuten, und der Bedarf dieser Zeit, in
+    /// Teilen (UNIT). Jede Ware zählt nur für ihre eigenen Plätze
+    std::pair<uint64_t, uint64_t> GetNextStock(const Dwelling& dwelling, unsigned needIdx) const;
+    /// So viel fehlt einem Haushalt oder Soldaten für die nächsten 10 Minuten. So viel bleibt im Lager für ihn liegen
+    struct Claim
+    {
+        /// Das Gebäude, dessen Leuten es fehlt. Es selbst hält die Reihe nicht auf, wenn es ein Stück bekommen hat und
+        /// dadurch weiter hinten steht
+        MapPoint home;
+        MapPoint store;
+        uint32_t amount;
+        Rank rank;
+    };
+    /// Die Waren hier sind für andere, die vor diesem Haushalt drankommen. Häuser, in denen alle Arbeit haben, holen
+    /// nur in ihrer Pause. Bis 2027-01-01 hatten Bewohner ohne Arbeit aus anderen Häusern bis dahin jedes neue Stück
+    /// geholt: In Testpartien war Nahrung im Mittel zu 80 bis 98 % erfüllt, in einzelnen Häusern zu 0 %, und fast jeder
+    /// Verhungerte hatte Arbeit. Eine Fahne zählt zum nächsten Lager. Beispiel: Haus A (alle arbeiten) ist zu 30 %
+    /// versorgt, ihm fehlen 2 Nahrung. Im Lager liegen 2 Bread: Haus B mit 60 % lässt sie liegen, ein drittes dürfte es
+    /// nehmen
     bool IsKeptForOthers(const Dwelling& dwelling, unsigned needIdx, const noRoadNode& source) const;
-    /// So viele Stück bleiben in diesem Lager für Häuser liegen, in denen am Mangel Siedler sterben
-    unsigned GetNumKept(unsigned need, const nobBaseWarehouse& warehouse) const;
-    /// Sucht diese Häuser: ohne Vorrat, ohne Ware auf dem Weg und mit einem Lager in Reichweite. 1 Stück je angefangene
-    /// 4 Bewohner
-    /// Dazu Soldaten in Not: Gibt es nicht genug für sie, nehmen alle anderen, denen es gut geht, nichts.
-    /// Beispiel: 60 Soldaten sammeln sich in einem Lager und verdursten. Jedes Haus hat noch Water für 15 Minuten. Bis
-    /// die Soldaten versorgt sind, gehört ihnen jedes neue Water
-    void UpdateKeptWares();
+    /// Wem fehlt was (claims_)? Wer am Ufer trinken kann, zählt für Water nicht mit. Dazu, was die Lager nicht für die
+    /// decken, bei denen sonst bald jemand stirbt (missingForDying_)
+    void UpdateClaims();
+    /// Von diesem Lager führt ein Weg zu einem anderen
+    bool IsConnectedToOthers(const nobBaseWarehouse& store) const;
     /// Sie bekamen in den letzten 10 Minuten weniger als drei Viertel von dem, was sie brauchen. Unter der Hälfte
     /// sterben Leute (popgrowth in population.lua)
     bool IsInNeed(const Dwelling& dwelling, unsigned needIdx) const;
@@ -542,10 +591,11 @@ private:
     std::vector<JobTool> jobTools_;
     /// Je Bedürfnis: Ab dieser Erfüllung in Prozent holt ein Haushalt nichts mehr (HasMoreThanOthers)
     std::vector<unsigned> fairLimit_;
-    /// Je Bedürfnis: Lager und Zahl der Waren, die dort für Häuser in Not liegen bleiben (GetNumKept)
-    std::vector<std::vector<std::pair<MapPoint, unsigned>>> keptWares_;
-    /// Je Bedürfnis: Seine Waren sind für Soldaten in Not (UpdateKeptWares)
-    std::vector<bool> areKeptForSoldiers_;
+    /// Je Bedürfnis: was wem fehlt (UpdateClaims)
+    std::vector<std::vector<Claim>> claims_;
+    /// Je Bedürfnis in Teilen (UNIT): So viel fehlt Leuten, die sonst bald sterben, mehr, als in allen Lagern liegt
+    /// oder dorthin unterwegs ist
+    std::vector<uint32_t> missingForDying_;
     std::vector<MapPoint> deathPlace_;
     unsigned lastReportGF_ = 0;
 };

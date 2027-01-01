@@ -38,8 +38,6 @@ namespace {
     /// gemessenen mittleren Entfernung zum Lager nach 1 Stunde)
     constexpr unsigned REFERENCE_TRIP_GFS = 760;
     constexpr unsigned MAX_PORTERS_IN_WORKSHOP = 3;
-    /// So viele Stück einer Ware sind höchstens zugleich auf dem Weg in das Lager beim Abnehmer (Restock)
-    constexpr unsigned MAX_RESTOCK_ON_THE_WAY = 6;
     /// Bei so vielen Fahnen prüft ein Lagerträger auf dem Rückweg den genauen Umweg
     constexpr unsigned MAX_FREIGHT_CHECKS = 4;
     /// Ein Träger, der weniger als diesen Teil seiner Zeit unterwegs ist, kann entlassen werden
@@ -74,6 +72,11 @@ namespace {
             }
         }
         return nullptr;
+    }
+
+    bool isAllowed(const OrderLimits& limits, const nobBaseWarehouse& warehouse)
+    {
+        return !limits.isWarehouseAllowed || limits.isWarehouseAllowed(warehouse);
     }
 
     bool isOwnerlessAtFlag(const Ware& ware)
@@ -257,6 +260,8 @@ struct Haulage::Job
     nobBaseWarehouse* responsible;
     /// Einsammeln: An der Fahne liegen viele Waren, oder diese wartet schon sehr lange. Beliefern: für Soldaten in Not
     bool isUrgent;
+    /// Ohne sie stirbt bald jemand (Population::IsForDyingHome, IsNeededByDying): vor allem anderen
+    bool isForDying;
     /// So lange ist er überfällig (ohne die Zeit, die eine Ware für Käufer liegen bleibt)
     unsigned overdue;
     bool assigned = false;
@@ -265,6 +270,8 @@ struct Haulage::Job
 
     bool operator<(const Job& rhs) const
     {
+        if(isForDying != rhs.isForDying)
+            return isForDying;
         if(kind != rhs.kind)
             return kind < rhs.kind;
         if(isUrgent != rhs.isUrgent)
@@ -464,7 +471,7 @@ bool Haulage::IsSuppliedByPorters(GamePlayer& player, const noBaseBuilding& buil
 }
 
 Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
-                     const WarehouseFilter& filter)
+                     const OrderLimits& limits)
 {
     if(!goal.IsConnected())
         return nullptr;
@@ -489,18 +496,18 @@ Ware* Haulage::Order(GamePlayer& player, const std::vector<GoodType>& candidates
     if(building && IsSuppliedByPorters(player, goal))
     {
         // Was die eigenen Leute in der Nähe finden, holen sie. Alles andere bringt ein Lagerträger
-        if(Ware* ware = OrderBy(player, wares, goal, building, filter))
+        if(Ware* ware = OrderBy(player, wares, goal, building, limits))
             return ware;
         wares = candidates;
         helpers::erase_if(
           wares, [&player](const GoodType good) { return good == GoodType::Nothing || !HasGearFor(player, good); });
         building = nullptr;
     }
-    return OrderBy(player, wares, goal, building, filter);
+    return OrderBy(player, wares, goal, building, limits);
 }
 
 Ware* Haulage::OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
-                       nobUsual* const building, const WarehouseFilter& filter)
+                       nobUsual* const building, const OrderLimits& limits)
 {
     if(wares.empty())
         return nullptr;
@@ -513,7 +520,7 @@ Ware* Haulage::OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, n
     {
         const bool isInStock =
           helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](const nobBaseWarehouse* wh) {
-              return wh != &goal && wh->GetNumRealWares(good) > 0 && (!filter || filter(*wh));
+              return wh != &goal && wh->GetNumRealWares(good) > 0 && isAllowed(limits, *wh);
           });
         if(isInStock && player.MayTakeFromWarehouses(good, goal))
             inWarehouses.push_back(good);
@@ -546,7 +553,7 @@ Ware* Haulage::OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, n
         if(isWarehouse(node))
         {
             const auto& wh = static_cast<const nobBaseWarehouse&>(node);
-            if(filter && !filter(wh))
+            if(!isAllowed(limits, wh))
                 return false;
             const auto it = std::find_if(inWarehouses.begin(), inWarehouses.end(),
                                          [&wh](const GoodType good) { return wh.GetNumRealWares(good) > 0; });
@@ -556,15 +563,16 @@ Ware* Haulage::OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, n
             warehouse = const_cast<nobBaseWarehouse*>(&wh);
             return true;
         }
-        if(node.GetGOT() != GO_Type::Flag || atFlags.empty() || (!building && nearest_.count(&node) == 0))
+        if(node.GetGOT() != GO_Type::Flag || atFlags.empty() || (!building && nearest_.count(&node) == 0)
+           || (limits.isFlagAllowed && !limits.isFlagAllowed(static_cast<const noFlag&>(node))))
             return false;
         ware = findOwnerless(static_cast<const noFlag&>(node), atFlags);
         return ware != nullptr;
     });
     if(!warehouse && !ware)
     {
-        if(!building || !IsSuppliedByPorters(player, goal))
-            Restock(player, inWarehouses, goal, filter);
+        if(limits.restocks && (!building || !IsSuppliedByPorters(player, goal)))
+            Restock(player, inWarehouses, goal, limits);
         return nullptr;
     }
     const noRoadNode& source = warehouse ? static_cast<const noRoadNode&>(*warehouse) : *ware->GetLocation();
@@ -637,40 +645,73 @@ std::vector<Haulage::NearestSource> Haulage::FindSources(GamePlayer& player, con
 }
 
 void Haulage::Restock(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
-                      const WarehouseFilter& filter)
+                      const OrderLimits& limits)
 {
     const NearestWarehouse* nearest = GetNearestWarehouse(player, *goal.GetFlag());
-    if(nearest && nearest->warehouse && nearest->warehouse != &goal)
-        RestockWarehouse(player, wares, *nearest->warehouse, filter);
+    if(!nearest || !nearest->warehouse || nearest->warehouse == &goal)
+        return;
+    // Nur so viele Stück, wie ihm fehlen (T121, F-294, Nutzer 2027-01-01). Was ohne Besteller in dasselbe Lager kommt,
+    // zählt mit. Beispiel: Einem Hunter fehlt 1 Speer, der nächste liegt 250 Knoten weit weg: 1 Speer macht sich auf
+    // den Weg. Bis dahin waren es bis zu 6 jeder Speerart, zusammen über 40. Sie warteten alle auf einen Träger, und so
+    // lange konnte sie niemand nehmen
+    const noBaseBuilding::MissingWares missing = goal.GetMissingWares(wares);
+    unsigned coming = 0;
+    for(const MapPoint customer : {goal.GetPos(), MapPoint::Invalid()})
+    {
+        for(const GoodType good : nearest->warehouse->GetWaresOnTheWayFor(customer))
+            coming += helpers::contains(missing.wares, good) ? 1u : 0u;
+    }
+    if(coming < missing.num)
+        RestockWarehouse(player, wares, *nearest->warehouse, goal, limits);
 }
 
-void Haulage::SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home)
+std::optional<GoodType> Haulage::SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares,
+                                            noBaseBuilding& home, const OrderLimits& limits)
+{
+    nobBaseWarehouse* const store = GetStoreOfHome(player, home);
+    return store ? RestockWarehouse(player, wares, *store, home, limits) : std::nullopt;
+}
+
+std::vector<GoodType> Haulage::GetWaresForHome(GamePlayer& player, const noBaseBuilding& home)
+{
+    const nobBaseWarehouse* const store = GetStoreOfHome(player, home);
+    if(!store)
+        return {};
+    std::vector<GoodType> result = store->GetWaresOnTheWayFor(home.GetPos());
+    const std::vector<GoodType> forAnybody = store->GetWaresOnTheWayFor(MapPoint::Invalid());
+    result.insert(result.end(), forAnybody.begin(), forAnybody.end());
+    return result;
+}
+
+nobBaseWarehouse* Haulage::GetStoreOfHome(GamePlayer& player, const noBaseBuilding& home)
 {
     // Wer im Hauptquartier wohnt, versorgt sich dort
     if(isWarehouse(home))
-        RestockWarehouse(player, wares, static_cast<nobBaseWarehouse&>(home), nullptr);
-    else
-        Restock(player, wares, home, nullptr);
+        return const_cast<nobBaseWarehouse*>(static_cast<const nobBaseWarehouse*>(&home));
+    const NearestWarehouse* nearest = GetNearestWarehouse(player, *home.GetFlag());
+    return nearest ? nearest->warehouse : nullptr;
 }
 
-void Haulage::RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh,
-                               const WarehouseFilter& filter)
+std::optional<GoodType> Haulage::RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares,
+                                                  nobBaseWarehouse& wh, const noBaseBuilding& customer,
+                                                  const OrderLimits& limits)
 {
     for(const GoodType good : wares)
     {
-        if(!FW::AcceptsWareButNoSend(good)(wh) || wh.GetNumRealWares(good) > 0
-           || wh.CountWaresOnTheWay(good) >= MAX_RESTOCK_ON_THE_WAY)
+        if(!FW::AcceptsWareButNoSend(good)(wh) || wh.GetNumRealWares(good) > 0)
             continue;
         const WarehouseFilter hasGood = [&](const nobBaseWarehouse& other) {
-            return &other != &wh && other.GetNumRealWares(good) > 0 && (!filter || filter(other));
+            return &other != &wh && other.GetNumRealWares(good) > 0 && isAllowed(limits, other);
         };
         nobBaseWarehouse* source = player.FindWarehouse(wh, hasGood, false, true);
         if(source && FindNextStop(player, *source, wh))
         {
-            source->OrderWare(good, wh);
-            return;
+            if(Ware* const ware = source->OrderWare(good, wh))
+                ware->SetOrderedFor(customer.GetPos());
+            return good;
         }
     }
+    return std::nullopt;
 }
 
 std::vector<Haulage::Job> Haulage::FindJobs(GamePlayer& player)
@@ -694,7 +735,10 @@ std::vector<Haulage::Job> Haulage::FindJobs(GamePlayer& player)
                 // Waren an abgelegenen Fahnen für immer liegen
                 const unsigned overdue = waited - rules.collectDelay;
                 const bool isUrgent = flag.GetNumWares() >= rules.fullFlag || overdue >= 2u * rules.assistDelay;
-                jobs.push_back({ware, Job::Kind::Collect, wh, isUrgent, overdue});
+                // Nahrung, Wasser und Wärme für Leute in Not zuerst. Sind die Träger im Rückstand, lag sie sonst
+                // minutenlang an der Fahne, und wer nicht so weit geht, verdurstete
+                const bool isForDying = player.GetPopulation().IsNeededByDying(*wh, ware->type);
+                jobs.push_back({ware, Job::Kind::Collect, wh, isUrgent, isForDying, overdue});
             }
             continue;
         }
@@ -720,7 +764,8 @@ std::vector<Haulage::Job> Haulage::FindJobs(GamePlayer& player)
               isWarehouse(*goal)
               && !population.IsWareForGarrison(static_cast<const nobBaseWarehouse&>(*goal), ware->type);
             jobs.push_back({ware, isTransfer ? Job::Kind::Transfer : Job::Kind::Deliver, responsible,
-                            population.IsForSoldiersInNeed(*goal, ware->type), waited});
+                            population.IsForSoldiersInNeed(*goal, ware->type), population.IsForDyingHome(*ware),
+                            waited});
         }
     }
     std::sort(jobs.begin(), jobs.end());

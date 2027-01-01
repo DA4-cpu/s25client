@@ -16,6 +16,7 @@ class GamePlayer;
 class GameWorldBase;
 class GameWorld;
 class noBaseBuilding;
+class noFlag;
 class nobBaseWarehouse;
 class nobUsual;
 class nofPorter;
@@ -63,6 +64,20 @@ constexpr auto maxEnumValue(Carrier)
     return Carrier::Craftsman;
 }
 
+/// Kann aus diesem Lager genommen werden?
+using WarehouseFilter = std::function<bool(const nobBaseWarehouse&)>;
+
+/// Einschränkungen einer Bestellung (Haulage::Order)
+struct OrderLimits
+{
+    /// Darf die Ware aus diesem Lager kommen? Leer: aus jedem
+    WarehouseFilter isWarehouseAllowed;
+    /// Von dieser Fahne? Leer: von jeder
+    std::function<bool(const noFlag&)> isFlagAllowed;
+    /// Gibt es die Ware nur zu weit weg, kommt sie zuerst in das Lager beim Ziel
+    bool restocks = true;
+};
+
 /// Wer trägt was? Je Spieler: Suche der nächsten Quelle einer bestellten Ware, Aufträge der Lagerträger, Einstellen und
 /// Entlassen.
 /// - Arbeitsgebäude: Ihre eigenen Leute holen Eingänge, Werkzeuge und Wissensmedien an der nächsten Quelle (Lager oder
@@ -79,9 +94,6 @@ constexpr auto maxEnumValue(Carrier)
 class Haulage
 {
 public:
-    /// Kann aus diesem Lager genommen werden?
-    using WarehouseFilter = std::function<bool(const nobBaseWarehouse&)>;
-
     /// Verteilt die Aufträge und stellt Träger ein. Jedes Lager ruft es alle INTERVAL GFs auf, nur der erste Aufruf
     /// in dieser Zeit tut etwas
     void Run(GamePlayer& player, unsigned gf);
@@ -91,7 +103,7 @@ public:
     /// Ware nur weiter entfernt als erlaubt, kommt sie zuerst in das Lager beim Gebäude (nullptr, sie ist noch nicht
     /// bestellt)
     Ware* Order(GamePlayer& player, const std::vector<GoodType>& candidates, noBaseBuilding& goal,
-                const WarehouseFilter& filter = {});
+                const OrderLimits& limits = {});
     /// Kein Lager liegt so nah, dass die Leute dieses Arbeitsgebäudes selbst hingehen, aber ein Lagerträger kommt hin
     bool IsSuppliedByPorters(GamePlayer& player, const noBaseBuilding& building);
     /// Eine Bestellung kann nicht geliefert werden: Das Ziel erfährt es, die Ware bleibt ohne Ziel an der Fahne oder
@@ -169,7 +181,12 @@ public:
 
     /// Einem Haushalt fehlt eine dieser Waren, und kein Lager in seiner Reichweite hat eine: Das Lager, aus dem er sich
     /// versorgt, bestellt 1 Stück der ersten, die ein anderes Lager hat
-    void SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home);
+    /// Ergebnis: diese Ware. Nichts: Kein Lager hat eine
+    std::optional<GoodType> SupplyHome(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& home,
+                                       const OrderLimits& limits);
+    /// Waren, die für diesen Haushalt (SupplyHome) oder ohne Besteller in das Lager unterwegs sind, aus dem er sich
+    /// versorgt, je Stück ein Eintrag
+    std::vector<GoodType> GetWaresForHome(GamePlayer& player, const noBaseBuilding& home);
     /// Weg über Straßen zum nächsten Lager. Nichts: keins in Reichweite der Lagerträger
     std::optional<unsigned> GetWarehouseDistance(GamePlayer& player, const noRoadNode& node);
     /// Das über die Straßen nächste Lager, nullptr: keins in Reichweite der Lagerträger
@@ -191,7 +208,7 @@ private:
 
     /// building: Seine eigenen Leute holen die Ware. nullptr: Ein Lagerträger bringt sie
     Ware* OrderBy(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal, nobUsual* building,
-                  const WarehouseFilter& filter);
+                  const OrderLimits& limits);
     /// Nächstes Lager jedes Knotens des Straßennetzes in Reichweite der Lagerträger. Neu berechnet, wenn sich das Netz
     /// ändert
     const NearestWarehouse* GetNearestWarehouse(GamePlayer& player, const noRoadNode& node);
@@ -220,11 +237,15 @@ private:
     /// Bestellte Soldaten (T100, F-287): Schwert, Schild und Beer müssen im selben Lager liegen. Liegt nirgends alles
     /// zusammen, bringen Träger das Fehlende in das Lager, das schon am meisten davon hat
     void SupplyRecruits(GamePlayer& player) const;
-    /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie
+    /// Die Ware gibt es nur weit weg: Das Lager beim Ziel bestellt sie, 1 Stück je Aufruf und höchstens so viele, wie
+    /// dem Ziel fehlen (noBaseBuilding::GetMissingWares)
     void Restock(GamePlayer& player, const std::vector<GoodType>& wares, noBaseBuilding& goal,
-                 const WarehouseFilter& filter);
-    void RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares, nobBaseWarehouse& wh,
-                          const WarehouseFilter& filter);
+                 const OrderLimits& limits);
+    std::optional<GoodType> RestockWarehouse(GamePlayer& player, const std::vector<GoodType>& wares,
+                                             nobBaseWarehouse& wh, const noBaseBuilding& customer,
+                                             const OrderLimits& limits);
+    /// Das Lager, aus dem sich die Bewohner dieses Gebäudes versorgen
+    nobBaseWarehouse* GetStoreOfHome(GamePlayer& player, const noBaseBuilding& home);
 
     /// GF der nächsten Verteilung und der nächsten Prüfung, ob Arbeitsgebäude Träger brauchen
     unsigned nextRunGF_ = 0, nextHireGF_ = 0;

@@ -130,8 +130,11 @@ public:
     /// Eine Baustelle hat eine Ware für diesen Eintrag bekommen
     void CountSentToSite(const GamePlayer& player, const std::vector<GoodType>& wares, GoodType good);
     /// Darf ein Haushalt dieses Standes jetzt 1 Stück der Ware für das Bedürfnis aus dem Lager holen? Guthaben der
-    /// Haushalte oder was der Plan übrig lässt. take: Er holt es, das Guthaben sinkt
-    bool TakeForHousehold(unsigned estate, unsigned need, GoodType good, bool take);
+    /// Haushalte oder was der Plan übrig lässt. take: Er holt es, das Guthaben sinkt. isDying: Dort stirbt sonst bald
+    /// jemand. Dann darf das Guthaben unter 0 sinken, wie bei einer fast leeren Werkstatt (isLow). Dafür bekommen die
+    /// anderen Haushalte danach weniger, der Anteil aller Haushalte bleibt gleich
+    bool TakeForHousehold(const GameWorldBase& world, unsigned estate, unsigned need, GoodType good, bool take,
+                          bool isDying);
     /// Hat der Eingang des Gebäudes einen Anteil an der Ware?
     bool HasShare(const nobUsual& building, unsigned input, GoodType good) const;
 

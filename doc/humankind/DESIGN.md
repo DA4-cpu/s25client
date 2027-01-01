@@ -125,8 +125,9 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-31 | **Siedler nach Bedarf auf Gebäude verteilen** (T100, F-281 bis F-288, Nutzer: „Siedler angehaltener Gebäude werden wieder zu freien Siedlern und können andere Jobs übernehmen“, „Sonst kommt bei Foodmangel kein Siedler in meine zuletzt gebaute Fishery“, „Wieso kann ich jede einzelne Ware bestellen, aber keine Soldaten?“): Angehaltene Gebäude geben ihre Leute nach 1 Minute frei. Freie Siedler gehen an die Stelle, die je Arbeitsminute am meisten einbringt. Lager stellen weitere Träger zuletzt ein. Soldaten lassen sich bestellen. Die Kosten der Gebäude nennen die Leute. Abschnitt „Siedler nach Bedarf“. Spielstand-Version 66. |
 | 2026-12-31 | **Worth, Antworten des Nutzers** (T109 „Worth neu aufbauen“): (1) Lebenskosten rechnen mit den Preisen von heute, nicht mit den normalen („Ist das nicht genau der realistischste Effekt“): Hunger hebt den Lohn. (2) Kein durchschnittliches Gebäude mehr, das beim Ertrag immer mitzählt („Nein, das verfälscht. Lieber sollten die Gebäude eine Anlaufzeit bekommen“): Die ersten 5 Minuten eines Gebäudes zählen in keinem Preis. (3) Werkzeuge entstehen nur, wenn jemand sie braucht („Wenn Werkzeuge nicht gebraucht werden, dann müssen sie nicht produziert werden“), ersetzt den Werkzeugvorrat (F-96, F-99) und F-210 für Werkzeuge. Wissensmedien weiter, solange einer Technologie Punkte fehlen. (4) Neue Spalte „Shortage“: Preis × fehlende Menge. Abschnitte „Warenwerte“, „Gesamtverteilung“ (Regel 4) und „Oberfläche“. Spielstand-Version 67. |
 | 2026-12-31 | **Versorgung, Digger, Bronzeworks, Fischer, Mint, Klima** (F-289, T81, T105, T118 und neue Punkte des Nutzers: „Die Versorgung funktioniert nicht richtig. Bei vollem Lager bekommt trotzdem kaum jemand etwas.“, „Was ist mit den Diggern los?“, „Wieso hält diese Bronzeworks an?“): Bedarf an Wärme richtig gerechnet, keine gekürzte Nahrung bei der KI, Wartegrenze für Lagerträger, einfache Werkzeuge für Bauarbeiter und Planierer, Baustellen ohne Weg werden angeschlossen oder abgerissen, Waffen und Schilde für freie Soldatenplätze, Ziel „Beförderung“, sanfteres Klima und Hochland im Kartengenerator, Sinnprüfung in `ai-battle`. Spielstand-Version 68. |
-| 2026-12-31 | **Nur herstellen, was sich lohnt** (T119, Nutzer: „Es muss sich lohnen das Werkzeug herzustellen. Schlechteres billiges Werkzeug kann auch gutes teures Werkzeug verdrängen. Es kommt ganz drauf an, was sich mehr lohnt. […] Das gilt für jede Ware.“ und zu den acht Regeln „Passt.“): Jeder Werkzeugplatz fragt genau das Werkzeug an, das dem Gebäude nach Abzug seiner Kosten am meisten bringt, sonst keins. Ein Abnehmer, dem mehrere Waren recht sind, bezahlt für keine mehr als für die billigste. Ohne Gewinn keine Herstellung, auch wenn die Ware fehlt. Alle Waffen haben zusammen einen Vorrat. Ersetzt F-158 „Bessere Werkzeuge ersetzen schlechtere“. Abschnitte „Gesamtverteilung“ (Regel 4) und „Warenwerte“. Spielstand-Version 69. |
+| 2026-12-31 | **Nur herstellen, was sich lohnt** (T119, Nutzer: „Es muss sich lohnen das Werkzeug herzustellen. Schlechteres billiges Werkzeug kann auch gutes teures Werkzeug verdrängen. Es kommt ganz drauf an, was sich mehr lohnt. […] Das gilt für jede Ware.“ und zu den acht Regeln „Passt.“): Jeder Werkzeugplatz fragt genau das Werkzeug an, das dem Gebäude nach Abzug seiner Kosten am meisten bringt, sonst keins. Ein Abnehmer, dem mehrere Waren recht sind, bezahlt für keine mehr als für die billigste. Ohne Gewinn keine Herstellung, auch wenn die Ware fehlt. Alle Waffen haben zusammen einen Vorrat (seit 2027-01-01 keinen mehr, F-293). Ersetzt F-158 „Bessere Werkzeuge ersetzen schlechtere“. Abschnitte „Gesamtverteilung“ (Regel 4) und „Warenwerte“. Spielstand-Version 69. |
 | 2026-12-31 | **Soldaten in Lagern werden versorgt** (T120, Nutzer: „dann sollten die Soldaten in Lagerhäusern auch versorgt werden“): Ein Lager mit Soldaten bestellt wie ein Militärgebäude, auch von den Fahnen, z. B. am Well. Sind Soldaten in Not, warten alle, denen es gut geht. Bis dahin verdursteten bis zu 100 Soldaten je Partie, weil Water nie in einem anderen Lager lag. Abschnitt „Wohnhäuser“, Regel 13. |
+| 2027-01-01 | **Wer bei Mangel zuerst bekommt, kein Waffenvorrat, weniger Umlagern** (F-293, F-294, F-295, T121, Nutzer: „Ja“, „Ja“, „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“, „Analysiere warum jetzt mehr verhungern und behebe das Problem.“): Im Hauptquartier sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann alle anderen. In dieser Reihenfolge verzichten auch alle Häuser und Militärgebäude, wenn Nahrung, Wasser oder Wärme nicht reicht, sonst bekommt zuerst, wer schlechter versorgt ist. Vorher holten Bewohner ohne Arbeit alles weg, und wer arbeitete, verhungerte. Waffen entstehen nur noch für freie Soldatenplätze. In ein anderes Lager kommen nur so viele Stück, wie dem Besteller fehlen. Abschnitte „Wohnhäuser“ (Regeln 7, 8 und 13), „Gesamtverteilung“ (Regel 4) und „Transport: Träger in Gebäuden“ (Regeln 8 und 10). Spielstand-Version 70. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -1483,7 +1484,8 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
    unterwegs war, sofern es unter 10 % seiner Zeit waren.
 7. **Helfen:** Jeder Träger, der beim Beginn eines Arbeitsschritts im Haus ist, macht ihn 25 % schneller.
 8. **Lagerträger** (Hauptquartier 30, Lagerhaus und Hafen 15 Stellen) arbeiten ihre Aufträge in dieser Reihenfolge ab:
-   beliefern (Waren für Soldaten in Not zuerst, siehe Abschnitt „Wohnhäuser“, Regel 13), einsammeln (erst 30 Sekunden nach dem
+   zuerst alles, ohne das bald jemand stirbt (Nahrung, Wasser, Wärme; `IsForDyingHome`, `IsNeededByDying`, seit 2027-01-01), dann
+   beliefern (Waren für Soldaten unter 75 % zuerst, siehe Abschnitt „Wohnhäuser“, Regel 13), einsammeln (erst 30 Sekunden nach dem
    Ablegen, damit Käufer Zeit haben; Fahnen mit mindestens 6 Waren zuerst), in andere Lager bringen. Was die Soldaten eines Lagers
    bestellt haben, zählt als Beliefern. Wartet ein Auftrag 2 Minuten, hilft ein freier Träger eines anderen Lagers.
 9. **Kein leerer Weg:** Auf dem Rückweg nimmt ein Lagerträger eine herrenlose Ware mit, wenn der Umweg höchstens 8 Knoten
@@ -1493,7 +1495,12 @@ Werkzeug. *Gang* = einmal hin zur Ware und zurück. *Herrenlos* = die Ware liegt
     (`maxDistance`), Lagerträger 200 (`porterDistance`, Nutzer 2026-12-30). Liegt kein Lager in 40 Knoten, bringen Lagerträger
     dem Gebäude, was seine Leute nicht selbst finden (`Haulage::IsSuppliedByPorters`). Liegt eine Ware noch weiter weg oder
     jenseits des Meeres, bestellt sie das Lager beim Abnehmer, sie kommt in Etappen von Lager zu Lager oder mit dem Schiff
-    (`Haulage::Restock`, `Haulage::FindNextStop`), höchstens 6 Stück einer Ware zugleich.
+    (`Haulage::Restock`, `Haulage::FindNextStop`).
+    **Nur so viele Stück, wie fehlen** (T121, F-294, Nutzer 2027-01-01: „Ja“): Jede Ware merkt sich, für wen sie kommt
+    (`Ware::GetOrderedFor`), und das Gebäude nennt, was ihm fehlt (`noBaseBuilding::GetMissingWares`). *Beispiel:* Einem Hunter fehlt
+    1 Speer: 1 Speer macht sich auf den Weg. Vorher waren es bis zu 6 jeder der 7 Speerarten. Sie warteten auf einen Träger, einige
+    über 70 Minuten, und so lange konnte sie niemand nehmen. Kommt schon eine passende Ware ohne Besteller in dasselbe Lager, zählt sie
+    mit. Test: `OnlyWhatIsMissingGoesToAnotherWarehouse`.
 11. **Störfälle:** Verschwindet die Quelle, das Ziel, das eigene Gebäude oder die Straße, sucht der Träger an der nächsten
     Fahne einen neuen Weg oder ein anderes Lager. Findet er keins, legt er die Ware an der Fahne ab. Ist dort kein Platz
     oder gibt es die Straße unter ihm nicht mehr, ist sie verloren. Die Inventur stimmt danach.
@@ -1769,10 +1776,11 @@ geht, sich ausruht und etwas für den Haushalt holt.
 | 2026-12-30 | **„Kein Wohnraum“ und „Arbeitslose“ bremsen nur das Wachstum** um je höchstens 20 %, beide zählen immer: 1,25 → 1,2 → 1,16 (F-265). **Luxus** bringt nur Zufriedenheit dazu (F-248). |
 | 2026-12-30 | **Pendeln** (T107): Nach 10 Minuten Arbeit beendet jeder seinen Arbeitsschritt, geht sichtbar auf der Straße nach Hause, ruht 1 Minute, holt, was dem Haus fehlt, und geht zurück. Seine Arbeit steht so lange still. Hat das Haus alles, ruht er nur. Wohnt dort jemand ohne Arbeit, holt der. Auch Bauarbeiter und Träger pendeln. |
 | 2026-12-30 | **Soldaten** wohnen in den Militärgebäuden, haben auch Bedürfnisse, dürfen ihr Gebäude nicht verlassen und müssen von anderen Siedlern versorgt werden. |
-| 2026-12-30 | **Jeder Soldat braucht so viel wie ein Siedler, egal wo er ist.** Unterwegs isst er aus dem Vorrat des Gebäudes, zu dem er gehört. Im Hauptquartier sterben Soldaten zuerst, „weil man Siedler für Nahrungsproduktion braucht“. Auch der letzte Soldat eines Gebäudes kann sterben: Es steht leer, das Land bleibt, neue rücken nach, ein Feind kann es ohne Kampf einnehmen. |
+| 2026-12-30 | **Jeder Soldat braucht so viel wie ein Siedler, egal wo er ist.** Unterwegs isst er aus dem Vorrat des Gebäudes, zu dem er gehört. Im Hauptquartier sterben Soldaten zuerst, „weil man Siedler für Nahrungsproduktion braucht“ (ersetzt am 2027-01-01, siehe unten). Auch der letzte Soldat eines Gebäudes kann sterben: Es steht leer, das Land bleibt, neue rücken nach, ein Feind kann es ohne Kampf einnehmen. |
 | 2026-12-30 | **Betten nach Laufwegen:** Alle 10 Minuten bekommt jeder das Bett, mit dem alle zusammen am wenigsten laufen, auch durch Tauschen, bei jedem Spieler zu einer anderen Zeit. Wer umzieht, geht nach seiner nächsten Pause in das neue Haus. Nie in ein Haus ohne Straße. |
 | 2026-12-30 | **Reichweiten:** Lagerträger gehen mindestens 200 Knoten weit, „Lager sind ja dafür konzipiert regional fehlende Waren zu holen“. Haushalte gehen weniger als 80 Knoten weit. |
 | 2026-12-30 | **Waren an Fahnen:** Bewohner holen Waren, die niemandem gehören, direkt von der Fahne (F-269 „Volles Lager“). **Werkzeug** holt man zu Fuß aus dem Lager und bringt es dorthin zurück. |
+| 2027-01-01 | **Wer zuerst stirbt** (F-295): „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“ |
 | 2026-12-26 | **Waren für mehrere Bedürfnisse** (Frage des Nutzers zu Feuerholz und Wintermantel, Lösung von Claude): 1 Stück zählt für alle seine Bedürfnisse zugleich, je Bedürfnis mit einer eigenen Menge (`gives`). |
 
 ### Regeln
@@ -1829,7 +1837,8 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
    Siedler) und „No housing“ (Siedler ohne Bett in Prozent) den Teil über 1, je um höchstens 20 %: 1,25 → 1,2 → 1,16. Sie
    töten nie. Jede Behausung spart die Bruchteile in einem Zähler an (`Dwelling::change`).
    Ist das Haus voll, zieht der neue Siedler in das nächste freie Bett. Ist nirgends eins frei, bleibt er.
-7. **Wer stirbt:** zuerst Siedler ohne Arbeit, dann Träger, zuletzt Facharbeiter. Die Erfüllung zählt die letzten 10 Minuten und
+7. **Wer stirbt** (`KillOne`, Nutzer 2027-01-01): zuerst Siedler ohne Arbeit, dann Soldaten (nur im Hauptquartier essen sie mit den
+   Siedlern), dann Träger, zuletzt Facharbeiter. Die Erfüllung zählt die letzten 10 Minuten und
    sinkt deshalb nach dem Ende des Vorrats langsam: Nach 5 Minuten liegt sie bei 50 %, dann erst sinkt der Faktor unter 1. Die
    Meldung nennt das Bedürfnis mit dem kleinsten Faktor, höchstens alle 5 Minuten („3 settlers died of hunger.“).
 8. **Pause und Holen** (T107, `nofVillager`):
@@ -1852,19 +1861,41 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
       Arbeitszeit. *Beispiel:* 8 Bewohner brauchen 3,6 Nahrung in 15 Minuten. Ein neues Haus beginnt mit 1 Einheit je
       Bedürfnis.
    6. **Hauptquartier:** Seine Bewohner nehmen ihre Waren direkt aus dem Lager. Liegt dort nichts mehr, gehen auch sie los.
-   7. **Liegt das Passende nur weiter weg,** bestellt das Lager in der Nähe des Hauses es bei einem anderen, höchstens 6 Stück
-      gleichzeitig, und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“).
-   8. **Wer zuerst dran ist:** das Haus, dessen Vorrat am kürzesten reicht, bei gleichem (leerem) Vorrat das mit der
-      schlechtesten Erfüllung. **Bei Mangel gleich viel für alle** (`Population::HasMoreThanOthers`): Ein Haushalt holt nichts,
-      wenn das Bedürfnis bei ihm um mehr als 20 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Über
-      80 % lässt er das Brot für die anderen liegen. Wer unter 10 % hat, zählt im Mittel nicht mit, denn bei ihm käme die Ware
-      offenbar auch so nicht an. In einer Testpartie hatten vorher 77 Häuser 100 % Nahrung und das Hauptquartier mit 63
-      Bewohnern 7 %.
-      **Not geht vor** (`Population::IsKeptForOthers`): Häuser, in denen alle Arbeit haben, holen nur in ihrer Pause. Liegt bei
-      ihnen ein Bedürfnis so tief, dass Siedler sterben, und haben sie keinen Vorrat, bleibt für sie im nächsten Lager 1 Stück
-      je angefangene 4 Bewohner liegen. Andere Haushalte und Militärgebäude, bei denen es zu mindestens 75 % erfüllt ist,
-      nehmen nur, was darüber hinaus da ist, und lassen Waren an Fahnen für dieses Lager liegen. *Beispiel:* 2 Bewohner ohne
-      Water, im Lager 1 Water: Es wartet dort auf sie. In einer Testpartie waren solche Häuser bei 0 %, das Mittel bei 90 %.
+   7. **Liegt das Passende nur weiter weg,** bestellt das Lager in der Nähe des Hauses es bei einem anderen, höchstens so
+      viel, wie dem Haushalt für 15 Minuten fehlt (`GetMissingStock`), und Lagerträger bringen es (Regel 10 im Abschnitt „Transport“).
+      Was dort für andere liegen bleibt (8.), schickt kein Lager weg.
+   8. **Wer bei Mangel zuerst bekommt** (`Population::Rank`, F-295, Nutzer 2027-01-01): Jeder Haushalt und jedes Gebäude mit
+      Soldaten hat einen Platz in einer Reihe, für Nahrung, Wasser und Wärme je einen.
+      1. *Zuerst alle, bei denen sonst bald jemand stirbt:* Das Bedürfnis war in den letzten 10 Minuten zu weniger als 60 % erfüllt
+         (unter 50 % sterben Leute), und der Vorrat reicht keine 10 Minuten. Unter ihnen zählt, wen es träfe (Regel 7): zuerst Häuser, in denen
+         alle arbeiten, dann Soldaten, zuletzt Häuser mit Arbeitslosen. Das ist die Reihenfolge des Sterbens umgekehrt.
+      2. *Danach, wer schlechter versorgt ist.* Versorgung = Mittel aus der Erfüllung der letzten 10 Minuten und dem, was Vorrat und
+         Waren unterwegs für die nächsten 10 Minuten hergeben. *Beispiel:* zuletzt 80 %, der Vorrat reicht noch 5 Minuten (50 %): 65 %.
+      3. *Was jemandem für 10 Minuten fehlt, bleibt für ihn liegen* (`UpdateClaims`, `IsKeptForOthers`), im nächsten Lager und an
+         den Fahnen, für die dieses Lager zuständig ist. Wer weiter hinten in der Reihe steht, nimmt nur, was darüber hinaus da ist.
+         *Beispiel:* In Haus A arbeiten alle, Versorgung 30 %, 2 Nahrung fehlen. In Haus B wohnen Arbeitslose, 60 %. Im Lager
+         liegen 2 Bread: B lässt sie liegen, bis jemand aus A Pause hat. Ein drittes Bread dürfte B nehmen.
+      - *Warum:* Wo alle arbeiten, holt nur jemand etwas, der gerade Pause hat. Arbeitslose gehen sofort, direkt zu den Fahnen der
+        Fisheries und Hunter. Bis dahin ließ nur etwas liegen, wer selbst mindestens 75 % hatte. Reichte die Nahrung nicht ganz, war immer
+        ein Haus mit Arbeitslosen darunter und nahm es. Gemessen in 2 Testpartien: 33 von 40 Verhungerten nach der ersten Stunde wohnten in
+        Häusern, in denen alle arbeiteten, bei bis zu 0 % Nahrung, während sie im ganzen Reich zu 78 bis 98 % erfüllt war.
+      - **Nicht mehr als die anderen** (`Population::HasMoreThanOthers`): Ein Haushalt holt außerdem nichts, wenn das Bedürfnis bei
+        ihm um mehr als 20 Prozentpunkte besser erfüllt ist als im Mittel. *Beispiel:* Im Mittel 60 %: Über 80 % lässt er das Brot
+        liegen. Wer unter 10 % hat, zählt im Mittel nicht mit.
+      - **Satte sparen für Verhungernde weitab** (`missingForDying_`): Stirbt irgendwo sonst bald jemand und liegt in allen Lagern zusammen
+        nicht genug dafür, holt niemand mehr etwas, bei dem das Bedürfnis zu mehr als 75 % erfüllt ist. Was so übrig bleibt, sammeln
+        Lagerträger zuerst ein und bringen es dorthin. *Warum:* In einer Testpartie war die Nahrung im Mittel zu 88 % erfüllt, alle
+        anderen aßen sich satt, und in einer Siedlung weitab verhungerten 30 Siedler. Für Häuser, zu denen kein Weg führt, spart niemand.
+        Ersetzt die Regel vom 2026-12-31, die nur für Soldaten galt. Test: `TheWellSuppliedSaveForStarvingHousesFarAway`.
+      - **Lagerträger** bringen und holen zuerst, was für Leute gebraucht wird, bei denen sonst bald jemand stirbt (Abschnitt
+        „Transport“, Regel 8).
+      - **Im Voraus:** Der Anteil aller Haushalte an einer Ware steht fest (Abschnitt „Verteilung“, `InputDistribution::TakeForHousehold`). Ist er
+        gerade aufgebraucht, darf ein Haushalt trotzdem noch nehmen, wenn dort sonst bald jemand stirbt, höchstens so viel wie eine fast
+        leere Werkstatt im Voraus bekommt (die Menge von 1 Minute, mindestens 1 Stück). Die anderen Haushalte bekommen danach entsprechend
+        weniger, den Werkstätten fehlt nichts. *Warum:* In einer Testpartie lagen im Hauptquartier 4 Nahrung, und seine 69 Siedler
+        verhungerten daneben, weil besser versorgte Häuser anderswo den Anteil schon verbraucht hatten.
+      - Tests: `HousesInNeedGetTheirShare`, `ScarceFoodGoesToWorkersThenSoldiersThenTheUnemployed`, `TheUnemployedStarveFirstThenSoldiers`,
+        `WaresForTheDyingAreCollectedFirst`.
    9. **Was es kostet:** Das Gebäude steht in der Pause still. Die Zeit zählt nicht zur Produktivität und steht im Fenster des
       Gebäudes als „At home 14%“. Prognose und KI rechnen damit, dass jeder 83 % der Zeit arbeitet
       (`PopulationRules::GetWorkShare`: 10 Minuten Arbeit, 1 Minute Ruhe, 1 Minute Wege).
@@ -1897,16 +1928,14 @@ Gerechnet wird je Behausung alle 5 Sekunden (100 GF).
       Soldaten in Not kommen vor allen anderen Lieferungen (`IsForSoldiersInNeed`). *Warum:* Der Weg von Lager zu Lager ist sonst der
       letzte aller Aufträge. In einer Testpartie waren die Lagerträger im Rückstand: 12 bestellte Water warteten über 10 Minuten, und
       23 Soldaten verdursteten.
-    - **Soldaten in Not** (`UpdateKeptWares`, `IsInNeed`): Bekamen Soldaten irgendwo in 10 Minuten weniger als 75 % eines Bedürfnisses
-      und gibt es nicht genug davon für sie, nehmen alle Häuser und Militärgebäude mit mindestens 75 % nichts mehr, bis die
-      Soldaten versorgt sind. Sie bestellen dann bei jeder Rechnung statt einmal je Minute. *Beispiel:* 60 Soldaten ziehen auf einmal
-      um. Jedes Haus hat noch Water für 15 Minuten: Es wartet, und die nächsten 15 Eimer gehen an die Soldaten.
+    - **Bei Mangel** stehen sie in derselben Reihe wie alle Häuser (Regel 8.8): nach den Häusern, in denen alle arbeiten, vor denen mit
+      Arbeitslosen. Unter 75 % bestellen sie bei jeder Rechnung statt einmal je Minute. Die Regel vom 2026-12-31, dass alle Häuser ab
+      75 % auf Soldaten in Not warten, gibt es nicht mehr (F-295).
     - **Wasser vom Ufer:** Fehlt Water, schickt das nächste Haus am Wasser je Minute so viele Siedler ohne Arbeit, wie Eimer fehlen,
       höchstens 6 (vorher 1).
     - Test: `SoldiersInAWarehouseDrinkWaterFromTheFlags`.
     - **Tod:** Unter Faktor 1 stirbt der Soldat mit dem niedrigsten Rang, in einem Lager auch aus der Reserve. Im
-      Hauptquartier sterben zuerst Soldaten, dann Siedler. Wer unterwegs ist, stirbt erst, wenn er im Gebäude ist. Solange im
-      Hauptquartier Soldaten sind, gilt dort niemand als „in Not“ (Regel 8.8).
+      Hauptquartier gilt Regel 7. Wer unterwegs ist, stirbt erst, wenn er im Gebäude ist.
     - **Leeres Militärgebäude:** Auch der letzte Soldat kann sterben. Das Land bleibt, `RegulateTroops` ruft neue Soldaten, und ein
       Feind nimmt es ohne Kampf ein. Ein Hauptquartier ohne Soldaten zerstört der Feind wie im Original.
     - *Beispiel:* Mit vielen Startwaren sind es 92 Soldaten und 70 Siedler. Sie brauchen in 10 Minuten 49 Nahrung, zu Beginn sind
@@ -5220,13 +5249,14 @@ können? Das passt nicht zum Spiel.“
      nicht. Seit es keinen Werkzeugvorrat mehr gibt, zeigen beide dasselbe: „Needed“ steigt nur, wenn jemand das Werkzeug braucht.
    - *Zustand* `NotNeeded`, im Fenster „A: not needed“. Der Tooltip eines Werkzeugplatzes nennt das Werkzeug, das dort gerade am
      meisten bringt („Earns the most now: Iron Axe“), oder „none pays off“.
-   - *Waren der Rekrutierung* (Speere) sind mehr als ein Werkzeug. Für Soldaten gilt die Schwelle aller Waren, aber für alle Waffen
-     zusammen (Regel 8). *Beispiel:* 10 FlintSpear und 7 BoneSpear liegen da: Es entsteht kein Speer mehr. Vorher zählte jede der 7
-     Arten für sich.
+   - *Waffen* haben keinen Vorrat (F-293, Nutzer 2027-01-01: „Ja“): Es entstehen so viele, wie es freie Soldatenplätze und bestellte
+     Soldaten gibt, alle Arten zusammengezählt, minus Lager und unterwegs (`isWeaponEntry`). *Beispiel:* 5 freie Plätze, im Lager 2
+     BoneSpear und 3 BronzeSword: Es entsteht keine Waffe. Speere entstehen außerdem als Werkzeug für Hunter und Fisheries. Bis dahin
+     kamen 16 Waffen dazu, die niemand brauchte. Für Beer und Schilde gilt weiter die Schwelle aller Waren.
    - Eine Bestellung des Spielers geht vor.
    - Tests: `TheMostProfitableToolIsMade`, `AToolThatDoesNotPayIsNotMade`, `TheCheapestToolForAJobIsMade`, `ToolsAreReplacedInTime`,
      `PlacesDoNotWaitForWhatIsTooScarce`, `InputsCountIfABuildingCanMakeThem`, `ToolsNobodyNeedsAreNotMade`,
-     `NeededToolIsMadeFromLackingInputs`, `AllWeaponsShareOneStock`.
+     `NeededToolIsMadeFromLackingInputs`, `WeaponsAreOnlyMadeForSoldiers`.
    **Wissensmedien auf Vorrat nur aus übrigen Eingängen** (F-210, Nutzer 2026-12-25): Fehlen der laufenden Forschung keine Punkte
    seiner Art, ist ein Medium unerwünscht, solange einem **anderen** Abnehmer ein Eingang fehlt, aus dem es entsteht
    (`WareDistribution::GetMediaWaitingForInputs`, Zustand `SavesInputs`, im Fenster „A: saves input“).
@@ -5342,7 +5372,7 @@ Entscheidungen des Nutzers: F-16, F-17 (Schreibweise und Regeln) und F-130 vom 2
 - Eine Ware darf nur zu einem Eintrag passen, sonst Ladefehler. Ohne die Zeile gilt das Original (1 Schwert, 1 Schild, 1
   Bier).
 - **Gesamtverteilung und Warenwerte:** Die Waren eines Eintrags sind eine Gruppe. Bronzeschwerter sind erst Überschuss, wenn
-  alle Waffen zusammen Überschuss sind. Damit laufen BronzeArmory und BronzeSmelter, und Kupfererz hat einen Abnehmer.
+  alle Waffen zusammen für die freien Soldatenplätze reichen (kein Vorrat, F-293). Damit laufen BronzeArmory und BronzeSmelter, und Kupfererz hat einen Abnehmer.
 - **KI:** Das Soldatenziel verlangt je Eintrag eine Menge, egal aus welchem Material. `PlanDemand` wählt den Erzeuger mit der
   kürzesten Amortisationszeit (Armory, BronzeArmory, ObsidianWorkshop). Ist keiner erforscht, forscht die KI zum billigsten.
   Beispiel: BronzeArmory braucht 8 Wissenspunkte nach dem BronzeAge, die Armory erst metallurgy und weaponsmithing.
@@ -5685,7 +5715,8 @@ Die Inputverteilung hält nie ein Gebäude an, das bleibt Sache der Gesamtvertei
 1. Jeder Anteil hat ein **Guthaben**. Es wächst mit der Planmenge (60-mal in 10 Minuten), höchstens auf die Menge einer Minute,
    mindestens auf 1 Stück. Jedes losgeschickte Stück kostet 1. Baustellen haben ihr ganzes Guthaben sofort.
 2. **Aus den Lagern:** zuerst die Baustellen, dann das höchste Guthaben. Gebäude bestellen ihre Eingänge nicht mehr selbst.
-3. **Fast leere Gebäude** (weniger als 2 Schritte Vorrat) bekommen bis zur Menge einer Minute im Voraus. Was der Plan übrig lässt, füllt
+3. **Fast leere Gebäude** (weniger als 2 Schritte Vorrat) bekommen bis zur Menge einer Minute im Voraus, ebenso Haushalte und Soldaten, bei
+   denen sonst bald jemand stirbt (Abschnitt „Wohnhäuser“, Regel 8.8). Was der Plan übrig lässt, füllt
    die Plätze, die billigste Ware zuerst.
 4. **Neue Ware an einer Fahne** geht nach denselben Guthaben direkt zum Abnehmer (`FindClient`), sonst ins Lager.
 5. **Welches Gebäude des Typs:** fast leere vor anderen, darunter das mit der höchsten Ausbeute durch Werkzeuge, dann das leerste,

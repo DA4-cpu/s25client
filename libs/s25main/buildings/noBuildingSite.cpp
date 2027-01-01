@@ -472,6 +472,15 @@ void noBuildingSite::WareLost(Ware& ware)
     OrderConstructionMaterial();
 }
 
+noBaseBuilding::MissingWares noBuildingSite::GetMissingWares(const std::vector<GoodType>& ordering) const
+{
+    if(orderingEntry_ < 0)
+        return noBaseBuilding::GetMissingWares(ordering);
+    const auto entry = static_cast<unsigned>(orderingEntry_);
+    const auto& wares = BUILDING_COSTS[bldType_][entry].wares;
+    return {{wares.begin(), wares.end()}, GetNumMissing(entry)};
+}
+
 void noBuildingSite::TakeWare(Ware* ware)
 {
     RTTR_Assert(state == BuildingSiteState::Building);

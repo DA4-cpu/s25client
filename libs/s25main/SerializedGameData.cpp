@@ -189,9 +189,10 @@
 /// 67: Lebenskosten zu Preisen von heute und zu normalen Preisen, benötigte Bauplätze, Werkzeuge ohne Bedarf (NotNeeded)
 /// 68: Mit welchen Werkzeugen Siedler Bauarbeiter, Planierer, Geologe oder Späher wurden
 /// 69: Kosten zu heutigen Preisen, Verlust je Ware eines Gebäudes, Waren, die jetzt hergestellt werden können (T119)
-static const unsigned currentGameDataVersion = 69;
+/// 70: Für welches Gebäude eine Ware in ein anderes Lager gebracht wird (T121)
+static const unsigned currentGameDataVersion = 70;
 /// Oldest game data that can still be loaded
-static const unsigned minGameDataVersion = 69;
+static const unsigned minGameDataVersion = 70;
 // clang-format on
 
 std::unique_ptr<GameObject> SerializedGameData::Create_GameObject(const GO_Type got, const unsigned obj_id)

@@ -335,6 +335,16 @@ const civ::DistributionData& GameWorldBase::GetDistributionData() const
 namespace civ {
 
 namespace {
+    /// Sind das die Waffen der Rekrutierung (rttr:SetRecruitment)? Beer und Schilde sind es nicht
+    bool isWeaponEntry(const std::vector<GoodType>& wares)
+    {
+        const Content& content = getActiveContent();
+        return helpers::contains(content.GetRecruitmentWares(), wares)
+               && helpers::contains_if(wares, [&content](const GoodType good) {
+                      return good == GoodType::Sword || helpers::contains(content.GetTags(good), "Weapon");
+                  });
+    }
+
     uint16_t limitScarcity(const unsigned scarcity)
     {
         return static_cast<uint16_t>(std::clamp(scarcity, MIN_SCARCITY, MAX_SCARCITY));
@@ -624,6 +634,12 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
                && status.count > std::max<Amount>(static_cast<Amount>(MIN_STOCK) * AMOUNT_UNIT,
                                                   SURPLUS_FACTOR * status.consumptionPerMinute);
     };
+    // Waffen haben keinen Vorrat (F-293, Nutzer 2027-01-01): Es reicht 1 Waffe je freiem Soldatenplatz und bestelltem
+    // Soldaten (getForecastExtra). Beispiel: 5 freie Plätze, 2 BoneSpear und 3 BronzeSword im Lager: Es entsteht keine
+    // Waffe mehr. Bis dahin kamen 16 Stück dazu, die niemand brauchte
+    const auto hasEnoughOf = [&isSurplus](const std::vector<GoodType>& wares, const ForecastStatus& status) {
+        return isWeaponEntry(wares) ? status.free >= 0 : isSurplus(status);
+    };
     helpers::EnumArray<Amount, GoodType> numbers{};
     helpers::EnumArray<bool, GoodType> surplus{};
     for(const auto good : getActiveContent().GetGoods())
@@ -646,7 +662,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         // E7 (Nutzer 2026-12-22): Eine Gruppe hat ihre eigene Schwelle aus dem Verbrauch aller ihrer Waren. Beispiel:
         // Die Minen essen 5 Nahrung je Minute, fast nur Brot. 17 Fische sind mehr als die Schwelle 16 der Fische, aber
         // 19 Nahrung sind viel weniger als die Schwelle 50 der Nahrung: Fisch ist kein Überschuss
-        if(!isSurplus(group))
+        if(!hasEnoughOf(wares, group))
         {
             for(const GoodType good : wares)
                 surplus[good] = false;
@@ -662,7 +678,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
     // Überschuss, solange ein Abnehmer zu wenig von dem hat, was er nimmt. Werkzeuge haben keinen Vorrat (unten)
     std::vector<bool> hasEnough;
     for(const std::vector<GoodType>& wares : data.consumers)
-        hasEnough.push_back(isSurplus(forecast.GetGroup(wares)));
+        hasEnough.push_back(hasEnoughOf(wares, forecast.GetGroup(wares)));
     for(const auto good : getActiveContent().GetGoods())
     {
         if(good == GoodType::Nothing || data.consumersOf[good].empty() || getActiveContent().IsEquipment(good))
@@ -686,9 +702,8 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         });
     }
     // Werkzeuge und Transportmittel nur, wenn jemand sie braucht (Nutzer 2026-12-31). Bis dahin entstand ein Vorrat von
-    // 16 Stück. Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug: Dafür gilt der Vorrat aller
-    // Waren, aber für alle Waffen zusammen (T119, Regel 8). Beispiel: 10 FlintSpear und 7 BoneSpear liegen da: Es
-    // entsteht kein Speer mehr. Vorher zählte jede der 7 Speerarten für sich, zusammen lagen 52 Speere im Lager
+    // 16 Stück. Womit Soldaten rekrutiert werden (Speere), ist nicht nur ein Werkzeug: Es entsteht auch, solange für
+    // freie Soldatenplätze Waffen fehlen, alle Arten zusammengezählt (hasEnoughOf)
     helpers::EnumArray<bool, GoodType> unused{};
     for(const GoodType good : getActiveContent().GetGoods())
     {
@@ -697,7 +712,7 @@ void WareDistribution::UpdateValues(const GameWorldBase& world, const unsigned p
         const std::vector<std::vector<GoodType>>& recruitment = getActiveContent().GetRecruitmentWares();
         const auto weapons = helpers::find_if(
           recruitment, [good](const std::vector<GoodType>& wares) { return helpers::contains(wares, good); });
-        const bool isForSoldiers = weapons != recruitment.end() && !isSurplus(forecast.GetGroup(*weapons));
+        const bool isForSoldiers = weapons != recruitment.end() && !hasEnoughOf(*weapons, forecast.GetGroup(*weapons));
         unused[good] = !worths_.IsEquipmentNeeded(good) && !isForSoldiers;
         surplus[good] = false;
     }

@@ -1414,6 +1414,29 @@ unsigned nobUsual::CalcDistributionPoints(const GoodType type)
     return points;
 }
 
+noBaseBuilding::MissingWares nobUsual::GetMissingWares(const std::vector<GoodType>& ordering) const
+{
+    if(orderingGear_)
+        return {GetUsableGear(), GetNumMissingGear()};
+    if(orderingFuel_ >= 0)
+    {
+        const auto kind = static_cast<unsigned>(orderingFuel_);
+        const std::vector<FuelNeed> needs = GetFuelNeeds();
+        const auto it = helpers::find_if(needs, [kind](const FuelNeed& need) { return need.kind == kind; });
+        return {civ::getActiveContent().GetFuelKinds()[kind], it == needs.end() ? 0u : GetNumMissingFuel(*it)};
+    }
+    if(orderingToolSlot_ >= 0)
+        return {GetToolsDesc().slots[static_cast<unsigned>(orderingToolSlot_)].wares, 1u};
+    if(orderingInput_ >= 0)
+    {
+        const auto input = static_cast<unsigned>(orderingInput_);
+        const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+        const unsigned have = GetNumStoredAndOrdered(input);
+        return {{slot.wares.begin(), slot.wares.end()}, slot.storage > have ? slot.storage - have : 0u};
+    }
+    return noBaseBuilding::GetMissingWares(ordering);
+}
+
 void nobUsual::TakeWare(Ware* ware)
 {
     if(orderingGear_)

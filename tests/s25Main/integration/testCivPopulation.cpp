@@ -38,6 +38,7 @@
 #include "files.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
+#include "ingameWindows/dwellingRows.h"
 #include "lua/GameDataLoader.h"
 #include "pathfinding/FindPathForRoad.h"
 #include "postSystem/PostBox.h"
@@ -1417,11 +1418,28 @@ BOOST_FIXTURE_TEST_CASE(EverybodyGetsAboutTheSame, PopulationFixture)
     BOOST_TEST(home(hut).needs[FOOD].GetIncoming() > 0u);
 }
 
+namespace {
+/// Nahrung eines Haushalts: Erfüllung der letzten 10 Minuten in Prozent, und für so viele Minuten reicht sein Vorrat
+void setFood(const civ::Dwelling& dwelling, const unsigned percent, const unsigned minutes = 0)
+{
+    auto& need = const_cast<civ::NeedState&>(dwelling.needs[FOOD]);
+    need.wares.clear();
+    if(minutes > 0)
+    {
+        const uint64_t perMinute =
+          dwelling.GetConsumers() * need.amount * civ::Population::STEPS_PER_10_MINUTES / 1000u;
+        need.wares.push_back({GoodType::Nothing, static_cast<uint32_t>(perMinute * minutes), 0});
+    }
+    need.needed.fill(100000);
+    need.used.fill(percent * 1000);
+}
+} // namespace
+
 BOOST_FIXTURE_TEST_CASE(HousesInNeedGetTheirShare, PopulationFixture)
 {
     // Testpartie 2026-12-30: In Häusern, deren Bewohner alle Arbeit haben, starben Siedler, obwohl das Bedürfnis im
-    // Mittel zu 90 % erfüllt war. Sie holen nur in ihrer Pause, und bis dahin war alles weg. Jetzt lassen Haushalte,
-    // denen es gut geht, ihnen etwas liegen
+    // Mittel zu 90 % erfüllt war. Sie holen nur in ihrer Pause, und bis dahin war alles weg. Jetzt bleibt liegen, was
+    // schlechter Versorgten fehlt
     init(withoutBedsInHq(makeLua()));
     auto& poor = place<nobHouse>(HUT, Position(-10, 0));
     moveIn(poor, 1);
@@ -1429,15 +1447,9 @@ BOOST_FIXTURE_TEST_CASE(HousesInNeedGetTheirShare, PopulationFixture)
     RTTR_EXEC_TILL(1200, shop.HasWorker());
     auto& rich = place<nobHouse>(HUT, Position(10, 0));
     moveIn(rich, 4);
-    const auto setFood = [&](const noBaseBuilding& building, const unsigned percent) {
-        auto& need = const_cast<civ::NeedState&>(home(building).needs[FOOD]);
-        need.wares.clear();
-        need.needed.fill(100000);
-        need.used.fill(percent * 1000);
-    };
     const auto isFetching = [&]() { return home(rich).needs[FOOD].GetIncoming() > 0u; };
-    setFood(poor, 0);
-    setFood(rich, 100);
+    setFood(home(poor), 0);
+    setFood(home(rich), 100);
     addWares(GoodType::Bread, 1);
     step();
     BOOST_TEST(!isFetching());
@@ -1448,32 +1460,195 @@ BOOST_FIXTURE_TEST_CASE(HousesInNeedGetTheirShare, PopulationFixture)
     bread->WaitAtFlag(&flag);
     player().IncreaseInventoryWare(GoodType::Bread, 1, WareSource::Added);
     flag.AddWare(std::move(bread));
-    setFood(rich, 100);
-    step();
-    BOOST_TEST(!isFetching());
-    // Wer selbst zu wenig hat, wartet nicht
-    setFood(rich, 60);
+    // Auch wer selbst wenig hat, wartet: Bis 2027-01-01 galt das erst ab 75 %. Unter 75 % holten Bewohner ohne Arbeit
+    // alles weg, und wer arbeitete, verhungerte
+    for(const unsigned percent : {100u, 60u, 20u})
+    {
+        setFood(home(poor), 0);
+        setFood(home(rich), percent);
+        step();
+        BOOST_TEST_INFO(percent);
+        BOOST_TEST(!isFetching());
+    }
+    // Sind die Arbeitenden versorgt, nimmt er es
+    setFood(home(poor), 100, 15);
+    setFood(home(rich), 60);
     RTTR_EXEC_TILL(1000, isFetching());
     RTTR_EXEC_TILL(1000, home(rich).fetchers.empty());
 
     // Das Brot bleibt liegen, bis der Arbeiter Pause macht
+    setFood(home(poor), 0);
     addWares(GoodType::Bread, 1);
     for(unsigned gf = 0; home(poor).needs[FOOD].GetIncoming() == 0u; gf += civ::Population::INTERVAL)
     {
         BOOST_TEST_REQUIRE(gf < 2 * GFS_10_MINUTES);
         BOOST_TEST_REQUIRE(!isFetching());
-        setFood(rich, 100);
+        setFood(home(rich), 100);
         step();
     }
     RTTR_EXEC_TILL(2000, home(poor).needs[FOOD].GetStock() > 0u);
     // Mehr als das nimmt, wer will
-    setFood(poor, 0);
-    setFood(rich, 100);
+    setFood(home(poor), 0);
+    setFood(home(rich), 100);
     addWares(GoodType::Bread, 5);
     step();
     BOOST_TEST(isFetching());
     BOOST_TEST(hq().GetNumRealWares(GoodType::Bread) >= 1u);
     checkSettlers();
+}
+
+BOOST_FIXTURE_TEST_CASE(AHouseholdTakesAllItNeedsAtOnce, PopulationFixture)
+{
+    // Was ihm selbst fehlt, hält es nicht auf: Nach dem ersten Stück ist es besser versorgt als seine Anmeldung sagt
+    init(makeLua());
+    addSettlers(40);
+    addWares(GoodType::Bread, 40);
+    setFood(home(hq()), 20);
+    step();
+    // 40 Siedler und die Soldaten des Hauptquartiers essen in 5 Minuten (homeMinutes) 0,1 je Kopf
+    const unsigned taken = 40u - hq().GetNumRealWares(GoodType::Bread);
+    BOOST_TEST(taken * 10u >= home(hq()).GetConsumers() / 100u);
+    BOOST_TEST(taken >= 4u);
+}
+
+BOOST_FIXTURE_TEST_CASE(ScarceFoodGoesToWorkersThenSoldiersThenTheUnemployed, PopulationFixture)
+{
+    // „Also erst Arbeitslose, dann Soldaten und dann der Rest“ sterben (Nutzer 2027-01-01): In umgekehrter Reihenfolge
+    // bekommen sie die Nahrung, wenn sie nicht für alle reicht
+    std::string lua = withoutBedsInHq(makeLua());
+    const std::string noPorters = R"("Headquarters", porters = 0)", homeMinutes = "homeMinutes = 5";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 2)");
+    lua.replace(lua.find(homeMinutes), homeMinutes.size(), R"(homeMinutes = 5, soldiers = "Folk")");
+    init(lua);
+    stopRecruiting();
+    auto& worker = place<nobHouse>(HUT, Position(-10, 0));
+    moveIn(worker, 1);
+    auto& shop = place(SHOP, Position(-10, 6));
+    RTTR_EXEC_TILL(1200, shop.HasWorker());
+    hq().AddToInventory(PeopleCounts::make(Job::Private, 6), true);
+    player().ChangeMilitarySettings(MILITARY_SETTINGS_SCALE);
+    auto& barracks = place<nobMilitary>(BuildingType::Barracks, Position(10, 0));
+    RTTR_EXEC_TILL(3000, barracks.GetNumTroops() == 2u);
+    // Alle übrigen Soldaten sind satt
+    auto& unemployed = place<nobHouse>(HUT, Position(0, 8));
+    moveIn(unemployed, 4);
+    step();
+    BOOST_TEST_REQUIRE(home(worker).GetNumIdle() == 0u);
+    BOOST_TEST_REQUIRE(population().GetGarrison(barracks));
+    const civ::Dwelling& garrison = *population().GetGarrison(barracks);
+    const auto incoming = [](const civ::Dwelling& dwelling) { return dwelling.needs[FOOD].GetIncoming(); };
+    addWares(GoodType::Bread, 1);
+    const auto starveAll = [&](const unsigned workerFood, const unsigned soldierFood) {
+        setFood(home(hq()), 100, 15);
+        setFood(home(worker), workerFood, workerFood > 0 ? 15 : 0);
+        setFood(garrison, soldierFood, soldierFood > 0 ? 15 : 0);
+        setFood(home(unemployed), 0);
+    };
+    // Soldaten bestellen 1-mal je Minute, in Not bei jeder Rechnung
+    for(unsigned i = 0; i < 3; ++i)
+    {
+        starveAll(0, 0);
+        step();
+        BOOST_TEST(incoming(garrison) == 0u);
+        BOOST_TEST(incoming(home(unemployed)) == 0u);
+    }
+    // Der Arbeiter ist satt: das Brot ist für die Soldaten
+    starveAll(100, 0);
+    step();
+    BOOST_TEST(incoming(garrison) > 0u);
+    BOOST_TEST(incoming(home(unemployed)) == 0u);
+    // Auch sie sind satt: Das nächste holt, wer keine Arbeit hat
+    starveAll(100, 100);
+    addWares(GoodType::Bread, 1);
+    step();
+    BOOST_TEST(incoming(home(unemployed)) > 0u);
+}
+
+BOOST_FIXTURE_TEST_CASE(TheWellSuppliedSaveForStarvingHousesFarAway, PopulationFixture)
+{
+    // Testpartie 2027-01-01: Die Nahrung war im Mittel zu 88 % erfüllt, und in einer Siedlung weitab verhungerten 30
+    // Siedler. Jetzt nimmt dann niemand mehr etwas, dessen Erfüllung über 75 % liegt, und Lagerträger bringen es
+    // dorthin
+    std::string lua = withoutBedsInHq(makeLua());
+    const std::string noPorters = R"("Headquarters", porters = 0)", fetchDistance = "fetchDistance = 40";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 2)");
+    lua.replace(lua.find(fetchDistance), fetchDistance.size(), "fetchDistance = 10");
+    init(lua);
+    auto& rich = place<nobHouse>(HUT, Position(8, 0));
+    moveIn(rich, 6);
+    auto& store = place<nobBaseWarehouse>(BuildingType::Storehouse, Position(-20, 0));
+    const MapPoint poorPos = world.MakeMapPoint(hqPos + Position(-26, 0));
+    BuildingFactory::CreateBuilding(world, HUT, poorPos, 0, Nation::Romans);
+    BuildRoadForBlds(poorPos, store.GetPos());
+    auto& poor = *world.GetSpecObj<nobHouse>(poorPos);
+    moveIn(poor, 4);
+    RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    const auto setAll = [&]() {
+        setFood(home(rich), 90);
+        if(home(poor).needs[FOOD].GetIncoming() == 0u)
+            setFood(home(poor), 0);
+    };
+    setAll();
+    step();
+    noFlag& flag = *rich.GetFlag();
+    auto bread = std::make_unique<Ware>(GoodType::Bread, nullptr, &flag);
+    bread->WaitAtFlag(&flag);
+    player().IncreaseInventoryWare(GoodType::Bread, 1, WareSource::Added);
+    flag.AddWare(std::move(bread));
+    bool wasOrdered = false;
+    for(unsigned gf = 0; home(poor).needs[FOOD].GetIncoming() == 0u; gf += civ::Population::INTERVAL)
+    {
+        BOOST_TEST_REQUIRE(gf < 5 * GFS_PER_MINUTE);
+        BOOST_TEST_REQUIRE(home(rich).needs[FOOD].GetIncoming() == 0u);
+        setAll();
+        step();
+        wasOrdered |= !store.GetWaresOnTheWayFor(poor.GetPos()).empty();
+    }
+    BOOST_TEST(wasOrdered);
+    saveAndLoad();
+}
+
+BOOST_FIXTURE_TEST_CASE(WaresForTheDyingAreCollectedFirst, PopulationFixture)
+{
+    // Der einzige Lagerträger ist im Rückstand: An einer Fahne liegen immer 8 Boards. An einer anderen liegt 1 Bread,
+    // für die Bewohner zu weit weg, und in ihrem Haus stirbt bald jemand: Er holt es vor den Boards. Bis 2027-01-01
+    // kamen volle Fahnen zuerst
+    std::string lua = withoutBedsInHq(makeLua());
+    const std::string noPorters = R"("Headquarters", porters = 0)", fetchDistance = "fetchDistance = 40";
+    lua.replace(lua.find(noPorters), noPorters.size(), R"("Headquarters", porters = 1)");
+    lua.replace(lua.find(fetchDistance), fetchDistance.size(), "fetchDistance = 12");
+    init(lua);
+    auto& hut = place<nobHouse>(HUT, Position(-8, 0));
+    moveIn(hut, 4);
+    noFlag& boardsFlag = *place(SHOP, Position(20, 0)).GetFlag();
+    // Ein leeres Haus: Dort legt niemand anderes etwas ab
+    noFlag& breadFlag = *place<nobHouse>(HUT, Position(0, 14)).GetFlag();
+    const auto layDown = [&](const GoodType good, noFlag& flag) {
+        auto ware = std::make_unique<Ware>(good, nullptr, &flag);
+        ware->WaitAtFlag(&flag);
+        player().IncreaseInventoryWare(good, 1, WareSource::Added);
+        flag.AddWare(std::move(ware));
+    };
+    const auto fillBoards = [&]() {
+        while(boardsFlag.HasSpaceForWare())
+            layDown(GoodType::Boards, boardsFlag);
+    };
+    for(unsigned minute = 0; minute < 5; ++minute)
+    {
+        fillBoards();
+        setFood(home(hut), 100, 15);
+        RTTR_SKIP_GFS(GFS_PER_MINUTE);
+    }
+    BOOST_TEST_REQUIRE(hq().GetPorterCrew()->GetNumHired() == 1u);
+    layDown(GoodType::Bread, breadFlag);
+    unsigned gf = 0;
+    for(; gf < 4 * GFS_PER_MINUTE && hq().GetNumRealWares(GoodType::Bread) == 0u; gf += civ::Population::INTERVAL)
+    {
+        fillBoards();
+        setFood(home(hut), 20);
+        step();
+    }
+    BOOST_TEST(gf < 4 * GFS_PER_MINUTE);
 }
 
 BOOST_FIXTURE_TEST_CASE(WorkersRestAtHome, PopulationFixture)
@@ -2314,25 +2489,43 @@ BOOST_FIXTURE_TEST_CASE(SoldiersInAWarehouseAreSuppliedBeforeWaresAreStored, Pop
     saveAndLoad();
 }
 
-BOOST_FIXTURE_TEST_CASE(SoldiersStarveBeforeSettlers, PopulationFixture)
+BOOST_FIXTURE_TEST_CASE(TheUnemployedStarveFirstThenSoldiers, PopulationFixture)
 {
-    // „Zuerst Soldaten, weil man Siedler für Nahrungsproduktion braucht“ (Nutzer 2026-12-30)
+    // „Also erst Arbeitslose, dann Soldaten und dann der Rest“ (Nutzer 2027-01-01). Vorher starben im Hauptquartier die
+    // Soldaten vor allen Siedlern
     init(makeLuaWithSoldiers(0));
     addSettlers(6);
+    stopRecruiting();
     hq().AddToInventory(PeopleCounts::make(Job::Sergeant, 2), true);
     hq().AddToInventory(PeopleCounts::make(Job::Private, 4), true);
+    place<nobUsual>(SHOP, Position(-4, 0));
+    step();
+    const civ::Dwelling& dwelling = home(hq());
     const auto count = [&](const Job job) { return player().GetInventory()[job]; };
-    BOOST_TEST_REQUIRE(population().GetNumSoldiers() >= 6u);
+    const unsigned numSoldiers = population().GetNumSoldiers();
+    BOOST_TEST_REQUIRE(numSoldiers >= 6u);
+    // Wer Arbeit hat
+    const unsigned numWorkers = population().GetNumSettlers() - population().GetNumIdle();
+    BOOST_TEST_REQUIRE(numWorkers > 0u);
+    BOOST_TEST_REQUIRE(dwelling.GetNumIdle() > 0u);
+    BOOST_TEST(getNextDeathText(dwelling) == "Next settler dies in");
+    for(unsigned gf = 0; population().GetNumIdle() > 0u; ++gf)
+    {
+        BOOST_TEST_REQUIRE(gf < 40 * GFS_10_MINUTES);
+        BOOST_TEST_REQUIRE(population().GetNumSoldiers() == numSoldiers);
+        em.ExecuteNextGF();
+    }
+    BOOST_TEST(getNextDeathText(dwelling) == "Next soldier dies in");
     for(unsigned gf = 0; population().GetNumSoldiers() > 0u; ++gf)
     {
         BOOST_TEST_REQUIRE(gf < 40 * GFS_10_MINUTES);
-        BOOST_TEST_REQUIRE(population().GetNumSettlers() == 6u);
+        BOOST_TEST_REQUIRE(population().GetNumSettlers() == numWorkers);
         // Der niedrigste Rang zuerst
         BOOST_TEST_REQUIRE((count(Job::Sergeant) == 2u || count(Job::Private) == 0u));
         em.ExecuteNextGF();
     }
     BOOST_TEST(hq().CountOwnSoldiers() == 0u);
-    RTTR_EXEC_TILL(40 * GFS_10_MINUTES, population().GetNumSettlers() < 6u);
+    RTTR_EXEC_TILL(40 * GFS_10_MINUTES, population().GetNumSettlers() < numWorkers);
     checkSettlers();
 }
 

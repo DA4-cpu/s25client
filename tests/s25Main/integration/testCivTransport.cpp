@@ -1446,6 +1446,39 @@ BOOST_FIXTURE_TEST_CASE(FartherThanAllowed, LongWorldFixture)
     checkInventory(RAW);
 }
 
+BOOST_FIXTURE_TEST_CASE(OnlyWhatIsMissingGoesToAnotherWarehouse, LongWorldFixture)
+{
+    // T121, F-294 (Nutzer 2027-01-01): Der Werkstatt fehlen 2 Stück, Raw oder Other. Beides gibt es nur im weit
+    // entfernten Hauptquartier. Es machen sich 2 Stück auf den Weg in das Lager daneben, nicht 6 von jeder Ware
+    constexpr unsigned STORAGE = 2;
+    WorldDescription desc = makeDesc(0);
+    desc.wares[0].kind = desc.wares[2].kind = {"Material"};
+    desc.workshops.front().inputs = {InputDesc{{"Material"}}};
+    desc.workshops.front().storage = STORAGE;
+    init(desc);
+    stock(RAW, 20);
+    stock(OTHER, 20);
+    const MapPoint pos = placeFar(SHOP, 110);
+    const MapPoint whPos = world.MakeMapPoint(hqPos + Position(80, 0));
+    BuildingFactory::CreateBuilding(world, BuildingType::Storehouse, whPos, 0, Nation::Romans);
+    nobUsual& shop = get(pos);
+    const auto& store = get<nobStorehouse>(whPos);
+    RTTR_EXEC_TILL(4000, shop.HasWorker());
+    unsigned most = 0;
+    for(unsigned gf = 0; gf < 40000 && inInventory(PRODUCT) < 6u; ++gf)
+    {
+        em.ExecuteNextGF();
+        const auto coming = static_cast<unsigned>(store.GetWaresOnTheWayFor(pos).size());
+        most = std::max(most, coming);
+        BOOST_TEST_REQUIRE(coming <= STORAGE);
+    }
+    BOOST_TEST(most > 0u);
+    BOOST_TEST(inInventory(PRODUCT) == 6u);
+    checkInventory(RAW);
+    checkInventory(OTHER);
+    saveAndLoad();
+}
+
 BOOST_FIXTURE_TEST_CASE(PortersGoFartherThanWorkers, LongWorldFixture)
 {
     // „Lagerträger haben mind. 200 Knoten Reichweite“ (Nutzer 2026-12-30): Die Werkstatt ist 112 Knoten vom einzigen

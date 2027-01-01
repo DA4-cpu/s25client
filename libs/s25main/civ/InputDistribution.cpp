@@ -1368,13 +1368,13 @@ unsigned InputDistribution::CountAvailable(const GameWorldBase& world, const nob
     return static_cast<unsigned>(std::min<int64_t>(result, std::numeric_limits<uint16_t>::max()));
 }
 
-bool InputDistribution::TakeForHousehold(const unsigned estate, const unsigned need, const GoodType good,
-                                         const bool take)
+bool InputDistribution::TakeForHousehold(const GameWorldBase& world, const unsigned estate, const unsigned need,
+                                         const GoodType good, const bool take, const bool isDying)
 {
     if(!active_)
         return true;
     InputShare* share = FindShare({InputTarget::HOUSEHOLDS, estate, static_cast<uint16_t>(need)}, good);
-    if(share && share->credit > 0)
+    if(share && share->credit > getLowestCredit(world, *share, isDying))
     {
         if(take)
             share->credit -= CREDIT_UNIT;

@@ -113,7 +113,8 @@ std::string describeNeed(const civ::Need& need)
 
 std::string getNextDeathText(const civ::Dwelling& dwelling)
 {
-    return dwelling.GetNumSoldiers() > 0 ? _("Next soldier dies in") : _("Next settler dies in");
+    return dwelling.GetNumSoldiers() > 0 && dwelling.GetNumIdle() == 0 ? _("Next soldier dies in") :
+                                                                         _("Next settler dies in");
 }
 
 std::vector<DwellingRow> getDwellingRows(const GameWorldBase& world, const noBaseBuilding& building)

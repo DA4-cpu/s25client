@@ -156,28 +156,32 @@ BOOST_FIXTURE_TEST_CASE(WeaponsAreAGroup, RecruitmentFixture)
       helpers::contains(forecast->GetEntrySets(), std::vector<GoodType>{GoodType::ShieldRomans, BRONZE_SHIELD}));
 }
 
-BOOST_FIXTURE_TEST_CASE(AllWeaponsShareOneStock, RecruitmentFixture)
+BOOST_FIXTURE_TEST_CASE(WeaponsAreOnlyMadeForSoldiers, RecruitmentFixture)
 {
-    // T119, Regel 8 (Nutzer 2026-12-31: „Als Waffen zusammenfassen ist gut.“): Ein Speer ist auch ein Werkzeug. Für
-    // Soldaten liegen höchstens MIN_STOCK Waffen auf Vorrat, alle Arten zusammen
+    // F-293 (Nutzer 2027-01-01): Waffen haben keinen Vorrat. Es entstehen so viele, wie Soldaten fehlen, alle Arten
+    // zusammengezählt. Ein Speer ist auch ein Werkzeug, das Schwert hier ist nur eine Waffe
     init(R"(
 rttr:SetRecruitment{ "Beer", "Weapon", "Shield" }
 rttr:AddToolMaterial{ name = "Flint" }
 rttr:AddTool{ ware = "Spear", material = "Flint", durability = 50, speed = 50 }
-rttr:AddTool{ ware = "BronzeSword", material = "Flint", durability = 50, speed = 50 }
 )");
-    const civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
+    civ::WareDistribution& distribution = world.GetPlayer(0).GetWareDistribution();
     for(const GoodType good : {GoodType::Sword, BRONZE_SWORD, SPEAR})
         hq().TakeWares(good, stock(good), WareUse::Lost);
-    const unsigned half = static_cast<unsigned>(civ::MIN_STOCK) / 2u;
-    add(SPEAR, half);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(!distribution.IsUnwanted(SPEAR));
-    BOOST_TEST(!distribution.IsUnwanted(BRONZE_SWORD));
-    add(BRONZE_SWORD, half + 1u);
-    civ::updateDistribution(world, 0);
-    BOOST_TEST(distribution.IsUnwanted(SPEAR));
-    BOOST_TEST(distribution.IsUnwanted(BRONZE_SWORD));
+    const auto check = [&](const bool isUnwanted) {
+        civ::updateDistribution(world, 0);
+        for(const GoodType good : {GoodType::Sword, BRONZE_SWORD, SPEAR})
+            BOOST_TEST(distribution.IsUnwanted(good) == isUnwanted);
+    };
+    // Kein Platz frei: keine Waffe, auch wenn keine daliegt. Bis 2027-01-01 entstanden 16 auf Vorrat
+    check(true);
+    // 3 Soldaten fehlen: 3 Waffen
+    distribution.ChangeSoldierOrders(3);
+    check(false);
+    add(SPEAR, 2);
+    check(false);
+    add(BRONZE_SWORD, 1);
+    check(true);
 }
 
 BOOST_AUTO_TEST_CASE(ShippedRecruitment)

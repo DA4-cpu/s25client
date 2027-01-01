@@ -52,6 +52,9 @@ private:
     nofPorter* hauler_ = nullptr;
     /// Zivilisationsmodus: Ein Bewohner holt sie von dieser Fahne für seinen Haushalt (nofVillager)
     bool isForHome_ = false;
+    /// Zivilisationsmodus: Das Gebäude hier hat sie bestellt, und sie ist auf dem Weg in das Lager daneben
+    /// (civ::Haulage::Restock)
+    MapPoint orderedFor_ = MapPoint::Invalid();
 
 public:
     Ware(GoodType type, noBaseBuilding* goal, noRoadNode* location);
@@ -120,6 +123,9 @@ public:
     /// Ein Bewohner holt sie von dieser Fahne für seinen Haushalt. Niemand sonst nimmt sie
     bool IsForHome() const { return isForHome_; }
     void SetForHome(bool isForHome) { isForHome_ = isForHome; }
+    /// Das Gebäude, für das sie in ein anderes Lager gebracht wird. Ungültig: für niemanden
+    MapPoint GetOrderedFor() const { return orderedFor_; }
+    void SetOrderedFor(const MapPoint customer) { orderedFor_ = customer; }
     /// Informiert Ware, dass eine Schiffsreise beginnt
     void StartShipJourney();
     /// Informiert Ware, dass Schiffsreise beendet ist und die Ware nun in einem Hafengebäude liegt

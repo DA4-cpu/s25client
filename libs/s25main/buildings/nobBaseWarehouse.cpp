@@ -918,6 +918,17 @@ unsigned nobBaseWarehouse::CountWaresOnTheWay(const GoodType good) const
                     [good](const Ware* ware) { return ConvertShields(ware->type) == ConvertShields(good); }));
 }
 
+std::vector<GoodType> nobBaseWarehouse::GetWaresOnTheWayFor(const MapPoint customer) const
+{
+    std::vector<GoodType> result;
+    for(const Ware* ware : dependent_wares)
+    {
+        if(ware->GetOrderedFor() == customer)
+            result.push_back(ware->type);
+    }
+    return result;
+}
+
 void nobBaseWarehouse::GotWorker(const Job job, noFigure& worker)
 {
     if(job == Job::Porter)

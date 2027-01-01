@@ -1214,7 +1214,11 @@ Ware* GamePlayer::OrderMedium(const GoodType medium, nobUsual& library)
         return wh.GetNumRealWares(medium) > 0 && content.GetMediaFactor(medium, wh.GetBuildingType()) < factor;
     };
     if(civ::usesPorters(world))
-        return haulage_.Order(*this, {medium}, library, countsLess);
+    {
+        civ::OrderLimits limits;
+        limits.isWarehouseAllowed = countsLess;
+        return haulage_.Order(*this, {medium}, library, limits);
+    }
     if(nobBaseWarehouse* wh = FindWarehouse(library, countsLess, false, true))
         return wh->OrderWare(medium, library);
     return OrderLostWare(medium, library);
@@ -2907,7 +2911,7 @@ INSTANTIATE_FINDWH(FW::HasWareButNoCollect);
 INSTANTIATE_FINDWH(FW::HasFigureButNoCollect);
 INSTANTIATE_FINDWH(FW::AcceptsFigureButNoSend);
 INSTANTIATE_FINDWH(FW::AcceptsWareButNoSend);
-INSTANTIATE_FINDWH(civ::Haulage::WarehouseFilter);
+INSTANTIATE_FINDWH(civ::WarehouseFilter);
 INSTANTIATE_FINDWH(FW::NoCondition);
 
 #undef INSTANTIATE_FINDWH

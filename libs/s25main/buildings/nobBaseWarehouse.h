@@ -268,6 +268,9 @@ public:
     virtual void AddWareInTransit(std::unique_ptr<Ware> ware);
     /// So viele Waren dieser Art sind auf dem Weg hierher
     unsigned CountWaresOnTheWay(GoodType good) const;
+    /// Waren, die hierher unterwegs sind und die dieser Kunde bestellt hat (Ware::GetOrderedFor), je Stück ein Eintrag.
+    /// Ungültig: die, die niemand bestellt hat
+    std::vector<GoodType> GetWaresOnTheWayFor(MapPoint customer) const;
     /// So viele Waren warten hier darauf, hinausgetragen zu werden
     unsigned GetNumWaitingWares() const { return static_cast<unsigned>(waiting_wares.size()); }
     /// Wird aufgerufen, wenn von der Fahne vor dem Gebäude ein Rohstoff aufgenommen wurde
