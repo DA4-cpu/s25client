@@ -38,6 +38,12 @@ bool isRecipeWanted(const GameWorldBase& world, const nobUsual& building, unsign
 /// Dasselbe nur nach den Produkten der Gruppe, ohne den Platz und ohne Eingänge „nur Überschuss“
 bool areRecipeProductsWanted(const GameWorldBase& world, unsigned playerId, BuildingType bld, unsigned recipe);
 
+/// Diese Ware kommt nur zurück (BuildingProducts::IsReturned oder returns in population.lua), z. B. der WoodenBucket
+/// des Wassers. Zurück kommt die Art, die der Spieler benutzt: Nehmen seine Brunnen WoodenBucket und Calabash, wird
+/// nach ihrem Anteil am Verbrauch der letzten 10 Minuten gewürfelt (Nutzer 2027-01-01). Sonst entstünde aus jeder
+/// Calabash ein WoodenBucket. Keine davon verbraucht: die Ware selbst
+GoodType getReturnedWare(const GameWorldBase& world, unsigned playerId, GoodType good, unsigned objId);
+
 /// Wert einer Ware, als Produkt wie als Eingang: ihr Preis jetzt (T109, Regel 10 „Ein Preis für alles“). Hat der
 /// Spieler die Knappheit im Fenster „Ware distribution“ festgelegt, gilt seine
 Worth getChoiceWorth(const WareDistribution& distribution, GoodType good);

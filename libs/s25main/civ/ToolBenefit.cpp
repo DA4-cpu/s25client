@@ -128,7 +128,8 @@ namespace {
                         continue;
                     perPiece += getChoiceWorth(distribution, good) * static_cast<Worth>(recipe.byproductAmounts[j])
                                 * static_cast<Worth>(recipe.byproductShares[j]) / 10000;
-                    isWanted |= !helpers::contains(recipe.returned, good) && !distribution.IsUnwanted(good);
+                    isWanted |= !helpers::contains(recipe.returned, good)
+                                && !helpers::contains(recipe.sideProducts, good) && !distribution.IsUnwanted(good);
                 }
                 best.Add(isWanted, pieces * perPiece - inputs);
             }

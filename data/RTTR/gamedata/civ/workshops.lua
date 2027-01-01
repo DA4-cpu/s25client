@@ -301,6 +301,10 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                                    gleich, egal welcher outputRatio und welche Werkzeuge. 0.9 = 9 von 10 Schritten
                                    bringen eins. Beispiel Küche: { "WoodenBucket", amount = 0.9 }: Der Eimer des Wassers
                                    kommt zurück, 1 von 10 geht kaputt, auch wenn je Schritt 3 Mahlzeiten entstehen.
+                       byproduct   byproduct = true: ein Nebenprodukt. Es entsteht wie jedes andere, aber wegen ihm
+                                   allein arbeitet das Gebäude nicht. Beispiel CowFarm: { "Manure", amount = 0.25,
+                                   byproduct = true }: Sind Kühe und Milch Überschuss, hält sie an, auch wenn Mist fehlt.
+                                   Hat der Spieler Mist bestellt, arbeitet sie weiter. Nie das erste Produkt.
                        technology  das Produkt gibt es erst nach dieser Technologie (wie bei outputs), z.B.
                                    { "Bones", technology = "bone_carving" }.
                        tree        nur beim Holzfäller in der Arbeitsweise des Originals: nur wenn er einen Baum dieser
@@ -320,6 +324,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               zurückkommt, zählt dabei nicht: ein Produkt mit amount, das schon in einem Eingang der Gruppe steckt.
               Beispiel Küche: Der Brunnen macht das Wasser mit einem Eimer, die Küche gibt ihn zurück. Gibt es genug
               Mahlzeiten, hält sie an, auch wenn Eimer gebraucht werden. Das Spiel erkennt solche Waren selbst.
+              Zurück kommt die Art, die der Spieler benutzt: Nehmen seine Brunnen auch Kalebassen (Calabash, Tag Bucket),
+              kommen WoodenBucket und Calabash im Verhältnis ihres Verbrauchs der letzten 10 Minuten zurück.
               Verschiedene Vorkommen, Pflanzen oder Erze in einem Gebäude (nur rttr:AddWorkshop): Jede Gruppe eines
               Sammlers oder einer Plantage nennt ihr Kartenobjekt (object), jede Gruppe einer Mine ihr Erz (resource).
               Dann bleibt object bzw. resource in collect, plant oder mine weg:
@@ -334,6 +340,8 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
                           (Wert geteilt durch Felder dieser Pflanze + 1). Reife Felder, die niemand braucht, erntet er
                           nur, wenn er sonst nichts zu tun hat; das macht Platz. Er bestellt nur Saatgut für Pflanzen,
                           die im Umkreis wachsen können.
+                          wildOnly = true in der Gruppe: Diese Pflanze erntet er nur, wo sie wild steht, er pflanzt sie
+                          nie. Die Gruppe hat keine inputs. Beispiel GrainFarm: GrasslandDeposit, aus Gras wird Heu (Hay).
                 technology in der Gruppe gilt für jedes ihrer Produkte ohne eigene technology.
               Sonst haben Sammler und Plantagen genau eine Gruppe. Bei einer Plantage und beim Bauernhof verbraucht das Pflanzen
               die Eingänge, das Ernten bringt die Produkte. Beim Sammler verbraucht das Einsammeln die Eingänge.
@@ -905,7 +913,9 @@ rttr:SetBuilding{
     worker = { title = "Pig breeder", look = "PigBreeder" },
     storage = 6,
     capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" },
-    recipes = { { inputs = { "Fodder", "Water" }, outputs = { "Pig", { "WoodenBucket", amount = 0.9 } } } }, -- Fodder: Getreide oder Eicheln (Acorn)
+    -- Fodder: Getreide oder Eicheln (Acorn). Jeder Hof macht aus 1 Futter 0.25 Mist. Wegen Mist allein arbeitet er nicht (byproduct)
+    recipes = { { inputs = { "Fodder", "Water" },
+                  outputs = { "Pig", { "WoodenBucket", amount = 0.9 }, { "Manure", amount = 0.25, byproduct = true } } } },
     outputRatio = 2,
     workTime = 390,
     waitTime = 660,
@@ -923,13 +933,17 @@ rttr:SetBuilding{
     look = "Slaughterhouse",
     worker = { title = "Butcher", look = "Butcher" },
     storage = 6,
+    -- Je Arbeitsschritt 1 Fleisch und 1 Knochen, dazu von jedem Tier alles andere (2027-01-01). So viel Fleisch gibt ein Tier:
+    -- Kuh 4, Schwein 2, Schaf, Ziege und Lama 1, Geflügel und Meerschweinchen 0.5. Eine Kuh reicht also für 4 Arbeitsschritte
     recipes = {
-        -- Kuh: dazu 3 Häute je 10 Kühe
-        { inputs = { "Cow" },
-          outputs = { "Meat", { "Bones" }, { "CowSkin", amount = 0.3 } } },
-        -- Alle anderen Tiere. Schwein: 1 Stück je 2 Arbeitsschritte, Geflügel und Meerschweinchen: 2 je Arbeitsschritt
-        { inputs = { { tags = "Animal", amounts = { Pig = 0.5, Poultry = 2, GuineaPig = 2 } } },
-          outputs = { "Meat", { "Bones" } } },
+        -- große Tiere mit Haut: 1 Haut je Kuh, eine halbe je Schwein
+        { inputs = { { tags = "HideAnimal", amounts = { Cow = 0.25, Pig = 0.5 } } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.25 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        -- Tiere mit Fell
+        { inputs = { "PeltAnimal" },
+          outputs = { "Meat", "Bones", "Pelt", { "AnimalTendon", amount = 0.3 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        -- Geflügel und Meerschweinchen: 2 je Arbeitsschritt
+        { inputs = { { tags = "Animal", amount = 2 } }, outputs = { "Meat", "Bones" } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
@@ -1109,27 +1123,9 @@ rttr:SetBuilding{
     knowledge = { IWP = 3 },
 }
 
-rttr:SetBuilding{
-    name = "Skinner",
-    jobGroup = "Craft",
-    title = "Skinner",
-    size = "small",
-    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 1 },
-    look = "Skinner",
-    worker = { title = "Skinner", look = "Skinner" },
-    storage = 3,
-    recipes = {
-        { inputs = { "Cow" }, outputs = { "CowSkin" } },
-        { inputs = { "Seal" }, outputs = { "SealSkins" } },
-    },
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Cleaver" } },
-    workTime = 470,
-    waitTime = 695,
-    waitAfterTime = 5,
-    aiNearBorder = false,
-    knowledge = { IWP = 2 },
-}
+-- Der Skinner (Abdecker) entfällt seit 2027-01-01: Er machte aus einer ganzen Kuh 1 Haut und warf das Fleisch weg. Häute und
+-- Felle gibt jetzt das Slaughterhouse zum Fleisch dazu, Robbenhäute bringt der SealHunter
+rttr:SetBuilding{ name = "Skinner", enabled = false }
 
 rttr:SetBuilding{
     name = "Tannery",
@@ -1379,6 +1375,7 @@ rttr:AddWorkshop{
         { object = "YamDaisyDeposit",       inputs = { "YamDaisySeed" },      outputs = { "YamDaisy", "YamDaisySeed" } },
         { object = "TeaDeposit",            inputs = { "TeaLeavesSeed" },     outputs = { "TeaLeaves", "TeaLeavesSeed" } },
         { object = "CocaDeposit",           inputs = { "CocaLeavesSeed" },    outputs = { "CocaLeaves", "CocaLeavesSeed" } },
+        { object = "BottleGourdDeposit",    inputs = { "CalabashSeed" },      outputs = { "Calabash", "CalabashSeed" } }, -- Eimer vom Feld
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
@@ -1409,6 +1406,9 @@ rttr:AddWorkshop{
         { object = "RiceDeposit", inputs = { "RiceSeed" }, outputs = { "Rice", "RiceSeed" } },
         { object = "FoxtailMilletDeposit", inputs = { "FoxtailMilletSeed" }, outputs = { "FoxtailMillet", "FoxtailMilletSeed" } },
         { object = "QuinoaDeposit", inputs = { "QuinoaSeed" }, outputs = { "Quinoa", "QuinoaSeed" } },
+        -- Futter: Luzerne (ein Feld gibt 6 statt 3 Ernten) und Heu. Grasland sät niemand, er mäht nur das wilde (wildOnly)
+        { object = "AlfalfaDeposit", inputs = { "AlfalfaSeed" }, outputs = { "Alfalfa", { "AlfalfaSeed", steps = 2 } } },
+        { object = "GrasslandDeposit", wildOnly = true, outputs = { { "Hay", steps = 0.5 } } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe" } },
@@ -1428,7 +1428,14 @@ rttr:AddWorkshop{
     look = "PigFarm",
     worker = { title = "SheepBreeder", look = "PigBreeder" },
     capture = { animals = { "Sheep" }, count = 2, radius = 19, ware = "Sheep" },
-    recipes = { { inputs = { "Grain" }, outputs = { { "Sheep", steps = 2 }, { "SheepWool", steps = 2 } } } },
+    -- Forage: Gras oder Getreide, 2 Hay ersetzen 1 Getreide. Zwei Gruppen wie bei der CowFarm: Schlachtvieh, oder fette Milch
+    -- und nebenbei weniger Schafe. Wolle gibt es immer
+    recipes = {
+        { inputs = { { tags = "Forage", amounts = { Hay = 2 } } },
+          outputs = { { "Sheep", steps = 2 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.06 } },
+          outputs = { { "RichMilk", steps = 3.33 }, { "Sheep", steps = 6 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } },
+    },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -1445,11 +1452,14 @@ rttr:AddWorkshop{
     look = "PigFarm",
     worker = { title = "CowBreeder", look = "PigBreeder" },
     capture = { animals = { "Aurochs", "WaterBuffalo" }, count = 2, radius = 19, ware = "Cow" }, -- Auerochse oder Wasserbüffel
-    -- Zwei Gruppen: Schlachtvieh, oder Milch und nebenbei jeden 3. Schritt eine Kuh. Die Gesamtverteilung wählt je
-    -- Arbeitsschritt die Gruppe, die gerade mehr wert ist
+    -- Zwei Gruppen: Schlachtvieh, oder Milch und nebenbei ein Drittel so viele Kühe. Die Gesamtverteilung wählt je
+    -- Arbeitsschritt die Gruppe, die gerade mehr wert ist. Eine Kuh gibt 4 Fleisch (Slaughterhouse) und kommt deshalb nur
+    -- jeden 4. Schritt (bis 2026-12-31: 1 Fleisch, jeden Schritt eine). Forage: Gras oder Getreide, 2 Hay ersetzen 1 Getreide
     recipes = {
-        { inputs = { "Grain" }, outputs = { "Cow" } },
-        { inputs = { "Grain", { tags = "Bucket", amount = 0.2 } }, outputs = { "CowMilk", { "Cow", steps = 3 } } },
+        { inputs = { { tags = "Forage", amounts = { Hay = 2 } } },
+          outputs = { { "Cow", steps = 4 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.2 } },
+          outputs = { "CowMilk", { "Cow", steps = 12 }, { "Manure", amount = 0.25, byproduct = true } } },
     },
     outputRatio = 1,
     workTime = 120,
@@ -1490,7 +1500,7 @@ rttr:AddWorkshop{
     recipes = {
         { inputs = { { tags = "Ingredient", amount = 2 }, "Water", { tags = "Firewood", amount = 0.3 } },
           outputs = { "Meal", { "WoodenBucket", amount = 0.9 } } },
-        { inputs = { { tags = "Milk", amount = 2 }, { tags = "Firewood", amount = 0.3 } },
+        { inputs = { { tags = "Milk", amount = 2, amounts = { RichMilk = 1 } }, { tags = "Firewood", amount = 0.3 } }, -- fette Milch zählt doppelt
           outputs = { { "Cheese", steps = 1.5 } } },
     },
     outputRatio = 3,
@@ -1524,6 +1534,7 @@ rttr:AddWorkshop{
           outputs = { { "Cotton", steps = 0.7 }, { "NewWorldCottonSeed", steps = 0.7 } } },
         { object = "AgaveDeposit", inputs = { "AgaveSeed" }, outputs = { "Agave", "AgaveSeed" } },
         { object = "BambooDeposit", inputs = { "BambooSeed" }, outputs = { "Bamboo", "BambooSeed" } }, -- Baumaterial
+        { object = "IchuDeposit", inputs = { "IchuSeed" }, outputs = { "Ichu", "IchuSeed" } }, -- Andengras: auch Futter und Dach
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Scythe", "Plough" } },
@@ -1977,8 +1988,9 @@ rttr:AddWorkshop{
     worker = { title = "Goat Breeder", look = "PigBreeder" },
     capture = { animals = { "WildGoat" }, count = 2, radius = 19, ware = "Goat" },
     recipes = { -- Schlachttiere, oder Milch und nebenbei jeden 3. Schritt eine Ziege (wie CowFarm)
-        { inputs = { "Fodder" }, outputs = { "Goat" } },
-        { inputs = { "Fodder", { tags = "Bucket", amount = 0.2 } }, outputs = { "GoatMilk", { "Goat", steps = 3 } } },
+        { inputs = { { tags = "Feed", amounts = { Hay = 2 } } }, outputs = { "Goat", { "Manure", amount = 0.25, byproduct = true } } }, -- Ziegen fressen alles: Gras, Getreide, Eicheln
+        { inputs = { { tags = "Feed", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.2 } },
+          outputs = { "CowMilk", { "Goat", steps = 3 }, { "Manure", amount = 0.25, byproduct = true } } },
     },
     outputRatio = 1,
     workTime = 120,
@@ -1995,7 +2007,7 @@ rttr:AddWorkshop{
     look = "PigFarm",
     worker = { title = "Poultry Breeder", look = "PigBreeder" },
     capture = { animals = { "GuineaFowl", "Junglefowl", "Turkey" }, count = 2, radius = 19, ware = "Poultry" },
-    recipes = { { inputs = { "Fodder" }, outputs = { { "Poultry", steps = 0.5 }, { "Feathers", steps = 2 } } } },
+    recipes = { { inputs = { "Fodder" }, outputs = { { "Poultry", steps = 0.5 }, { "Feathers", steps = 2 }, "Egg", { "Manure", amount = 0.25, byproduct = true } } } },
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,
@@ -2011,7 +2023,7 @@ rttr:AddWorkshop{
     look = "PigFarm",
     worker = { title = "Llama Breeder", look = "PigBreeder" },
     capture = { animals = { "Guanaco" }, count = 2, radius = 19, ware = "Llama" },
-    recipes = { { inputs = { "Fodder" }, outputs = { { "Llama", steps = 2 }, { "LlamaWool", steps = 2 } } } },
+    recipes = { { inputs = { { tags = "Forage", amounts = { Hay = 2 } } }, outputs = { { "Llama", steps = 2 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } } },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Knife" } },
     workTime = 120,
@@ -2028,7 +2040,7 @@ rttr:AddWorkshop{
     look = "DonkeyBreeder",
     worker = { title = "Donkey Breeder", look = "DonkeyBreeder" },
     capture = { animals = { "WildAss" }, count = 2, radius = 19, ware = "Donkey" },
-    recipes = { { inputs = { "Grain", "Water" }, outputs = { { "Donkey", steps = 2 }, { "WoodenBucket", amount = 0.9 } } } },
+    recipes = { { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, "Water" }, outputs = { { "Donkey", steps = 2 }, { "WoodenBucket", amount = 0.9 }, { "Manure", amount = 0.25, byproduct = true } } } },
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,
@@ -2044,7 +2056,7 @@ rttr:AddWorkshop{
     look = "PigFarm",
     worker = { title = "Guinea Pig Breeder", look = "PigBreeder" },
     capture = { animals = { "GuineaPig" }, count = 2, radius = 19, ware = "GuineaPig" },
-    recipes = { { inputs = { "Fodder" }, outputs = { { "GuineaPig", steps = 0.5 } } } },
+    recipes = { { inputs = { { tags = "Feed", amounts = { Hay = 2 } } }, outputs = { { "GuineaPig", steps = 0.5 }, { "Manure", amount = 0.25, byproduct = true } } } }, -- frisst Gras und Körner
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,

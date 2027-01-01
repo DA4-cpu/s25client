@@ -63,6 +63,18 @@ namespace {
         return result;
     }
 
+    /// Steht die Pflanze im Umkreis, abgeerntet oder nicht?
+    bool hasWildPlantAround(const GameWorldBase& world, const MapPoint pos, const unsigned radius, const unsigned plant)
+    {
+        return world.CheckPointsInRadius(
+          pos, radius,
+          [&](const MapPoint pt, unsigned) {
+              const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+              return deposit && deposit->GetObjectIdx() == plant;
+          },
+          false);
+    }
+
     std::vector<bool> findPlants(const GameWorldBase& world, const unsigned playerId, const BuildingType bld,
                                  const MapPoint pos, const LuaWork& work)
     {
@@ -73,6 +85,12 @@ namespace {
         for(unsigned recipe = 0; recipe < work.plantObjects.size(); ++recipe)
         {
             const unsigned plant = work.GetPlantObject(recipe);
+            if(work.IsWildOnly(recipe))
+            {
+                // Es wächst nach: Auch wenn gerade alles gemäht ist, bleibt es eine Quelle
+                result.push_back(hasWildPlantAround(world, pos, work.plantRadius, plant));
+                continue;
+            }
             const std::vector<GoodType>& seeds = products.GetOwnSeeds(recipe);
             const bool hasPlant = helpers::contains(objects, plant);
             const bool hasSeed =
@@ -125,6 +143,8 @@ std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, const Buildin
     if(!work || !work->IsPlanter())
         return {};
     const auto numPlants = static_cast<unsigned>(work->plantObjects.size());
+    // Was er nur wild erntet (wildOnly): das Mittel der Knoten, auf denen es steht
+    std::vector<unsigned> wildGrowth(numPlants, 0u), numWild(numPlants, 0u);
     // Je Pflanze: So viele Knoten haben diesen Wachstumswert
     using Histogram = std::array<uint16_t, MAX_GROWTH + 1u>;
     std::vector<Histogram> nodes(numPlants, Histogram{});
@@ -134,6 +154,14 @@ std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, const Buildin
         if(!placed && (world.CalcDistance(pt, pos) <= 1u || world.CalcDistance(pt, flagPt) <= 1u))
             continue;
         const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+        for(unsigned i = 0; deposit && i < numPlants; ++i)
+        {
+            if(work->IsWildOnly(i) && deposit->GetObjectIdx() == work->plantObjects[i])
+            {
+                wildGrowth[i] += std::max(1u, nofCustomPlanter::GetGrowthAt(world, pt, work->plantObjects[i]));
+                ++numWild[i];
+            }
+        }
         const bool isField =
           deposit && deposit->IsPlanted() && helpers::contains(work->plantObjects, deposit->GetObjectIdx());
         if(!isField && !nofCustomPlanter::IsFreeForPlants(world, pt))
@@ -145,8 +173,14 @@ std::vector<uint8_t> findPlantGrowthAt(const GameWorldBase& world, const Buildin
     const unsigned area = 3u * work->plantRadius * (work->plantRadius + 1u);
     const unsigned numBest = std::max(1u, std::min(content.GetNumBestFields(), area));
     std::vector<uint8_t> result;
-    for(const Histogram& histogram : nodes)
+    for(unsigned i = 0; i < numPlants; ++i)
     {
+        if(work->IsWildOnly(i))
+        {
+            result.push_back(static_cast<uint8_t>(numWild[i] > 0 ? wildGrowth[i] / numWild[i] : 0u));
+            continue;
+        }
+        const Histogram& histogram = nodes[i];
         unsigned sum = 0, left = numBest;
         for(unsigned growth = MAX_GROWTH; growth > 0 && left > 0; --growth)
         {

@@ -82,6 +82,7 @@ rttr:SetVolumes{
     -- Nahrung, Fasern, Häute und Klebstoffe
     { tags = "Grain", volume = 0.6 },
     { tags = "Fodder", volume = 0.6 },
+    { tags = "Forage", volume = 0.6 },
     { tags = "Food", volume = 0.6 },
     { tags = "Ingredient", volume = 0.6 },
     { tags = "Flour", volume = 2 },

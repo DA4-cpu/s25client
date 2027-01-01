@@ -712,7 +712,8 @@ void iwWorkplace::AddPauseReason()
     for(unsigned i = 0; i < products.products.size(); ++i)
     {
         const GoodType good = products.products[i];
-        if(!products.IsUnlocked(owner, i) || products.IsOnlyReturned(good) || products.IsOnlyOwnSeed(good))
+        if(!products.IsUnlocked(owner, i) || products.IsOnlyReturned(good) || products.IsOnlyOwnSeed(good)
+           || products.IsOnlySideProduct(good))
             continue;
         switch(distribution.GetState(good))
         {

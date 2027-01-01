@@ -616,6 +616,11 @@ Content::Content(const WorldDescription& desc) : Content()
                 bld.plantObjects.push_back(*objIdx);
             }
             bld.plantRadius = wsDesc.plantRadius;
+            if(hasOwnSources)
+            {
+                for(const RecipeDesc& recipe : wsDesc.recipes)
+                    bld.plantWildOnly.push_back(recipe.wildOnly);
+            }
         }
         if(wsDesc.IsMine())
         {
@@ -1469,9 +1474,8 @@ std::vector<GoodType> Content::GetJobTools(const Job job) const
         const ToolInfo* info = GetTool(good);
         return info ? static_cast<int>(info->speed) : 0;
     };
-    std::stable_sort(result.begin(), result.end(), [&](const GoodType lhs, const GoodType rhs) {
-        return getSpeed(lhs) < getSpeed(rhs);
-    });
+    std::stable_sort(result.begin(), result.end(),
+                     [&](const GoodType lhs, const GoodType rhs) { return getSpeed(lhs) < getSpeed(rhs); });
     return result;
 }
 
@@ -1758,6 +1762,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                                     + ": animal is only possible for the hunter hunting animals (no collect object)");
             }
             product.animals = resolveAnimals(output.animals, outputContext);
+            product.byproduct = output.byproduct;
             if(matches.size() > 1u)
             {
                 // Mehrere Waren: nur Wissensmedien. Der Arbeitsschritt macht das, das am meisten fehlt

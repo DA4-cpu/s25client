@@ -1558,8 +1558,10 @@ std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodTy
         if(!managed_[recipe.building])
             continue;
         // A product is only a way once its technology is researched (technology in outputs)
-        // Eine Ware, die nur zurückkommt, stellt das Gebäude nicht her (F-131)
-        if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good))
+        // Eine Ware, die nur zurückkommt, stellt das Gebäude nicht her (F-131). Wegen eines Nebenprodukts baut sie es
+        // nicht (F-195)
+        if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good)
+           || helpers::contains(recipe.sideProducts, good))
             continue;
         result.push_back(CheckWay(idx, good, depth));
     }
@@ -5234,8 +5236,7 @@ void EconomyPlanner::PlanPromotion()
     goalNotes_.push_back("Beförderung: " + std::to_string(promotable) + " Soldaten können im Rang steigen, "
                          + std::to_string(missing) + " Münzen fehlen");
     // Was in den letzten 10 Minuten verbraucht wurde, fehlt auch in den nächsten
-    const double perMinute =
-      std::max(missing / TOOL_FILL_MINUTES, GetWareStatus(GoodType::Coins).consumptionPerMinute);
+    const double perMinute = std::max(missing / TOOL_FILL_MINUTES, GetWareStatus(GoodType::Coins).consumptionPerMinute);
     if(promotable == 0 || missing == 0 || perMinute <= 0)
         return;
     PlanDemand({GoodType::Coins}, perMinute, PlanGoal::Promotion,
@@ -5340,12 +5341,13 @@ double EconomyPlanner::GetNeededSettlers() const
 
 unsigned EconomyPlanner::GetPlannedSettlers() const
 {
-    // So viele Siedler sollen versorgt werden: alle, die da sind, auch die ohne Arbeit. Bis 2026-12-31 plante die KI für
-    // Überzählige nur 80 % und gab den Haushalten nur so viel Nahrung, dass keine neuen dazukamen, auch bei vollen
+    // So viele Siedler sollen versorgt werden: alle, die da sind, auch die ohne Arbeit. Bis 2026-12-31 plante die KI
+    // für Überzählige nur 80 % und gab den Haushalten nur so viel Nahrung, dass keine neuen dazukamen, auch bei vollen
     // Lagern. Die Soldaten aßen aus demselben Anteil und verhungerten (Nutzer 2026-12-31: „massenweise Soldaten
     // sterben“, „Bei vollem Lager bekommt trotzdem kaum jemand etwas“)
     const double settlers = player_.GetPopulation().GetNumSettlers();
-    return static_cast<unsigned>(std::ceil(std::max(settlers, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
+    return static_cast<unsigned>(
+      std::ceil(std::max(settlers, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
 }
 
 void EconomyPlanner::PlanSupply()
@@ -7394,9 +7396,9 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
         rejectedFar_ = pt;
         return false;
     }
-    // Wohnhäuser zuerst dorthin, wo die Bewohner am Ufer trinken können. Sonst hängen sie allein an den Brunnen, und die
-    // versorgen auch Kitchen und Brewery. Testpartie 2026-12-31: In solchen Häusern verdursteten die meisten der 169
-    // verdursteten Leute einer KI, während ihr Land im Mittel zu 87 % mit Water versorgt war
+    // Wohnhäuser zuerst dorthin, wo die Bewohner am Ufer trinken können. Sonst hängen sie allein an den Brunnen, und
+    // die versorgen auch Kitchen und Brewery. Testpartie 2026-12-31: In solchen Häusern verdursteten die meisten der
+    // 169 verdursteten Leute einer KI, während ihr Land im Mittel zu 87 % mit Water versorgt war
     if(NeedsShore(order))
     {
         const unsigned gf = world.GetEvMgr().GetCurrentGF();

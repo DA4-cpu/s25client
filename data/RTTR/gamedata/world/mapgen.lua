@@ -1070,6 +1070,72 @@ rttr:AddMapResource{
 }
 
 -- Meeresschildkröten an warmen Küsten (SealHunter)
+-- Futter und Gefäße (2027-01-01)
+-- Luzerne: heimisch vom Kaukasus über den Iran bis Zentralasien. Tiefe Wurzeln, verträgt Trockenheit
+rttr:AddMapResource{
+	name = "AlfalfaDeposit",
+	object = "AlfalfaDeposit",
+	amount = 1.5,
+	terrain = { "land" },
+	height = {0, 70},
+	zones = { "Orient" },
+	cluster = 5,
+	density = 80,
+	factor = {
+		temperature = { [10] = 0.25, [30] = 0.5, [50] = 0.75, [70] = 1, [90] = 0.75 },
+		humidity = { [10] = 0.25, [30] = 0.75, [50] = 1, [70] = 0.5 },
+	}
+}
+
+-- Andengras: im kalten Hochland, wo sonst wenig wächst
+rttr:AddMapResource{
+	name = "IchuDeposit",
+	object = "IchuDeposit",
+	amount = 4,
+	terrain = { "land", "mountain" },
+	height = {40, 100},
+	zones = { "Southamerica" },
+	cluster = 6,
+	density = 80,
+	factor = {
+		temperature = { [10] = 0.75, [30] = 1, [50] = 0.75, [70] = 0.25, [90] = 0 },
+		humidity = { [10] = 0.5, [30] = 1, [50] = 1, [70] = 0.5, [90] = 0.25 },
+	}
+}
+
+-- Flaschenkürbis
+rttr:AddMapResource{
+	name = "BottleGourdDeposit",
+	object = "BottleGourdDeposit",
+	amount = 1.5,
+	terrain = { "land" },
+	height = {0, 60},
+	zones = { "Africa" },
+	cluster = 4,
+	density = 80,
+	factor = {
+		temperature = { [10] = 0, [30] = 0.25, [50] = 0.5, [70] = 1 },
+		humidity = { [10] = 0.25, [30] = 0.5, [50] = 1, [70] = 1, [90] = 0.5 },
+	}
+}
+
+-- Grasland: in allen Zonen. Gras braucht weniger Regen als Wald und weniger Wärme als Getreide. In der Wüste und im
+-- Regenwald (exceptions) ist es selten. Der Faktor ist auch das Tempo, mit dem es nachwächst
+rttr:AddMapResource{
+	name = "GrasslandDeposit",
+	object = "GrasslandDeposit",
+	amount = 3,
+	terrain = { "land" },
+	-- kleine Gruppen: So liegt bei den meisten Höfen etwas Weide im Umkreis, statt weniger großer Wiesen
+	cluster = 1,
+	density = 50,
+	factor = {
+		temperature = { [10] = 0.25, [30] = 0.75, [50] = 1, [70] = 1, [90] = 0.75 },
+		humidity = { [10] = 0.1, [30] = 0.75, [50] = 1, [70] = 1, [90] = 0.75 },
+	},
+	exceptions = { { temperature = {75, 100}, humidity = {80, 100}, factor = 0.1 } }
+}
+
 rttr:AddMapResource{ name = "SeaTurtleColony", object = "SeaTurtleColony", amount = 8, terrain = { "shore_salt" }, zones = { "Ozeanien" },
 	temperature = {55, 100}, height = {0, 60}, cluster = 6, density = 80 }
 

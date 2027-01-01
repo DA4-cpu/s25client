@@ -148,6 +148,8 @@ namespace {
                 recipe.byproductShares.push_back(getShare(product));
                 if(product.fixedAmount > 0)
                     recipe.fixedByproducts.push_back(good);
+                if(product.byproduct)
+                    recipe.sideProducts.push_back(good);
             }
         }
     }
@@ -295,8 +297,12 @@ namespace {
             return object == civ::STONE_PILES ? Source{SourceKind::StonePiles, 0} :
                                                 Source{SourceKind::MapObject, object};
         }
+        // Was die Plantage nur wild erntet, nimmt sie wie ein Sammler
         if(work.IsPlanter())
-            return {SourceKind::Plantable, work.GetPlantObject(recipe)};
+        {
+            return {work.IsWildOnly(recipe) ? SourceKind::MapObject : SourceKind::Plantable,
+                    work.GetPlantObject(recipe)};
+        }
         if(work.IsMine())
             return {SourceKind::Ore, static_cast<unsigned>(work.GetMineResource(recipe))};
         return {};
@@ -386,6 +392,7 @@ void EconomyGraph::FindReturnedProducts()
     for(Recipe& recipe : buildingRecipes_)
     {
         recipe.returned.clear();
+        recipe.sideProducts.clear();
         for(const GoodType good : recipe.byproducts)
         {
             const std::vector<unsigned>& groups = recipesOf_[recipe.building];
@@ -394,6 +401,12 @@ void EconomyGraph::FindReturnedProducts()
                           || helpers::contains(recipes_[idx].returned, good);
                }))
                 recipe.returned.push_back(good);
+            // Ebenso: in jeder Gruppe, die sie bringt, nur ein Nebenprodukt
+            if(std::all_of(groups.begin(), groups.end(), [&](const unsigned idx) {
+                   return !helpers::contains(recipes_[idx].byproducts, good)
+                          || helpers::contains(recipes_[idx].sideProducts, good);
+               }))
+                recipe.sideProducts.push_back(good);
         }
     }
     // Die Rezepte, mit denen die KI plant

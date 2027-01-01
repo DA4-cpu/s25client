@@ -4,6 +4,8 @@
 
 #include "civ/Recipes.h"
 #include "BuildingRegister.h"
+#include "EconomyStatistics.h"
+#include "EventManager.h"
 #include "GamePlayer.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
@@ -11,6 +13,7 @@
 #include "civ/PlayerResearch.h"
 #include "civ/WareDistribution.h"
 #include "helpers/containerUtils.h"
+#include "random/Random.h"
 #include "world/GameWorld.h"
 #include "nodeObjs/noTree.h"
 #include "gameData/BuildingConsts.h"
@@ -65,10 +68,41 @@ bool areRecipeProductsWanted(const GameWorldBase& world, const unsigned playerId
     return helpers::contains_if(products->recipes[recipe].products, [&](const RecipeProduct& product) {
         return isProductUnlocked(owner, product.technology) && !all.IsReturned(recipe, product.ware)
                && helpers::contains_if(product.GetWares(), [&](const GoodType good) {
-                      return (!distribution.IsUnwanted(good) && !all.IsOwnSeed(recipe, good))
+                      // Ein Nebenprodukt (F-195) nur, wenn der Spieler es bestellt hat
+                      return (!distribution.IsUnwanted(good) && !all.IsOwnSeed(recipe, good) && !product.byproduct)
                              || distribution.GetOrders(good) > 0;
                   });
     });
+}
+
+GoodType getReturnedWare(const GameWorldBase& world, const unsigned playerId, const GoodType good, const unsigned objId)
+{
+    constexpr unsigned RETURN_MINUTES = 10;
+    const auto& kinds = world.GetDistributionData().returnedKinds[good];
+    const EconomyStatistics& statistics = world.GetPlayer(playerId).GetEconomyStatistics();
+    const unsigned gf = world.GetEvMgr().GetCurrentGF();
+    std::vector<std::pair<GoodType, unsigned>> used;
+    unsigned total = 0;
+    for(const auto& [bld, kind] : kinds)
+    {
+        if(const unsigned num = statistics.GetUsedBy(bld, kind, RETURN_MINUTES, gf))
+        {
+            used.emplace_back(kind, num);
+            total += num;
+        }
+    }
+    if(used.empty())
+        return good;
+    if(used.size() == 1u)
+        return used.front().first;
+    unsigned pick = RANDOM.Rand(RANDOM_CONTEXT2(objId), total);
+    for(const auto& [kind, num] : used)
+    {
+        if(pick < num)
+            return kind;
+        pick -= num;
+    }
+    return good;
 }
 
 Worth getChoiceWorth(const WareDistribution& distribution, const GoodType good)

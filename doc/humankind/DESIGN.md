@@ -129,6 +129,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-31 | **Soldaten in Lagern werden versorgt** (T120, Nutzer: „dann sollten die Soldaten in Lagerhäusern auch versorgt werden“): Ein Lager mit Soldaten bestellt wie ein Militärgebäude, auch von den Fahnen, z. B. am Well. Sind Soldaten in Not, warten alle, denen es gut geht. Bis dahin verdursteten bis zu 100 Soldaten je Partie, weil Water nie in einem anderen Lager lag. Abschnitt „Wohnhäuser“, Regel 13. |
 | 2027-01-01 | **Wer bei Mangel zuerst bekommt, kein Waffenvorrat, weniger Umlagern** (F-293, F-294, F-295, T121, Nutzer: „Ja“, „Ja“, „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“, „Analysiere warum jetzt mehr verhungern und behebe das Problem.“): Im Hauptquartier sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann alle anderen. In dieser Reihenfolge verzichten auch alle Häuser und Militärgebäude, wenn Nahrung, Wasser oder Wärme nicht reicht, sonst bekommt zuerst, wer schlechter versorgt ist. Vorher holten Bewohner ohne Arbeit alles weg, und wer arbeitete, verhungerte. Waffen entstehen nur noch für freie Soldatenplätze. In ein anderes Lager kommen nur so viele Stück, wie dem Besteller fehlen. Abschnitte „Wohnhäuser“ (Regeln 7, 8 und 13), „Gesamtverteilung“ (Regel 4) und „Transport: Träger in Gebäuden“ (Regeln 8 und 10). Spielstand-Version 70. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 1: Wildtiere** (T122, F-296, Nutzer: „Hier schon mal ein paar mehr Nutztiere.“, „Ok“): 13 neue Arten, Auerochse, Wildschwein, Wolf, Wildpferd und Rentier in weiteren Zonen, überall dieselben Klimagrenzen. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 2: Produkte, Futter und Mist** (T122, F-306, F-195, Nutzer: „eigentlich gibt jedes Tier Dünger ab.“, „1. Ja“): Jedes Schlachttier gibt Fleisch, Knochen, Sehnen, Talg und Haut oder Fell. Gleiche Produkte sind dieselbe Ware. Neu sind Mist, Heu, Luzerne, Ichu, Kalebasse und Eier. Der Skinner entfällt. Für ein Nebenprodukt allein arbeitet kein Gebäude. Abschnitt „Inhaltsupdate Nutztiere“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -6249,9 +6250,9 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 | PigFarm | WildBoar (Europa, Orient, Africa, Asia) | Pig |
 | CowFarm | Aurochs (Europa, Orient, Africa), WaterBuffalo (Asia) | Cow, CowMilk |
 | SheepFarm | Sheep (Orient) | Sheep, SheepWool |
-| GoatFarm | WildGoat (Orient) | Goat, GoatMilk |
+| GoatFarm | WildGoat (Orient) | Goat, CowMilk |
 | PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
-| LlamaFarm | Guanaco (Southamerica) | Llama, LlamaWool |
+| LlamaFarm | Guanaco (Southamerica) | Llama, SheepWool |
 | GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
 | DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa und Orient) | Donkey (Transportmittel, wird nicht geschlachtet) |
 
@@ -6307,3 +6308,23 @@ liefert, was andere auch können.“ Gleiche Produkte sind deshalb dieselbe Ware
   Wildpferd, im Feuchten Rentier. Ein unbekannter Klimaname ist ein Fehler beim Laden.
 - **Alle Namen der Regeln sind englisch** („bitte alles immer auf Englisch“, Kommentar des Nutzers), z. B. `Forest` statt `Wald`.
 
+### Schritt 2: Produkte, Futter und Mist
+
+- **Jedes Schlachttier gibt alles, was es hat** (Slaughterhouse, drei Gruppen): Fleisch, Knochen und Sehnen, dazu Hide (Haut von Kuh und
+  Schwein) oder Pelt (Fell von Schaf, Ziege und Lama) und Tallow (Talg). Beispiel Kuh: 4 Meat, 4 Bones, 1 Hide, 2 AnimalTendon und 1,2 Tallow. Eine
+  Kuh kommt dafür nur jeden 4. Arbeitsschritt dazu. Vorher gab sie 1 Fleisch und kam jeden Schritt. Der Skinner entfällt: Er machte aus einer
+  ganzen Kuh 1 Haut.
+- **Gemeinsame Waren:** CowSkin heißt Hide. GoatMilk und LlamaWool entfallen: Ziegen geben CowMilk (Titel „Milk“), Lamas SheepWool (Titel „Wool“).
+  RichMilk ist die fette Milch des Schafs, 1 davon zählt beim Käse wie 2 CowMilk. Egg kommt von der PoultryFarm.
+- **Futter in drei Tags:** Fodder (Getreide, Eicheln), Forage (Getreide, Gras), Feed (alles). Kuh, Schaf, Lama und Esel fressen Forage, Schwein und
+  Geflügel Fodder, Ziege und Meerschweinchen Feed. 2 Hay ersetzen 1 Getreide.
+- **Grasland** (GrasslandDeposit, alle Zonen) wächst wild nach. Die GrainFarm mäht es, 1 Einheit gibt 2 Hay. Sie pflanzt es nie, dafür steht
+  `wildOnly = true` an ihrer Gruppe.
+- **Neue Pflanzen:** Alfalfa (Luzerne, Orient: Futter), Ichu (Andengras, Southamerica: Futter, Faser und Dach), Calabash (Flaschenkürbis, Africa). Die
+  Calabash ist ein Gefäß wie der WoodenBucket. Welches leere Gefäß ein Gebäude oder Haushalt zurückgibt, richtet sich danach, womit die Well in den
+  letzten 10 Minuten geschöpft hat (`civ::getReturnedWare`). Beispiel: Schöpfte sie mit 3 Calabash und 1 WoodenBucket, sind 3 von 4 zurückgegebenen
+  Gefäßen Calabash.
+- **Nebenprodukte** (F-195): `byproduct = true` an einem Produkt. Es entsteht mit den anderen, aber niemand arbeitet nur dafür. Beispiel: Fehlt nur
+  Manure (Mist), ruht die CowFarm. Auch die KI baut dafür kein Gebäude. Manure düngt Felder oder heizt Häuser, aus Tallow werden Fackeln.
+- **Test für alle Gruppen:** `EveryShippedRecipeCanBeMade` baut jedes Gebäude der Spieldaten für jede seiner Gruppen einmal auf und prüft, dass alle
+  Produkte entstehen. Ausgenommen sind Minen, Steinhaufen, Gäste auf Bäumen, Köhler, Brunnen und Composter.

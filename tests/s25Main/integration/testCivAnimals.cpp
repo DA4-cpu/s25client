@@ -749,6 +749,10 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"TaroDeposit", {"Ozeanien", "Asia"}},
       {"BananaDeposit", {"Ozeanien", "Asia"}},
       {"YamDaisyDeposit", australia},
+      {"AlfalfaDeposit", orient},
+      {"IchuDeposit", southAmerica},
+      {"BottleGourdDeposit", africa},
+      {"GrasslandDeposit", everywhere},
       {"SealColony", everywhere},
       {"SeaTurtleColony", everywhere},
       // Honigbienen: Amerika, Ozeanien und Australia bekamen sie erst durch Siedler
@@ -845,8 +849,10 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
             reed = &rule;
         BOOST_TEST_CONTEXT(rule.name)
         {
-            BOOST_TEST(rule.climate.matches(0, 0, 30));
-            BOOST_TEST(rule.climate.matches(100, 100, 30));
+            // Ichu wächst nur im Hochland
+            const unsigned height = rule.object == "IchuDeposit" ? 60u : 30u;
+            BOOST_TEST(rule.climate.matches(0, 0, height));
+            BOOST_TEST(rule.climate.matches(100, 100, height));
             double best = 0., worst = 1.;
             for(unsigned temperature = 10; temperature < 100; temperature += 20)
             {
@@ -864,7 +870,7 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
             BOOST_TEST(worst < 0.25);
         }
     }
-    BOOST_TEST(numPlants == 33u);
+    BOOST_TEST(numPlants == 37u);
     // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut (dort hat das Ufer unter 90)
     BOOST_TEST_REQUIRE(reed);
     BOOST_TEST(reed->factor.get(70, 100, 10) == 1.);

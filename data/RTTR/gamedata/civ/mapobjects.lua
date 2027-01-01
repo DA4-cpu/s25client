@@ -126,6 +126,11 @@ rttr:AddMapObject{ name = "AgaveDeposit", title = "Agave", sizes = 3, look = "Gr
 rttr:AddMapObject{ name = "BambooDeposit", title = "Bamboo", sizes = 4, look = "Granite1", tint = 0x80C040, growTime = 250, plantSize = 4, regrow = 125, overbuild = true }
 rttr:AddMapObject{ name = "TeaDeposit", title = "Tea Shrub", sizes = 2, look = "Granite1", tint = 0x408040, growTime = 300, plantSize = 2, regrow = 300, overbuild = true }
 rttr:AddMapObject{ name = "CocaDeposit", title = "Coca Shrub", sizes = 2, look = "Granite1", tint = 0x609060, growTime = 300, plantSize = 2, regrow = 300, overbuild = true }
+-- Futter und Gefäße (2027-01-01). Grasland sät niemand: Die GrainFarm mäht nur das wilde (workshops.lua, wildOnly)
+rttr:AddMapObject{ name = "AlfalfaDeposit", title = "Alfalfa", sizes = 6, look = "Granite1", tint = 0x70B050, growTime = 300, plantSize = 6, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "IchuDeposit", title = "Ichu Grass", sizes = 3, look = "Granite1", tint = 0xD0C070, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
+rttr:AddMapObject{ name = "BottleGourdDeposit", title = "Bottle Gourd", sizes = 2, look = "Granite1", tint = 0xC0D080, growTime = 250, plantSize = 2, regrow = 250, overbuild = true }
+rttr:AddMapObject{ name = "GrasslandDeposit", title = "Grassland", sizes = 4, look = "Granite1", tint = 0x90C050, growTime = 200, plantSize = 4, regrow = 100, overbuild = true }
 
 -------------------------------------------------------------------------------
 -- Früchte, Säfte und Harze (Gäste): Sie sitzen auf den Bäumen, die world/mapgen.lua mit host nennt, und wachsen nach.

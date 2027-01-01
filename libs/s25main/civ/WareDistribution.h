@@ -233,6 +233,10 @@ struct BuildingProducts
     /// 2026-12-22)
     bool IsOnlyReturned(GoodType good) const { return helpers::contains(onlyReturned, good); }
     std::vector<GoodType> onlyReturned;
+    /// Nebenprodukt (byproduct = true) in jeder Gruppe, die es bringt, z. B. Manure der CowFarm (F-195, Nutzer
+    /// 2027-01-01). Es hält das Gebäude nicht am Laufen, außer der Spieler hat es bestellt
+    bool IsOnlySideProduct(GoodType good) const { return helpers::contains(onlySideProducts, good); }
+    std::vector<GoodType> onlySideProducts;
     /// Eigenes Saatgut je Gruppe: Waren, die sie verbraucht und selbst wieder liefert, z. B. LinSeed beim Lin. Sie
     /// halten das Gebäude nicht am Laufen (F-203, Nutzer 2026-12-24): Sie dienen nur dazu, dieselbe Pflanze wieder zu
     /// bekommen. Beispiel: 400 Lin und 3 LinSeed im Lager: Es wird kein Lin mehr angebaut
@@ -285,6 +289,10 @@ struct DistributionData
     /// Je Ware: Jemand nimmt sie, der kein Eingang eines Gebäudes ist (Baustellen, Rekrutierung, Treibstoff, Haushalte,
     /// Technologien)
     helpers::EnumArray<bool, GoodType> isUsedOutsideInputs{};
+    /// Je Ware, die nur zurückkommt (Recipe::returned oder returns in population.lua), die Gebäude, die sie verbrauchen
+    /// und deren Erzeugnis zurückkommt, mit allem, was ihr Eingang statt ihrer nimmt. Beispiel WoodenBucket: der Well
+    /// mit WoodenBucket und Calabash (getReturnedWare)
+    helpers::EnumArray<std::vector<std::pair<BuildingType, GoodType>>, GoodType> returnedKinds;
     /// Die Baukosten-Einträge unter den Abnehmern (Nummern in consumers)
     std::vector<unsigned> costEntries;
     /// Je Gebäudetyp und Eingang: Die Inputverteilung verteilt seine Waren (isManagedInput)
@@ -309,6 +317,7 @@ private:
     mutable std::map<std::vector<GoodType>, std::optional<unsigned>> groupOf_;
     void FindCollectorsOfTrees(const GameWorldBase& world);
     void FindOwnSeeds();
+    void FindReturnedKinds(const GameWorldBase& world);
     void FindOtherUses(const GameWorldBase& world);
     void FindManagedInputs(const GameWorldBase& world);
     void FindPlants(const GameWorldBase& world);

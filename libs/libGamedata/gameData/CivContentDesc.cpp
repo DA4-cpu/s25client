@@ -472,7 +472,7 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
             if(fieldValue.type() != kaguya::LuaRef::TYPE_STRING || fieldValue.get<std::string>().empty())
                 throw GameDataError(context + ": technology must be the name of a technology (techtree.lua)");
             result.technology = fieldValue.get<std::string>();
-        } else if(field == "amount" || field == "tree" || field == "animal")
+        } else if(field == "amount" || field == "tree" || field == "animal" || field == "byproduct")
         {
             // Ohne Gruppen wählt das Gebäude je Arbeitsschritt eins seiner Produkte. Mehrere zugleich gibt es nur in
             // einer Gruppe: der Hinweis dazu, damit niemand den Eimer als Wahl neben dem Essen angibt
@@ -488,7 +488,12 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
                   readHundredths(fieldValue, MAX_FIXED_AMOUNT, "amount (wares per work step)", context);
             else if(field == "tree")
                 result.trees = parseTagQuery(fieldValue, context + ", tree");
-            else
+            else if(field == "byproduct")
+            {
+                if(fieldValue.type() != kaguya::LuaRef::TYPE_BOOLEAN)
+                    throw GameDataError(context + ": byproduct must be true or false");
+                result.byproduct = fieldValue.get<bool>();
+            } else
                 result.animals = parseTagQuery(fieldValue, context + ", animal");
         } else
             throw GameDataError(context + ": unknown field '" + field + "'");
@@ -681,6 +686,19 @@ std::vector<RecipeDesc> parseRecipes(const kaguya::LuaTable& table, const std::s
         recipe.outputs = parseOutputs(*outputsTable, true, recipeContext + ", outputs");
         recipe.object = data.getOrDefault("object", std::string());
         recipe.resource = data.getOrDefault("resource", std::string());
+        recipe.wildOnly = data.getOrDefault("wildOnly", false);
+        if(recipe.outputs.front().byproduct)
+        {
+            throw GameDataError(recipeContext
+                                + ": the first output can not be a byproduct. Put the product the building works for "
+                                  "first, byproducts behind it");
+        }
+        if(recipe.wildOnly && (recipe.object.empty() || !recipe.inputs.empty()))
+        {
+            throw GameDataError(recipeContext
+                                + ": wildOnly needs its own object and no inputs (the plant is only harvested where it "
+                                  "grows wild and never planted)");
+        }
         // Technologie der ganzen Gruppe: gilt für jedes Produkt ohne eigene
         const auto technology = data.getOrDefault("technology", std::string());
         for(OutputDesc& output : recipe.outputs)
@@ -916,6 +934,8 @@ void checkRecipeSources(const WorkshopDesc& desc, const std::string& context)
     unsigned numOwn = 0;
     for(const RecipeDesc& recipe : desc.recipes)
     {
+        if(recipe.wildOnly && !desc.IsPlanter())
+            throw GameDataError(context + ": wildOnly in a recipe is only possible with plant");
         if((!recipe.object.empty() && !isOutside) || (!recipe.resource.empty() && !desc.IsMine()))
         {
             throw GameDataError(context

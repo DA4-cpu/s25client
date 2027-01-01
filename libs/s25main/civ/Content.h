@@ -377,6 +377,8 @@ struct RecipeProduct
     std::vector<unsigned> trees;
     /// Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat (Nummern der Tierarten). Leer: immer
     std::vector<unsigned> animals;
+    /// Nebenprodukt (F-195): Wegen ihm allein arbeitet das Gebäude nicht (areRecipeProductsWanted)
+    bool byproduct = false;
 
     /// Das Produkt gibt es bei dieser gefällten Baumart und diesem erlegten Tier (nichts: kein Baum oder kein Tier,
     /// dann nur Produkte ohne trees und animals)
@@ -465,6 +467,8 @@ struct LuaWork
     std::vector<unsigned> plantObjects;
     /// Plantation: Maximum distance of the planted objects
     unsigned plantRadius = 0;
+    /// Plantage: je Gruppe, ob sie ihre Pflanze nur wild erntet und nie pflanzt (wildOnly). Leer: keine
+    std::vector<bool> plantWildOnly;
     /// Mine: je Gruppe das Erz. Leer: keine Mine
     std::vector<ResourceType> mineResources;
     /// Sammler: Gäste (Indizes der Kartenobjekte), deren Wirte er nicht nimmt (collect = { spare = ... })
@@ -479,6 +483,8 @@ struct LuaWork
     unsigned GetCollectObject(unsigned recipe) const { return GetOf(collectObjects, recipe); }
     unsigned GetPlantObject(unsigned recipe) const { return GetOf(plantObjects, recipe); }
     ResourceType GetMineResource(unsigned recipe) const { return GetOf(mineResources, recipe); }
+    /// Die Gruppe erntet ihre Pflanze nur, wo sie wild steht
+    bool IsWildOnly(unsigned recipe) const { return recipe < plantWildOnly.size() && plantWildOnly[recipe]; }
     /// Die Gruppen nehmen oder pflanzen Verschiedenes (OreCollector, GrainFarm, Mine). Vor jedem Arbeitsschritt wählt
     /// der Arbeiter die Gruppe
     bool HasSeveralSources() const

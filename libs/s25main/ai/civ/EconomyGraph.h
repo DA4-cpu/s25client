@@ -146,6 +146,9 @@ struct Recipe
     /// 0,9 je Schritt zurück. Es entsteht kein neuer: Sie halten das Gebäude nicht am Laufen, und für die KI ist es
     /// kein Erzeuger davon. CowSkin beim Schlachthof kommt nicht zurück: Keine Kuh wird aus einem CowSkin gemacht
     std::vector<GoodType> returned;
+    /// Davon die Nebenprodukte (byproduct = true in Lua, F-195, Nutzer 2027-01-01), z. B. Manure der CowFarm: Sie
+    /// halten das Gebäude nicht am Laufen, und die KI baut es nicht ihretwegen
+    std::vector<GoodType> sideProducts;
     Source source;
     /// Rezept des ganzen Gebäudes: alle verschiedenen Quellen seiner Gruppen (source ist die der ersten). Eine Gruppe:
     /// ihre eigene. Leer ohne Quelle

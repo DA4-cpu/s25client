@@ -1685,6 +1685,13 @@ std::vector<GoodType> nobUsual::TakeRecipeProducts(const GoodType mainWare, cons
             SetSaving(recipe, ware, total % perPiece);
             // Schilde: Die Gruppe nennt das Schild der Römer, hergestellt wird das Schild des eigenen Volkes
             const GoodType made = ConvertShields(ware) == GoodType::ShieldRomans ? SHIELD_TYPES[owner.nation] : ware;
+            // Was nur zurückkommt, kommt in der Art zurück, die der Spieler benutzt (WoodenBucket oder Calabash)
+            if(civ::getBuildingProducts(*world, bldType_).IsReturned(recipe, ware))
+            {
+                for(unsigned i = 0; i < total / perPiece; ++i)
+                    result.push_back(civ::getReturnedWare(*world, player, ware, GetObjId()));
+                continue;
+            }
             result.insert(result.end(), total / perPiece, made);
         }
     }

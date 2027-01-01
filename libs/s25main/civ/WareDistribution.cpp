@@ -68,6 +68,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
     {
         products[recipe.building].onlyReturned = recipe.returned;
+        products[recipe.building].onlySideProducts = recipe.sideProducts;
         switch(recipe.source.kind)
         {
             case civai::SourceKind::None:
@@ -78,6 +79,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         }
     }
     FindOwnSeeds();
+    FindReturnedKinds(world);
 
     // Die Abnehmer: Wer nimmt welche Waren gleich gern?
     const auto addConsumer = [this](std::vector<GoodType> wares) {
@@ -213,6 +215,47 @@ void DistributionData::FindOwnSeeds()
                     products[bld].onlyOwnSeeds.push_back(good);
             }
         }
+    }
+}
+
+void DistributionData::FindReturnedKinds(const GameWorldBase& world)
+{
+    // `made` wird mit `good` gemacht: Die Waren des Eingangs, der good nimmt, tun dort dasselbe
+    const auto add = [this](const GoodType good, const GoodType made) {
+        for(const unsigned idx : graph.GetProducers(made))
+        {
+            const civai::Recipe& producer = graph.GetRecipes()[idx];
+            if(!helpers::contains(producer.outputs, made))
+                continue;
+            for(const civai::RecipeInput& input : producer.inputs)
+            {
+                if(!helpers::contains(input.wares, good))
+                    continue;
+                for(const GoodType kind : input.wares)
+                {
+                    const auto entry = std::make_pair(producer.building, kind);
+                    if(!helpers::contains(returnedKinds[good], entry))
+                        returnedKinds[good].push_back(entry);
+                }
+            }
+        }
+    };
+    for(const civai::Recipe& recipe : graph.GetRecipes())
+    {
+        for(const GoodType good : recipe.returned)
+        {
+            for(const GoodType input : recipe.inputWares)
+                add(good, input);
+        }
+    }
+    if(!usesPopulation(world))
+        return;
+    for(const Need& need : world.GetTechTree().GetContent().GetNeeds())
+    {
+        if(need.returns == GoodType::Nothing)
+            continue;
+        for(const GoodType good : need.wares)
+            add(need.returns, good);
     }
 }
 
@@ -1028,14 +1071,14 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     const WareDistribution& distribution = owner.GetWareDistribution();
     // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
     // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen
-    // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut zählt auch nicht (F-203)
+    // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut (F-203) und Nebenprodukte (F-195) zählen auch nicht
     bool isWanted = false;
     for(unsigned i = 0; i < products.products.size() && !isWanted; ++i)
     {
         const GoodType good = products.products[i];
         isWanted = products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
                    && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)
-                        && !isLossProduct(world, building.GetPlayer(), bld, good))
+                        && !products.IsOnlySideProduct(good) && !isLossProduct(world, building.GetPlayer(), bld, good))
                        || distribution.GetOrders(good) > 0);
     }
     if(!isWanted)

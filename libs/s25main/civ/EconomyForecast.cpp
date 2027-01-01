@@ -127,7 +127,8 @@ unsigned countFieldNodes(const GameWorld& world, const BuildingType bld, const M
             {
                 const unsigned plant = custom->GetPlantObject(static_cast<unsigned>(recipe));
                 return (deposit && deposit->GetObjectIdx() == plant)
-                       || nofCustomPlanter::CanPlantAt(world, node, plant);
+                       || (!custom->IsWildOnly(static_cast<unsigned>(recipe))
+                           && nofCustomPlanter::CanPlantAt(world, node, plant));
             }
             return (deposit && helpers::contains(custom->plantObjects, deposit->GetObjectIdx()))
                    || nofCustomPlanter::CanPlantAnyAt(world, node, *custom);

@@ -332,6 +332,9 @@ struct OutputDesc
     std::vector<std::string> trees;
     /// Nur in recipes, nur beim Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat. Leer: immer
     std::vector<std::string> animals;
+    /// Nur in recipes: Nebenprodukt (byproduct = true, F-195, Nutzer 2027-01-01). Es entsteht wie jedes andere, hält
+    /// das Gebäude aber nicht am Laufen: Eine CowFarm arbeitet nicht nur wegen Mist
+    bool byproduct = false;
 };
 
 /// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22): Ein Arbeitsschritt der Gruppe verbraucht alle
@@ -345,6 +348,9 @@ struct RecipeDesc
     std::string object;
     /// Minen: das Erz dieser Gruppe (resource = "Copper"). Leer: das von mine
     std::string resource;
+    /// Plantagen mit object je Gruppe: Diese Pflanze wird nur geerntet, wo sie wild steht, und nie gepflanzt
+    /// (wildOnly = true, Nutzer 2027-01-01). Beispiel: Die GrainFarm mäht Grasland zu Heu
+    bool wildOnly = false;
 };
 
 /// Dünger der Plantagen (rttr:SetFertilizer, Nutzer 2026-12-22): Jedes Pflanzen verbraucht ihn, wenn er im Gebäude

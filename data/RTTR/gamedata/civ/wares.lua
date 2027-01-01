@@ -81,11 +81,15 @@ rttr:SetWare{ Fish = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } }
 rttr:SetWare{ Meat = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 
--- Fodder: Futter der Tierzuchten (workshops.lua, z.B. PigFarm). Alle Getreide tragen den Tag, dazu die Eicheln (Acorn)
-rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain", "Fodder" } } }
+-- Futter der Tierzuchten (workshops.lua), drei Tags (2027-01-01):
+--   Fodder  Körner: alle Getreide und Eicheln (Acorn). Schweine und Geflügel
+--   Forage  Gras und Körner: alle Getreide, Hay, Alfalfa, Ichu. Rinder, Schafe, Lamas und Esel. Eicheln sind für sie giftig
+--   Feed    alles davon: Ziegen und Meerschweinchen
+rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain", "Fodder", "Forage", "Feed" } } }
 
-rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal" }, volume = 2, walks = true } }
-rttr:SetWare{ Skins = { name = "CowSkin", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } } } }
+rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal", "HideAnimal" }, volume = 2, walks = true } }
+-- Hide: die Haut der großen Tiere (Rind, Schwein), ohne Fell. Bis 2026-12-31 hieß sie CowSkin
+rttr:SetWare{ Skins = { name = "Hide", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } } } }
 
 -- Eingebaute Waren mit eindeutigem Namen: Der ursprüngliche Name ist ein Tag (kind), den auch die neuen Waren derselben
 -- Art tragen (z.B. CopperAxe mit kind = "Axe"). Wo genau die eingebaute Ware gemeint ist (Produkte der eingebauten
@@ -225,7 +229,7 @@ rttr:AddWare{ name = "Handcart", title = "Handcart", kind = "Cart", look = "Boar
 
 rttr:AddWare{ name = "Yarn", title = "Yarn", kind = {"fastener"}, look = "Flour", transport = "Flour"}
 rttr:AddWare{ name = "Rope", title = "Rope", kind = {"fastener", "tendon"}, look = "Wood", transport = "Wood" } 
-rttr:AddWare{ name = "AnimalTendon", title = "AnimalTendon", kind ={"tendon"}, look = "Wood", transport = "Wood" } 
+rttr:AddWare{ name = "AnimalTendon", title = "Animal Tendon", kind ={"tendon"}, look = "Wood", transport = "Wood" } 
 
 -- Seeds
 rttr:AddWare{ name = "PapyrusSeed", title = "PapyrusSeed", kind = { "Seed" }, properties = { "compostable"}, look = "Grapes", transport = "Grain"} 
@@ -264,20 +268,20 @@ rttr:AddWare{ name = "Tomato", title = "Tomato", kind = {{ "Food", gives = 0.7, 
 rttr:AddWare{ name = "Potato", title = "Potato", kind = {"Ingredient"},  look = "Gold", transport = "Gold"} 
 
 --Getreide
-rttr:AddWare{ name = "Corn", title = "Corn", kind = {{ "Food", gives = 0.8, slots = 1 }, "Ingredient", "Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
-rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain", "Fodder"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "Corn", title = "Corn", kind = {{ "Food", gives = 0.8, slots = 1 }, "Ingredient", "Grain", "Fodder", "Forage", "Feed"}, look = "Gold", transport = "Gold"} 
+rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain", "Fodder", "Forage", "Feed"}, look = "Gold", transport = "Gold"} 
 
 rttr:AddWare{ name = "Meal", title = "Meal", kind = {{"Food", gives = 1.5}},  look = "Meat", transport = "Meat"} 
 
 -- Tierprodukte
-rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal"},  look = "Ham", transport = "Ham", volume = 2, walks = true}
-rttr:AddWare{ name = "SheepWool", title = "SheepWool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
+rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal", "PeltAnimal"},  look = "Ham", transport = "Ham", volume = 2, walks = true}
+rttr:AddWare{ name = "SheepWool", title = "Wool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
 rttr:AddWare{ name = "Ivory", title = "Ivory", kind = "CarvingMaterial", look = "Stones", transport = "Stones"} -- vom Jäger, wenn er einen Elefanten, ein Mammut oder ein Mastodon erlegt (workshops.lua, Hunter, animal). Der BoneCarver schnitzt daraus so viel wie aus 3 Bones. Das Horn des Nashorns ist kein Elfenbein
 rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins"}  
-rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
+rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "HideAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "Cheese", title = "Cheese", kind = { "Food", "Ingredient" }, look = "Bread", transport = "Bread" } -- wird in der Kitchen aus Milch (Tag Milk) und Firewood hergestellt
-rttr:AddWare{ name = "CowMilk", title = "CowMilk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"}  
+rttr:AddWare{ name = "CowMilk", title = "Milk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"} -- von Kuh und Ziege. Der Bezeichner bleibt, weil Milk schon ein Tag ist
 
 
 -- Klebstoffe. flammable: brennbarer Stoff für die Fackel (Torch, workshops.lua, WoodWorkshop); auch BirchBark und Beeswax
@@ -368,19 +372,19 @@ rttr:AddWare{ name = "ParchmentMWP", title = "Parchment MWP", kind = { "Parchmen
 -- zurückbekommt (workshops.lua: GrainFarm, VegetableFarm, FiberFarm).
 -------------------------------------------------------------------------------
 -- Getreide (Zone der Wildform)
-rttr:AddWare{ name = "Barley", title = "Barley", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Gerste, Orient
+rttr:AddWare{ name = "Barley", title = "Barley", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Gerste, Orient
 rttr:AddWare{ name = "BarleySeed", title = "Barley Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Rye", title = "Rye", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Roggen, Orient
+rttr:AddWare{ name = "Rye", title = "Rye", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Roggen, Orient
 rttr:AddWare{ name = "RyeSeed", title = "Rye Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Sorghum", title = "Sorghum", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Mohrenhirse, Africa
+rttr:AddWare{ name = "Sorghum", title = "Sorghum", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Mohrenhirse, Africa
 rttr:AddWare{ name = "SorghumSeed", title = "Sorghum Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "PearlMillet", title = "Pearl Millet", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Perlhirse, Africa
+rttr:AddWare{ name = "PearlMillet", title = "Pearl Millet", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Perlhirse, Africa
 rttr:AddWare{ name = "PearlMilletSeed", title = "Pearl Millet Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Rice", title = "Rice", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Reis, Asia
+rttr:AddWare{ name = "Rice", title = "Rice", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Reis, Asia
 rttr:AddWare{ name = "RiceSeed", title = "Rice Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "FoxtailMillet", title = "Foxtail Millet", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Kolbenhirse, Asia
+rttr:AddWare{ name = "FoxtailMillet", title = "Foxtail Millet", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Kolbenhirse, Asia
 rttr:AddWare{ name = "FoxtailMilletSeed", title = "Foxtail Millet Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
-rttr:AddWare{ name = "Quinoa", title = "Quinoa", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Southamerica
+rttr:AddWare{ name = "Quinoa", title = "Quinoa", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Southamerica
 rttr:AddWare{ name = "QuinoaSeed", title = "Quinoa Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
 -- Gemüse und Knollen
 rttr:AddWare{ name = "Chickpea", title = "Chickpea", kind = "Ingredient", properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Kichererbse, Orient
@@ -427,8 +431,8 @@ rttr:AddWare{ name = "BrazilNut", title = "Brazil Nut", kind = { { "Food", gives
 rttr:AddWare{ name = "Breadfruit", title = "Breadfruit", kind = { { "Food", gives = 0.8, slots = 1 }, "Ingredient" }, properties = { "compostable" }, look = "Bread", transport = "Bread" } -- Brotfrucht, Ozeanien, BreadfruitTree
 rttr:AddWare{ name = "Coconut", title = "Coconut", kind = { { "Food", gives = 0.8, slots = 0.8 }, "Ingredient" }, properties = { "compostable" }, look = "IronOre", transport = "IronOre" } -- Ozeanien, CoconutPalm
 rttr:AddWare{ name = "Macadamia", title = "Macadamia", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, properties = { "compostable" }, look = "Gold", transport = "Gold" } -- Australia, MacadamiaTree
-rttr:AddWare{ name = "Wattleseed", title = "Wattleseed", kind = { "Grain", "Fodder" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Akaziensamen, Australia, WattleTree: das einzige Getreide, das auf einem Baum wächst
-rttr:AddWare{ name = "Acorn", title = "Acorn", kind = "Fodder", properties = { "compostable" }, look = "Gold", transport = "Grain" } -- Eichel, von jeder Oak: Schweinefutter ohne Getreide
+rttr:AddWare{ name = "Wattleseed", title = "Wattleseed", kind = { "Grain", "Fodder", "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Akaziensamen, Australia, WattleTree: das einzige Getreide, das auf einem Baum wächst
+rttr:AddWare{ name = "Acorn", title = "Acorn", kind = { "Fodder", "Feed" }, properties = { "compostable" }, look = "Gold", transport = "Grain" } -- Eichel, von jeder Oak: Schweinefutter ohne Getreide
 rttr:AddWare{ name = "Sago", title = "Sago", kind = "Ingredient", properties = { "compostable" }, look = "Flour", transport = "Flour" } -- Stärke aus dem Stamm der SagoPalm, vom Holzfäller beim Fällen, Ozeanien
 -- Säfte und Harze der Bäume, vom ResinTapper
 rttr:AddWare{ name = "GumArabic", title = "Gum Arabic", kind = "adhesive", look = "Gold", transport = "Gold" } -- Africa, AcaciaTree
@@ -484,10 +488,8 @@ rttr:AddWare{ name = "CrocodileSkin", title = "Crocodile Skin", kind = "Skins", 
 rttr:AddWare{ name = "KangarooSkin", title = "Kangaroo Skin", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins" }
 rttr:AddWare{ name = "ThylacineSkin", title = "Thylacine Skin", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins" }
 -- Tiere der Höfe und was sie außer Fleisch bringen
-rttr:AddWare{ name = "Goat", title = "Goat", kind = "Animal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- GoatFarm
-rttr:AddWare{ name = "GoatMilk", title = "Goat Milk", kind = "Milk", properties = { "drinkable" }, look = "Ham", transport = "Ham" } -- GoatFarm
-rttr:AddWare{ name = "Llama", title = "Llama", kind = "Animal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- LlamaFarm
-rttr:AddWare{ name = "LlamaWool", title = "Llama Wool", kind = { "Fibers", "Wool" }, look = "Stones", transport = "Stones" } -- LlamaFarm
+rttr:AddWare{ name = "Goat", title = "Goat", kind = { "Animal", "PeltAnimal" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- GoatFarm
+rttr:AddWare{ name = "Llama", title = "Llama", kind = { "Animal", "PeltAnimal" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- LlamaFarm
 rttr:AddWare{ name = "Poultry", title = "Poultry", kind = "Animal", look = "Ham", transport = "Ham" } -- Perlhuhn, Huhn oder Truthahn, PoultryFarm
 rttr:AddWare{ name = "GuineaPig", title = "Guinea Pig", kind = "Animal", look = "Ham", transport = "Ham" } -- Meerschweinchen, GuineaPigFarm
 rttr:AddWare{ name = "Feathers", title = "Feathers", look = "Flour", transport = "Flour" } -- vom Jäger (Laufvögel, Hühnervögel) und von der PoultryFarm, für Pfeile
@@ -497,3 +499,23 @@ rttr:AddWare{ name = "WoodenArrow", title = "Wooden Arrow", kind = "Arrow", look
 rttr:AddWare{ name = "Basket", title = "Basket", look = "Grapes", transport = "Water", volume = 1 } -- vom BasketWeaver aus Wicker
 rttr:AddWare{ name = "CarryingFrame", title = "Carrying Frame", look = "Boards", transport = "Water", volume = 1 } -- Tragegestell für den Rücken, vom WoodWorkshop
 rttr:AddWare{ name = "Donkey", title = "Donkey", kind = "PackAnimal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- Packesel, von der DonkeyFarm. Kein Tag Animal: Das Slaughterhouse soll ihn nicht schlachten
+
+-------------------------------------------------------------------------------
+-- Inhaltsupdate Nutztiere (T122, 2027-01-01, claude/konzept-2027-01-01-nutztiere-pflanzen-rohstoffe.md)
+-- Grundsatz des Nutzers: Viele Tiere liefern sehr ähnliche Produkte. Gleiche Produkte sind deshalb dieselbe Ware
+-------------------------------------------------------------------------------
+-- Was die Tiere außer Fleisch und Knochen geben
+rttr:AddWare{ name = "RichMilk", title = "Rich Milk", kind = "Milk", properties = { "drinkable" }, look = "Ham", transport = "Ham" } -- fette Milch vom Schaf: 1 davon gibt so viel Käse wie 2 CowMilk (workshops.lua, Kitchen)
+rttr:AddWare{ name = "Pelt", title = "Pelt", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins" } -- Fell von Schaf, Ziege und Lama
+rttr:AddWare{ name = "Egg", title = "Egg", kind = { { "Food", gives = 0.5, slots = 0.5 }, "Ingredient" }, look = "Flour", transport = "Flour" } -- PoultryFarm
+rttr:AddWare{ name = "Tallow", title = "Tallow", kind = "Fat", properties = { "flammable" }, look = "Gold", transport = "Gold" } -- Talg vom Slaughterhouse, für Fackeln
+rttr:AddWare{ name = "Manure", title = "Manure", kind = { "Fertilizer", { "Warmth", gives = 0.5, slots = 1 } }, look = "Coal", transport = "Grain" } -- Mist aller Tiere: Dünger der Felder oder, getrocknet, Brennstoff der Häuser
+-- Futter vom Grasland und von neuen Feldern
+rttr:AddWare{ name = "Hay", title = "Hay", kind = { "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Heu, die GrainFarm mäht es auf dem GrasslandDeposit. 2 Hay ersetzen 1 Getreide
+rttr:AddWare{ name = "Alfalfa", title = "Alfalfa", kind = { "Forage", "Feed" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Luzerne, Orient: so nahrhaft wie Getreide, aber kein Brot und kein Bier
+rttr:AddWare{ name = "AlfalfaSeed", title = "Alfalfa Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+rttr:AddWare{ name = "Ichu", title = "Ichu", kind = { "Forage", "Feed", "Fibers", "Wicker", "BasicRoofMaterial" }, properties = { "compostable" }, look = "Grain", transport = "Grain" } -- Andengras, Southamerica: Futter, Faser und Dach
+rttr:AddWare{ name = "IchuSeed", title = "Ichu Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }
+-- Flaschenkürbis, Africa: Die getrocknete Frucht (Kalebasse) ist ein Eimer vom Feld, ohne Boards
+rttr:AddWare{ name = "Calabash", title = "Calabash", kind = "Bucket", look = "Water", transport = "Water" }
+rttr:AddWare{ name = "CalabashSeed", title = "Calabash Seed", kind = "Seed", properties = { "compostable" }, look = "Grapes", transport = "Grain" }

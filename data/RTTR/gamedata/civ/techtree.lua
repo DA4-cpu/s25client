@@ -389,7 +389,7 @@ rttr:AddTechnology{
     knowledge = { LWP = 8+1, IWP = 8+1 },
     cost = { },
     time = 60,
-    unlocks = { buildings = { "Skinner", "Tannery", "LeatherWorks" } },
+    unlocks = { buildings = { "Tannery", "LeatherWorks" } },
     addon = "LEATHER",
     aiPriority = 70,
 }

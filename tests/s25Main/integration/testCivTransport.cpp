@@ -475,13 +475,13 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     };
     // Volumen: ein Stamm 2, ein Kohlkopf 0,6 (Nutzer, 2026-12-26 und 2026-12-28)
     const std::vector<std::pair<std::string, unsigned>> volumes = {
-      {"PineLog", 200},   {"EucalyptusLog", 200}, {"Boat", 200},         {"Handcart", 200},     {"Cabbage", 60},
-      {"Wheat", 60},      {"Flour", 200},         {"Bread", 60},         {"IronAxe", 60},       {"IronSword", 60},
-      {"CowSkin", 100},   {"Reed", 60},           {"Rope", 60},          {"Poultry", 100},      {"Acorn", 60},
-      {"WheatSeed", 20},  {"PineSapling", 20},    {"Coins", 20},         {"IronArrow", 20},     {"Beeswax", 20},
-      {"TeaLeaves", 20},  {"QuipuLWP", 40},       {"ParchmentMWP", 40},  {"Boards", 100},       {"Coal", 100},
-      {"Water", 100},     {"Beer", 100},          {"Adobe", 100},        {"Cobblestones", 170}, {"LoamBrick", 170},
-      {"Limestone", 170}, {"WoodenPress", 400},   {"BronzePlough", 400}, {"IronPlough", 400}};
+      {"PineLog", 200},  {"EucalyptusLog", 200}, {"Boat", 200},        {"Handcart", 200},     {"Cabbage", 60},
+      {"Wheat", 60},     {"Flour", 200},         {"Bread", 60},        {"IronAxe", 60},       {"IronSword", 60},
+      {"Hide", 100},     {"Reed", 60},           {"Rope", 60},         {"Poultry", 100},      {"Acorn", 60},
+      {"WheatSeed", 20}, {"PineSapling", 20},    {"Coins", 20},        {"IronArrow", 20},     {"Beeswax", 20},
+      {"TeaLeaves", 20}, {"QuipuLWP", 40},       {"ParchmentMWP", 40}, {"Boards", 100},       {"Coal", 100},
+      {"Water", 100},    {"Beer", 100},          {"Adobe", 100},       {"Cobblestones", 170}, {"LoamBrick", 170},
+      {"Hay", 60},       {"Limestone", 170},     {"WoodenPress", 400}, {"BronzePlough", 400}, {"IronPlough", 400}};
     for(const auto& [name, volume] : volumes)
     {
         BOOST_TEST_INFO(name);
@@ -529,8 +529,8 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     const BuildingType weaver = *content.FindBuilding("BasketWeaver");
     BOOST_TEST(world.GetPlayer(0).IsBuildingEnabled(weaver));
     const std::vector<GoodType>& wicker = BLD_WORK_DESC[weaver].inputs.front().wares;
-    BOOST_TEST(wicker.size() == 6u);
-    for(const char* name : {"Reed", "PapyrusPlant", "Thatch", "LindenBast", "Agave", "Bamboo"})
+    BOOST_TEST(wicker.size() == 7u);
+    for(const char* name : {"Reed", "PapyrusPlant", "Thatch", "LindenBast", "Agave", "Bamboo", "Ichu"})
         BOOST_TEST(helpers::contains(wicker, ware(name)));
     const BuildingType workshop = *content.FindBuilding("WoodWorkshop");
     for(const auto& [name, tech] :
