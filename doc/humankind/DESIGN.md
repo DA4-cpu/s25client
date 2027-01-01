@@ -6458,16 +6458,19 @@ Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), an
 
 ### Messung des Inhaltsupdates (2027-01-01)
 
-Drei Karten (3, 4 und 5; 512 × 512, viele Startwaren, je 4 KI, 3 Stunden), Summe der drei Karten. „Nur Schritt 1 bis 6“ ist
-`8e6658a`, „jetzt“ ist `b8b274b` mit der Korrektur „Baumaterial an Fahnen zählt mit“ (Abschnitt „Lagerkapazität“).
+Drei Karten (3, 4 und 5; 512 × 512, viele Startwaren, je 4 KI, 3 Stunden), Summe der drei Karten. Fassungen: „vorher“ `6a6b8c8`, „Schritt 1 bis
+6“ `8e6658a`, „Lager“ `b8b274b` mit der Korrektur „Baumaterial an Fahnen zählt mit“ (Abschnitt „Lagerkapazität“), „Wirtschaft“ `0ef2881` mit der
+Wahl nach dem Nutzen für die Wirtschaft und der Besatzung im Landesinneren.
 
-| | vorher (`6a6b8c8`) | nur Schritt 1 bis 6 | jetzt |
-|---|---|---|---|
-| Land | 133 220 | 116 716 | 129 601 |
-| Gebäude | 3 077 | 3 033 | 3 113 |
-| Siedler | 16 828 | 15 365 | 16 600 |
-| Tote | 52 | 322 | 31 |
-| Militärstärke | 2 686 | 2 574 | 1 997 |
+| | vorher | Schritt 1 bis 6 | Lager | Wirtschaft |
+|---|---|---|---|---|
+| Land | 133 220 | 116 716 | 129 601 | 136 122 |
+| Gebäude | 3 077 | 3 033 | 3 113 | 3 306 |
+| Siedler | 16 828 | 15 365 | 16 600 | 17 337 |
+| Tote | 52 | 322 | 31 | 36 |
+| Militärstärke | 2 686 | 2 574 | 1 997 | 2 740 |
+| Waren je GrainFarm in 10 Minuten (ab Minute 60) | – | – | 11,1 | 11,2 |
+| Waren je FiberFarm | – | – | 13,1 | 14,8 |
+| Waren je VegetableFarm | – | – | 7,0 | 8,8 |
 
-Je Fassung und Karte gibt es nur eine Partie. Das Land liegt je Karte 7 % höher, 16 % niedriger und 2 % höher als vorher. Die
-kleinere Militärstärke ist nicht untersucht.
+Je Fassung und Karte gibt es nur eine Partie. Wie viel jede der beiden letzten Änderungen einzeln beiträgt, ist nicht gemessen.
