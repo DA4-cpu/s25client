@@ -595,9 +595,6 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
     }
     for(unsigned i = civ::NUM_BUILTIN_ANIMAL_KINDS; i < content.GetAnimalKinds().size(); ++i)
     {
-        // Chicken gibt es seit 2026-12-28, es lebt noch in keiner Zone (mapgen.lua)
-        if(content.GetAnimalKinds()[i].name == "Chicken")
-            continue;
         BOOST_TEST_INFO(content.GetAnimalKinds()[i].name);
         BOOST_TEST(usedAnimals.count(i) == 1u);
     }
@@ -682,7 +679,22 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"Bison", northAmerica},
       {"Turkey", northAmerica},
       {"Mammoth", {"Northamerica", "Asia"}},
-      {"WildHorse", {"Northamerica", "Europa", "Asia", "Orient"}},
+      {"AmericanHorse", northAmerica},
+      {"WildHorse", {"Europa", "Asia"}},
+      {"WildRabbit", europe},
+      {"GreylagGoose", {"Europa", "Asia"}},
+      {"SwanGoose", asia},
+      {"RockDove", {"Europa", "Orient", "Asia", "Africa"}},
+      {"Wildcat", {"Orient", "Africa"}},
+      {"WildDromedary", orient},
+      {"IndianAurochs", asia},
+      {"WildYak", asia},
+      {"Banteng", asia},
+      {"Gaur", asia},
+      {"WildBactrianCamel", asia},
+      {"Vicuna", southAmerica},
+      // auch in Mittelamerika (Northamerica) heimisch, dort aber nicht eingetragen
+      {"MuscovyDuck", {"Southamerica", "Northamerica"}},
       {"Mastodon", northAmerica},
       {"GroundSloth", {"Northamerica", "Southamerica"}},
       {"Camelops", northAmerica},

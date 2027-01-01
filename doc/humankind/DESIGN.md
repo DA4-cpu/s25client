@@ -128,6 +128,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-31 | **Nur herstellen, was sich lohnt** (T119, Nutzer: „Es muss sich lohnen das Werkzeug herzustellen. Schlechteres billiges Werkzeug kann auch gutes teures Werkzeug verdrängen. Es kommt ganz drauf an, was sich mehr lohnt. […] Das gilt für jede Ware.“ und zu den acht Regeln „Passt.“): Jeder Werkzeugplatz fragt genau das Werkzeug an, das dem Gebäude nach Abzug seiner Kosten am meisten bringt, sonst keins. Ein Abnehmer, dem mehrere Waren recht sind, bezahlt für keine mehr als für die billigste. Ohne Gewinn keine Herstellung, auch wenn die Ware fehlt. Alle Waffen haben zusammen einen Vorrat (seit 2027-01-01 keinen mehr, F-293). Ersetzt F-158 „Bessere Werkzeuge ersetzen schlechtere“. Abschnitte „Gesamtverteilung“ (Regel 4) und „Warenwerte“. Spielstand-Version 69. |
 | 2026-12-31 | **Soldaten in Lagern werden versorgt** (T120, Nutzer: „dann sollten die Soldaten in Lagerhäusern auch versorgt werden“): Ein Lager mit Soldaten bestellt wie ein Militärgebäude, auch von den Fahnen, z. B. am Well. Sind Soldaten in Not, warten alle, denen es gut geht. Bis dahin verdursteten bis zu 100 Soldaten je Partie, weil Water nie in einem anderen Lager lag. Abschnitt „Wohnhäuser“, Regel 13. |
 | 2027-01-01 | **Wer bei Mangel zuerst bekommt, kein Waffenvorrat, weniger Umlagern** (F-293, F-294, F-295, T121, Nutzer: „Ja“, „Ja“, „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“, „Analysiere warum jetzt mehr verhungern und behebe das Problem.“): Im Hauptquartier sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann alle anderen. In dieser Reihenfolge verzichten auch alle Häuser und Militärgebäude, wenn Nahrung, Wasser oder Wärme nicht reicht, sonst bekommt zuerst, wer schlechter versorgt ist. Vorher holten Bewohner ohne Arbeit alles weg, und wer arbeitete, verhungerte. Waffen entstehen nur noch für freie Soldatenplätze. In ein anderes Lager kommen nur so viele Stück, wie dem Besteller fehlen. Abschnitte „Wohnhäuser“ (Regeln 7, 8 und 13), „Gesamtverteilung“ (Regel 4) und „Transport: Träger in Gebäuden“ (Regeln 8 und 10). Spielstand-Version 70. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 1: Wildtiere** (T122, F-296, Nutzer: „Hier schon mal ein paar mehr Nutztiere.“, „Ok“): 13 neue Arten, Auerochse, Wildschwein, Wolf, Wildpferd und Rentier in weiteren Zonen, überall dieselben Klimagrenzen. Abschnitt „Inhaltsupdate Nutztiere“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -1622,9 +1623,10 @@ Treibstoff* = Ware, die ein Transportmittel oder Werkzeug beim Benutzen verbrauc
 Der Handcart ist auch ein Werkzeug (Werkzeugplatz `Cart`) in DiggingPit und OreCollector: 50 Arbeitsschritte, + 10 % Tempo.
 
 **Der Donkey** läuft neben der Person, die Ware liegt auf seinem Rücken. Als Ware läuft er am Strick mit. Die DonkeyFarm fängt
-zuerst 2 Wildesel (`WildAss`) ein, wie die anderen Tierzuchten (Abschnitt „Pflanzen und Tiere“). Wildesel gibt es nur in den
-heißen, trockenen Gebieten des Gebiets Africa: Dort ist der Afrikanische Wildesel zu Hause, von dem der Hausesel abstammt.
-Wer woanders spielt, bekommt Esel nur durch Handel oder Eroberung und baut solange Handcarts.
+zuerst 2 Wildesel (`WildAss`) ein, wie die anderen Tierzuchten (Abschnitt „Pflanzen und Tiere“). Wildesel leben in
+trockenen Gebieten von Africa, wo der Afrikanische Wildesel zu Hause ist, von dem der Hausesel abstammt, und seit 2026-12-28 im heißen Orient
+(Wildesel sind aus der Zeit nach der Eiszeit auch in Arabien nachgewiesen). Wer woanders spielt, bekommt Esel nur durch Handel oder Eroberung und
+baut solange Handcarts.
 
 ### Regeln
 
@@ -6244,14 +6246,14 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 
 | Hof | fängt | bringt |
 |---|---|---|
-| PigFarm | WildBoar (Europa) | Pig |
-| CowFarm | Aurochs (Europa), WaterBuffalo (Asia) | Cow, CowMilk |
+| PigFarm | WildBoar (Europa, Orient, Africa, Asia) | Pig |
+| CowFarm | Aurochs (Europa, Orient, Africa), WaterBuffalo (Asia) | Cow, CowMilk |
 | SheepFarm | Sheep (Orient) | Sheep, SheepWool |
 | GoatFarm | WildGoat (Orient) | Goat, GoatMilk |
 | PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
 | LlamaFarm | Guanaco (Southamerica) | Llama, LlamaWool |
 | GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
-| DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa, nur heiß und trocken) | Donkey (Transportmittel, wird nicht geschlachtet) |
+| DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa und Orient) | Donkey (Transportmittel, wird nicht geschlachtet) |
 
 ### KI
 
@@ -6281,3 +6283,27 @@ kleineren Anteil an Obstbäumen), 2 mit dem alten (1, 2), alle ohne Absturz. End
 
 Die KI baut FruitPicker, jagt nach Häuten und Federn und macht WoodenArrow. Zuchten baut sie selten (3 in 5 Partien), weil Früchte, Fisch
 und Jagd billiger sind. Eine Partie rechnet etwa 40 % länger als vorher (7 statt 5 Minuten), weil die KI mehr Waren und Rezepte vergleicht.
+
+## Inhaltsupdate Nutztiere (T122, seit 2027-01-01)
+
+Konzept mit allen Arten, Mengen und Quellen: `claude/konzept-2027-01-01-nutztiere-pflanzen-rohstoffe.md` im Projekt. Grundsatz des Nutzers
+(2027-01-01): „Vergiss nicht, dass viele Tiere sehr ähnliche Produkte liefern und es keinen Sinn macht, wenn ein Tier als einziges ein Produkt
+liefert, was andere auch können.“ Gleiche Produkte sind deshalb dieselbe Ware.
+
+### Schritt 1: Wildtiere
+
+- **13 neue Arten** (`civ/mapobjects.lua`): WildRabbit, GreylagGoose (Europa), RockDove (Europa, Orient), Wildcat (Orient, Africa), WildDromedary
+  (Orient), IndianAurochs, WildYak, Banteng, Gaur, WildBactrianCamel, SwanGoose (Asia), Vicuna, MuscovyDuck (Southamerica). Jäger erlegen sie,
+  Höfe für sie kommen mit Schritt 4 bis 6.
+- **Vorhandene Arten in weiteren Zonen:** Aurochs und WildBoar auch im Orient und in Africa, WildBoar auch in Asia, Wolf auch im Orient und in Asia,
+  WildHorse in Europa und Asia, Reindeer auch in Asia.
+- **AmericanHorse:** Das Wildpferd in Northamerica ist eine eigene Art. Es bleibt ein Jagdtier, kein Hof fängt es (F-299).
+- **Chicken entfällt:** Die Art lebte nirgends und niemand fing sie. Ihren Platz in der Liste hat SwanGoose, damit die Nummern der anderen Arten
+  gleich bleiben (sie stehen in Karten).
+- **Mehr Landtiere:** `amount` der Regel `LandAnimals` 3 statt 2, weil sich jetzt mehr Arten die Plätze teilen.
+- **Klimagrenzen einmal für alle Zonen** (`world/mapgen.lua`, Wunsch aus einem Kommentar des Nutzers): Temperatur und Feuchtigkeit je in drei Stufen, 0
+  bis 33, 34 bis 66 und 67 bis 100 (das Schema, das der Nutzer für Northamerica gewählt hat). Jede Zone nennt nur noch `climatePackages{ hot_humid =
+  ..., hot_medium = ..., hot_dry = ..., cold = ..., temperate = ... }`. Asia teilt die Kälte nach Feuchtigkeit: im Trockenen Yak, Trampeltier und
+  Wildpferd, im Feuchten Rentier. Ein unbekannter Klimaname ist ein Fehler beim Laden.
+- **Alle Namen der Regeln sind englisch** („bitte alles immer auf Englisch“, Kommentar des Nutzers), z. B. `Forest` statt `Wald`.
+

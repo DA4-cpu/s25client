@@ -367,7 +367,7 @@ rttr:AddTechnology{
     aiPriority = 30,
 }
 
--- Packtiere: Die DonkeyFarm fängt 2 Wildesel (nur in Africa, world/mapgen.lua) oder beginnt mit 2 Eseln aus dem Lager
+-- Packtiere: Die DonkeyFarm fängt 2 Wildesel (in Africa und im Orient, world/mapgen.lua) oder beginnt mit 2 Eseln aus dem Lager
 rttr:AddTechnology{
     name = "pack_animals",
     title = "Pack Animals",

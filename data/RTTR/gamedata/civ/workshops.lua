@@ -823,7 +823,8 @@ rttr:SetBuilding{
             { "CrocodileSkin", animal = "Crocodile" },
             { "KangarooSkin", animal = "Kangaroo" },
             { "ThylacineSkin", animal = "Thylacine" },
-            { "Feathers", amount = 2, animal = { "Turkey", "Ostrich", "Emu", "Cassowary", "Moa", "ElephantBird", "GuineaFowl", "Junglefowl" } },
+            { "Feathers", amount = 2, animal = { "Turkey", "Ostrich", "Emu", "Cassowary", "Moa", "ElephantBird", "GuineaFowl", "Junglefowl",
+                                                 "GreylagGoose", "SwanGoose", "MuscovyDuck" } },
             { "Ivory", amount = 2, animal = { "Elephant", "Mammoth", "Mastodon" } }, -- 2 Stoßzähne
         } },
     },
@@ -2019,7 +2020,7 @@ rttr:AddWorkshop{
 }
 
 rttr:AddWorkshop{
-    name = "DonkeyFarm", -- Packesel aus dem Wildesel (Africa): Transportmittel (transport.lua)
+    name = "DonkeyFarm", -- Packesel aus dem Wildesel (Africa und Orient): Transportmittel (transport.lua)
     jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Donkey Farm",
     size = "large",

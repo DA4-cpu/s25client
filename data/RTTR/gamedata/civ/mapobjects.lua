@@ -332,7 +332,7 @@ rttr:AddAnimal{ name = "GiantLemur", title = "Giant Lemur", look = "RabbitGrey",
 rttr:AddAnimal{ name = "Tiger", title = "Tiger", look = "Fox", tint = 0xFFA030 }
 rttr:AddAnimal{ name = "WaterBuffalo", title = "Water Buffalo", look = "Stag", tint = 0x708090, yield = 3 }
 rttr:AddAnimal{ name = "Junglefowl", title = "Junglefowl", look = "RabbitGrey", tint = 0xE06030, yield = 0.5 }
-rttr:AddAnimal{ name = "Chicken", title = "Chicken", look = "RabbitGrey", tint = 0x00eeff, yield = 0.5 }
+rttr:AddAnimal{ name = "SwanGoose", title = "Swan Goose", look = "RabbitWhite", tint = 0xE8D0B0, yield = 0.5 } -- Schwanengans, Stammform der Höckergans
 -- Northamerica
 rttr:AddAnimal{ name = "Bison", title = "Bison", look = "Stag", tint = 0x804020, yield = 3 }
 rttr:AddAnimal{ name = "Turkey", title = "Turkey", look = "RabbitGrey", tint = 0x806050 }
@@ -340,7 +340,7 @@ rttr:AddAnimal{ name = "Mammoth", title = "Mammoth", look = "PolarBear", tint = 
 rttr:AddAnimal{ name = "Mastodon", title = "Mastodon", look = "PolarBear", tint = 0xA07050, yield = 4 } -- ausgestorben
 rttr:AddAnimal{ name = "GroundSloth", title = "Ground Sloth", look = "PolarBear", tint = 0xC0A070, yield = 2 } -- ausgestorben, kleine Art der Karibik
 rttr:AddAnimal{ name = "Camelops", title = "Camelops", look = "Stag", tint = 0xE0C090, yield = 2 } -- ausgestorben, amerikanisches Kamel
-rttr:AddAnimal{ name = "WildHorse", title = "Wild Horse", look = "Stag", tint = 0xD0A070, yield = 2 } -- in Amerika ausgestorben
+rttr:AddAnimal{ name = "AmericanHorse", title = "American Horse", look = "Stag", tint = 0xD0A070, yield = 2 } -- ausgestorben, bevor es jemand zähmte: kein Hof fängt es
 -- Southamerica
 rttr:AddAnimal{ name = "Guanaco", title = "Guanaco", look = "Sheep", tint = 0xE0A060 }
 rttr:AddAnimal{ name = "Jaguar", title = "Jaguar", look = "Fox", tint = 0xE0B030 }
@@ -364,6 +364,28 @@ rttr:AddAnimal{ name = "Thylacine", title = "Thylacine", look = "Fox", tint = 0x
 -- Africa, hinten angefügt (Karten speichern die Nummer der Art): Stammform des Esels. Alle Hausesel gehen auf eine
 -- Zähmung in Ostafrika vor rund 7000 Jahren zurück
 rttr:AddAnimal{ name = "WildAss", title = "Wild Ass", look = "Deer", tint = 0xB0A8A0 }
+
+-- Weitere Stammformen von Haustieren (Liste des Nutzers oben, 2027-01-01). Dazu gehört SwanGoose bei Asia
+-- Europa und Asia: Alle heutigen Hauspferde stammen aus der Steppe an Wolga und Don
+rttr:AddAnimal{ name = "WildHorse", title = "Wild Horse", look = "Stag", tint = 0xB08860, yield = 2 }
+-- Europa
+rttr:AddAnimal{ name = "WildRabbit", title = "Wild Rabbit", look = "RabbitGrey", tint = 0xC8B8A0, yield = 0.5 } -- Wildkaninchen. "Rabbit" ist der Hase des Originals
+rttr:AddAnimal{ name = "GreylagGoose", title = "Greylag Goose", look = "RabbitWhite", tint = 0xB0A8A0, yield = 0.5 } -- Graugans
+-- Europa und Orient
+rttr:AddAnimal{ name = "RockDove", title = "Rock Dove", look = "RabbitWhite", tint = 0x8090B0, yield = 0.2 } -- Felsentaube
+-- Orient und Africa
+rttr:AddAnimal{ name = "Wildcat", title = "Wildcat", look = "Fox", tint = 0xC8B090, yield = 0.5 } -- Falbkatze
+-- Orient
+rttr:AddAnimal{ name = "WildDromedary", title = "Wild Dromedary", look = "Stag", tint = 0xF0D8A0, yield = 3 } -- ausgestorben
+-- Asia
+rttr:AddAnimal{ name = "IndianAurochs", title = "Indian Aurochs", look = "Stag", tint = 0xA09080, yield = 3 } -- ausgestorben, Stammform des Zebus
+rttr:AddAnimal{ name = "WildYak", title = "Wild Yak", look = "Stag", tint = 0x403830, yield = 3 }
+rttr:AddAnimal{ name = "Banteng", title = "Banteng", look = "Stag", tint = 0xB06840, yield = 3 }
+rttr:AddAnimal{ name = "Gaur", title = "Gaur", look = "Stag", tint = 0x503020, yield = 4 }
+rttr:AddAnimal{ name = "WildBactrianCamel", title = "Wild Bactrian Camel", look = "Stag", tint = 0xC8A870, yield = 3 } -- Trampeltier, gemeint ist die ausgestorbene Stammform
+-- Southamerica
+rttr:AddAnimal{ name = "Vicuna", title = "Vicuna", look = "Sheep", tint = 0xF0C890 } -- Vikunja, Stammform des Alpakas
+rttr:AddAnimal{ name = "MuscovyDuck", title = "Muscovy Duck", look = "RabbitGrey", tint = 0x506050, yield = 0.5 } -- Moschusente, im Spiel an Land
 
 --[[
 Bodenschätze (Erze) im Gebirge wie Kohle, Eisen, Gold und Granit, z.B. Kupfer.
