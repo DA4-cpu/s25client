@@ -2243,8 +2243,8 @@ rttr:AddWorkshop{
         { ware = "Cat", animals = { "Wildcat" } },
     } },
     recipes = {
-        { breed = "Dog", inputs = { { tags = "Meat", amount = 0.5 } }, outputs = { { "Dog", steps = 2 } } },
-        { breed = "Cat", inputs = { { tags = "Flesh", amount = 0.25, separate = true } }, outputs = { { "Cat", steps = 2 } } }, -- Fleisch oder Fisch
+        { breed = "Dog", inputs = { { tags = "Meat", amount = 0.5 } }, outputs = { { "Dog", steps = 2 }, { "Manure", amount = 0.13, byproduct = true } } },
+        { breed = "Cat", inputs = { { tags = "Flesh", amount = 0.25, separate = true } }, outputs = { { "Cat", steps = 2 }, { "Manure", amount = 0.06, byproduct = true } } }, -- Fleisch oder Fisch
     },
     outputRatio = 1,
     workTime = 120,

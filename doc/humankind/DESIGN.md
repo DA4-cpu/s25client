@@ -6262,7 +6262,7 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 | PackAnimalFarm | WildAss (Africa, Orient), WildHorse (Europa, Asia), WildDromedary (Orient), WildBactrianCamel (Asia), Guanaco (Southamerica), Reindeer (Europa, Asia) | Donkey, Horse, Dromedary, BactrianCamel, Llama, Reindeer, CowMilk, SheepWool |
 | SmallAnimalFarm | GuineaPig (Southamerica), WildRabbit (Europa) | GuineaPig, Rabbit |
 | Dovecote | RockDove (Europa, Orient) | Pigeon, Manure |
-| Kennel | Wolf (Europa, Orient, Asia), Wildcat (Orient, Africa) | Dog, Cat (Werkzeuge) |
+| Kennel | Wolf (Europa, Orient, Asia), Wildcat (Orient, Africa) | Dog, Cat (Werkzeuge), Manure |
 
 ### KI
 
