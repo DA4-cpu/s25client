@@ -10,6 +10,7 @@
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/Guests.h"
+#include "civ/Herds.h"
 #include "civ/Recipes.h"
 #include "civ/WareDistribution.h"
 #include "figures/noFigure.h"
@@ -97,6 +98,25 @@ namespace {
               seeds.empty() || helpers::contains_if(seeds, [&](const GoodType seed) { return inventory[seed] > 0; });
             result.push_back((hasPlant || hasSeed) && canPlantGrowAt(world, bld, pos, recipe));
         }
+        return result;
+    }
+
+    /// Je Gruppe eines Hofs: Er hält ihre Tierart oder kann hier mit ihr anfangen
+    std::vector<bool> findBreeds(const GameWorldBase& world, const unsigned playerId, const MapPoint pos,
+                                 const LuaWork& work)
+    {
+        const Capture& capture = *work.capture;
+        const auto* farm = world.GetSpecObj<nobUsual>(pos);
+        const std::optional<unsigned> own = farm ? farm->GetBreed() : std::nullopt;
+        std::vector<bool> isPossible;
+        for(unsigned breed = 0; breed < capture.breeds.size(); ++breed)
+        {
+            isPossible.push_back(own ? *own == breed :
+                                       canStartBreed(world, playerId, pos, capture, capture.breeds[breed]));
+        }
+        std::vector<bool> result;
+        for(unsigned recipe = 0; recipe < work.recipeBreeds.size(); ++recipe)
+            result.push_back(isPossible[work.GetBreedOf(recipe)]);
         return result;
     }
 
@@ -282,6 +302,8 @@ std::vector<bool> findSourcesAt(const GameWorldBase& world, const unsigned playe
     {
         if(work->IsPlanter())
             return findPlants(world, playerId, bld, pos, *work);
+        if(work->HasSeveralBreeds())
+            return findBreeds(world, playerId, pos, *work);
         std::vector<bool> result;
         if(work->IsMine())
         {

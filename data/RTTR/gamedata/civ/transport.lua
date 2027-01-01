@@ -95,6 +95,9 @@ rttr:SetVolumes{
     { tags = "Quicklime", volume = 0.6 },
     { tags = "Poultry", volume = 1 },
     { tags = "GuineaPig", volume = 0.7 },
+    { tags = "Rabbit", volume = 0.7 },
+    { tags = "Cat", volume = 0.7 },
+    { tags = "Pigeon", volume = 0.4 },
     -- Ausrüstung der Soldaten
     { tags = "Weapon", volume = 0.6 },
     { tags = "Shield", volume = 1.5 },
@@ -107,12 +110,18 @@ rttr:SetVolumes{
 -- rttr:AddTransportGear{ ... }
 --   ware        Bezeichner der Ware (wares.lua). Ihr Volumen darf nicht größer sein als capacity in rttr:SetTransport,
 --               sonst könnte niemand das erste Stück holen
---   capacity    So viel kommt zur Tragkraft einer Person dazu (0.1 bis 100, höchstens 2 Nachkommastellen)
+--   capacity    So viel kommt zur Tragkraft einer Person dazu (0.1 bis 100, höchstens 2 Nachkommastellen). Ohne capacity
+--               trägt es nichts auf dem Rücken und braucht pull
+--   speed       optional: So schnell geht die Person damit, in Prozent (25 bis 300, Standard 100)
 --   durability  So viele Knoten kann man damit laufen (hin und zurück), dann ist es kaputt. Geht es unterwegs kaputt, endet
 --               der Gang noch damit
 --   fuel        optional: Futter oder Treibstoff. { tags = "Grain", amount = 1, per = 600 } heißt: 1 Ware mit dem Tag Grain je
 --               600 gelaufene Knoten. tags wie bei den Eingängen, amount von 0.01 bis 100 (Standard 1), per von 1 bis 1000000
+--   pull        optional: Es kann auch einen Wagen ziehen. { capacity = 10, speed = 70, fuel = { tags = "Wagon", per = 8000 } }
+--               heißt: Mit Wagen kommen 10 zur Tragkraft dazu, das Tempo ist 70 %, und ein Wagen hält 8000 Knoten. fuel
+--               kommt zum Futter (fuel daneben) dazu
 --   animal      optional: "Donkey" = Ein Packesel trägt die Waren sichtbar neben der Person her
+--   tint        optional: Farbe, mit der das Bild des Tiers multipliziert wird, z.B. 0xA07040
 --
 -- Regeln:
 --   Jedes Arbeitsgebäude hat dafür eigene Plätze: 1 für den Arbeiter und 1 je Stelle für Träger. Lager haben 1 je
@@ -120,12 +129,15 @@ rttr:SetVolumes{
 --   Bestellt wird erst bei Bedarf: wenn in den letzten 10 Minuten jemand losging, der mit einem Transportmittel mehr hätte
 --   mitnehmen können, und keins frei war.
 --   Passt die Ladung in die Hände, bleibt das Transportmittel im Gebäude und nutzt sich nicht ab. Sonst nimmt die Person
---   das kleinste, das reicht. Niemand benutzt zwei zugleich.
+--   das schnellste, das reicht, denn damit dauert der Gang am kürzesten, von gleich schnellen das kleinste. Beispiel:
+--   Für 5 Volumen nimmt sie den Esel und nicht den langsameren Ochsen mit Wagen. Niemand benutzt zwei zugleich.
+--   Wagen: Ein Zugtier geht mit Wagen, wenn einer da ist und die Ladung sonst nicht passt. Ein Gebäude hat höchstens 1 Wagen
+--   als Vorrat. Ein Ox ohne Wagen bleibt im Stall.
 --   Ersatz wird bestellt, wenn nur noch so viel Prozent der Haltbarkeit übrig sind wie bei Werkzeugen (SetToolReorder in
 --   tools.lua).
 --   Futter: Ein Gebäude mit einem Esel hat dafür einen eigenen Vorrat (4 Waren, bei hohem Verbrauch mehr). Seine Leute holen es
 --   wie jeden Eingang. Lager nehmen es aus ihrem Bestand. Ein Esel geht nur mit, wenn das Futter für den längsten Gang reicht
---   (3 * porterDistance + 2 * detour = 616 Knoten, gut ein ganzes Getreide). Was er nicht frisst, kommt in den Vorrat zurück.
+--   (3 * porterDistance + 2 * detour = 616 Knoten, für einen Esel gut eine ganze Ware). Was er nicht frisst, kommt in den Vorrat zurück.
 --   Ohne Futter geht die Person ohne ihn. Im Stall frisst er nichts.
 --   Eine Ware, die zu schwer für alle Leute eines Gebäudes ist (z. B. ein IronPlough für die GrainFarm), bringt ein
 --   Lagerträger mit seinem Transportmittel.
@@ -133,4 +145,18 @@ rttr:SetVolumes{
 rttr:AddTransportGear{ ware = "Basket", capacity = 1, durability = 2000 }
 rttr:AddTransportGear{ ware = "CarryingFrame", capacity = 1.5, durability = 3000 }
 rttr:AddTransportGear{ ware = "Handcart", capacity = 2, durability = 4000 }
-rttr:AddTransportGear{ ware = "Donkey", capacity = 4, durability = 60000, fuel = { tags = "Grain", amount = 1, per = 600 }, animal = "Donkey" }
+-- Packtiere
+rttr:AddTransportGear{ ware = "Donkey", capacity = 4, durability = 60000, fuel = { tags = "Forage", amount = 1, per = 600 },
+    pull = { capacity = 6, fuel = { tags = "Wagon", amount = 1, per = 8000 } }, animal = "Donkey" }
+rttr:AddTransportGear{ ware = "Horse", capacity = 3, speed = 150, durability = 50000, fuel = { tags = "Grain", amount = 1, per = 300 },
+    pull = { capacity = 5, speed = 130, fuel = { tags = "Wagon", amount = 1, per = 8000 } }, animal = "Donkey", tint = 0xB07850 }
+rttr:AddTransportGear{ ware = "Dromedary", capacity = 6, durability = 80000, fuel = { tags = "Forage", amount = 1, per = 1200 }, animal = "Donkey", tint = 0xF0D090 }
+rttr:AddTransportGear{ ware = "BactrianCamel", capacity = 6, durability = 80000, fuel = { tags = "Forage", amount = 1, per = 900 }, animal = "Donkey", tint = 0xC09060 }
+rttr:AddTransportGear{ ware = "Yak", capacity = 4, speed = 80, durability = 60000, fuel = { tags = "Forage", amount = 1, per = 900 },
+    pull = { capacity = 10, speed = 70, fuel = { tags = "Wagon", amount = 1, per = 8000 } }, animal = "Donkey", tint = 0x605048 }
+rttr:AddTransportGear{ ware = "Llama", capacity = 3, durability = 60000, fuel = { tags = "Forage", amount = 1, per = 1200 }, animal = "Donkey", tint = 0xE8D8B8 }
+rttr:AddTransportGear{ ware = "Reindeer", capacity = 2, durability = 40000, fuel = { tags = "Forage", amount = 1, per = 900 }, animal = "Donkey", tint = 0xD0C8C0 }
+-- Der Ochse zieht nur: langsam, aber er schafft am meisten. Beispiel Baustämme (Volumen 2): zu Fuß 1 je Gang, mit Esel 3,
+-- mit Ochse und Wagen 6
+rttr:AddTransportGear{ ware = "Ox", durability = 60000, fuel = { tags = "Forage", amount = 1, per = 600 },
+    pull = { capacity = 10, speed = 70, fuel = { tags = "Wagon", amount = 1, per = 8000 } }, animal = "Donkey", tint = 0x906848 }

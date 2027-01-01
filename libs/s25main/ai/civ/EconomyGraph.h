@@ -46,7 +46,8 @@ enum class SourceKind : uint8_t
     MapObject,
     /// Places where a map object defined in lua grows naturally: index = map object (plantations)
     Plantable,
-    /// Wildtiere, die der Züchter eines Gebäudes fangen kann (capture): index = Gebäudetyp. Nur für die erste Zucht
+    /// Wildtiere, die der Züchter eines Gebäudes fangen kann (capture): index = makeBreederIndex. Nur für die erste
+    /// Zucht
     Breeders
 };
 constexpr auto maxEnumValue(SourceKind)
@@ -59,6 +60,15 @@ struct Source
     SourceKind kind = SourceKind::None;
     unsigned index = 0;
 };
+/// Source::index der Zuchttiere (SourceKind::Breeders): Gebäudetyp und Tierart (Nummer in civ::Capture::breeds)
+constexpr unsigned makeBreederIndex(const BuildingType bld, const unsigned breed)
+{
+    return static_cast<unsigned>(bld) | (breed << 16u);
+}
+inline std::pair<BuildingType, unsigned> splitBreederIndex(const unsigned index)
+{
+    return {static_cast<BuildingType>(index & 0xFFFFu), index >> 16u};
+}
 inline bool sameSource(const Source& lhs, const Source& rhs)
 {
     return lhs.kind == rhs.kind && lhs.index == rhs.index;
@@ -107,6 +117,11 @@ struct Recipe
     BuildingType building;
     /// Nummer der Gruppe im Gebäude und Zahl seiner Gruppen
     unsigned group = 0, numGroups = 1;
+    /// Hof mit mehreren Tierarten (T122): die Art dieser Gruppe (Nummer in civ::Capture::breeds)
+    unsigned breed = 0;
+    /// Die Gruppe, unter der die KI plant (PlanType::group): die eigene. Hof mit mehreren Arten: die erste Gruppe ihrer
+    /// Art, denn ein Hof macht alles, was seine Art bringt (Fleisch, Milch, Ochsen), je nach Bedarf
+    unsigned planGroup = 0;
     /// Inputs, one per input of the building (InputSlot). A work step needs the wares of every one of them. Built-in
     /// mines: one input with all their foods (a step needs any of them)
     std::vector<RecipeInput> inputs;
@@ -197,7 +212,7 @@ public:
     const std::vector<Recipe>& GetBuildingRecipes() const { return buildingRecipes_; }
     /// Das Rezept des ganzen Gebäudes (GetBuildingRecipes) oder nullptr
     const Recipe* FindBuildingRecipe(BuildingType bld) const;
-    /// Die Gruppen des Gebäudes nehmen Verschiedenes von der Karte
+    /// Die Gruppen des Gebäudes nehmen Verschiedenes von der Karte, oder es ist ein Hof mit mehreren Tierarten
     bool HasSeveralSources(BuildingType bld) const { return hasSeveralSources_[bld]; }
     /// Womit die KI plant (PlanType): je Gebäude sein Rezept (GetBuildingRecipes), bei mehreren Quellen je Gruppe eins
     const std::vector<Recipe>& GetPlanRecipes() const { return planRecipes_; }
@@ -206,7 +221,7 @@ public:
     const Recipe* FindPlanRecipe(const PlanType& type) const;
     PlanType GetPlanType(const Recipe& recipe) const
     {
-        return PlanType(recipe.building, HasSeveralSources(recipe.building) ? static_cast<int>(recipe.group) : -1);
+        return PlanType(recipe.building, HasSeveralSources(recipe.building) ? static_cast<int>(recipe.planGroup) : -1);
     }
     /// Indizes der Rezepte des Gebäudes in GetRecipes (eins je Gruppe)
     const std::vector<unsigned>& GetRecipesOf(BuildingType bld) const { return recipesOf_[bld]; }

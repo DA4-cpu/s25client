@@ -409,6 +409,8 @@ public:
     /// So viele Knoten weiter weg darf eine Plantage stehen, wenn sie dort 1 % der üblichen Ernte mehr bringt.
     /// Beispiel: 10 Knoten weiter für 20 % mehr
     static constexpr double PLACE_NODES_PER_HARVEST = 0.5;
+    /// Hof mit Herde: So viele Knoten mehr Abstand ist ihr ein Weideplatz mehr im Umkreis wert
+    static constexpr double PLACE_NODES_PER_PASTURE = 3.;
     /// Military buildings: regions whose center is at most this far from an own military building or warehouse
     static constexpr unsigned MAX_TERRITORY_DISTANCE = 24;
     /// Zielplanung: Für eine Quelle, die die Zielwirtschaft braucht und die nur außerhalb liegt, auch Regionen bis zu
@@ -855,6 +857,9 @@ private:
     /// Das größere von zwei Mitteln: bei den eigenen Plantagen, die für diese Pflanze zählen, und auf allen Knoten im
     /// eigenen Land, auf denen sie wächst. Andere Rezepte: 1
     double GetExpectedGrowth(const Recipe& recipe) const;
+    /// Hof: So viel bringt die Tierart des Rezepts im Klima des eigenen Lands im Mittel, von 0,5 bis 1
+    /// (civ::getBreedYield an den Lagern und Militärgebäuden)
+    double GetExpectedBreedYield(const Recipe& recipe) const;
     /// So viel der üblichen Menge dieser Ware bringt ein Arbeitsschritt bei diesem Wachstum
     /// (Content::GetHarvestPercent, 1 = alles). Eigenes Saatgut und andere Gebäude: 1
     double GetHarvestFactor(const Recipe& recipe, GoodType good) const;
@@ -1243,6 +1248,8 @@ private:
     void PlanSupply();
     /// Kosten eines Transportmittels samt Futter je Knoten und 1 Volumen, das man damit mehr trägt (Arbeitsminuten)
     double GetGearCostPerNode(const civ::TransportGear& gear) const;
+    /// Hat die KI alles, was dieses Transportmittel verbraucht, oder darf sie bauen, was es herstellt?
+    bool CanGetFuelFor(const civ::TransportGear& gear) const;
     /// Rodende Holzfäller werden dauerhaft, wenn die Zielwirtschaft mehr dauerhafte braucht, ihr Wald fast gefällt
     /// ist, kein anderer rodender in ihrem Umkreis steht und ein Förster in ihre Reichweite passt
     /// (PromoteClearingWoodcutters ist Teil von AddRenewalOrders)

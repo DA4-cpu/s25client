@@ -902,7 +902,10 @@ void iwGuide::AddFuel(const GoodType good)
                 flat::TEXT, INDENT);
     };
     if(const civ::TransportGear* gear = content.GetTransportGear(good))
-        add(gear->fuel, _("nodes"));
+    {
+        for(const civ::TransportGear::FuelUse& use : gear->GetFuels())
+            add(use.fuel, _("nodes"));
+    }
     if(const civ::ToolInfo* tool = content.GetTool(good); tool && tool->fuel.IsNeeded())
     {
         AddHeading(_("Fuel"));
@@ -920,11 +923,15 @@ bool iwGuide::AddFuelUsers(const std::vector<unsigned>& kinds)
             continue;
         const civ::TransportGear* gear = content.GetTransportGear(user);
         const civ::ToolInfo* tool = content.GetTool(user);
-        for(const civ::Fuel& fuel : {gear ? gear->fuel : civ::Fuel(), tool ? tool->fuel : civ::Fuel()})
+        bool isUser = tool && tool->fuel.IsNeeded() && helpers::contains(kinds, tool->fuel.kind);
+        if(gear)
         {
-            if(fuel.IsNeeded() && helpers::contains(kinds, fuel.kind) && !helpers::contains(users, user))
-                users.push_back(user);
+            isUser |= helpers::contains_if(gear->GetFuels(), [&kinds](const civ::TransportGear::FuelUse& use) {
+                return helpers::contains(kinds, use.fuel.kind);
+            });
         }
+        if(isUser)
+            users.push_back(user);
     }
     if(users.empty())
         return false;
@@ -942,11 +949,25 @@ void iwGuide::AddTransport(const GoodType good)
     AddHeading(_("Transport"));
     if(const civ::TransportGear* gear = content.GetTransportGear(good))
     {
-        NewLine(INDENT);
-        AddText(std::string(_("With it a person carries")) + " " + civ::formatHundredths(hands + gear->capacity) + " "
-                  + _("instead of") + " " + civ::formatHundredths(hands) + ", " + _("lasts") + " "
-                  + helpers::toString(gear->durability) + " " + _("nodes"),
-                flat::TEXT, INDENT);
+        for(const civ::GearMode& mode : gear->modes)
+        {
+            NewLine(INDENT);
+            std::string text = _("With it a person carries");
+            // Der Wagen ist das, was zum Futter dazukommt
+            if(mode.pulls && !mode.fuels.empty())
+                text = std::string(_("With it and")) + " "
+                       + guide_->GetGroupTitle(content.GetFuelKinds()[mode.fuels.back().kind]) + " "
+                       + _("a person carries");
+            text += " " + civ::formatHundredths(hands + mode.capacity) + " " + _("instead of") + " "
+                    + civ::formatHundredths(hands);
+            if(mode.speed != 100u)
+                text += " " + std::string(_("at")) + " " + helpers::toString(mode.speed) + "% " + _("speed");
+            AddText(text
+                      + (&mode == &gear->modes.back() ? ", " + std::string(_("lasts")) + " "
+                                                          + helpers::toString(gear->durability) + " " + _("nodes") :
+                                                        std::string(",")),
+                    flat::TEXT, INDENT);
+        }
     }
     AddFuel(good);
     NewLine(INDENT);
@@ -966,7 +987,7 @@ void iwGuide::AddTransport(const GoodType good)
     };
     addNumber(_("by hand"), hands, gears.empty());
     for(const civ::TransportGear& gear : gears)
-        addNumber(civ::getWareTitle(gear.ware), hands + gear.capacity, &gear == &gears.back());
+        addNumber(civ::getWareTitle(gear.ware), hands + gear.GetCapacity(), &gear == &gears.back());
 }
 
 void iwGuide::MakeWarePage(const GoodType good)

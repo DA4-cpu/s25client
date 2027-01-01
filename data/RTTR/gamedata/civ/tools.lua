@@ -186,4 +186,10 @@ rttr:AddTool{ ware = "IronKnife",    material = "Iron", durability = 200, speed 
 rttr:AddTool{ ware = "IronArrow",    material = "Iron", durability = 30, speed = 35 }
 
 
+rttr:AddToolMaterial{ name = "Animal", title = "Animal" }
+
+rttr:AddTool{ ware = "Dog", material = "Animal", durability = 200, speed = 15, outputRatio = 0.25 } -- Jagdhund und Hirtenhund
+rttr:AddTool{ ware = "Cat", material = "Animal", durability = 300, speed = 0, outputRatio = 0.10 } -- Mühle und Brauerei: Mäuse fressen weniger Getreide
+
+
 rttr:SetToolReorder(15)

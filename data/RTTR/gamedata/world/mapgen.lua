@@ -1136,6 +1136,20 @@ rttr:AddMapResource{
 	exceptions = { { temperature = {75, 100}, humidity = {80, 100}, factor = 0.1 } }
 }
 
+-- Rentierflechte: nur in der Kälte
+rttr:AddMapResource{
+	name = "LichenDeposit",
+	object = "LichenDeposit",
+	amount = 2,
+	terrain = { "land" },
+	zones = { "Europa", "Asia" }, -- nur wo Rentiere leben
+	cluster = 2,
+	density = 60,
+	factor = {
+		temperature = { [5] = 1, [15] = 1, [30] = 0 },
+	}
+}
+
 -- Feigenkaktus: wild von Mexiko bis ins gemäßigte Südamerika
 rttr:AddMapResource{
 	name = "NopalDeposit",

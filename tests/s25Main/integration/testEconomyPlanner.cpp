@@ -471,7 +471,7 @@ struct BreedingPlannerFixture : public PlannerFixture
         WorkshopDesc& farm = desc.workshops[0];
         farm.collectObject.clear();
         farm.collectRadius = 0;
-        farm.capture = CaptureDesc{{"Stag"}, {"Ham"}, 2, 8};
+        farm.capture = CaptureDesc{{{{"Stag"}, {"Ham"}}}, 2, 8, 0};
         hut = addHut(desc);
         startGame(desc);
     }
@@ -1042,7 +1042,7 @@ BOOST_FIXTURE_TEST_CASE(CheapestTransportGearAndItsFeed, PlannerFixture)
         BOOST_TEST(planner()->GetReport().find("als Futter oder Treibstoff") == std::string::npos);
     }
     // Was die Ox in den letzten 10 Minuten gefressen haben, plant sie auch weiter
-    const unsigned kind = civ::getActiveContent().GetTransportGear(getCustomGood(3))->fuel.kind;
+    const unsigned kind = civ::getActiveContent().GetTransportGear(getCustomGood(3))->GetFuels().front().fuel.kind;
     for(unsigned i = 0; i < 30; i++)
         hq().UseFuel(LOAM, kind);
     BOOST_TEST(hq().GetPorterCrew()->GetFuel().GetParts(kind) == 30u * civ::Fuel::WARE_PARTS);

@@ -443,6 +443,22 @@ rttr:AddWorkshop{...}: definiert ein neues Gebäude
               dem Lager hinkommen. Findet der Züchter lange kein Tier, kommt eine Meldung ("No Wild Boar in range").
               Nur für Werkstätten, deren Arbeiter im Gebäude arbeitet (nicht zusammen mit library, collect, plant, mine).
               Auch bei rttr:SetBuilding möglich (PigFarm).
+              Mehrere Tierarten in einem Hof (2027-01-01): breeds statt animals und ware, höchstens 32. Jede Gruppe nennt
+              dann mit breed die Ware ihrer Tierart:
+              capture = { count = 2, radius = 19, breeds = { { ware = "Cow", animals = { "Aurochs" } },
+                                                             { ware = "Zebu", animals = { "IndianAurochs" } } } },
+              recipes = { { breed = "Cow", inputs = { "Forage" }, outputs = { "CowMilk" } },
+                          { breed = "Zebu", inputs = { { tags = "Forage", amount = 0.6 } }, outputs = { "CowMilk" } } },
+              Der Hof hält immer nur eine davon. Vor dem ersten Tier wählt er die, deren Produkte an seinem Platz am
+              meisten wert sind, unter denen, von denen count Tiere im Lager liegen oder im Umkreis leben. Braucht 30
+              Minuten lang niemand etwas von seiner Art und liegen count Tiere einer anderen, gebrauchten Art im Lager,
+              wechselt er. Wie gut eine Art gedeiht, hängt vom Klima ab (climate in wares.lua).
+              grazeRadius optional (0 bis 20 Knoten): Die Herde weidet. In der Wartezeit vor dem Arbeitsschritt geht der
+              Züchter mit ihr zum nächsten Vorkommen im Umkreis, das seine Tierart frisst (grazes in wares.lua). 1 Ware davon
+              ersetzt 1 Ware des Eingangs mit graze = true:
+              { breed = "Cow", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } }, ... }
+              Ist nichts zu fressen da, nimmt er die Waren des Eingangs aus dem Vorrat. Ein Hof braucht alle drei Angaben:
+              grazeRadius, graze und grazes
   warehouse   optional: macht das Gebäude zum Lager statt zur Werkstatt:
               warehouse = { wares = { "Wood", "Stones", "Lehm" }, capacity = 100 }. Dazu optional mediaFactor (siehe
               library).
@@ -840,7 +856,7 @@ rttr:SetBuilding{
         } },
     },
     outputRatio = 0.8,
-    tools = { baseSpeed = 100, tools = { "HuntingTool", "Arrow" } },-- Arrow sollte als eigenes Verbauchsmaterial für den Bogen zählen
+    tools = { baseSpeed = 100, tools = { "HuntingTool", "Arrow", "Dog" } },-- Arrow sollte als eigenes Verbauchsmaterial für den Bogen zählen
     waitTime = 1400,
     aiNearBorder = false,
     knowledge = { LWP = 2 },
@@ -877,7 +893,7 @@ rttr:SetBuilding{
     storage = 6,
     outputs = { "Flour" },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Grindstone" } },
+    tools = { baseSpeed = 100, tools = { "Grindstone", "Cat" } },
     workTime = 470,
     waitTime = 595,
     waitAfterTime = 5,
@@ -937,17 +953,42 @@ rttr:SetBuilding{
     look = "Slaughterhouse",
     worker = { title = "Butcher", look = "Butcher" },
     storage = 6,
-    -- Je Arbeitsschritt 1 Fleisch und 1 Knochen, dazu von jedem Tier alles andere (2027-01-01). So viel Fleisch gibt ein Tier:
-    -- Kuh 4, Schwein 2, Schaf, Ziege und Lama 1, Geflügel und Meerschweinchen 0.5. Eine Kuh reicht also für 4 Arbeitsschritte
+    -- Je Arbeitsschritt 1 Fleisch und 1 Knochen, dazu von jedem Tier alles andere (2027-01-01). Ein Tier reicht für so viele
+    -- Arbeitsschritte, wie es Fleisch gibt: Fleischrind und Kamele 5, Kuh, Büffel und Ochse 4, Zebu, Yak und Pferd 3, Schwein, Esel, Lama und
+    -- Rentier 2, Schaf, Ziege und
+    -- Alpaka 1. Von den Kleintieren braucht ein Schritt mehrere: 2 Hühner, Gänse oder Meerschweinchen, 3 Kaninchen, 4 Tauben.
+    -- Eine Ware gehört der ersten Gruppe, die sie nennt
     recipes = {
-        -- große Tiere mit Haut: 1 Haut je Kuh, eine halbe je Schwein
-        { inputs = { { tags = "HideAnimal", amounts = { Cow = 0.25, Pig = 0.5 } } },
+        -- Tiere mit Haut: 1 Haut je Rind, eine halbe je Schwein
+        { inputs = { { tags = "BeefCattle", amount = 0.2 } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.2 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        { inputs = { { tags = "Yak", amount = 0.33 } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.33 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        -- Arbeitstiere (Esel, Pferd, Kamele, Lama, Ochse): nur, was niemand zum Tragen braucht (surplusOnly)
+        { inputs = { { tags = "Donkey", amount = 0.5, surplusOnly = true } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.5 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.2, byproduct = true } } },
+        { inputs = { { tags = "Horse", amount = 0.33, surplusOnly = true } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.33 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        { inputs = { { tags = "Dromedary", amount = 0.2, surplusOnly = true } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.2 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        { inputs = { { tags = "BactrianCamel", amount = 0.2, surplusOnly = true } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.2 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        { inputs = { { tags = "Ox", amount = 0.25, surplusOnly = true } },
           outputs = { "Meat", "Bones", { "Hide", amount = 0.25 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
-        -- Tiere mit Fell
+        { inputs = { { tags = "Zebu", amount = 0.33 } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.33 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.2, byproduct = true } } },
+        { inputs = { { tags = "HideAnimal", amounts = { Cow = 0.25, Buffalo = 0.25, Pig = 0.5 } } },
+          outputs = { "Meat", "Bones", { "Hide", amount = 0.25 }, { "AnimalTendon", amount = 0.5 }, { "Tallow", amount = 0.3, byproduct = true } } },
+        -- Tiere mit Fell: 1 Fell je Lama, Rentier, Schaf, Ziege und Alpaka, 1 Fell aus 5 Kaninchen
+        { inputs = { { tags = "Reindeer", amount = 0.5 } },
+          outputs = { "Meat", "Bones", { "Pelt", amount = 0.5 }, { "AnimalTendon", amount = 0.3 }, { "Tallow", amount = 0.2, byproduct = true } } },
+        { inputs = { { tags = "Llama", amount = 0.5, surplusOnly = true } },
+          outputs = { "Meat", "Bones", { "Pelt", amount = 0.5 }, { "AnimalTendon", amount = 0.3 }, { "Tallow", amount = 0.2, byproduct = true } } },
         { inputs = { "PeltAnimal" },
           outputs = { "Meat", "Bones", "Pelt", { "AnimalTendon", amount = 0.3 }, { "Tallow", amount = 0.3, byproduct = true } } },
-        -- Geflügel und Meerschweinchen: 2 je Arbeitsschritt
-        { inputs = { { tags = "Animal", amount = 2 } }, outputs = { "Meat", "Bones" } },
+        { inputs = { { tags = "Rabbit", amount = 3 } }, outputs = { "Meat", "Bones", { "Pelt", amount = 0.6 } } },
+        -- alle anderen Tiere: Geflügel, Gans, Meerschweinchen und Taube
+        { inputs = { { tags = "Animal", amount = 2, amounts = { Pigeon = 4 } } }, outputs = { "Meat", "Bones" } },
     },
     outputRatio = 1,
     tools = { baseSpeed = 100, tools = { "Cleaver" } },
@@ -969,6 +1010,7 @@ rttr:SetBuilding{
     storage = 6,
     recipes = { { inputs = { "Grain", "Water" }, outputs = { "Beer", { "WoodenBucket", amount = 0.9 } } } },
     outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Cat" } },
     workTime = 530,
     waitTime = 500,
     waitAfterTime = 5,
@@ -977,7 +1019,7 @@ rttr:SetBuilding{
 }
 
 rttr:SetBuilding{
-    name = "DonkeyBreeder", -- Eselzucht des Originals: ersetzt durch DonkeyFarm. Ihre Esel liefen auf den Straßen
+    name = "DonkeyBreeder", -- Eselzucht des Originals: ersetzt durch PackAnimalFarm. Ihre Esel liefen auf den Straßen
     enabled = false,
     cost = { BasicBuildingMaterial = 7, BasicRoofMaterial = 5 },
     aiNearBorder = false,
@@ -1440,39 +1482,80 @@ rttr:AddWorkshop{
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "SheepBreeder", look = "PigBreeder" },
-    capture = { animals = { "Sheep" }, count = 2, radius = 19, ware = "Sheep" },
+    capture = { count = 2, radius = 19, grazeRadius = 9, breeds = {
+        { ware = "Sheep", animals = { "Sheep" } },
+        { ware = "Alpaca", animals = { "Vicuna" } },
+    } },
     -- Forage: Gras oder Getreide, 2 Hay ersetzen 1 Getreide. Zwei Gruppen wie bei der CowFarm: Schlachtvieh, oder fette Milch
     -- und nebenbei weniger Schafe. Wolle gibt es immer
     recipes = {
-        { inputs = { { tags = "Forage", amounts = { Hay = 2 } } },
+        { breed = "Sheep", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
           outputs = { { "Sheep", steps = 2 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } },
-        { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.06 } },
+        { breed = "Sheep", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.06 } },
           outputs = { { "RichMilk", steps = 3.33 }, { "Sheep", steps = 6 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Alpaka: Wolle wie das Schaf aus halb so viel Futter, aber selten ein Tier
+        { breed = "Alpaca", inputs = { { tags = "Forage", amount = 0.5, amounts = { Hay = 1 }, graze = true } },
+          outputs = { { "SheepWool", steps = 2 }, { "Alpaca", steps = 6 }, { "Manure", amount = 0.13, byproduct = true } } },
     },
     outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
+    tools = { baseSpeed = 100, tools = { "Knife", "Dog" } },
     workTime = 120,
     waitTime = 720,
     knowledge = { LWP = 3 },
 }
 
 rttr:AddWorkshop{
-    name = "CowFarm",
+    name = "CowFarm", -- alle Rinder, auch Ochsen. Ein Hof hält immer nur eine Art (breeds)
     jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
-    title = "Cow Farm",
+    title = "Cattle Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
     look = "PigFarm",
-    worker = { title = "CowBreeder", look = "PigBreeder" },
-    capture = { animals = { "Aurochs", "WaterBuffalo" }, count = 2, radius = 19, ware = "Cow" }, -- Auerochse oder Wasserbüffel
-    -- Zwei Gruppen: Schlachtvieh, oder Milch und nebenbei ein Drittel so viele Kühe. Die Gesamtverteilung wählt je
+    worker = { title = "Cattle Breeder", look = "PigBreeder" },
+    capture = { count = 2, radius = 19, grazeRadius = 9, breeds = {
+        { ware = "Cow", animals = { "Aurochs" } },
+        { ware = "BeefCattle", animals = { "Banteng", "Gaur" } },
+        { ware = "Zebu", animals = { "IndianAurochs" } },
+        { ware = "Buffalo", animals = { "WaterBuffalo" } },
+        { ware = "Yak", animals = { "WildYak" } },
+    } },
+    -- Je Art Gruppen: Schlachtvieh, Milch und nebenbei ein Drittel so viele Tiere, oder Ochsen. Die Gesamtverteilung wählt je
     -- Arbeitsschritt die Gruppe, die gerade mehr wert ist. Eine Kuh gibt 4 Fleisch (Slaughterhouse) und kommt deshalb nur
-    -- jeden 4. Schritt (bis 2026-12-31: 1 Fleisch, jeden Schritt eine). Forage: Gras oder Getreide, 2 Hay ersetzen 1 Getreide
+    -- jeden 4. Schritt. Forage: Gras oder Getreide, 2 Hay ersetzen 1 Getreide
     recipes = {
-        { inputs = { { tags = "Forage", amounts = { Hay = 2 } } },
+        { breed = "Cow", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
           outputs = { { "Cow", steps = 4 }, { "Manure", amount = 0.25, byproduct = true } } },
-        { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.2 } },
+        { breed = "Cow", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.2 } },
           outputs = { "CowMilk", { "Cow", steps = 12 }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Fleischrind: am meisten Fleisch, keine Milch
+        { breed = "BeefCattle", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "BeefCattle", steps = 4 }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Zebu: weniger Milch, dafür fast halb so viel Futter
+        { breed = "Zebu", inputs = { { tags = "Forage", amount = 0.6, amounts = { Hay = 1.2 }, graze = true } },
+          outputs = { { "Zebu", steps = 5 }, { "Manure", amount = 0.15, byproduct = true } } },
+        { breed = "Zebu", inputs = { { tags = "Forage", amount = 0.6, amounts = { Hay = 1.2 }, graze = true }, { tags = "Bucket", amount = 0.12 } },
+          outputs = { { "CowMilk", steps = 1.67 }, { "Zebu", steps = 15 }, { "Manure", amount = 0.15, byproduct = true } } },
+        -- Wasserbüffel: fette Milch, braucht Wasser
+        { breed = "Buffalo", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Water", amount = 0.5 } },
+          outputs = { { "Buffalo", steps = 4 }, { "WoodenBucket", amount = 0.45 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Buffalo", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Water", amount = 0.5 }, { tags = "Bucket", amount = 0.14 } },
+          outputs = { { "RichMilk", steps = 1.43 }, { "Buffalo", steps = 12 }, { "WoodenBucket", amount = 0.45 }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Yak: Fleisch, fette Milch und etwas Wolle aus dem Hochland
+        { breed = "Yak", inputs = { { tags = "Forage", amount = 0.8, amounts = { Hay = 1.6 }, graze = true } },
+          outputs = { { "Yak", steps = 5 }, { "SheepWool", steps = 10 }, { "Manure", amount = 0.2, byproduct = true } } },
+        { breed = "Yak", inputs = { { tags = "Forage", amount = 0.8, amounts = { Hay = 1.6 }, graze = true }, { tags = "Bucket", amount = 0.08 } },
+          outputs = { { "RichMilk", steps = 2.5 }, { "Yak", steps = 15 }, { "SheepWool", steps = 10 }, { "Manure", amount = 0.2, byproduct = true } } },
+        -- Ochse: ein angelerntes Zugtier. Aus jeder Rinderart entsteht dieselbe Ware
+        { breed = "Cow", technology = "ox_carts", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "Ox", steps = 6 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "BeefCattle", technology = "ox_carts", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "Ox", steps = 6 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Zebu", technology = "ox_carts", inputs = { { tags = "Forage", amount = 0.6, amounts = { Hay = 1.2 }, graze = true } },
+          outputs = { { "Ox", steps = 6 }, { "Manure", amount = 0.15, byproduct = true } } },
+        { breed = "Buffalo", technology = "ox_carts", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Water", amount = 0.5 } },
+          outputs = { { "Ox", steps = 6 }, { "WoodenBucket", amount = 0.45 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Yak", technology = "ox_carts", inputs = { { tags = "Forage", amount = 0.8, amounts = { Hay = 1.6 }, graze = true } },
+          outputs = { { "Ox", steps = 6 }, { "Manure", amount = 0.2, byproduct = true } } },
     },
     outputRatio = 1,
     workTime = 120,
@@ -1638,6 +1721,7 @@ rttr:AddWorkshop{
         { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "WoodenPress", steps = 3, technology = "wooden_press" } } },
         { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "CarryingFrame", technology = "carrying_frames" } } }, -- Tragegestell
         { inputs = { "Boards", { tags = "fastener", amount = 0.5 } }, outputs = { { "Handcart", steps = 2, technology = "handcarts" } } },
+        { inputs = { "Boards", { tags = "fastener", amount = 0.33 } }, outputs = { { "Wagon", steps = 3, technology = "ox_carts" } } }, -- Wagen: 3 Bretter und 1 Seil
         -- 2 Fackeln aus 0.3 Holz. Harz, Pech, Teer und Bitumen sind auch "fastener", deshalb ein eigener Platz (separate)
         { inputs = { { tags = "Wood", amount = 0.3 }, { tags = "flammable", amount = 0.5, separate = true } }, outputs = { { "Torch", steps = 0.5 } } },
         { inputs = { "Boards", "Leather" }, outputs = { "Bellows" } },
@@ -2019,32 +2103,41 @@ rttr:AddWorkshop{
     name = "GoatFarm",
     jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
     title = "Goat Farm",
-    size = "large",
+    size = "medium", -- F-178: Ziegen brauchen weniger Platz als Rinder
     cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "Goat Breeder", look = "PigBreeder" },
-    capture = { animals = { "WildGoat" }, count = 2, radius = 19, ware = "Goat" },
+    capture = { animals = { "WildGoat" }, count = 2, radius = 19, grazeRadius = 9, ware = "Goat" },
     recipes = { -- Schlachttiere, oder Milch und nebenbei jeden 3. Schritt eine Ziege (wie CowFarm)
-        { inputs = { { tags = "Feed", amounts = { Hay = 2 } } }, outputs = { "Goat", { "Manure", amount = 0.25, byproduct = true } } }, -- Ziegen fressen alles: Gras, Getreide, Eicheln
-        { inputs = { { tags = "Feed", amounts = { Hay = 2 } }, { tags = "Bucket", amount = 0.2 } },
+        { inputs = { { tags = "Feed", amounts = { Hay = 2 }, graze = true } }, outputs = { "Goat", { "Manure", amount = 0.25, byproduct = true } } }, -- Ziegen fressen alles: Gras, Getreide, Eicheln
+        { inputs = { { tags = "Feed", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.2 } },
           outputs = { "CowMilk", { "Goat", steps = 3 }, { "Manure", amount = 0.25, byproduct = true } } },
     },
     outputRatio = 1,
+    tools = { baseSpeed = 100, tools = { "Dog" } },
     workTime = 120,
     waitTime = 1020,
     knowledge = { LWP = 3 },
 }
 
 rttr:AddWorkshop{
-    name = "PoultryFarm", -- Geflügel: Perlhuhn (Africa), Huhn (Asia), Truthahn (Northamerica)
+    name = "PoultryFarm", -- Geflügel: Perlhuhn (Africa), Huhn (Asia), Truthahn (Northamerica), Moschusente (Southamerica), Gans (Europa, Asia)
     jobGroup = "Land", dwelling = { beds = 4, estate = "Tribesfolk" },
     title = "Poultry Farm",
     size = "medium",
     cost = { BasicBuildingMaterial = 3, BasicRoofMaterial = 3 },
     look = "PigFarm",
     worker = { title = "Poultry Breeder", look = "PigBreeder" },
-    capture = { animals = { "GuineaFowl", "Junglefowl", "Turkey" }, count = 2, radius = 19, ware = "Poultry" },
-    recipes = { { inputs = { "Fodder" }, outputs = { { "Poultry", steps = 0.5 }, { "Feathers", steps = 2 }, "Egg", { "Manure", amount = 0.25, byproduct = true } } } },
+    capture = { count = 2, radius = 19, grazeRadius = 9, breeds = {
+        { ware = "Poultry", animals = { "GuineaFowl", "Junglefowl", "Turkey", "MuscovyDuck" } },
+        { ware = "Goose", animals = { "GreylagGoose", "SwanGoose" } },
+    } },
+    recipes = {
+        { breed = "Poultry", inputs = { "Fodder" }, outputs = { { "Poultry", steps = 0.5 }, { "Feathers", steps = 2 }, "Egg", { "Manure", amount = 0.25, byproduct = true } } },
+        -- Gans: dreimal so viele Federn, wenige Eier, frisst Gras
+        { breed = "Goose", inputs = { { tags = "Forage", amount = 0.5, amounts = { Hay = 1 }, graze = true } },
+          outputs = { { "Feathers", steps = 0.67 }, { "Goose", steps = 2 }, { "Egg", steps = 3.33 }, { "Manure", amount = 0.13, byproduct = true } } },
+    },
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,
@@ -2052,32 +2145,46 @@ rttr:AddWorkshop{
 }
 
 rttr:AddWorkshop{
-    name = "LlamaFarm", -- aus dem Guanako (Southamerica)
+    name = "PackAnimalFarm", -- Packtiere (transport.lua). Ersetzt DonkeyFarm und LlamaFarm
     jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
-    title = "Llama Farm",
-    size = "large",
-    cost = { BasicBuildingMaterial = 5, BasicRoofMaterial = 3 },
-    look = "PigFarm",
-    worker = { title = "Llama Breeder", look = "PigBreeder" },
-    capture = { animals = { "Guanaco" }, count = 2, radius = 19, ware = "Llama" },
-    recipes = { { inputs = { { tags = "Forage", amounts = { Hay = 2 } } }, outputs = { { "Llama", steps = 2 }, { "SheepWool", steps = 2 }, { "Manure", amount = 0.25, byproduct = true } } } },
-    outputRatio = 1,
-    tools = { baseSpeed = 100, tools = { "Knife" } },
-    workTime = 120,
-    waitTime = 720,
-    knowledge = { LWP = 3 },
-}
-
-rttr:AddWorkshop{
-    name = "DonkeyFarm", -- Packesel aus dem Wildesel (Africa und Orient): Transportmittel (transport.lua)
-    jobGroup = "Land", dwelling = { beds = 6, estate = "Tribesfolk" },
-    title = "Donkey Farm",
+    title = "Pack Animal Farm",
     size = "large",
     cost = { BasicBuildingMaterial = 7, BasicRoofMaterial = 5 },
     look = "DonkeyBreeder",
-    worker = { title = "Donkey Breeder", look = "DonkeyBreeder" },
-    capture = { animals = { "WildAss" }, count = 2, radius = 19, ware = "Donkey" },
-    recipes = { { inputs = { { tags = "Forage", amounts = { Hay = 2 } }, "Water" }, outputs = { { "Donkey", steps = 2 }, { "WoodenBucket", amount = 0.9 }, { "Manure", amount = 0.25, byproduct = true } } } },
+    worker = { title = "Pack Animal Breeder", look = "DonkeyBreeder" },
+    capture = { count = 2, radius = 19, grazeRadius = 9, breeds = {
+        { ware = "Donkey", animals = { "WildAss" } },
+        { ware = "Horse", animals = { "WildHorse" } },
+        { ware = "Dromedary", animals = { "WildDromedary" } },
+        { ware = "BactrianCamel", animals = { "WildBactrianCamel" } },
+        { ware = "Llama", animals = { "Guanaco" } },
+        { ware = "Reindeer", animals = { "Reindeer" } },
+    } },
+    recipes = {
+        { breed = "Donkey", technology = "pack_animals", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, "Water" },
+          outputs = { { "Donkey", steps = 2 }, { "WoodenBucket", amount = 0.9 }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Lama: dazu etwas Wolle. Feine Wolle gibt das Alpaka (SheepFarm)
+        { breed = "Llama", inputs = { { tags = "Forage", amount = 0.6, amounts = { Hay = 1.2 }, graze = true } },
+          outputs = { { "Llama", steps = 4 }, { "SheepWool", steps = 6.67 }, { "Manure", amount = 0.15, byproduct = true } } },
+        -- Rentier: Gras oder Flechten
+        { breed = "Reindeer", inputs = { { tags = "Forage", amount = 0.8, amounts = { Hay = 1.6 }, graze = true } },
+          outputs = { { "Reindeer", steps = 4 }, { "Manure", amount = 0.2, byproduct = true } } },
+        -- Pferd: schnell. Stutenmilch
+        { breed = "Horse", technology = "pack_animals", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "Horse", steps = 5 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Horse", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.06 } },
+          outputs = { { "CowMilk", steps = 3.33 }, { "Horse", steps = 15, technology = "pack_animals" }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Dromedar: viel Milch aus der Wüste
+        { breed = "Dromedary", technology = "pack_animals", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "Dromedary", steps = 6 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Dromedary", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.16 } },
+          outputs = { { "CowMilk", steps = 1.25 }, { "Dromedary", steps = 18, technology = "pack_animals" }, { "Manure", amount = 0.25, byproduct = true } } },
+        -- Trampeltier: Milch und Wolle aus der kalten Steppe
+        { breed = "BactrianCamel", technology = "pack_animals", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true } },
+          outputs = { { "BactrianCamel", steps = 6 }, { "SheepWool", steps = 4 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "BactrianCamel", inputs = { { tags = "Forage", amounts = { Hay = 2 }, graze = true }, { tags = "Bucket", amount = 0.1 } },
+          outputs = { { "CowMilk", steps = 2 }, { "BactrianCamel", steps = 18, technology = "pack_animals" }, { "SheepWool", steps = 4 }, { "Manure", amount = 0.25, byproduct = true } } },
+    },
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,
@@ -2085,15 +2192,60 @@ rttr:AddWorkshop{
 }
 
 rttr:AddWorkshop{
-    name = "GuineaPigFarm", -- Meerschweinchen (Southamerica): braucht wenig Platz
+    name = "SmallAnimalFarm", -- Meerschweinchen (Southamerica) und Kaninchen (Europa): braucht wenig Platz
     jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
-    title = "Guinea Pig Farm",
+    title = "Small Animal Farm",
     size = "small",
     cost = { BasicBuildingMaterial = 3, BasicRoofMaterial = 2 },
     look = "PigFarm",
-    worker = { title = "Guinea Pig Breeder", look = "PigBreeder" },
-    capture = { animals = { "GuineaPig" }, count = 2, radius = 19, ware = "GuineaPig" },
-    recipes = { { inputs = { { tags = "Feed", amounts = { Hay = 2 } } }, outputs = { { "GuineaPig", steps = 0.5 }, { "Manure", amount = 0.25, byproduct = true } } } }, -- frisst Gras und Körner
+    worker = { title = "Small Animal Breeder", look = "PigBreeder" },
+    capture = { count = 2, radius = 19, breeds = {
+        { ware = "GuineaPig", animals = { "GuineaPig" } },
+        { ware = "Rabbit", animals = { "WildRabbit" } },
+    } },
+    recipes = { -- fressen Gras und Körner (Feed)
+        { breed = "GuineaPig", inputs = { { tags = "Feed", amounts = { Hay = 2 } } }, outputs = { { "GuineaPig", steps = 0.5 }, { "Manure", amount = 0.25, byproduct = true } } },
+        { breed = "Rabbit", inputs = { { tags = "Feed", amount = 0.5, amounts = { Hay = 1 } } }, outputs = { { "Rabbit", steps = 0.67 }, { "Manure", amount = 0.13, byproduct = true } } },
+    },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "Dovecote", -- Taubenturm. Um Isfahan standen einst rund 3000, deren Mist Felder düngte
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
+    title = "Dovecote",
+    size = "small",
+    cost = { BasicBuildingMaterial = 4, BasicRoofMaterial = 1 },
+    look = "PigFarm",
+    worker = { title = "Pigeon Breeder", look = "PigBreeder" },
+    capture = { animals = { "RockDove" }, count = 2, radius = 19, ware = "Pigeon" },
+    -- Mist ist hier ein eigenes Produkt (kein byproduct): Der Turm arbeitet auch nur für Dünger. Tauben suchen ihr Futter selbst
+    recipes = { { inputs = { { tags = "Fodder", amount = 0.1 } }, outputs = { { "Pigeon", steps = 3 }, { "Manure", amount = 0.4 } } } },
+    outputRatio = 1,
+    workTime = 120,
+    waitTime = 1020,
+    knowledge = { LWP = 2 },
+}
+
+rttr:AddWorkshop{
+    name = "Kennel", -- Zwinger: Hunde (Europa, Orient, Asia) und Katzen (Orient, Africa) als Helfer (tools.lua)
+    jobGroup = "Land", dwelling = { beds = 2, estate = "Tribesfolk" },
+    title = "Kennel",
+    size = "small",
+    cost = { BasicBuildingMaterial = 3, BasicRoofMaterial = 2 },
+    look = "PigFarm",
+    worker = { title = "Kennel Keeper", look = "PigBreeder" },
+    capture = { count = 2, radius = 19, breeds = {
+        { ware = "Dog", animals = { "Wolf" } },
+        { ware = "Cat", animals = { "Wildcat" } },
+    } },
+    recipes = {
+        { breed = "Dog", inputs = { { tags = "Meat", amount = 0.5 } }, outputs = { { "Dog", steps = 2 } } },
+        { breed = "Cat", inputs = { { tags = "Flesh", amount = 0.25, separate = true } }, outputs = { { "Cat", steps = 2 } } }, -- Fleisch oder Fisch
+    },
     outputRatio = 1,
     workTime = 120,
     waitTime = 1020,

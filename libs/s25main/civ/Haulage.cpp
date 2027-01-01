@@ -209,30 +209,35 @@ std::vector<GoodType> calcUsefulGear(const Content& content, const BuildingType 
     struct Useful
     {
         GoodType ware;
-        uint64_t trips;
+        /// Gänge mal 100 durch das Tempo
+        uint64_t time;
     };
     std::vector<Useful> useful;
     // Das kleinste zuerst
     for(const TransportGear& gear : content.GetTransportGear())
     {
-        const uint64_t withGear = trips.GetSum(hands + gear.capacity);
+        // Zeit statt Gänge: Mit halbem Tempo zählt jeder Gang doppelt
+        uint64_t withGear = std::numeric_limits<uint64_t>::max();
+        for(const GearMode& mode : gear.modes)
+            withGear = std::min(withGear, trips.GetSum(hands + mode.capacity) * 100u / mode.speed);
         if(withGear * 10u <= withoutGear * 9u)
             useful.push_back({gear.ware, withGear});
     }
-    if(useful.empty())
-        return {};
-    unsigned best = 0;
-    for(unsigned i = 1; i < useful.size(); ++i)
+    // Das liebste zuerst: das kleinste, es sei denn, ein größeres oder schnelleres spart noch einmal ein Fünftel der
+    // Zeit. Dann genauso unter den übrigen. So nimmt ein Gebäude auch ohne Futter für ein Packtier das richtige.
+    // Beispiel Mühle: Pferd, sonst Korb. Der Handkarren trägt nur 6 statt 5 Getreide
+    std::vector<GoodType> result;
+    while(!useful.empty())
     {
-        if(useful[i].trips * 10u <= useful[best].trips * 8u)
-            best = i;
+        unsigned best = 0;
+        for(unsigned i = 1; i < useful.size(); ++i)
+        {
+            if(useful[i].time * 10u <= useful[best].time * 8u)
+                best = i;
+        }
+        result.push_back(useful[best].ware);
+        useful.erase(useful.begin() + best);
     }
-    std::vector<GoodType> result = {useful[best].ware};
-    useful.erase(useful.begin() + best);
-    std::stable_sort(useful.begin(), useful.end(),
-                     [](const Useful& lhs, const Useful& rhs) { return lhs.trips < rhs.trips; });
-    for(const Useful& entry : useful)
-        result.push_back(entry.ware);
     return result;
 }
 
@@ -282,25 +287,61 @@ struct Haulage::Job
     }
 };
 
-bool Haulage::HasFuelFor(const GamePlayer& player, const TransportGear& gear)
+namespace {
+    /// Hat ein Lager des Spielers Futter oder Treibstoff dieser Art?
+    bool hasFuel(const GamePlayer& player, const Fuel& fuel)
+    {
+        const std::vector<GoodType>& wares = getActiveContent().GetFuelKinds()[fuel.kind];
+        return helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](const nobBaseWarehouse* wh) {
+            return helpers::contains_if(wares, [wh](const GoodType good) { return wh->GetNumRealWares(good) > 0; });
+        });
+    }
+} // namespace
+
+bool Haulage::HasFuelFor(const GamePlayer& player, const TransportGear& gear, const unsigned minCapacity)
 {
-    if(!gear.fuel.IsNeeded())
-        return true;
-    const std::vector<GoodType>& wares = getActiveContent().GetFuelKinds()[gear.fuel.kind];
-    return helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](const nobBaseWarehouse* wh) {
-        return helpers::contains_if(wares, [wh](const GoodType good) { return wh->GetNumRealWares(good) > 0; });
+    return helpers::contains_if(gear.modes, [&](const GearMode& mode) {
+        return mode.capacity >= minCapacity && std::all_of(mode.fuels.begin(), mode.fuels.end(), [&](const Fuel& fuel) {
+                   return hasFuel(player, fuel);
+               });
     });
+}
+
+bool Haulage::CanGetFuelFor(const GamePlayer& player, const TransportGear& gear)
+{
+    const WareValues& worths = player.GetWareDistribution().GetWorths();
+    return helpers::contains_if(gear.modes, [&](const GearMode& mode) {
+        return std::all_of(mode.fuels.begin(), mode.fuels.end(), [&](const Fuel& fuel) {
+            return hasFuel(player, fuel)
+                   || helpers::contains_if(getActiveContent().GetFuelKinds()[fuel.kind],
+                                           [&worths](const GoodType good) { return worths.CanBeMadeNow(good); });
+        });
+    });
+}
+
+unsigned Haulage::GetPowerWithStock(const GamePlayer& player, const TransportGear& gear)
+{
+    const unsigned hands = getActiveContent().GetTransport().capacity;
+    unsigned result = 0;
+    for(const GearMode& mode : gear.modes)
+    {
+        if(std::all_of(mode.fuels.begin(), mode.fuels.end(),
+                       [&player](const Fuel& fuel) { return hasFuel(player, fuel); }))
+            result = std::max(result, mode.GetPower(hands));
+    }
+    return result;
 }
 
 bool Haulage::HasGearFor(const GamePlayer& player, const GoodType good)
 {
     const Content& content = getActiveContent();
     const unsigned hands = content.GetTransport().capacity;
+    const unsigned volume = content.GetVolume(good);
+    const unsigned needed = volume > hands ? volume - hands : 0u;
     return helpers::contains_if(player.GetBuildingRegister().GetStorehouses(), [&](nobBaseWarehouse* wh) {
         return wh->GetPorterCrew()->CanCarry(good)
                || helpers::contains_if(content.GetTransportGear(), [&](const TransportGear& gear) {
-                      return hands + gear.capacity >= content.GetVolume(good) && wh->GetNumRealWares(gear.ware) > 0
-                             && HasFuelFor(player, gear);
+                      return wh->GetNumRealWares(gear.ware) > 0 && HasFuelFor(player, gear, needed);
                   });
     });
 }
@@ -313,7 +354,7 @@ GoodType Haulage::GetMissingGearFor(const GamePlayer& player, const GoodType goo
         return GoodType::Nothing;
     const auto& gears = content.GetTransportGear();
     const auto it = helpers::find_if(
-      gears, [&](const TransportGear& gear) { return hands + gear.capacity >= content.GetVolume(good); });
+      gears, [&](const TransportGear& gear) { return hands + gear.GetCapacity() >= content.GetVolume(good); });
     return it == gears.end() ? GoodType::Nothing : it->ware;
 }
 
@@ -915,6 +956,19 @@ void Haulage::SupplyGear(GamePlayer& player, const unsigned gf, const bool fromO
     const Content& content = getActiveContent();
     const std::vector<TransportGear>& gears = content.GetTransportGear();
     const unsigned hands = content.GetTransport().capacity;
+    // Was einsatzbereit ist, das beste zuerst, von gleich guten das mit der größeren Tragkraft. Ein Esel ohne Futter
+    // nützt nichts, ein Ochse ohne Wagen auch nicht
+    std::vector<const TransportGear*> usable;
+    std::vector<std::pair<unsigned, unsigned>> ranks;
+    for(const TransportGear& gear : gears)
+    {
+        const std::pair<unsigned, unsigned> rank(GetPowerWithStock(player, gear), gear.GetCapacity());
+        if(rank.first == 0)
+            continue;
+        const auto pos = std::find_if(ranks.begin(), ranks.end(), [&rank](const auto& other) { return rank >= other; });
+        usable.insert(usable.begin() + (pos - ranks.begin()), &gear);
+        ranks.insert(pos, rank);
+    }
     for(nobBaseWarehouse* wh : player.GetBuildingRegister().GetStorehouses())
     {
         PorterCrew& crew = *wh->GetPorterCrew();
@@ -923,7 +977,8 @@ void Haulage::SupplyGear(GamePlayer& player, const unsigned gf, const bool fromO
         {
             // Für eine schwere Ware auch dann, wenn schon jeder Träger ein kleineres hat: das kleinste, das reicht
             const auto isEnough = [&](const TransportGear& gear) {
-                return hands + gear.capacity >= content.GetVolume(itHeavy->second) && HasFuelFor(player, gear);
+                const unsigned volume = content.GetVolume(itHeavy->second);
+                return HasFuelFor(player, gear, volume > hands ? volume - hands : 0u);
             };
             const auto it = helpers::find_if(
               gears, [&](const TransportGear& gear) { return isEnough(gear) && wh->GetNumRealWares(gear.ware) > 0; });
@@ -942,18 +997,15 @@ void Haulage::SupplyGear(GamePlayer& player, const unsigned gf, const bool fromO
                 TransferTo(player, wares, *wh);
             }
         }
-        // Was sonst fehlt: das mit der größten Tragkraft zuerst
+        // Was sonst fehlt: das, mit dem jemand am meisten schafft, zuerst
         unsigned missing = crew.GetNumMissingGear(crew.GetNumHired(), gf);
         std::vector<GoodType> wares;
-        for(auto it = gears.rbegin(); it != gears.rend(); ++it)
+        for(const TransportGear* gear : usable)
         {
-            // Ein Esel ohne Futter nützt nichts
-            if(!HasFuelFor(player, *it))
-                continue;
-            for(; missing > 0 && wh->GetNumRealWares(it->ware) > 0; --missing)
-                wh->UseGear(it->ware);
-            missing -= std::min(missing, wh->CountWaresOnTheWay(it->ware));
-            wares.push_back(it->ware);
+            for(; missing > 0 && wh->GetNumRealWares(gear->ware) > 0; --missing)
+                wh->UseGear(gear->ware);
+            missing -= std::min(missing, wh->CountWaresOnTheWay(gear->ware));
+            wares.push_back(gear->ware);
         }
         for(; fromOthers && missing > 0; --missing)
         {
@@ -975,9 +1027,11 @@ void Haulage::SupplyFuel(GamePlayer& player, const bool fromOthers)
             uint64_t needed = 0;
             for(const GearItem& item : crew.GetGear())
             {
-                const Fuel& fuel = content.GetTransportGear(item.ware)->fuel;
-                if(fuel.IsNeeded() && fuel.kind == kind)
-                    needed += fuel.GetParts(content.GetLongestTrip(true));
+                for(const TransportGear::FuelUse& use : content.GetTransportGear(item.ware)->GetFuels())
+                {
+                    if(use.fuel.kind == kind)
+                        needed += use.fuel.GetParts(content.GetLongestTrip(true));
+                }
             }
             const std::vector<GoodType>& wares = content.GetFuelKinds()[kind];
             while(crew.GetFuel().GetParts(kind) < needed)

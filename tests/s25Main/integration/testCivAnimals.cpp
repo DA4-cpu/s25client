@@ -246,7 +246,8 @@ BOOST_AUTO_TEST_CASE(AnimalKindsFromLua)
     const civ::LuaWork* work = content.GetLuaWork(BOAR_FARM);
     BOOST_TEST_REQUIRE(work);
     BOOST_TEST_REQUIRE(work->capture.has_value());
-    BOOST_TEST(work->capture->animals == std::vector<unsigned>{WILD_BOAR}, boost::test_tools::per_element());
+    BOOST_TEST_REQUIRE(work->capture->breeds.size() == 1u);
+    BOOST_TEST(work->capture->breeds[0].animals == std::vector<unsigned>{WILD_BOAR}, boost::test_tools::per_element());
     BOOST_TEST(work->capture->count == 2u);
     BOOST_TEST(work->capture->radius == 10u);
     const auto& inputs = content.GetBuilding(BOAR_FARM)->workDesc.inputs;
@@ -465,11 +466,11 @@ BOOST_FIXTURE_TEST_CASE(AIKnowsAnimalsAndBreeding, AnimalWorldFixture)
     BOOST_TEST((farm->inputWares == std::vector<GoodType>{GoodType::Grain}));
     // Wildtiere, die eine Zucht fangen könnte
     const MapPoint pt = world.MakeMapPoint(hqPos + Position(5, 2));
-    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM) == 0u);
+    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM, 0) == 0u);
     addAnimal(WILD_BOAR, Position(6, 5));
     addAnimal(WOLF, Position(6, 5));
     addAnimal(WILD_BOAR, Position(-15, 5)); // zu weit weg
-    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM) == 1u);
+    BOOST_TEST(civai::MapProfile::CountBreeders(world, pt, BOAR_FARM, 0) == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(GeneratedMapHasTheAnimalsOfItsZones, UninitializedWorldFixture)
@@ -753,6 +754,7 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
       {"IchuDeposit", southAmerica},
       {"BottleGourdDeposit", africa},
       {"GrasslandDeposit", everywhere},
+      {"LichenDeposit", {"Europa", "Asia"}},
       {"MusselBed", everywhere},
       {"KelpBed", everywhere},
       // Purpurschnecken: im Mittelmeer
@@ -813,6 +815,12 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
         if(!work)
             continue;
         collected.insert(work->collectObjects.begin(), work->collectObjects.end());
+        // Die Weide der Herden (grazes), z.B. die Flechten der Rentiere
+        if(work->capture)
+        {
+            for(const civ::Breed& breed : work->capture->breeds)
+                collected.insert(breed.care.grazes.begin(), breed.care.grazes.end());
+        }
         planted.insert(work->plantObjects.begin(), work->plantObjects.end());
     }
     for(const MapResourceDesc& rule : worldDesc.mapGen.resources)
@@ -831,7 +839,7 @@ BOOST_AUTO_TEST_CASE(ShippedSpeciesFitTogether)
         BOOST_TEST_INFO(obj.name);
         BOOST_TEST((obj.guest ? withHost : withRule).count(i) == 1u);
         BOOST_TEST((collected.count(i) == 1u || planted.count(i) == 1u));
-        if(obj.CanBePlanted() && obj.name != "SealColony")
+        if(obj.CanBePlanted() && obj.name != "SealColony" && obj.name != "LichenDeposit")
             BOOST_TEST(planted.count(i) == 1u);
     }
 }
@@ -880,7 +888,7 @@ BOOST_AUTO_TEST_CASE(ShippedFieldPlantsHaveClimateCurves)
             BOOST_TEST(worst < 0.25);
         }
     }
-    BOOST_TEST(numPlants == 38u);
+    BOOST_TEST(numPlants == 39u);
     // Schilf: am nassen Ufer voll, im Regenwald gar nicht, am Fluss in der heißen Wüste gut (dort hat das Ufer unter
     // 90)
     BOOST_TEST_REQUIRE(reed);

@@ -6,9 +6,11 @@
 #include "EventManager.h"
 #include "GamePlayer.h"
 #include "ai/civ/MapProfile.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
+#include "civ/Herds.h"
 #include "civ/SourcesAtPlace.h"
 #include "civ/WareDistribution.h"
 #include "civ/WareGuide.h"
@@ -39,7 +41,10 @@ namespace {
     /// So weit gehen Arbeiter höchstens zu ihrem Ziel (nofFarmhand)
     constexpr unsigned MAX_WALK = 20;
 
-    std::string makeText(const unsigned count, const char* const unit) { return helpers::toString(count) + " " + unit; }
+    std::string makeText(const unsigned count, const char* const unit)
+    {
+        return helpers::toString(count) + " " + unit;
+    }
 
     /// Mengen mit Namen, die größte zuerst: "Copper Ore 28"
     std::vector<std::string> describeAmounts(std::vector<std::pair<std::string, unsigned>> amounts)
@@ -322,22 +327,44 @@ PlaceReport PlaceSurvey::DescribeHunter(const BuildingType bld) const
 
 PlaceReport PlaceSurvey::DescribeBreeder(const BuildingType bld) const
 {
-    const Capture& capture = *getActiveContent().GetLuaWork(bld)->capture;
+    const Content& content = getActiveContent();
+    const LuaWork& work = *content.GetLuaWork(bld);
+    const Capture& capture = *work.capture;
     PlaceReport report;
     const unsigned total = addAnimals(
       report,
       countAnimals(world_, world_.GetPointsInRadiusWithCenter(pos_, capture.radius), [&](const noAnimal& animal) {
-          return animal.CanBeCaught() && helpers::contains(capture.animals, animal.GetKind());
+          return animal.CanBeCaught() && helpers::contains_if(capture.breeds, [&](const Breed& breed) {
+                     return helpers::contains(breed.animals, animal.GetKind());
+                 });
       }));
-    // Mit Zuchttieren aus dem Lager muss er keine fangen
-    const unsigned inStock =
-      capture.ware == GoodType::Nothing ? 0u : world_.GetPlayer(playerId_).GetInventory()[capture.ware];
-    report.text = total == 0 && inStock > 0 ? makeText(inStock, _("in stock")) : makeText(total, _("wild"));
-    report.canWork = total + inStock >= capture.count;
     report.details.insert(report.details.begin(),
                           std::string(_("Animals it needs to begin:")) + " " + helpers::toString(capture.count));
-    if(inStock > 0)
-        report.details.push_back(getWareTitle(capture.ware) + " " + _("in stock:") + " " + helpers::toString(inStock));
+    // Je Tierart: Mit Zuchttieren aus dem Lager muss er keine fangen
+    unsigned inStock = 0;
+    for(const Breed& breed : capture.breeds)
+    {
+        const unsigned num = world_.GetPlayer(playerId_).GetInventory()[breed.ware];
+        const unsigned wild = countCatchable(world_, pos_, capture.radius, breed);
+        inStock += num;
+        report.canWork |= wild + num >= capture.count;
+        if(num > 0)
+            report.details.push_back(getWareTitle(breed.ware) + " " + _("in stock:") + " " + helpers::toString(num));
+        if(num + wild == 0)
+            continue;
+        // Nur Arten, die es hier gibt: So viel bringen sie in diesem Klima
+        if(const unsigned yield = content.GetAnimalYield(breed.care, world_.GetClimate(), pos_); yield < 100u)
+        {
+            report.details.push_back(getWareTitle(breed.ware) + ": " + _("yield in this climate") + " "
+                                     + helpers::toString(yield) + "%");
+        }
+        if(capture.grazeRadius > 0 && !breed.care.grazes.empty())
+        {
+            report.details.push_back(getWareTitle(breed.ware) + ": " + _("pastures in range") + " "
+                                     + helpers::toString(countPastures(world_, pos_, capture.grazeRadius, breed)));
+        }
+    }
+    report.text = total == 0 && inStock > 0 ? makeText(inStock, _("in stock")) : makeText(total, _("wild"));
     return report;
 }
 

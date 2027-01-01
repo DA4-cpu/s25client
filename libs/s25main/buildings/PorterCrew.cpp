@@ -11,11 +11,18 @@
 #include "helpers/serializeEnums.h"
 #include "gameTypes/GO_Type.h"
 #include <algorithm>
+#include <tuple>
 
 namespace {
 /// So lange gilt ein fehlendes Transportmittel als gebraucht (10 Minuten)
 constexpr unsigned GEAR_MEMORY_GFS = 12000;
 } // namespace
+
+const civ::GearMode& GearItem::GetMode() const
+{
+    const civ::TransportGear& gear = *civ::getActiveContent().GetTransportGear(ware);
+    return gear.modes[std::min<std::size_t>(mode, gear.modes.size() - 1u)];
+}
 
 const FuelStore::Tank* FuelStore::Find(const unsigned kind) const
 {
@@ -154,7 +161,7 @@ void PorterCrew::AddNewGear(const GoodType ware)
     const civ::TransportGear* info = civ::getActiveContent().GetTransportGear(ware);
     RTTR_Assert(info);
     if(info)
-        gear_.push_back({ware, info->durability, 0});
+        gear_.push_back({ware, info->durability});
     gearMissingGF_ = NEVER;
 }
 
@@ -162,42 +169,62 @@ void PorterCrew::PutGear(const GearItem& item)
 {
     if(item.ware == GoodType::Nothing)
         return;
-    fuel_.Return(civ::getActiveContent().GetTransportGear(item.ware)->fuel, item.fuelNodes);
+    for(const civ::Fuel& fuel : item.GetMode().fuels)
+        fuel_.Return(fuel, item.fuelNodes);
     if(item.nodesLeft > 0)
-        gear_.push_back({item.ware, item.nodesLeft, 0});
+        gear_.push_back({item.ware, item.nodesLeft});
+}
+
+bool PorterCrew::IsReady(const civ::GearMode& mode) const
+{
+    const unsigned longest = civ::getActiveContent().GetLongestTrip(isWarehouse_);
+    return std::all_of(mode.fuels.begin(), mode.fuels.end(),
+                       [&](const civ::Fuel& fuel) { return fuel_.HasEnough(fuel, longest); });
 }
 
 bool PorterCrew::IsReady(const GearItem& item) const
 {
-    const civ::Content& content = civ::getActiveContent();
-    return fuel_.HasEnough(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip(isWarehouse_));
+    return helpers::contains_if(civ::getActiveContent().GetTransportGear(item.ware)->modes,
+                                [this](const civ::GearMode& mode) { return IsReady(mode); });
 }
 
 GearItem PorterCrew::TakeGear(const unsigned minCapacity)
 {
     const civ::Content& content = civ::getActiveContent();
     auto best = gear_.end();
-    unsigned bestCapacity = 0;
+    const civ::GearMode* bestMode = nullptr;
+    unsigned bestIdx = 0;
     for(auto it = gear_.begin(); it != gear_.end(); ++it)
     {
-        const unsigned capacity = content.GetTransportGear(it->ware)->capacity;
-        if(capacity < minCapacity || !IsReady(*it))
-            continue;
-        if(best == gear_.end() || capacity < bestCapacity
-           || (capacity == bestCapacity && it->nodesLeft < best->nodesLeft))
+        const std::vector<civ::GearMode>& modes = content.GetTransportGear(it->ware)->modes;
+        for(unsigned i = 0; i < modes.size(); ++i)
         {
-            best = it;
-            bestCapacity = capacity;
+            const civ::GearMode& mode = modes[i];
+            if(mode.capacity < minCapacity || !IsReady(mode))
+                continue;
+            const auto rank = [](const civ::GearMode& entry, const GearItem& item) {
+                return std::make_tuple(300u - std::min(300u, entry.speed), entry.capacity, item.nodesLeft);
+            };
+            if(!bestMode || rank(mode, *it) < rank(*bestMode, *best))
+            {
+                best = it;
+                bestMode = &mode;
+                bestIdx = i;
+            }
         }
     }
-    if(best == gear_.end())
+    if(!bestMode)
         return {};
     GearItem result = *best;
     gear_.erase(best);
+    result.mode = static_cast<uint8_t>(bestIdx);
     // Das Futter für den ganzen Gang kommt mit, was übrig bleibt, kommt zurück (PutGear)
-    const civ::Fuel& fuel = content.GetTransportGear(result.ware)->fuel;
-    if(fuel.IsNeeded() && fuel_.Take(fuel, content.GetLongestTrip(isWarehouse_)))
-        result.fuelNodes = content.GetLongestTrip(isWarehouse_);
+    const unsigned longest = content.GetLongestTrip(isWarehouse_);
+    for(const civ::Fuel& fuel : bestMode->fuels)
+    {
+        if(fuel_.Take(fuel, longest))
+            result.fuelNodes = longest;
+    }
     return result;
 }
 
@@ -207,8 +234,11 @@ unsigned PorterCrew::GetBestFreeGear() const
     unsigned result = 0;
     for(const GearItem& item : gear_)
     {
-        if(IsReady(item))
-            result = std::max(result, content.GetTransportGear(item.ware)->capacity);
+        for(const civ::GearMode& mode : content.GetTransportGear(item.ware)->modes)
+        {
+            if(mode.capacity > result && IsReady(mode))
+                result = mode.capacity;
+        }
     }
     return result;
 }
@@ -248,7 +278,11 @@ bool PorterCrew::CanCarry(const GoodType good) const
     if(volume <= hands || content.IsWalking(good))
         return true;
     return helpers::contains_if(GetAllGear(), [&](const GearItem& item) {
-        return volume <= hands + content.GetTransportGear(item.ware)->capacity && (item.fuelNodes > 0 || IsReady(item));
+        if(item.fuelNodes > 0 && volume <= hands + item.GetMode().capacity)
+            return true;
+        return helpers::contains_if(content.GetTransportGear(item.ware)->modes, [&](const civ::GearMode& mode) {
+            return volume <= hands + mode.capacity && IsReady(mode);
+        });
     });
 }
 

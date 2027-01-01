@@ -10,8 +10,10 @@
 #include "WindowManager.h"
 #include "buildings/PorterCrew.h"
 #include "buildings/nobShipYard.h"
+#include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Herds.h"
 #include "civ/Population.h"
 #include "civ/Recipes.h"
 #include "civ/ToolBenefit.h"
@@ -101,7 +103,8 @@ std::vector<unsigned> getShownInputs(const nobUsual& building)
 {
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(building.GetBuildingType());
-    const bool canHide = work && work->IsPlanter() && work->HasSeveralSources();
+    // Ebenso ein Hof: nur die Eingänge seiner Tierart
+    const bool canHide = work && (work->IsPlanter() || work->HasSeveralBreeds()) && work->HasSeveralSources();
     std::vector<unsigned> result;
     for(unsigned i = 0; i < slots.size(); ++i)
     {
@@ -111,7 +114,7 @@ std::vector<unsigned> getShownInputs(const nobUsual& building)
         if(isPossible)
             result.push_back(i);
     }
-    for(unsigned i = 0; result.empty() && canHide && i < slots.size(); ++i)
+    for(unsigned i = 0; result.empty() && canHide && work->IsPlanter() && i < slots.size(); ++i)
     {
         for(unsigned recipe = 0; recipe < building.GetNumRecipes(); ++recipe)
         {
@@ -238,6 +241,9 @@ void iwWorkplace::AddRow(const RowType type, const std::string& text, const unsi
 
 void iwWorkplace::AddInputs()
 {
+    // Ein Hof wählt seine Tierart erst, wenn er seine ersten Tiere bekommt
+    if(const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(type_); work && work->HasSeveralBreeds())
+        shownInputs_ = getShownInputs(*building_);
     if(shownInputs_.empty())
         return;
     AddRow(RowType::Heading, _("Inputs"), flat::TEXT_HEAD);
@@ -284,6 +290,10 @@ void iwWorkplace::AddInputs()
           title + content + "\n" + civ::formatHundredths(building_->GetInputAmount(input)) + " " + _("per work step");
         if(slot.breeding || slot.fertilizer || slot.surplusOnly)
             row.tooltip = title + content + "\n" + row.note;
+        if(slot.breeding)
+            AddBreed(row, slot.breed);
+        if(slot.graze)
+            row.tooltip += "\n" + std::string(_("Only what the herd does not find on the pasture"));
         if(const std::optional<unsigned> plant = getPlantOfSeeds(*building_, input))
             AddGrowth(row, *plant);
         if(!isUsedNow)
@@ -299,6 +309,22 @@ void iwWorkplace::AddInputs()
             row.tooltip +=
               "\n" + std::string(_("Any of:")) + " " + names + (slot.wares.size() > MAX_NAMES ? ", ..." : "");
         }
+    }
+}
+
+void iwWorkplace::AddBreed(Row& row, const unsigned breedIdx) const
+{
+    const civ::Capture& capture = *civ::getActiveContent().GetLuaWork(type_)->capture;
+    const civ::Breed& breed = capture.breeds[breedIdx];
+    const GameWorldBase& world = gwv_.GetWorld();
+    const unsigned yield = civ::getActiveContent().GetAnimalYield(breed.care, world.GetClimate(), building_->GetPos());
+    row.tooltip += "\n" + std::string(_("Yield in this climate:")) + " " + helpers::toString(yield) + "%";
+    if(yield < 100u)
+        row.note += ", " + helpers::toString(yield) + "%";
+    if(capture.grazeRadius > 0 && !breed.care.grazes.empty())
+    {
+        row.tooltip += "\n" + std::string(_("Pastures in range:")) + " "
+                       + helpers::toString(civ::countPastures(world, building_->GetPos(), capture.grazeRadius, breed));
     }
 }
 
@@ -529,9 +555,22 @@ void iwWorkplace::AddGear()
                              "node walked with it wears it out. One place for the worker and one for each porter");
     const auto describe = [&](const GoodType good) {
         const civ::TransportGear* info = content.GetTransportGear(good);
-        return civ::getWareTitle(good) + ": " + _("a person carries") + " "
-               + civ::formatHundredths(hands + (info ? info->capacity : 0u)) + " " + _("instead of") + " "
-               + civ::formatHundredths(hands);
+        if(!info)
+            return civ::getWareTitle(good);
+        std::string text = civ::getWareTitle(good) + ": " + _("a person carries") + " ";
+        for(const civ::GearMode& mode : info->modes)
+        {
+            if(&mode != &info->modes.front())
+                text += ", ";
+            text += civ::formatHundredths(hands + mode.capacity);
+            // Der Wagen ist das, was zum Futter dazukommt
+            if(mode.pulls && !mode.fuels.empty())
+                text += " " + std::string(_("with")) + " "
+                        + guide_->GetGroupTitle(content.GetFuelKinds()[mode.fuels.back().kind]);
+            if(mode.speed != 100u)
+                text += " " + std::string(_("at")) + " " + helpers::toString(mode.speed) + "% " + _("speed");
+        }
+        return text + " " + _("instead of") + " " + civ::formatHundredths(hands);
     };
     for(const GearItem& item : gear)
     {
@@ -596,7 +635,10 @@ void iwWorkplace::AddFuel()
                            + helpers::toString(fuel.per) + " " + unit;
         };
         for(const GearItem& item : crew.GetAllGear())
-            addUser(item.ware, content.GetTransportGear(item.ware)->fuel, _("nodes"));
+        {
+            for(const civ::TransportGear::FuelUse& use : content.GetTransportGear(item.ware)->GetFuels())
+                addUser(item.ware, use.fuel, _("nodes"));
+        }
         for(const nobUsual::ToolSlot& slot : building_->GetToolSlots())
         {
             if(const civ::ToolInfo* info = content.GetTool(slot.tool))

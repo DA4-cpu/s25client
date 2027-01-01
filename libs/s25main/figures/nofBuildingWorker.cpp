@@ -139,6 +139,7 @@ void nofBuildingWorker::Draw(DrawPoint drawPt)
         case State::HunterWalkingToCadaver:
         case State::HunterFindingShootingpoint:
         case State::SkinnerWalkingToCarcass: DrawWalking(drawPt); break;
+        case State::Grazing:
         case State::Work:
         case State::HunterShooting:
         case State::HunterEviscerating:
@@ -538,6 +539,7 @@ void nofBuildingWorker::LostWork()
         case State::SkinnerSkinningCarcass:
         case State::CatapultTargetBuilding:
         case State::CatapultBackoff:
+        case State::Grazing:
         {
             // Bisheriges Event abmelden, da die Arbeit unterbrochen wird
             GetEvMgr().RemoveEvent(current_ev);
@@ -563,6 +565,7 @@ void nofBuildingWorker::LostWork()
         case State::HunterFindingShootingpoint:
         case State::HunterWalkingToCadaver:
         case State::SkinnerWalkingToCarcass:
+        case State::WalkToPasture:
         {
             // Bescheid sagen, dass Arbeit abgebrochen wurde
             WorkAborted();

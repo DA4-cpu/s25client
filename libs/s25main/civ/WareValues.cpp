@@ -27,6 +27,7 @@
 #include "helpers/containerUtils.h"
 #include "helpers/serializeContainers.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
@@ -380,13 +381,23 @@ WareValues::PriceCalculation::PriceCalculation(WareValues& values, const GamePla
 /// nutzen kann. Beispiel: Yarn ist in Europa nicht so billig, wie es mit Baumwolle wäre
 bool WareValues::PriceCalculation::IsReachable(const civai::Recipe& recipe) const
 {
-    if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
-       && recipe.source.kind != civai::SourceKind::Ore)
-        return true;
     const std::vector<uint32_t>& sources = values_.own_.sources;
     const auto isInOwnLand = [&sources](const civai::Source& source) {
         return std::binary_search(sources.begin(), sources.end(), makeSourceCode(source));
     };
+    // Hof mit mehreren Tierarten: Der Spieler hat Tiere dieser Art, oder sie leben wild in seinem Land
+    if(const LuaWork* work = content_.GetLuaWork(recipe.building); work && work->HasSeveralBreeds())
+    {
+        const Breed& breed = work->capture->breeds[recipe.breed];
+        return !values_.placesCounted_ || player_.GetInventory()[breed.ware] > 0
+               || helpers::contains_if(
+                 breed.animals, [&](const unsigned kind) { return isInOwnLand({civai::SourceKind::Animals, kind}); })
+               || helpers::contains_if(player_.GetBuildingRegister().GetBuildings(recipe.building),
+                                       [&](const nobUsual* building) { return building->GetBreed() == recipe.breed; });
+    }
+    if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
+       && recipe.source.kind != civai::SourceKind::Ore)
+        return true;
     if(!values_.placesCounted_)
         return true;
     // Eine Pflanze braucht mehr als einen Platz, an dem sie wachsen kann: Saatgut, das der Spieler besitzt, oder ein
@@ -1746,6 +1757,11 @@ namespace {
             {
                 for(const GuestList::Guest& guest : guests->Get())
                     add(list, civai::SourceKind::MapObject, guest.objIdx);
+            }
+            for(const noBase& figure : world.GetFigures(pt))
+            {
+                if(figure.GetType() == NodalObjectType::Animal)
+                    add(list, civai::SourceKind::Animals, static_cast<const noAnimal&>(figure).GetKind());
             }
             if(const uint64_t plants = data.GetPlantsAt(pt))
             {

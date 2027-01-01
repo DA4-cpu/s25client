@@ -44,6 +44,10 @@ namespace {
     /// The inputs of a building for the AI: one per input slot. Built-in mines (any of their inputs): one with all.
     /// Plätze „nur Überschuss“ (surplusOnly) sind keine Eingänge: ihre Waren kommen nach surplusInputs
     /// Mit Gruppen: nur die Eingänge der Gruppe des Rezepts mit ihren Mengen
+    /// Anteil des Futters in Prozent, den die KI für Herden auf der Weide einplant. Wie viel Gras am Platz wächst, weiß
+    /// sie erst dort. Steht der Hof, zählt sein gemessener Verbrauch
+    constexpr unsigned GRAZING_FODDER_PERCENT = 40;
+
     void setRecipeInputs(Recipe& recipe, const BldWorkDescription& workDesc)
     {
         recipe.inputs.clear();
@@ -80,6 +84,15 @@ namespace {
                 RecipeInput input{slot.wares, *std::max_element(amounts.begin(), amounts.end()), {}};
                 if(std::any_of(amounts.begin(), amounts.end(), [&](const uint16_t a) { return a != input.amount; }))
                     input.wareAmounts.assign(amounts.begin(), amounts.end());
+                if(slot.graze)
+                {
+                    const auto reduce = [](const unsigned amount) {
+                        return std::max(1u, amount * GRAZING_FODDER_PERCENT / 100u);
+                    };
+                    input.amount = reduce(input.amount);
+                    for(unsigned& amount : input.wareAmounts)
+                        amount = reduce(amount);
+                }
                 recipe.inputs.push_back(std::move(input));
             }
         }
@@ -388,36 +401,58 @@ void EconomyGraph::FindReturnedProducts()
                 recipe.returned.push_back(good);
         }
     }
-    // Das Rezept des ganzen Gebäudes: Die Ware kommt in jeder Gruppe, die sie bringt, nur zurück
-    for(Recipe& recipe : buildingRecipes_)
-    {
+    // Ein Rezept aus mehreren Gruppen: Die Ware kommt in jeder, die sie bringt, nur zurück. Ebenso die Nebenprodukte
+    const auto setReturned = [this](Recipe& recipe, const std::vector<unsigned>& groups) {
         recipe.returned.clear();
         recipe.sideProducts.clear();
         for(const GoodType good : recipe.byproducts)
         {
-            const std::vector<unsigned>& groups = recipesOf_[recipe.building];
-            if(std::all_of(groups.begin(), groups.end(), [&](const unsigned idx) {
-                   return !helpers::contains(recipes_[idx].byproducts, good)
-                          || helpers::contains(recipes_[idx].returned, good);
-               }))
+            const auto isInAll = [&](std::vector<GoodType> Recipe::*const list) {
+                return std::all_of(groups.begin(), groups.end(), [&](const unsigned idx) {
+                    return !helpers::contains(recipes_[idx].byproducts, good)
+                           || helpers::contains(recipes_[idx].*list, good);
+                });
+            };
+            if(isInAll(&Recipe::returned))
                 recipe.returned.push_back(good);
-            // Ebenso: in jeder Gruppe, die sie bringt, nur ein Nebenprodukt
-            if(std::all_of(groups.begin(), groups.end(), [&](const unsigned idx) {
-                   return !helpers::contains(recipes_[idx].byproducts, good)
-                          || helpers::contains(recipes_[idx].sideProducts, good);
-               }))
+            if(isInAll(&Recipe::sideProducts))
                 recipe.sideProducts.push_back(good);
         }
-    }
+    };
+    for(Recipe& recipe : buildingRecipes_)
+        setReturned(recipe, recipesOf_[recipe.building]);
     // Die Rezepte, mit denen die KI plant
     for(const Recipe& recipe : buildingRecipes_)
     {
         if(!HasSeveralSources(recipe.building))
-            planRecipes_.push_back(recipe);
-        else
         {
+            planRecipes_.push_back(recipe);
+            continue;
+        }
+        for(const unsigned first : recipesOf_[recipe.building])
+        {
+            if(recipes_[first].planGroup != recipes_[first].group)
+                continue;
+            std::vector<unsigned> groups;
+            std::vector<Recipe> list;
             for(const unsigned idx : recipesOf_[recipe.building])
-                planRecipes_.push_back(recipes_[idx]);
+            {
+                if(recipes_[idx].planGroup == recipes_[first].group)
+                {
+                    groups.push_back(idx);
+                    list.push_back(recipes_[idx]);
+                }
+            }
+            if(list.size() == 1u)
+            {
+                planRecipes_.push_back(list.front());
+                continue;
+            }
+            // Hof mit mehreren Arten: alles, was diese Art bringt, zu gleichen Teilen
+            Recipe combined = combineGroups(list);
+            combined.group = combined.planGroup = recipes_[first].group;
+            setReturned(combined, groups);
+            planRecipes_.push_back(std::move(combined));
         }
     }
 }
@@ -477,8 +512,18 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
             Recipe recipe = base;
             recipe.group = r;
             recipe.numGroups = static_cast<unsigned>(products->recipes.size());
+            recipe.planGroup = r;
             if(const civ::LuaWork* luaWork = content.GetLuaWork(base.building))
+            {
                 recipe.source = getLuaWorkSource(*luaWork, r);
+                recipe.breed = luaWork->GetBreedOf(r);
+                if(luaWork->HasSeveralBreeds())
+                {
+                    const std::vector<unsigned>& breeds = luaWork->recipeBreeds;
+                    recipe.planGroup =
+                      static_cast<unsigned>(std::find(breeds.begin(), breeds.end(), recipe.breed) - breeds.begin());
+                }
+            }
             setRecipeInputs(recipe, workDesc);
             setGroupProducts(content, recipe, products->recipes[r], content.GetOutputRatio(base.building));
             addTreeWood(content, recipe);
@@ -502,6 +547,14 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
     for(Recipe& recipe : groups)
         FinishRecipe(world, recipe, cycleGFs);
     helpers::erase_if(groups, [](const Recipe& recipe) { return recipe.outputs.empty(); });
+    // Gruppen, die nur Überschuss verwerten, sind kein Weg zu ihren Produkten, wenn das Gebäude noch andere hat. Sonst
+    // hielte die KI sie für kostenlos. Beispiel Slaughterhouse: Esel, die niemand zum Tragen braucht, werden Fleisch.
+    // Ein Slaughterhouse ohne Schlachtvieh stünde trotzdem still
+    const auto takesOnlySurplus = [](const Recipe& recipe) {
+        return recipe.inputs.empty() && !recipe.surplusInputs.empty();
+    };
+    if(!std::all_of(groups.begin(), groups.end(), takesOnlySurplus))
+        helpers::erase_if(groups, takesOnlySurplus);
     if(groups.empty())
         return; // Makes no wares (forester, donkey breeder ...)
     buildingRecipes_.push_back(groups.size() == 1u ? groups.front() : combineGroups(groups));
@@ -514,7 +567,8 @@ void EconomyGraph::AddBuilding(const GameWorldBase& world, const Recipe& base, c
            }))
             all.sources.push_back(recipe.source);
     }
-    hasSeveralSources_[base.building] = all.sources.size() > 1u;
+    const civ::LuaWork* luaWorkOfAll = content.GetLuaWork(base.building);
+    hasSeveralSources_[base.building] = all.sources.size() > 1u || (luaWorkOfAll && luaWorkOfAll->HasSeveralBreeds());
     for(Recipe& recipe : groups)
     {
         const auto idx = static_cast<unsigned>(recipes_.size());
@@ -562,12 +616,10 @@ const Recipe* EconomyGraph::FindPlanRecipe(const PlanType& type) const
 {
     if(type.group < 0 || !HasSeveralSources(type.building))
         return FindBuildingRecipe(type.building);
-    for(const unsigned idx : GetRecipesOf(type.building))
-    {
-        if(static_cast<int>(recipes_[idx].group) == type.group)
-            return &recipes_[idx];
-    }
-    return nullptr;
+    const auto it = std::find_if(planRecipes_.begin(), planRecipes_.end(), [&](const Recipe& recipe) {
+        return recipe.building == type.building && static_cast<int>(recipe.planGroup) == type.group;
+    });
+    return it == planRecipes_.end() ? nullptr : &*it;
 }
 
 const Recipe* EconomyGraph::FindBuildingRecipe(const BuildingType bld) const

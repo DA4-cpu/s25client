@@ -13,6 +13,7 @@
 #include "buildings/nobBaseWarehouse.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Herds.h"
 #include "civ/InputDistribution.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Population.h"
@@ -45,6 +46,9 @@
 /// Number of GFs after which the productivity is recalculated (from the measured work time of the last balance length,
 /// WorkTimeMeasure)
 constexpr unsigned numProductivityGFs = 400u;
+
+/// So lange braucht niemand etwas von der Tierart eines Hofs, bis er eine andere nimmt (F-302, Nutzer 2027-01-01)
+constexpr unsigned BREED_CHANGE_MINUTES = 30;
 
 namespace {
 /// Hin und zurück geht jemand jeden Knoten zweimal, ein Knoten dauert 20 GF
@@ -199,6 +203,9 @@ nobUsual::nobUsual(SerializedGameData& sgd, const unsigned obj_id)
     averageHelp_ = sgd.PopUnsignedInt();
     stoppedSinceGF_ = sgd.PopUnsignedInt();
     isStaffReleased_ = sgd.PopBool();
+    if(const unsigned breed = sgd.PopUnsignedChar())
+        breed_ = static_cast<uint8_t>(breed - 1u);
+    breedIdleSince_ = sgd.PopUnsignedInt();
 }
 
 void nobUsual::Serialize(SerializedGameData& sgd) const
@@ -291,6 +298,8 @@ void nobUsual::Serialize(SerializedGameData& sgd) const
     sgd.PushUnsignedInt(averageHelp_);
     sgd.PushUnsignedInt(stoppedSinceGF_);
     sgd.PushBool(isStaffReleased_);
+    sgd.PushUnsignedChar(static_cast<uint8_t>(breed_ ? *breed_ + 1u : 0u));
+    sgd.PushUnsignedInt(breedIdleSince_);
 }
 
 nobUsual::~nobUsual() = default;
@@ -918,60 +927,188 @@ bool nobUsual::InputSufficesForStep(const unsigned input) const
     return CalcInputSuffices(input, GetToolsInUse(), GetNextRecipe());
 }
 
+std::optional<unsigned> nobUsual::GetBreed() const
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->capture)
+        return std::nullopt;
+    if(!work->HasSeveralBreeds())
+        return 0u;
+    return breed_ ? std::make_optional<unsigned>(*breed_) : std::nullopt;
+}
+
+std::optional<unsigned> nobUsual::GetBreedingInput() const
+{
+    const std::optional<unsigned> breed = GetBreed();
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    for(unsigned i = 0; breed && i < slots.size(); ++i)
+    {
+        if(slots[i].breeding && slots[i].breed == *breed)
+            return i;
+    }
+    return std::nullopt;
+}
+
+unsigned nobUsual::GetBreedYield(const unsigned recipe) const
+{
+    return civ::getBreedYield(*world, bldType_, pos, recipe);
+}
+
+void nobUsual::ChooseBreed()
+{
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->HasSeveralBreeds())
+        return;
+    if(const std::optional<unsigned> input = GetBreedingInput(); input && GetNumStoredAndOrdered(*input) > 0)
+        return;
+    const std::optional<unsigned> best = civ::chooseBreed(*world, *this);
+    breed_ = best ? std::make_optional(static_cast<uint8_t>(*best)) : std::nullopt;
+}
+
+void nobUsual::UpdateBreed()
+{
+    const std::optional<unsigned> input = GetBreedingInput();
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    // Ohne Tiere wählt der Züchter selbst (ChooseBreed)
+    if(!input || !work->HasSeveralBreeds() || GetNumStoredAndOrdered(*input) == 0)
+    {
+        breedIdleSince_ = 0;
+        return;
+    }
+    bool isWanted = false;
+    for(unsigned recipe = 0; recipe < GetNumRecipes() && !isWanted; ++recipe)
+    {
+        isWanted =
+          work->GetBreedOf(recipe) == *breed_ && civ::areRecipeProductsWanted(*world, player, bldType_, recipe);
+    }
+    const unsigned gf = GetEvMgr().GetCurrentGF();
+    if(isWanted && GetNumMissingBreeders() == 0)
+    {
+        breedIdleSince_ = 0;
+        return;
+    }
+    if(breedIdleSince_ == 0)
+    {
+        breedIdleSince_ = std::max(1u, gf);
+        return;
+    }
+    if(gf < breedIdleSince_ + BREED_CHANGE_MINUTES * EconomyStatistics::GetGFsPerMinute())
+        return;
+    // Fehlen ihm Zuchttiere, darf er auch eine Art nehmen, die hier wild lebt
+    const std::optional<unsigned> best = civ::chooseBreed(*world, *this, isWanted ? false : true);
+    const unsigned numAnimals = GetNumWares(*input);
+    if(!best || *best == *breed_ || GetNumStoredAndOrdered(*input) != numAnimals || chosenRecipe_ || is_working
+       || GetFlag()->GetNumFreeSpaces() < numAnimals)
+        return;
+    // Sie gehörten die ganze Zeit zum Bestand des Spielers, hier wechselt nur ihr Ort
+    const GoodType ware = BLD_WORK_DESC[bldType_].inputs[*input].wares.front();
+    for(unsigned i = 0; i < numAnimals; ++i)
+    {
+        auto animal = std::make_unique<Ware>(ware, nullptr, GetFlag());
+        animal->WaitAtFlag(GetFlag());
+        if(!civ::usesPorters(*world))
+        {
+            animal->SetGoal(world->GetPlayer(player).FindClientForWare(*animal));
+            animal->RecalcRoute();
+        }
+        GetFlag()->AddWare(std::move(animal));
+    }
+    inputs_[*input].counts.front() = 0;
+    breed_ = static_cast<uint8_t>(*best);
+    breedIdleSince_ = 0;
+    // Die neuen Zuchttiere kommen gleich aus dem Lager
+    if(worker && worker->GetState() != nofBuildingWorker::State::FigureWork)
+        worker->GotWareOrProductionAllowed();
+}
+
 unsigned nobUsual::GetNumMissingBreeders() const
 {
-    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
-    for(unsigned i = 0; i < slots.size(); ++i)
-    {
-        if(slots[i].breeding)
-            return slots[i].storage - std::min<unsigned>(slots[i].storage, GetNumWares(i));
-    }
-    return 0;
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->capture)
+        return 0;
+    const std::optional<unsigned> input = GetBreedingInput();
+    return work->capture->count - (input ? std::min<unsigned>(work->capture->count, GetNumWares(*input)) : 0u);
 }
 
 unsigned nobUsual::GetNumBreedersToCatch() const
 {
-    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
-    for(unsigned i = 0; i < slots.size(); ++i)
-    {
-        if(slots[i].breeding)
-            return slots[i].storage - std::min<unsigned>(slots[i].storage, GetNumStoredAndOrdered(i));
-    }
-    return 0;
+    const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
+    if(!work || !work->capture)
+        return 0;
+    const std::optional<unsigned> input = GetBreedingInput();
+    return work->capture->count
+           - (input ? std::min<unsigned>(work->capture->count, GetNumStoredAndOrdered(*input)) : 0u);
 }
 
 void nobUsual::OrderBreeders()
 {
-    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
-    for(unsigned i = 0; i < slots.size(); ++i)
+    const std::optional<unsigned> input = GetBreedingInput();
+    if(!input)
+        return;
+    const unsigned storage = BLD_WORK_DESC[bldType_].inputs[*input].storage;
+    for(unsigned num = GetNumStoredAndOrdered(*input); num < storage; ++num)
     {
-        if(!slots[i].breeding)
-            continue;
-        for(unsigned num = GetNumStoredAndOrdered(i); num < slots[i].storage; ++num)
-        {
-            OrderInput(i);
-            if(GetNumStoredAndOrdered(i) == num)
-                break; // keins im Lager
-        }
+        OrderInput(*input);
+        if(GetNumStoredAndOrdered(*input) == num)
+            break; // keins im Lager
     }
 }
 
 bool nobUsual::AddBreeder(const GoodType good)
 {
+    const std::optional<unsigned> input = GetBreedingInput();
+    if(!input || !helpers::contains(BLD_WORK_DESC[bldType_].inputs[*input].wares, good)
+       || GetNumStoredAndOrdered(*input) >= BLD_WORK_DESC[bldType_].inputs[*input].storage)
+        return false;
+    ++inputs_[*input].counts.front();
+    // Er hat doch welche gefunden (nofBreeder meldet nach langer Suche, dass es keine gibt)
+    outOfRessourcesMsgSent = false;
+    // Gefangen, nicht hergestellt: zählt im Bestand, aber nicht in der Produktion
+    world->GetPlayer(player).IncreaseInventoryWare(good, 1, WareSource::Added);
+    return true;
+}
+
+namespace {
+/// So viel frisst die Herde auf der Weide je Arbeitsschritt: eine Einheit Gras zählt wie eine Ware mit der üblichen
+/// Menge. Waren mit einer eigenen, höheren Menge (amounts, z. B. Hay = 2) sind weniger nahrhaft als frisches Gras
+unsigned getGrazedAmount(const InputSlot& slot, const unsigned recipe)
+{
+    unsigned result = slot.GetAmount(0, recipe);
+    for(unsigned w = 1; w < slot.wares.size(); ++w)
+        result = std::min(result, slot.GetAmount(w, recipe));
+    return std::max(1u, result);
+}
+} // namespace
+
+void nobUsual::AddGrazed(const unsigned recipe)
+{
     const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
     for(unsigned i = 0; i < slots.size(); ++i)
     {
-        if(!slots[i].breeding || !helpers::contains(slots[i].wares, good)
-           || GetNumStoredAndOrdered(i) >= slots[i].storage)
-            continue;
-        ++inputs_[i].counts.front();
-        // Er hat doch welche gefunden (nofBreeder meldet nach langer Suche, dass es keine gibt)
-        outOfRessourcesMsgSent = false;
-        // Gefangen, nicht hergestellt: zählt im Bestand, aber nicht in der Produktion
-        world->GetPlayer(player).IncreaseInventoryWare(good, 1, WareSource::Added);
-        return true;
+        // Die Werkzeuge ändern nur den Verbrauch von Waren
+        if(slots[i].graze && slots[i].IsUsedBy(recipe))
+            inputs_[i].prepaid[recipe] += GetStepPartsOfWare(getGrazedAmount(slots[i], recipe));
     }
-    return false;
+}
+
+std::optional<unsigned> nobUsual::GetRecipeToGraze() const
+{
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[bldType_].inputs;
+    const std::vector<GoodType> tools = GetToolsInUse();
+    for(const unsigned recipe : civ::getRecipeOrder(*world, *this, civ::RecipeInputs::Any))
+    {
+        bool isComplete = true, needsGrass = false;
+        for(unsigned i = 0; i < slots.size() && isComplete; ++i)
+        {
+            if(slots[i].graze && slots[i].IsUsedBy(recipe))
+                needsGrass |= inputs_[i].prepaid[recipe] < INPUT_STEP_PARTS;
+            else
+                isComplete = CalcInputSuffices(i, tools, recipe);
+        }
+        if(isComplete)
+            return needsGrass ? std::make_optional(recipe) : std::nullopt;
+    }
+    return std::nullopt;
 }
 
 const civ::Products* nobUsual::GetRecipes() const
@@ -991,6 +1128,9 @@ bool nobUsual::HasSourceForRecipe(const unsigned recipe) const
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bldType_);
     if(!work || !work->HasSeveralSources())
         return true;
+    // Hof: nur die Gruppen seiner Tierart. Hat er noch keine, alle, mit denen er hier anfangen kann
+    if(work->HasSeveralBreeds() && breed_)
+        return work->GetBreedOf(recipe) == *breed_;
     if(work->IsMine())
     {
         const ResourceType ore = work->GetMineResource(recipe);
@@ -1009,6 +1149,7 @@ void nobUsual::UpdateSources()
 {
     if(civ::isDistributionActive(*world))
     {
+        UpdateBreed();
         sourcesHere_ = civ::findSourcesAt(*world, player, bldType_, pos);
         plantGrowth_ = civ::findPlantGrowthAt(*world, bldType_, pos, true);
         plantShare_.resize(plantGrowth_.size(), 100u);
@@ -1090,6 +1231,9 @@ bool nobUsual::IsInputNeeded(const unsigned input) const
     if(numRecipes == 1u)
         return true;
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
+    // Zuchttiere holt er nur von seiner Art (OrderBreeders)
+    if(slot.breeding)
+        return GetBreedingInput() == input;
     for(unsigned r = 0; r < numRecipes; ++r)
     {
         if(slot.IsUsedBy(r) && civ::isRecipeWanted(*world, *this, r))
@@ -1995,10 +2139,16 @@ void nobUsual::OnOutOfResources()
     {
         // Zucht ohne Zuchttiere: die Wildtiere, die der Züchter hier fangen könnte
         std::string names;
-        for(const unsigned kind : luaWork->capture->animals)
+        const std::optional<unsigned> ownBreed = GetBreed();
+        for(unsigned breed = 0; breed < luaWork->capture->breeds.size(); ++breed)
         {
-            const civ::AnimalKind* animal = civ::getActiveContent().GetAnimalKind(kind);
-            names += (names.empty() ? "" : ", ") + (animal ? animal->title : std::string());
+            if(ownBreed && breed != *ownBreed)
+                continue;
+            for(const unsigned kind : luaWork->capture->breeds[breed].animals)
+            {
+                const civ::AnimalKind* animal = civ::getActiveContent().GetAnimalKind(kind);
+                names += (names.empty() ? "" : ", ") + (animal ? animal->title : std::string());
+            }
         }
         error = helpers::format(_("No %1% in range"), names);
     } else if(BuildingProperties::IsMine(GetBuildingType()))
@@ -2174,7 +2324,7 @@ bool nobUsual::IsInputMissing(const unsigned input) const
 {
     const InputSlot& slot = BLD_WORK_DESC[bldType_].inputs[input];
     if(slot.breeding)
-        return GetNumBreedersToCatch() > 0;
+        return GetBreedingInput() == input && GetNumBreedersToCatch() > 0;
     const unsigned numRecipes = GetNumRecipes();
     const bool hasWares = WaresAvailable();
     // Eine Plantage mit irgendeinem Saatgut pflanzt es, statt für ein besseres loszugehen
@@ -2267,9 +2417,13 @@ bool nobUsual::CanWorkerFetch(const int input, const int toolSlot, const GoodTyp
     if(!content.IsWalking(good)
        && content.GetVolume(good) > content.GetTransport().capacity + porters_.GetBestFreeGear())
         return false;
-    // Für Treibstoff nur, wenn ohne das Werkzeug, das ihn braucht, die Arbeit stillsteht
+    // Für Treibstoff nur, wenn ohne das Werkzeug, das ihn braucht, die Arbeit stillsteht, oder wenn ohne Futter oder
+    // Wagen alle Zugtiere im Stall stehen
     if(orderingFuel_ >= 0)
-        return GetWorkSpeed() == 0 && IsFuelLow(static_cast<unsigned>(orderingFuel_));
+    {
+        const auto kind = static_cast<unsigned>(orderingFuel_);
+        return IsFuelLow(kind) && (GetWorkSpeed() == 0 || NeedsFuelForGear(kind));
+    }
     if(toolSlot >= 0)
         return toolSlots_[static_cast<unsigned>(toolSlot)].tool == GoodType::Nothing;
     if(input >= 0)
@@ -2502,9 +2656,8 @@ std::vector<GoodType> nobUsual::GetUsableGear() const
     std::vector<GoodType> result;
     for(const GoodType good : civ::getUsefulGear(*world, bldType_))
     {
-        const civ::TransportGear& gear = *content.GetTransportGear(good);
-        if(porters_.GetFuel().HasEnough(gear.fuel, content.GetLongestTrip(false))
-           || civ::Haulage::HasFuelFor(world->GetPlayer(player), gear))
+        if(porters_.IsReady(GearItem{good})
+           || civ::Haulage::HasFuelFor(world->GetPlayer(player), *content.GetTransportGear(good)))
             result.push_back(good);
     }
     return result;
@@ -2518,32 +2671,44 @@ std::vector<nobUsual::FuelNeed> nobUsual::GetFuelNeeds() const
     std::vector<FuelNeed> result;
     if(content.GetFuelKinds().empty())
         return result;
-    const auto add = [&](const civ::Fuel& fuel, const unsigned num) {
+    /// Hält eine Ware so viele Gänge oder Arbeitsschritte, liegt nur eine davon im Vorrat (ein Wagen hält 8000 Knoten)
+    constexpr unsigned LONG_LASTING = 16;
+    const auto add = [&](const civ::Fuel& fuel, const unsigned num, const bool isOptional) {
         if(!fuel.IsNeeded())
             return;
         auto it = helpers::find_if(result, [&fuel](const FuelNeed& need) { return need.kind == fuel.kind; });
         if(it == result.end())
         {
-            result.push_back({fuel.kind, 0, 0});
+            result.push_back({fuel.kind, 0, 0, true});
             it = result.end() - 1;
         }
         it->atOnce = std::max(it->atOnce, fuel.GetParts(num));
         const auto wares = static_cast<unsigned>((it->atOnce + civ::Fuel::WARE_PARTS - 1u) / civ::Fuel::WARE_PARTS);
-        it->places = std::max(MIN_PLACES, 2u * wares);
+        const bool isLongLasting = fuel.GetParts(num * LONG_LASTING) <= civ::Fuel::WARE_PARTS;
+        it->places = std::max(it->places, isLongLasting ? 1u : std::max(MIN_PLACES, 2u * wares));
+        it->isOptional &= isOptional;
     };
     for(const ToolSlot& slot : toolSlots_)
     {
         if(const civ::ToolInfo* info = content.GetTool(slot.tool))
-            add(info->fuel, 1);
+            add(info->fuel, 1, false);
     }
     for(const GearItem& item : porters_.GetAllGear())
-        add(content.GetTransportGear(item.ware)->fuel, content.GetLongestTrip(false));
+    {
+        for(const civ::TransportGear::FuelUse& use : content.GetTransportGear(item.ware)->GetFuels())
+            add(use.fuel, content.GetLongestTrip(false), use.isOptional);
+    }
     return result;
 }
 
 unsigned nobUsual::GetNumMissingFuel(const FuelNeed& need) const
 {
-    const unsigned have = porters_.GetFuel().GetNumStoredAndOrdered(need.kind);
+    const FuelStore& store = porters_.GetFuel();
+    // Bei nur einem Platz zählt ein Rest nicht, der nicht mehr für einen Gang reicht: Mit einem fast kaputten Wagen
+    // fährt niemand mehr los, ein neuer muss her
+    const unsigned have = need.places == 1u && store.GetParts(need.kind) < need.atOnce ?
+                            static_cast<unsigned>(store.GetOrdered(need.kind).size()) :
+                            store.GetNumStoredAndOrdered(need.kind);
     return need.places > have ? need.places - have : 0u;
 }
 
@@ -2553,6 +2718,17 @@ bool nobUsual::IsFuelLow(const unsigned kind) const
     return store.GetOrdered(kind).empty() && helpers::contains_if(GetFuelNeeds(), [&](const FuelNeed& need) {
                return need.kind == kind && store.GetParts(kind) < need.atOnce;
            });
+}
+
+bool nobUsual::NeedsFuelForGear(const unsigned kind) const
+{
+    if(porters_.GetNumHired() > 0 || porters_.GetBestFreeGear() > 0)
+        return false;
+    return helpers::contains_if(porters_.GetGear(), [kind](const GearItem& item) {
+        return helpers::contains_if(
+          civ::getActiveContent().GetTransportGear(item.ware)->GetFuels(),
+          [kind](const civ::TransportGear::FuelUse& use) { return use.fuel.kind == kind && !use.isOptional; });
+    });
 }
 
 void nobUsual::OrderFuel()

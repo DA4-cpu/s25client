@@ -77,7 +77,15 @@ void addWaiting(BuildingTypeState& state, std::vector<GoodType> wares)
     state.waitingForInput.push_back({std::move(wares), 1});
 }
 
-void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
+/// Darf der Spieler etwas bauen, das eine dieser Waren herstellt? Verzichtbarer Treibstoff wie der Wagen eines Esels
+/// wird erst verlangt, wenn es ihn geben kann
+bool isObtainable(const GamePlayer& player, const std::vector<GoodType>& wares)
+{
+    const civ::WareValues& worths = player.GetWareDistribution().GetWorths();
+    return helpers::contains_if(wares, [&worths](const GoodType good) { return worths.IsObtainable(good); });
+}
+
+void addUsualBuilding(EconomySnapshot& snapshot, const GamePlayer& player, const nobUsual& building)
 {
     const BuildingType bld = building.GetBuildingType();
     BuildingTypeState& state = snapshot.buildings[bld];
@@ -131,8 +139,11 @@ void addUsualBuilding(EconomySnapshot& snapshot, const nobUsual& building)
     if(!stopped)
     {
         for(const nobUsual::FuelNeed& need : building.GetFuelNeeds())
-            addDemand(snapshot, civ::getActiveContent().GetFuelKinds()[need.kind], building.GetNumMissingFuel(need),
-                      WareUse::Fuel);
+        {
+            const std::vector<GoodType>& wares = civ::getActiveContent().GetFuelKinds()[need.kind];
+            if(!need.isOptional || isObtainable(player, wares))
+                addDemand(snapshot, wares, building.GetNumMissingFuel(need), WareUse::Fuel);
+        }
     }
 
     if(!building.HasWorker())
@@ -235,6 +246,23 @@ void addEquipment(EconomySnapshot& snapshot, const GamePlayer& player)
     }
 
     // Transportmittel für die Leute der Gebäude (T85)
+    // Der erste Ochse braucht einen Wagen, sonst holt ihn niemand aus dem Lager (civ::Haulage::CanGetFuelFor). Einmal
+    // je Art reicht: Steht er im Gebäude, fragt es selbst
+    std::vector<unsigned> missingFuel;
+    const auto addMissingFuel = [&](const GoodType good) {
+        const civ::TransportGear& gear = *content.GetTransportGear(good);
+        if(civ::Haulage::HasFuelFor(player, gear))
+            return;
+        for(const civ::TransportGear::FuelUse& use : gear.GetFuels())
+        {
+            const std::vector<GoodType>& wares = content.GetFuelKinds()[use.fuel.kind];
+            if(use.isOptional || helpers::contains(missingFuel, use.fuel.kind)
+               || helpers::contains_if(wares, [&](const GoodType ware) { return snapshot.inWarehouses[ware] > 0; }))
+                continue;
+            missingFuel.push_back(use.fuel.kind);
+            addDemand(snapshot, wares, 1, WareUse::Fuel);
+        }
+    };
     const auto addGear = [&](const std::vector<GoodType>& gears, const unsigned missing, const bool isNeeded,
                              const bool isSoon) {
         for(unsigned i = 0; i < missing; ++i)
@@ -247,6 +275,7 @@ void addEquipment(EconomySnapshot& snapshot, const GamePlayer& player)
                 snapshot.soonDemand.push_back({{gear}, 1, WareUse::Tool});
             else
                 addDemand(snapshot, {gear}, 1, WareUse::Tool);
+            addMissingFuel(gear);
         }
     };
     for(const auto bld : helpers::enumRange<BuildingType>())
@@ -255,8 +284,17 @@ void addEquipment(EconomySnapshot& snapshot, const GamePlayer& player)
             continue;
         for(const nobUsual* building : buildings.GetBuildings(bld))
         {
-            if(const unsigned missing = building->GetNumMissingGear(); missing > 0)
-                addGear(building->GetUsableGear(), missing, false, false);
+            const unsigned missing = building->GetNumMissingGear();
+            if(missing == 0)
+                continue;
+            std::vector<GoodType> gears = building->GetUsableGear();
+            for(const GoodType good : civ::getUsefulGear(world, bld))
+            {
+                if(!helpers::contains(gears, good)
+                   && civ::Haulage::CanGetFuelFor(player, *content.GetTransportGear(good)))
+                    gears.push_back(good);
+            }
+            addGear(gears, missing, false, false);
         }
     }
     if(!civ::usesPorters(world) || content.GetTransportGear().empty())
@@ -267,7 +305,7 @@ void addEquipment(EconomySnapshot& snapshot, const GamePlayer& player)
     for(const civ::TransportGear& gear : content.GetTransportGear())
     {
         // Ein Esel ohne Futter nützt nichts
-        if(civ::Haulage::HasFuelFor(player, gear))
+        if(civ::Haulage::CanGetFuelFor(player, gear))
             gears.push_back(gear.ware);
         used += player.GetEconomyStatistics().GetUsed(gear.ware, WareUse::Tool, civ::BALANCE_MINUTES,
                                                       world.GetEvMgr().GetCurrentGF());
@@ -320,7 +358,7 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
         if(!BuildingProperties::IsUsual(bld))
             continue;
         for(const nobUsual* building : buildings.GetBuildings(bld))
-            addUsualBuilding(snapshot, *building);
+            addUsualBuilding(snapshot, player, *building);
     }
 
     if(civ::usesPorters(world))
@@ -337,9 +375,14 @@ EconomySnapshot takeEconomySnapshot(const GamePlayer& player)
             for(nobBaseWarehouse* wh : buildings.GetStorehouses())
             {
                 const PorterCrew& crew = *wh->GetPorterCrew();
+                const unsigned longest = civ::getActiveContent().GetLongestTrip(true);
                 if(helpers::contains_if(crew.GetGear(), [&](const GearItem& item) {
-                       const civ::Fuel& fuel = civ::getActiveContent().GetTransportGear(item.ware)->fuel;
-                       return fuel.IsNeeded() && fuel.kind == kind && !crew.IsReady(item);
+                       return helpers::contains_if(civ::getActiveContent().GetTransportGear(item.ware)->GetFuels(),
+                                                   [&](const civ::TransportGear::FuelUse& use) {
+                                                       return use.fuel.kind == kind
+                                                              && !crew.GetFuel().HasEnough(use.fuel, longest)
+                                                              && (!use.isOptional || isObtainable(player, kinds[kind]));
+                                                   });
                    }))
                     ++needed;
             }

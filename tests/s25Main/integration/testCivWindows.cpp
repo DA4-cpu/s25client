@@ -1460,7 +1460,7 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)
     hq.UseGear(good("Donkey"));
     BOOST_TEST(warehouse.GetGearText()
                == "Transport gear 4/0: 2 Basket, 1 Handcart, 1 Donkey (1 without feed or fuel)");
-    const unsigned kind = civ::getActiveContent().GetTransportGear(good("Donkey"))->fuel.kind;
+    const unsigned kind = civ::getActiveContent().GetTransportGear(good("Donkey"))->GetFuels().front().fuel.kind;
     // Ein Lagerträger geht bis zu 616 Knoten auf einem Gang, 1 Getreide reicht für 600
     hq.AddToInventory(GoodCounts::make(good("Sorghum"), 2), true);
     hq.UseFuel(good("Sorghum"), kind);
@@ -1495,10 +1495,12 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)
     PorterCrew& crew = *usual->GetPorterCrew();
     crew.AddNewGear(good("Donkey"));
     WINDOWMANAGER.Draw();
-    BOOST_TEST(containsText(wnd.GetTexts(), "Grain 0/4 feed or fuel"));
-    crew.GetFuel().AddWare(civ::getActiveContent().GetTransportGear(good("Donkey"))->fuel.kind);
+    BOOST_TEST(containsText(wnd.GetTexts(), "Forage 0/4 feed or fuel"));
+    crew.GetFuel().AddWare(civ::getActiveContent().GetTransportGear(good("Donkey"))->GetFuels().front().fuel.kind);
     WINDOWMANAGER.Draw();
-    BOOST_TEST(containsText(wnd.GetTexts(), "Grain 1/4 feed or fuel"));
+    BOOST_TEST(containsText(wnd.GetTexts(), "Forage 1/4 feed or fuel"));
+    // Ein Wagen macht ihn stärker, mehr als einen braucht er nicht
+    BOOST_TEST(containsText(wnd.GetTexts(), "Wagon 0/1 feed or fuel"));
     wnd.Close();
     WINDOWMANAGER.Draw();
 
@@ -1510,16 +1512,23 @@ BOOST_FIXTURE_TEST_CASE(WindowsShowTransportGear, CivWindowFixture)
             page += (page.empty() ? "" : " ") + line;
         return page.find(text) != std::string::npos;
     };
-    BOOST_TEST(hasText("Volume 0.6, carried at once: by hand 3, Basket 5, Carrying Frame 5, Handcart 6, Donkey 10"));
+    BOOST_TEST(
+      hasText("Volume 0.6, carried at once: by hand 3, Basket 5, Carrying Frame 5, Handcart 6, Reindeer 6, Llama 8, "
+              "Horse 11, Donkey 13, Dromedary 13, Bactrian Camel 13, Yak 20, Ox 20"));
     guideWnd.ShowEntry(good("IronPlough"));
-    BOOST_TEST(hasText("Volume 4, carried at once: by hand 0, Basket 0, Carrying Frame 0, Handcart 1, Donkey 1"));
+    BOOST_TEST(
+      hasText("Volume 4, carried at once: by hand 0, Basket 0, Carrying Frame 0, Handcart 1, Reindeer 1, Llama 1, "
+              "Horse 1, Donkey 2, Dromedary 2, Bactrian Camel 2, Yak 3, Ox 3"));
     guideWnd.ShowEntry(good("Cow"));
     BOOST_TEST(hasText("Walks along on a rope, one per person"));
     guideWnd.ShowEntry(good("Donkey"));
-    BOOST_TEST(hasText("With it a person carries 6 instead of 2, lasts 60000 nodes"));
-    BOOST_TEST(hasText("Uses 1 Grain per 600 nodes"));
+    BOOST_TEST(hasText("With it a person carries 6 instead of 2, With it and Wagon a person carries 8 instead of 2, "
+                       "lasts 60000 nodes"));
+    BOOST_TEST(hasText("Uses 1 Forage per 600 nodes Uses 1 Wagon per 8000 nodes"));
+    guideWnd.ShowEntry(good("Ox"));
+    BOOST_TEST(hasText("With it and Wagon a person carries 12 instead of 2 at 70% speed, lasts 60000 nodes"));
     guideWnd.ShowEntry(good("Sorghum"));
-    BOOST_TEST(hasText("Feed or fuel for: Donkey"));
+    BOOST_TEST(hasText("Feed or fuel for:"));
     guideWnd.ShowEntry(good("Basket"));
     BOOST_TEST(hasText("With it a person carries 3 instead of 2, lasts 2000 nodes"));
     BOOST_TEST(hasText("Transport gear for the porters of all warehouses and for:"));

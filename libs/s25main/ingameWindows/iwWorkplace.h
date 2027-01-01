@@ -81,6 +81,8 @@ private:
     void AddInputs();
     /// Saatgut einer Plantage: wie gut die Pflanze hier wächst (T9), z. B. "growth 25%", im Tooltip auch die Ernte
     void AddGrowth(Row& row, unsigned plant) const;
+    /// Hof, Zeile der Zuchttiere: So viel bringt diese Tierart im Klima hier, dazu die Weideplätze
+    void AddBreed(Row& row, unsigned breedIdx) const;
     void AddProducts();
     void AddTools();
     /// Was es in den letzten 10 Minuten verbraucht und hergestellt hat (T75, Nutzer 2026-12-26)
@@ -102,6 +104,6 @@ private:
     const BuildingType type_;
     std::shared_ptr<const civ::WareGuide> guide_;
     /// Eingänge, die das Fenster zeigt
-    const std::vector<unsigned> shownInputs_;
+    std::vector<unsigned> shownInputs_;
     std::vector<Row> rows_;
 };

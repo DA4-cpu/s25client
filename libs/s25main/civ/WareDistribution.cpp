@@ -988,13 +988,13 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     if(building.GetBuildingType() == BuildingType::Shipyard
        && static_cast<const nobShipYard&>(building).GetMode() == nobShipYard::Mode::Ships)
         return false;
-    // Ein Gebäude mit einem Eingang „nur Überschuss“ (surplusOnly, z. B. der Composter) verwertet Überschuss: Es wird
-    // nie angehalten, auch wenn sein Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist
-    for(const InputSlot& slot : BLD_WORK_DESC[building.GetBuildingType()].inputs)
-    {
-        if(slot.surplusOnly)
-            return false;
-    }
+    // Ein Gebäude, das nur Überschuss nimmt (surplusOnly, z. B. der Composter), wird nie angehalten, auch wenn sein
+    // Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist. Das Slaughterhouse nimmt auch
+    // Schlachtvieh und hält an wie jedes andere
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
+    if(!slots.empty()
+       && std::all_of(slots.begin(), slots.end(), [](const InputSlot& slot) { return slot.surplusOnly; }))
+        return false;
     const Content& content = getActiveContent();
     const BuildingType bld = building.GetBuildingType();
     // Es kostet mehr, als es einbringt (T109, Regel 9). Mehrere Gruppen: areRecipeProductsWanted. Ein rodender
@@ -1176,7 +1176,9 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
             // Ein Sammler oder eine Mine, an deren Platz nichts mehr liegt: Der Arbeiter geht nicht mehr los, um das
             // selbst zu merken. Der Spieler bekommt einmal eine Nachricht, die KI reißt das Gebäude ab
             const LuaWork* work = getActiveContent().GetLuaWork(bld);
-            if(work && work->HasSeveralSources() && !work->IsPlanter() && !building->HasAnySourceHere())
+            // Ein Hof ohne Tiere meldet sich selbst (nofBreeder)
+            if(work && work->HasSeveralSources() && !work->IsPlanter() && !work->capture
+               && !building->HasAnySourceHere())
                 building->OnOutOfResources();
         }
     }

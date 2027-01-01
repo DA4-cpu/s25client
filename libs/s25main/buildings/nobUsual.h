@@ -145,8 +145,15 @@ protected:
     /// Was es an diesem Platz gibt (civ::findSourcesAt): je Gruppe, Baumart oder Tierart. Neu bestimmt vor jeder
     /// Rechnung der Gesamtverteilung (UpdateSources). Leer: Dieses Gebäude unterscheidet nichts
     std::vector<bool> sourcesHere_;
+    /// Hof mit mehreren Tierarten: die Art, die er hält (Nummer in civ::Capture::breeds). Nichts: noch keine gewählt
+    std::optional<uint8_t> breed_;
+    /// Seit wann niemand etwas von seiner Art braucht oder ihm Zuchttiere fehlen (GF). Nach BREED_CHANGE_MINUTES darf
+    /// er die Art wechseln. 0: Alles in Ordnung
+    unsigned breedIdleSince_ = 0;
     /// Plantage: je Gruppe GetPlantGrowth und GetPlantShare in Prozent, neu bestimmt wie sourcesHere_. Sonst leer
     std::vector<uint8_t> plantGrowth_, plantShare_;
+    /// Nummer des Eingangs mit den Zuchttieren seiner Art oder nichts
+    std::optional<unsigned> GetBreedingInput() const;
     /// Die Gruppen des Gebäudes (recipes) oder nullptr, wenn es keine hat
     const civ::Products* GetRecipes() const;
     /// Gespartes für das Produkt in dieser Gruppe setzen (0: Eintrag entfernen)
@@ -320,6 +327,9 @@ public:
         uint64_t atOnce;
         /// So viele Waren fasst der Vorrat
         unsigned places;
+        /// Es geht auch ohne: Jeder Verbraucher kann ohne diese Ware arbeiten, aber schlechter. Beispiel: der Wagen
+        /// eines Esels (civ::TransportGear::FuelUse)
+        bool isOptional;
     };
     std::vector<FuelNeed> GetFuelNeeds() const;
     /// Tools in use (the tools of the tool slots which have their fuel)
@@ -428,6 +438,19 @@ public:
     /// So viele Stück dieses Produkts der Gruppe macht der laufende Arbeitsschritt
     unsigned GetNumMadeInStep(unsigned recipe, const civ::RecipeProduct& product, GoodType ware,
                               std::optional<unsigned> huntedAnimal = std::nullopt, unsigned harvestPercent = 100) const;
+    /// Zucht: die Tierart, die er hält (Nummer in civ::Capture::breeds). Ein Hof mit nur einer Art: 0. Nichts: kein Hof
+    /// oder noch keine gewählt
+    std::optional<unsigned> GetBreed() const;
+    /// Hof: So viel Prozent der üblichen Menge bringt die Tierart dieser Gruppe im Klima hier (civ::getBreedYield)
+    unsigned GetBreedYield(unsigned recipe) const;
+    /// Hof mit mehreren Arten ohne ein einziges Tier (auch keins unterwegs): wählt die beste, mit der er hier anfangen
+    /// kann (civ::chooseBreed). Gibt es keine, hat er danach keine. Mit Tieren bleibt es bei seiner Art
+    void ChooseBreed();
+    /// Hof mit mehreren Arten, nach jeder Rechnung der Gesamtverteilung: Braucht BREED_CHANGE_MINUTES lang niemand
+    /// etwas von seiner Art, wird von einer anderen etwas gebraucht und liegen deren Zuchttiere im Lager, wechselt er
+    /// (Nutzer 2027-01-01, F-302). Die alten Tiere kommen als Ware an die Fahne. Ebenso, wenn ihm so lange Zuchttiere
+    /// fehlen
+    void UpdateBreed();
     /// Zucht (capture): so viele Zuchttiere fehlen noch im Gebäude. Andere Gebäude: 0
     unsigned GetNumMissingBreeders() const;
     /// Zucht: so viele fehlen noch und sind auch nicht als Ware unterwegs
@@ -437,6 +460,13 @@ public:
     void OrderBreeders();
     /// Zucht: Der Züchter bringt ein gefangenes Tier. False: Es gibt keinen Platz mehr dafür
     bool AddBreeder(GoodType good);
+    /// Weide (graze an einem Eingang): Die Herde hat eine Einheit gefressen. Sie zählt wie eine Ware dieses Eingangs
+    /// mit der üblichen Menge (amount), auch für spätere Schritte
+    void AddGrazed(unsigned recipe);
+    /// Die Gruppe, für die die Herde auf die Weide geht: die beste gewollte, der nur noch Futter fehlt, das auf der
+    /// Weide wächst. Nichts: Es fehlt etwas anderes, oder das schon gefressene Gras reicht noch für den nächsten
+    /// Schritt
+    std::optional<unsigned> GetRecipeToGraze() const;
     std::optional<unsigned> GetChosenRecipe() const { return chosenRecipe_; }
     /// Gebäude, dessen Gruppen Verschiedenes nehmen oder pflanzen (LuaWork::HasSeveralSources): Kommt die Gruppe an
     /// diesem Platz infrage (F-203, Nutzer 2026-12-24)? Plantage: Ihre Pflanze kann im Umkreis wachsen, und der Spieler
@@ -608,6 +638,10 @@ private:
     void OrderFuel();
     /// Reicht der Vorrat dieser Art, mit dem unterwegs, nicht mehr für den nächsten Arbeitsschritt oder Gang?
     bool IsFuelLow(unsigned kind) const;
+    /// Kein Träger ist angestellt, und jedes Transportmittel im Gebäude steht still, eins davon wegen dieser Art
+    /// Futter. Dann geht der Arbeiter dafür los. Sonst käme es nie, wenn seine Waren die Hände immer füllen. Beispiel:
+    /// Ein Sägewerk ohne Träger holt je Gang 1 Stamm, daneben passt kein Futter. Mit dem Esel trägt er danach 3 Stämme
+    bool NeedsFuelForGear(unsigned kind) const;
     /// Geht gerade jemand los, der mit einem Transportmittel noch mehr für die Eingänge holen könnte, und keins ist
     /// frei? Dann fehlt eins (PorterCrew::GearWasMissing)
     void CheckIfGearIsMissing();

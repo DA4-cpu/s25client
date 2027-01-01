@@ -233,6 +233,31 @@ BOOST_FIXTURE_TEST_CASE(SeparateInputTakesWaresOfOtherRecipes, RecipeFixture)
     BOOST_TEST(inInventory(HIDE) == 0u);
 }
 
+BOOST_FIXTURE_TEST_CASE(SurplusGroupIsNoWayToItsProduct, RecipeFixture)
+{
+    // Wie das Slaughterhouse (Nutzer, 2027-01-01): Cattle ist Schlachtvieh, Goat ein Arbeitstier, das nur aus
+    // Überschuss geschlachtet wird. Die KI plant damit keine Milk, sonst hielte sie sie für kostenlos
+    init("recipes = { { inputs = { \"Cattle\" }, outputs = { \"Milk\" } }, "
+         "{ inputs = { { tags = \"Goat\", surplusOnly = true } }, outputs = { \"Milk\" } } }",
+         shopLua("OnlySurplus", "inputs = { { tags = \"Feed\", surplusOnly = true } }, outputs = { \"Hide\" }"));
+    const civai::EconomyGraph& graph = world.GetDistributionData().graph;
+    const std::vector<civai::Recipe> recipes = getRecipes(graph, SHOP);
+    BOOST_TEST_REQUIRE(recipes.size() == 1u);
+    BOOST_TEST(recipes[0].group == 0u);
+    BOOST_TEST((recipes[0].inputWares == std::vector<GoodType>{CATTLE}));
+    // Ein Gebäude, das nur Überschuss nimmt, behält seine Gruppe (Composter)
+    BOOST_TEST(getRecipes(graph, getCustomBuilding(3)).size() == 1u);
+
+    // Goat ist Überschuss: Der Shop verwertet sie
+    nobUsual& shop = placeShop();
+    add(GOAT, 3);
+    setPaused(GOAT, true);
+    RTTR_EXEC_TILL(10000, inInventory(MILK) == 1u);
+    // Braucht niemand Milk, hält er an, obwohl noch Goats da sind
+    setPaused(MILK, true);
+    BOOST_TEST(shop.IsProductionStopped());
+}
+
 BOOST_AUTO_TEST_CASE(EveryShippedRecipeCanBeMade)
 {
     // Die Daten des Spiels: Jedes Gebäude macht in jeder seiner Gruppen alle Produkte, wenn es Arbeiter, Werkzeuge und
@@ -242,6 +267,12 @@ BOOST_AUTO_TEST_CASE(EveryShippedRecipeCanBeMade)
     {
         GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
         BOOST_TEST_REQUIRE(loader.Load());
+    }
+    // Kurze Arbeitsschritte: Ein Yak braucht hier 30 davon, und bis dahin soll niemand verhungern
+    for(WorkshopDesc& workshop : desc.workshops)
+    {
+        workshop.waitTime = 20;
+        workshop.workTime = 50;
     }
     const civ::TechTree shipped(desc);
     const civ::Content& content = shipped.GetContent();
@@ -310,7 +341,8 @@ BOOST_AUTO_TEST_CASE(EveryShippedRecipeCanBeMade)
                     game.add(slot.wares.back(), 2);
                 for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
                 {
-                    if(slot.IsUsedBy(recipe) || slot.breeding)
+                    // Zuchttiere nur von der Art dieser Gruppe
+                    if(slot.breeding ? slot.breed == work->GetBreedOf(recipe) : slot.IsUsedBy(recipe))
                         game.add(slot.wares.front(), 100);
                 }
                 civ::updateDistribution(world, 0);
@@ -334,7 +366,7 @@ BOOST_AUTO_TEST_CASE(EveryShippedRecipeCanBeMade)
                 for(const auto& wares : products)
                     before.push_back(count(wares));
                 const auto isMade = [&](const unsigned i) { return count(products[i]) > before[i]; };
-                rttr_exec_till_ct_gf(game.em, 80000, [&]() {
+                rttr_exec_till_ct_gf(game.em, 40000, [&]() {
                     for(unsigned i = 0; i < products.size(); ++i)
                     {
                         if(!isMade(i))
@@ -1029,10 +1061,15 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     // Die CowFarm nach dem Beispiel des Nutzers
     const auto cowFarm = content.FindBuilding("CowFarm");
     BOOST_TEST_REQUIRE(cowFarm.has_value());
-    BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 2u);
-    // Getreide, Eimer und der Platz der 2 Zuchttiere (capture)
-    BOOST_TEST_REQUIRE(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 3u);
-    BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs[2].breeding);
+    // 5 Rinderarten: Fleisch, Milch (außer beim Fleischrind) und Ochsen
+    BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 14u);
+    // Futter, Eimer, Wasser der Büffel und je Art ein Platz für 2 Zuchttiere (capture)
+    const auto& cowInputs = content.GetBuilding(*cowFarm)->workDesc.inputs;
+    BOOST_TEST(cowInputs.size() == 8u);
+    BOOST_TEST(std::count_if(cowInputs.begin(), cowInputs.end(), [](const InputSlot& slot) { return slot.breeding; })
+               == 5);
+    BOOST_TEST(std::count_if(cowInputs.begin(), cowInputs.end(), [](const InputSlot& slot) { return slot.graze; })
+               == 1);
     // Zusammengelegte Gebäude (T52): Die eingebauten, die sie ersetzen, gibt es nicht mehr
     for(const BuildingType bld : {BuildingType::Farm, BuildingType::GraniteMine, BuildingType::CoalMine,
                                   BuildingType::IronMine, BuildingType::GoldMine})
@@ -1054,7 +1091,7 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
         BOOST_TEST_REQUIRE(good.has_value());
         BOOST_TEST(
           helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs, [&](const InputSlot& slot) {
-              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 9) == 50u;
+              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 10) == 50u;
           }));
     }
     // RodAndLine und Bow brauchen Rope, für die anderen Werkzeuge bleibt es trotzdem einer von mehreren "fastener"

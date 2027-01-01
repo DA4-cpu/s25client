@@ -21,9 +21,6 @@ class nofCustomWorker : public nofWorkman
     unsigned short GetCarryID() const override;
     /// The product chosen for this work step (nobUsual::GetChosenProduct)
     helpers::OptionalEnum<GoodType> ProduceWare() override;
-    bool StartWorking() override;
-    /// A librarian never "works": the library only stores media. A miner needs the ore in range, too
-    bool AreWaresAvailable() const override;
     /// Ore of the mine of the worker or Nothing if the workshop is no mine. Mine mit mehreren Erzen: das der Gruppe des
     /// Arbeitsschritts
     ResourceType GetMineResource() const;
@@ -32,6 +29,11 @@ class nofCustomWorker : public nofWorkman
     bool MinesSeveralOres() const;
     /// Baut eine Einheit des Erzes im Umkreis ab. Falsch, wenn es keins mehr gibt
     bool Dig(ResourceType ore);
+
+protected:
+    bool StartWorking() override;
+    /// A librarian never "works": the library only stores media. A miner needs the ore in range, too
+    bool AreWaresAvailable() const override;
 
 public:
     nofCustomWorker(Job job, MapPoint pos, unsigned char player, nobUsual* workplace);

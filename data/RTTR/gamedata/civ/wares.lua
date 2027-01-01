@@ -34,6 +34,15 @@ rttr:AddWare{...} definiert eine neue Ware:
               höchstens so viel, wie eine Person ohne Transportmittel trägt (capacity in transport.lua)
   walks       optional: walks = true für große Tiere, die am Strick mitlaufen. Jeder führt genau 1 davon und trägt dabei
               nichts anderes, egal mit welchem Transportmittel
+  climate     optional, nur für Zuchttiere (capture in workshops.lua): das Klima, in dem die Art gedeiht, z.B.
+              climate = { temperature = {60, 100}, humidity = {10, 70} }, dazu height. Werte 0 bis 100 wie in
+              world/mapgen.lua, fehlende sind egal. Steht der Hof in diesem Klima, bringt er die volle Menge. Außerhalb
+              sinkt sie gleichmäßig: 30 Punkte daneben auf minYield (rttr:SetPlantGrowth, die Hälfte), weniger wird es
+              nie. Abstände von Temperatur, Feuchtigkeit und Höhe zählen zusammen. Eine Kuh (Temperatur 20 bis 60)
+              bringt in der Wüste mit Temperatur 85 noch 58 %: 25 Punkte daneben. Futter braucht sie gleich viel
+  grazes      optional, nur für Zuchttiere: die Vorkommen (mapobjects.lua), die die Art auf der Weide frisst, z.B.
+              grazes = { "GrasslandDeposit" }. Der Hof braucht dazu grazeRadius in capture und graze = true an dem Eingang,
+              den die Weide ersetzt (workshops.lua)
 
 rttr:SetWare{...} ändert eingebaute Waren (alle Felder optional):
   name        neuer Bezeichner, zugleich Anzeigename und Name-Tag. Nur A-Z, a-z, 0-9 und _. Danach heißt die Ware in
@@ -78,8 +87,8 @@ rttr:SetWare{ Wood = { name = "PineLog", kind = { "Wood", "Softwood", "BasicBuil
 rttr:SetWare{ Boards = { kind = { "BasicBuildingMaterial", "BasicRoofMaterial" } } }
 rttr:SetWare{ Stones = { name = "Cobblestones", kind = { "Stones", "BasicBuildingMaterial", "BasicRoofMaterial", "Toolstone", "Rubble" } } } -- Rubble: Steine im Beton (ConcreteWorks)
 rttr:SetWare{ Gold = { kind = { "PreciousMetal" } } } -- PreciousMetal: was die Mint prägt (Gold und SilverOre)
-rttr:SetWare{ Fish = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } }
-rttr:SetWare{ Meat = { kind = { "Ingredient", { "Food", gives = 1, slots = 1 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen
+rttr:SetWare{ Fish = { kind = { "Ingredient", "Flesh", { "Food", gives = 1, slots = 1 } } } }
+rttr:SetWare{ Meat = { kind = { "Ingredient", "Flesh", { "Food", gives = 1, slots = 1 } } } } -- Food: Ein Jäger ernährt Siedler auch ohne Kitchen. Flesh: Fleisch und Fisch, das Futter der Katzen (Kennel)
 rttr:SetWare{ Bread = { kind = { "Food" } } }
 
 -- Futter der Tierzuchten (workshops.lua), drei Tags (2027-01-01):
@@ -88,7 +97,7 @@ rttr:SetWare{ Bread = { kind = { "Food" } } }
 --   Feed    alles davon: Ziegen und Meerschweinchen
 rttr:SetWare{ Grain = { name = "Wheat", kind = { "Grain", "Fodder", "Forage", "Feed" } } }
 
-rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal", "HideAnimal" }, volume = 2, walks = true } }
+rttr:SetWare{ Ham = { name = "Pig", kind = { "Animal", "HideAnimal" }, climate = { temperature = {25, 85}, humidity = {30, 100} }, volume = 2, walks = true } }
 -- Hide: die Haut der großen Tiere (Rind, Schwein), ohne Fell. Bis 2026-12-31 hieß sie CowSkin
 rttr:SetWare{ Skins = { name = "Hide", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } } } }
 
@@ -275,12 +284,12 @@ rttr:AddWare{ name = "KangarooGrass", title = "Kangaroo Grass", kind = {"Grain",
 rttr:AddWare{ name = "Meal", title = "Meal", kind = {{"Food", gives = 1.5}},  look = "Meat", transport = "Meat"} 
 
 -- Tierprodukte
-rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal", "PeltAnimal"},  look = "Ham", transport = "Ham", volume = 2, walks = true}
+rttr:AddWare{ name = "Sheep", title = "Sheep", kind = {"Animal", "PeltAnimal"}, climate = { temperature = {15, 65}, humidity = {10, 70} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "SheepWool", title = "Wool", kind = { "Fibers", "Wool" },  look = "Stones", transport = "Stones"} 
 rttr:AddWare{ name = "Ivory", title = "Ivory", kind = "CarvingMaterial", look = "Stones", transport = "Stones"} -- vom Jäger, wenn er einen Elefanten, ein Mammut oder ein Mastodon erlegt (workshops.lua, Hunter, animal). Der BoneCarver schnitzt daraus so viel wie aus 3 Bones. Das Horn des Nashorns ist kein Elfenbein
 rttr:AddWare{ name = "Seal", title = "Seal", kind = {"Animal", "SkinAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "SealSkins", title = "SealSkins", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins"}  
-rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "HideAnimal"}, look = "Ham", transport = "Ham", volume = 2, walks = true}
+rttr:AddWare{ name = "Cow", title = "Cow", kind = {"Animal", "HideAnimal"}, climate = { temperature = {20, 60}, humidity = {30, 90} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true}
 rttr:AddWare{ name = "Cheese", title = "Cheese", kind = { "Food", "Ingredient" }, look = "Bread", transport = "Bread" } -- wird in der Kitchen aus Milch (Tag Milk) und Firewood hergestellt
 rttr:AddWare{ name = "CowMilk", title = "Milk", kind = {"Milk"}, properties = {"drinkable"}, look = "Ham", transport = "Ham"} -- von Kuh und Ziege. Der Bezeichner bleibt, weil Milk schon ein Tag ist
 
@@ -489,17 +498,17 @@ rttr:AddWare{ name = "CrocodileSkin", title = "Crocodile Skin", kind = "Skins", 
 rttr:AddWare{ name = "KangarooSkin", title = "Kangaroo Skin", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins" }
 rttr:AddWare{ name = "ThylacineSkin", title = "Thylacine Skin", kind = { "Skins", { "Warmth", gives = 5, slots = 1 } }, look = "Skins", transport = "Skins" }
 -- Tiere der Höfe und was sie außer Fleisch bringen
-rttr:AddWare{ name = "Goat", title = "Goat", kind = { "Animal", "PeltAnimal" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- GoatFarm
-rttr:AddWare{ name = "Llama", title = "Llama", kind = { "Animal", "PeltAnimal" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- LlamaFarm
-rttr:AddWare{ name = "Poultry", title = "Poultry", kind = "Animal", look = "Ham", transport = "Ham" } -- Perlhuhn, Huhn oder Truthahn, PoultryFarm
-rttr:AddWare{ name = "GuineaPig", title = "Guinea Pig", kind = "Animal", look = "Ham", transport = "Ham" } -- Meerschweinchen, GuineaPigFarm
+rttr:AddWare{ name = "Goat", title = "Goat", kind = { "Animal", "PeltAnimal" }, climate = { temperature = {20, 100}, humidity = {0, 60} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- GoatFarm
+rttr:AddWare{ name = "Llama", title = "Llama", kind = "Animal", climate = { temperature = {5, 60}, humidity = {10, 70} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- PackAnimalFarm
+rttr:AddWare{ name = "Poultry", title = "Poultry", kind = "Animal", climate = { temperature = {30, 100}, humidity = {15, 90} }, look = "Ham", transport = "Ham" } -- Perlhuhn, Huhn, Truthahn oder Moschusente, PoultryFarm
+rttr:AddWare{ name = "GuineaPig", title = "Guinea Pig", kind = "Animal", climate = { temperature = {20, 70}, humidity = {20, 80} }, look = "Ham", transport = "Ham" } -- Meerschweinchen, SmallAnimalFarm
 rttr:AddWare{ name = "Feathers", title = "Feathers", look = "Flour", transport = "Flour" } -- vom Jäger (Laufvögel, Hühnervögel) und von der PoultryFarm, für Pfeile
 rttr:AddWare{ name = "WoodenArrow", title = "Wooden Arrow", kind = "Arrow", look = "Bow", transport = "Bow" } -- Holzpfeil mit Federn, vom WoodWorkshop
 
 -- Transportmittel (transport.lua, rttr:AddTransportGear). Der Handcart steht oben bei den Holzwerkzeugen
 rttr:AddWare{ name = "Basket", title = "Basket", look = "Grapes", transport = "Water", volume = 1 } -- vom BasketWeaver aus Wicker
 rttr:AddWare{ name = "CarryingFrame", title = "Carrying Frame", look = "Boards", transport = "Water", volume = 1 } -- Tragegestell für den Rücken, vom WoodWorkshop
-rttr:AddWare{ name = "Donkey", title = "Donkey", kind = "PackAnimal", look = "Ham", transport = "Ham", volume = 2, walks = true } -- Packesel, von der DonkeyFarm. Kein Tag Animal: Das Slaughterhouse soll ihn nicht schlachten
+rttr:AddWare{ name = "Donkey", title = "Donkey", kind = { "PackAnimal", "Animal", "HideAnimal" }, climate = { temperature = {40, 100}, humidity = {0, 50} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Packesel, von der PackAnimalFarm. Das Slaughterhouse schlachtet nur, was niemand zum Tragen braucht
 
 -------------------------------------------------------------------------------
 -- Inhaltsupdate Nutztiere (T122, 2027-01-01, claude/konzept-2027-01-01-nutztiere-pflanzen-rohstoffe.md)
@@ -551,3 +560,28 @@ rttr:AddWare{ name = "Plaster", title = "Plaster", kind = "Binder", look = "Flou
 rttr:AddWare{ name = "VolcanicAsh", title = "Volcanic Ash", look = "Coal", transport = "Coal" }
 rttr:AddWare{ name = "Concrete", title = "Concrete", kind = { "Stones", "BasicBuildingMaterial" }, look = "Stones", transport = "Stones" }
 rttr:AddWare{ name = "RomanConcrete", title = "Roman Concrete", kind = { "Stones", "BasicBuildingMaterial" }, look = "Stones", transport = "Stones" }
+
+-------------------------------------------------------------------------------
+-- Weitere Nutztiere (2027-01-01). climate: wo sie gedeihen. HideAnimal, PeltAnimal: geben beim Schlachten Haut oder Fell
+-------------------------------------------------------------------------------
+-- Rinder (CowFarm)
+rttr:AddWare{ name = "BeefCattle", title = "Beef Cattle", kind = { "Animal", "HideAnimal" }, climate = { temperature = {60, 100}, humidity = {50, 100} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Fleischrind der Tropen, vom Banteng (Balirind) oder Gaur (Gayal)
+rttr:AddWare{ name = "Zebu", title = "Zebu", kind = { "Animal", "HideAnimal" }, climate = { temperature = {60, 100}, humidity = {10, 70} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Buckelrind, vom Indischen Auerochsen: frisst wenig, verträgt Hitze und Dürre
+rttr:AddWare{ name = "Buffalo", title = "Buffalo", kind = { "Animal", "HideAnimal" }, climate = { temperature = {60, 100}, humidity = {60, 100} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Wasserbüffel: fette Milch, braucht Wasser
+rttr:AddWare{ name = "Yak", title = "Yak", kind = { "Animal", "HideAnimal" }, climate = { temperature = {0, 30}, height = {40, 100} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Hochland und Kälte: fette Milch, etwas Wolle
+-- Packtiere (PackAnimalFarm)
+rttr:AddWare{ name = "Horse", title = "Horse", kind = { "Animal", "HideAnimal" }, climate = { temperature = {10, 60}, humidity = {15, 65} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- schnell, zieht auch Wagen
+rttr:AddWare{ name = "Dromedary", title = "Dromedary", kind = { "Animal", "HideAnimal" }, climate = { temperature = {65, 100}, humidity = {0, 35} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- Wüste: trägt viel, frisst unterwegs wenig
+rttr:AddWare{ name = "BactrianCamel", title = "Bactrian Camel", kind = { "Animal", "HideAnimal" }, climate = { temperature = {5, 60}, humidity = {0, 40} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- kalte Steppe
+rttr:AddWare{ name = "Ox", title = "Ox", kind = { "Animal", "HideAnimal" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- angelerntes Zugtier aus jeder Rinderart (CowFarm, Technologie ox_carts)
+rttr:AddWare{ name = "Wagon", title = "Wagon", look = "Boards", transport = "Water", volume = 2 } -- Verbrauchsgut der Zugtiere (transport.lua), aus dem WoodWorkshop
+rttr:AddWare{ name = "Reindeer", title = "Reindeer", kind = { "Animal", "PeltAnimal" }, climate = { temperature = {0, 30} }, grazes = { "GrasslandDeposit", "LichenDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- frisst im Winter Flechten unter dem Schnee
+-- Wolle (SheepFarm)
+rttr:AddWare{ name = "Alpaca", title = "Alpaca", kind = { "Animal", "PeltAnimal" }, climate = { temperature = {0, 40}, humidity = {20, 80} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham", volume = 2, walks = true } -- vom Vikunja
+-- Kleintiere (PoultryFarm, SmallAnimalFarm, Dovecote)
+rttr:AddWare{ name = "Goose", title = "Goose", kind = "Animal", climate = { temperature = {10, 60}, humidity = {45, 100} }, grazes = { "GrasslandDeposit" }, look = "Ham", transport = "Ham" } -- von der Graugans oder der Schwanengans: viele Federn, frisst Gras
+rttr:AddWare{ name = "Rabbit", title = "Rabbit", kind = "Animal", climate = { temperature = {30, 75}, humidity = {15, 65} }, look = "Ham", transport = "Ham" } -- Hauskaninchen
+rttr:AddWare{ name = "Pigeon", title = "Pigeon", kind = "Animal", climate = { temperature = {30, 95}, humidity = {0, 70} }, look = "Ham", transport = "Ham" } -- Haustaube, von der Felsentaube. Später auch Nachrichten für Armeen (Nutzer 2027-01-01)
+-- Helfer (Kennel): Werkzeuge mit langer Haltbarkeit (tools.lua), niemand schlachtet sie
+rttr:AddWare{ name = "Dog", title = "Dog", kind = "HelperAnimal", look = "Ham", transport = "Ham", walks = true } -- vom Wolf: hilft Jägern und Hirten
+rttr:AddWare{ name = "Cat", title = "Cat", kind = "HelperAnimal", look = "Ham", transport = "Ham" } -- von der Falbkatze: hält Mäuse vom Getreide fern

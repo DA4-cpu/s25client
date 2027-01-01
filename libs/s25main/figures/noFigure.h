@@ -313,6 +313,10 @@ public:
     /// on board
     MapPoint ExamineRouteBeforeShipping(RoadPathDirection& newDir);
 
+protected:
+    /// So viele GF dauert ein Schritt zum nächsten Knoten in der Ebene
+    virtual unsigned GetWalkGFs() const { return 20; }
+
 private:
     /// Calculate the index of the current frame for a figure walking in the given direction
     /// The sprites start at `imgSetIndex` and contain 8 images per direction, starting at EAST going clockwise.

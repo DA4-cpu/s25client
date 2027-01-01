@@ -5,6 +5,7 @@
 #pragma once
 
 #include "gameTypes/GoodTypes.h"
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -15,7 +16,8 @@ class Ware;
 
 namespace civ {
 struct Fuel;
-}
+struct GearMode;
+} // namespace civ
 
 /// Ein Transportmittel in Gebrauch (T85 „Transportmittel“), z. B. ein Korb, mit dem man noch 1200 Knoten laufen kann
 struct GearItem
@@ -24,6 +26,11 @@ struct GearItem
     unsigned nodesLeft = 0;
     /// Unterwegs: Für so viele Knoten hat es noch Futter oder Treibstoff bei sich
     unsigned fuelNodes = 0;
+    /// Unterwegs: so benutzt er es (civ::TransportGear::modes), z. B. ein Esel mit Wagen
+    uint8_t mode = 0;
+
+    /// Die Werte dieser Art. Nur, wenn es ein Transportmittel ist (ware)
+    const civ::GearMode& GetMode() const;
 };
 
 /// Vorrat eines Gebäudes an Futter und Treibstoff (fuel in Lua) für seine Transportmittel und Werkzeuge, je Art
@@ -105,14 +112,15 @@ public:
     /// Jemand bringt sein Transportmittel zurück, mit dem Rest seines Futters. Ein abgenutztes ist verloren
     void PutGear(const GearItem& item);
     /// Reicht der Vorrat an Futter oder Treibstoff, damit jemand damit losgehen kann (civ::Content::GetLongestTrip)?
-    /// Transportmittel ohne Verbrauch: ja
+    /// Transportmittel ohne Verbrauch: ja. Ein Zugtier braucht dafür keinen Wagen, wenn es auch auf dem Rücken trägt
     bool IsReady(const GearItem& item) const;
     /// Vorrat an Futter und Treibstoff, auch für die Werkzeuge des Gebäudes
     FuelStore& GetFuel() { return fuel_; }
     const FuelStore& GetFuel() const { return fuel_; }
-    /// Nimmt das kleinste einsatzbereite Transportmittel (IsReady) mit seinem Futter, das mindestens so viel mehr
-    /// tragen lässt (Hundertstel), von gleichen das am stärksten abgenutzte. Gibt es keins, bleibt GearItem::ware
-    /// GoodType::Nothing
+    /// Nimmt ein einsatzbereites Transportmittel (IsReady) mit seinem Futter, das mindestens so viel mehr tragen lässt
+    /// (Hundertstel): das schnellste, denn damit dauert der Gang am kürzesten. Von gleich schnellen das kleinste, von
+    /// gleichen das am stärksten abgenutzte. Gibt es keins, bleibt GearItem::ware GoodType::Nothing. Beispiel: Für 5
+    /// Volumen nimmt er den Esel (trägt 4 dazu, 100 %) und nicht den Ochsen mit Wagen (10 dazu, 70 %)
     GearItem TakeGear(unsigned minCapacity);
     /// So viel mehr trägt jemand mit dem besten Transportmittel, das gerade im Gebäude und einsatzbereit ist
     /// (Hundertstel, 0: keins)
@@ -153,6 +161,8 @@ public:
     void Deserialize(SerializedGameData& sgd);
 
 private:
+    /// Reicht der Vorrat, um es so zu benutzen?
+    bool IsReady(const civ::GearMode& mode) const;
     bool isWarehouse_;
     std::vector<nofPorter*> porters_;
     nofPorter* craftsman_ = nullptr;

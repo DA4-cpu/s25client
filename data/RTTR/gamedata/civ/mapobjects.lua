@@ -131,6 +131,7 @@ rttr:AddMapObject{ name = "AlfalfaDeposit", title = "Alfalfa", sizes = 6, look =
 rttr:AddMapObject{ name = "IchuDeposit", title = "Ichu Grass", sizes = 3, look = "Granite1", tint = 0xD0C070, growTime = 250, plantSize = 3, regrow = 165, overbuild = true }
 rttr:AddMapObject{ name = "BottleGourdDeposit", title = "Bottle Gourd", sizes = 2, look = "Granite1", tint = 0xC0D080, growTime = 250, plantSize = 2, regrow = 250, overbuild = true }
 rttr:AddMapObject{ name = "GrasslandDeposit", title = "Grassland", sizes = 4, look = "Granite1", tint = 0x90C050, growTime = 200, plantSize = 4, regrow = 100, overbuild = true }
+rttr:AddMapObject{ name = "LichenDeposit", title = "Lichen", sizes = 4, look = "Granite1", tint = 0xD8E0C0, growTime = 200, plantSize = 4, regrow = 600, overbuild = true } -- Rentierflechte: nur als Weide für Rentiere, wächst langsam nach
 
 -------------------------------------------------------------------------------
 -- Rohstoffe (2027-01-01, claude/konzept-2026-12-24-neue-vorkommen.md, Pakete 1 bis 7). Mit regrow wachsen sie nach: Ein

@@ -52,8 +52,12 @@ public:
         /// Zivilisationsmodus: Er macht Pause. Unterwegs ist dafür eine eigene Figur (nofVillager), diese hier wartet
         /// unsichtbar im Gebäude
         OnBreak,
+        /// Züchter: geht mit der Herde auf die Weide
+        WalkToPasture,
+        /// Züchter: Die Herde frisst
+        Grazing,
     };
-    friend constexpr auto maxEnumValue(State) { return State::OnBreak; }
+    friend constexpr auto maxEnumValue(State) { return State::Grazing; }
 
 protected:
     State state;

@@ -75,6 +75,7 @@ void nofPorter::Serialize(SerializedGameData& sgd) const
         helpers::pushEnum<uint16_t>(sgd, gear_.ware);
         sgd.PushUnsignedInt(gear_.nodesLeft);
         sgd.PushUnsignedInt(gear_.fuelNodes);
+        sgd.PushUnsignedChar(gear_.mode);
     }
     sgd.PushUnsignedInt(tripStart_);
     sgd.PushUnsignedInt(measureSince_);
@@ -96,6 +97,7 @@ nofPorter::nofPorter(SerializedGameData& sgd, const unsigned obj_id)
         gear_.ware = helpers::popEnum<GoodType>(sgd);
         gear_.nodesLeft = sgd.PopUnsignedInt();
         gear_.fuelNodes = sgd.PopUnsignedInt();
+        gear_.mode = sgd.PopUnsignedChar();
     }
     tripStart_ = sgd.PopUnsignedInt();
     measureSince_ = sgd.PopUnsignedInt();
@@ -140,7 +142,8 @@ void nofPorter::DrawWithDonkey(DrawPoint drawPt)
     const unsigned frame = CalcWalkAnimationFrame();
     // Wartet er an einem Knoten, steht auch der Esel
     const DrawPoint donkeyPt = InterpolateWalkDrawPos(drawPt);
-    LOADER.getDonkeySprite(dir, frame).draw(donkeyPt);
+    const civ::TransportGear* gear = civ::getActiveContent().GetTransportGear(gear_.ware);
+    LOADER.getDonkeySprite(dir, frame).draw(donkeyPt, 0xFF000000u | (gear ? gear->tint : 0xFFFFFFu));
     if(!cargo_.empty())
         LOADER.GetWareDonkeyTex(cargo_.front()->type)->DrawFull(donkeyPt + WARE_POS_DONKEY[dir][frame]);
     if(!isPersonBehind)
@@ -180,8 +183,18 @@ civ::Haulage::TripStatistic& nofPorter::GetStatistic() const
 unsigned nofPorter::GetCapacity() const
 {
     const civ::Content& content = civ::getActiveContent();
-    const civ::TransportGear* gear = content.GetTransportGear(gear_.ware);
-    return content.GetTransport().capacity + (gear ? gear->capacity : 0u);
+    return content.GetTransport().capacity + (content.GetTransportGear(gear_.ware) ? gear_.GetMode().capacity : 0u);
+}
+
+unsigned nofPorter::GetWalkGFs() const
+{
+    // Unterwegs bestimmt das Transportmittel das Tempo. Beispiel: Ein Ochse mit Wagen (70 %) braucht 29 statt 20 GF je
+    // Knoten, ein Packpferd (150 %) 13
+    const unsigned normal = noFigure::GetWalkGFs();
+    if(state_ != State::OnTrip || !civ::getActiveContent().GetTransportGear(gear_.ware))
+        return normal;
+    const unsigned speed = gear_.GetMode().speed;
+    return std::max(1u, (normal * 100u + speed / 2u) / speed);
 }
 
 unsigned nofPorter::GetMaxCapacity() const
@@ -206,9 +219,13 @@ std::optional<unsigned> nofPorter::GetMissingCapacity(const GoodType additional,
         ++numWares;
         if(isGear)
         {
-            // Auch ein Esel für sein Gebäude trägt auf dem Heimweg schon
+            // Auch ein Esel für sein Gebäude trägt auf dem Heimweg schon. Ein Ochse noch nicht: Sein Wagen fehlt
             const civ::TransportGear* gear = content.GetTransportGear(good);
-            fetched = std::max(fetched, gear ? gear->capacity + content.GetVolume(good) : 0u);
+            if(gear)
+            {
+                const civ::GearMode& mode = gear->modes.front();
+                fetched = std::max(fetched, (mode.pulls ? 0u : mode.capacity) + content.GetVolume(good));
+            }
         } else
             walks |= content.IsWalking(good);
     };
@@ -238,7 +255,7 @@ bool nofPorter::LacksGearFor(const GoodType good, const std::vector<GoodType>& g
     const std::optional<unsigned> missing = GetMissingCapacity(good, false);
     const civ::Content& content = civ::getActiveContent();
     return missing && *missing > 0 && helpers::contains_if(gears, [&](const GoodType gear) {
-               return content.GetTransportGear(gear)->capacity >= *missing;
+               return content.GetTransportGear(gear)->GetCapacity() >= *missing;
            });
 }
 

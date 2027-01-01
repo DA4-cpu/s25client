@@ -19,6 +19,10 @@ struct Capture;
 ///    Für jedes, das nicht unterwegs ist, geht er hinaus, wartet, bis das Wildtier stillhält, und bringt es ins
 ///    Gebäude.
 /// 2. Sind alle da, arbeitet er im Gebäude wie jeder andere Werkstatt-Arbeiter (nofCustomWorker). Die Tiere bleiben.
+/// 3. Weidetiere (graze in Lua, T122, Nutzer 2027-01-01): In der Wartezeit vor dem Arbeitsschritt geht er mit der Herde
+///    zum nächsten Gras im Umkreis. Dort frisst sie, was der Schritt an Futter kostet. Das dauert nicht länger als
+///    das Warten im Gebäude. Nur wenn dort nichts wächst, nimmt er das Futter aus dem Gebäude.
+/// Ein Hof mit mehreren Tierarten (breeds) wählt seine Art vor dem ersten Tier (nobUsual::ChooseBreed).
 /// Beim Laufen und Fangen nutzt er die Zustände des Jägers
 class nofBreeder : public nofCustomWorker
 {
@@ -28,6 +32,11 @@ class nofBreeder : public nofCustomWorker
     bool waitsForCatching_ = false;
     /// Versuche ohne ein Tier im Umkreis hintereinander
     uint8_t failedTries_ = 0;
+    /// Auf der Weide: Dann endet die Wartezeit, und der Arbeitsschritt beginnt (GF). 0: nicht auf der Weide
+    unsigned grazeEnd_ = 0;
+    /// Weideplatz und die Gruppe, für die die Herde frisst
+    MapPoint pasture_ = MapPoint::Invalid();
+    unsigned grazedRecipe_ = 0;
 
     const civ::Capture& GetCapture() const;
     void WalkedDerived() override;
@@ -35,7 +44,20 @@ class nofBreeder : public nofCustomWorker
     void TryToWork() override;
     bool LeaveWareInBuilding() override;
     void WorkAborted() override;
+    bool StartWorking() override;
+    /// Auch ohne Futter im Gebäude, wenn die Herde weiden kann
+    bool AreWaresAvailable() const override;
+    /// Menge nach dem Klima (nobUsual::GetBreedYield)
+    unsigned GetHarvestPercent() const override;
 
+    /// Der nächste Weideplatz, wenn die Herde jetzt fressen soll (nobUsual::GetRecipeToGraze). Ungültig: keiner
+    MapPoint FindPasture(unsigned& recipe) const;
+    /// Die Wartezeit hat begonnen: Er geht mit der Herde hinaus, wenn es eine Weide gibt
+    void TryStartGrazing();
+    void HandleStateWalkToPasture();
+    /// Die Herde hat gefressen: zurück zum Hof
+    void HandleStateGrazing();
+    void LeavePasture();
     /// Sucht ein Tier im Umkreis und geht los. Gibt es keins, versucht er es später wieder
     void TryStartCatching();
     /// Bis in die Nähe des Tiers, dann hält es an

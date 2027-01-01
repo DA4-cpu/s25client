@@ -283,6 +283,9 @@ unsigned getHarvestAt(const nobUsual& building, const unsigned recipe)
 {
     const Content& content = getActiveContent();
     const LuaWork* work = content.GetLuaWork(building.GetBuildingType());
+    // Hof: So viel bringt die Tierart dieser Gruppe im Klima hier
+    if(work && work->capture)
+        return building.GetBreedYield(recipe);
     return work && work->IsPlanter() ? content.GetHarvestPercent(building.GetPlantGrowth(recipe), false) : 100u;
 }
 

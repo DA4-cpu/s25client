@@ -76,7 +76,7 @@ public:
     static unsigned CountSourceNodes(const GameWorldBase& world, MapPoint pt, unsigned radius,
                                      const std::vector<Source>& sources);
     /// Wildtiere, die der Züchter des Gebäudes im Umkreis fangen kann (capture = { ... })
-    static unsigned CountBreeders(const GameWorldBase& world, MapPoint pt, BuildingType bld);
+    static unsigned CountBreeders(const GameWorldBase& world, MapPoint pt, BuildingType bld, unsigned breed);
 
     unsigned GetNumRegions() const { return static_cast<unsigned>(regions_.size()); }
     const ResourceProfile& GetRegion(unsigned idx) const { return regions_[idx]; }

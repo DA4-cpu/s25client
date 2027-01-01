@@ -102,7 +102,7 @@ namespace {
         unsigned capacity = content.GetTransport().capacity;
         const std::vector<GoodType>& gears = getUsefulGear(world, share.target.building);
         if(!gears.empty())
-            capacity += content.GetTransportGear(gears.front())->capacity;
+            capacity += content.GetTransportGear(gears.front())->GetCapacity();
         return std::clamp<int64_t>(capacity / content.GetVolume(share.good), 1,
                                    std::max<int64_t>(1, slots[share.target.slot].storage));
     }

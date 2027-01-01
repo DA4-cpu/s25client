@@ -131,6 +131,7 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 1: Wildtiere** (T122, F-296, Nutzer: „Hier schon mal ein paar mehr Nutztiere.“, „Ok“): 13 neue Arten, Auerochse, Wildschwein, Wolf, Wildpferd und Rentier in weiteren Zonen, überall dieselben Klimagrenzen. Abschnitt „Inhaltsupdate Nutztiere“. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 2: Produkte, Futter und Mist** (T122, F-306, F-195, Nutzer: „eigentlich gibt jedes Tier Dünger ab.“, „1. Ja“): Jedes Schlachttier gibt Fleisch, Knochen, Sehnen, Talg und Haut oder Fell. Gleiche Produkte sind dieselbe Ware. Neu sind Mist, Heu, Luzerne, Ichu, Kalebasse und Eier. Der Skinner entfällt. Für ein Nebenprodukt allein arbeitet kein Gebäude. Abschnitt „Inhaltsupdate Nutztiere“. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 3: Rohstoffe** (T122, F-304, F-310, Nutzer: „Jade ist auf jeden Fall sinnvoll.“, „Ja, aber Quartzite und Rock Tools bleiben gleich.“): Küste, Salz, Gips und Beton, gediegenes Kupfer, Silber, Flussgold, Meteorite, Farben, Jade und Speckstein. Neue Gebäude ShoreGatherer, Saltworks und ConcreteWorks. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 4 bis 6: Höfe, Weide, Packtiere** (T122, F-299, F-302, F-307, F-309, Nutzer: „Was ist mit Ochsen? Die können Wägen ziehen. Der Wagen ist dann neben Futter als Verbrauchsgut für den Ochsen.“, „Es gibt ja wohl mehr Weidetiere als nur Yak und Rentier.“): 9 Höfe für 21 Tiere, ein Hof hält immer nur eine Art und wählt sie nach Wert und Klima. Herden weiden auf Grasland, Futter aus dem Lager nur, wo Gras fehlt. Packtiere mit eigenem Tempo, Ochse und Wagen. Abschnitt „Inhaltsupdate Nutztiere“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -6249,13 +6250,14 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 | Hof | fängt | bringt |
 |---|---|---|
 | PigFarm | WildBoar (Europa, Orient, Africa, Asia) | Pig |
-| CowFarm | Aurochs (Europa, Orient, Africa), WaterBuffalo (Asia) | Cow, CowMilk |
-| SheepFarm | Sheep (Orient) | Sheep, SheepWool |
+| CowFarm | Aurochs (Europa, Orient, Africa), Banteng, Gaur, IndianAurochs, WaterBuffalo, WildYak (Asia) | Cow, BeefCattle, Zebu, Buffalo, Yak, Ox, CowMilk, RichMilk, SheepWool |
+| SheepFarm | Sheep (Orient), Vicuna (Southamerica) | Sheep, Alpaca, SheepWool, RichMilk |
 | GoatFarm | WildGoat (Orient) | Goat, CowMilk |
-| PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
-| LlamaFarm | Guanaco (Southamerica) | Llama, SheepWool |
-| GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
-| DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa und Orient) | Donkey (Transportmittel, wird nicht geschlachtet) |
+| PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica), MuscovyDuck (Southamerica), GreylagGoose (Europa), SwanGoose (Asia) | Poultry, Goose, Feathers, Egg |
+| PackAnimalFarm | WildAss (Africa, Orient), WildHorse (Europa, Asia), WildDromedary (Orient), WildBactrianCamel (Asia), Guanaco (Southamerica), Reindeer (Europa, Asia) | Donkey, Horse, Dromedary, BactrianCamel, Llama, Reindeer, CowMilk, SheepWool |
+| SmallAnimalFarm | GuineaPig (Southamerica), WildRabbit (Europa) | GuineaPig, Rabbit |
+| Dovecote | RockDove (Europa, Orient) | Pigeon, Manure |
+| Kennel | Wolf (Europa, Orient, Asia), Wildcat (Orient, Africa) | Dog, Cat (Werkzeuge) |
 
 ### KI
 
@@ -6348,3 +6350,68 @@ Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), an
   Workshop) eine Gussform, die doppelt so lange hält wie die aus Ton. Der Schleifstein nützt jetzt Mill und Stone Workshop, die Ahle dem LeatherWorks,
   der Glätter der Tannery.
 - **Farben** (Ocker, Purpur, Cochenille) haben noch keinen Abnehmer, so vom Nutzer gewünscht (2026-12-24).
+
+### Schritt 4: Höfe für mehrere Tierarten
+
+- **9 statt 8 Höfe, aber für 21 Tiere** (F-302): CowFarm („Cattle Farm“: Cow, BeefCattle, Zebu, Buffalo, Yak), SheepFarm (Sheep, Alpaca), GoatFarm
+  (mittlerer Bauplatz), PigFarm, PoultryFarm (Poultry, Goose), PackAnimalFarm (ersetzt DonkeyFarm und LlamaFarm), SmallAnimalFarm (ersetzt
+  GuineaPigFarm: GuineaPig, Rabbit), Dovecote (Pigeon) und Kennel (Dog, Cat).
+- **Lua:** `capture = { count = 2, radius = 19, breeds = { { ware = "Zebu", animals = { "IndianAurochs" } }, ... } }`, und jede Gruppe nennt ihre Art:
+  `{ breed = "Zebu", inputs = ..., outputs = ... }`. Mit nur einer Art gilt die alte Schreibweise weiter.
+- **Ein Hof hält immer nur eine Art** (`civ/Herds`, `nobUsual::ChooseBreed`). Vor dem ersten Tier wählt er die, deren Produkte an seinem Platz am
+  meisten wert sind. Zur Wahl stehen nur Arten, von denen 2 Tiere im Lager liegen oder im Umkreis leben. Braucht 30 Minuten lang niemand etwas
+  von seiner Art, aber etwas von einer anderen, und liegen 2 Tiere der anderen im Lager, wechselt er. Die alten Tiere kommen ins Lager.
+- **Klima der Tiere** (`climate` an der Ware, `Content::GetAnimalYield`): In seinem Bereich bringt ein Tier die volle Menge, 30 Punkte daneben die
+  Hälfte, nie weniger. Das Futter bleibt gleich. Beispiel: In der Wüste mit Temperatur 85 gibt die Kuh (20 bis 60) 58 % Milch, das Zebu (60 bis
+  100) 100 % und frisst dabei nur 0,6 statt 1 Futter. Die KI rechnet beim Bau mit der Menge am Bauplatz.
+- **Helfer:** Hunde vom Wolf sind ein Werkzeug für Hunter, SheepFarm und GoatFarm (200 Arbeitsschritte, + 15 % Tempo, + 0,25 Ausbeute), Katzen von der
+  Falbkatze für Mill und Brewery (300 Arbeitsschritte, + 0,1 Ausbeute). Beide fressen Fleisch, die Katze auch Fisch. Niemand schlachtet sie.
+- **Im Slaughterhouse** gibt jedes Tier so viel, wie es wiegt: Fleischrind 5 Meat, Kuh und Büffel 4, Zebu und Yak 3, Schwein, Lama und Rentier 2,
+  Schaf, Ziege und Alpaka 1. Ein Arbeitsschritt braucht 2 Hühner, Gänse oder Meerschweinchen, 3 Kaninchen oder 4 Tauben.
+
+### Schritt 5: Weide
+
+- **Weidetiere** (F-309): Cow, BeefCattle, Zebu, Buffalo, Yak, Sheep, Alpaca, Goat, Goose und alle Packtiere. In der Wartezeit vor dem Arbeitsschritt
+  geht der Züchter mit der Herde zum nächsten Grasland im Umkreis von 9 Knoten. Sie frisst dort 1 Einheit, und der Hof spart 1 Forage. Das kostet
+  keine zusätzliche Zeit, wenn die Wartezeit für den Weg reicht.
+- **Ist nichts zu fressen da,** nimmt der Hof Futter aus seinem Vorrat. Ohne Futter ruht er, kein Tier stirbt. Was die Herde frisst, kann die
+  GrainFarm nicht mähen.
+- **Lua:** Ein Hof braucht alle drei Angaben: `grazeRadius` in `capture`, `graze = true` am Futter und `grazes = { "GrasslandDeposit" }` am Zuchttier.
+- **Yak und Rentier:** Der Yak steht bei den Rindern (Kälte und Hochland), das Rentier bei den Packtieren. Es frisst auch die Rentierflechte
+  (LichenDeposit, nur in der Kälte von Europa und Asia, wächst sechsmal langsamer nach als Gras).
+- **Keine Jahreszeiten** (F-308): Sie kommen erst, wenn die Karte einen Äquator hat (T123 „Äquator und Jahreszeiten“).
+
+### Schritt 6: Packtiere, Ochse und Wagen
+
+- **Ochse** (F-307): Mit der Technologie `ox_carts` macht die CowFarm aus jeder Rinderart auch Ochsen, 1 je 6 Arbeitsschritte. Der WoodWorkshop macht
+  Wagen aus 3 Boards und 1 Seil (`fastener`).
+- **Lua:** `speed` (Tempo in Prozent) und `pull = { capacity = 10, speed = 70, fuel = { tags = "Wagon", amount = 1, per = 8000 } }` an
+  `rttr:AddTransportGear`. Ein Transportmittel hat damit ein oder zwei Arten der Benutzung (`civ::GearMode`): auf dem Rücken und vor dem Wagen.
+  Der Wagen ist ein Verbrauchsgut wie das Futter: 1 Wagen je 8000 Knoten.
+
+| Tier | auf dem Rücken: Tragkraft, Tempo | mit Wagen | Futter | Haltbarkeit in Knoten |
+|---|---|---|---|---|
+| Ox | – | + 10, 70 % | 1 Forage je 600 Knoten | 60 000 |
+| Donkey | + 4, 100 % | + 6, 100 % | 1 Forage je 600 | 60 000 |
+| Horse | + 3, 150 % | + 5, 130 % | 1 Grain je 300 | 50 000 |
+| Dromedary | + 6, 100 % | – | 1 Forage je 1200 | 80 000 |
+| BactrianCamel | + 6, 100 % | – | 1 Forage je 900 | 80 000 |
+| Yak | + 4, 80 % | + 10, 70 % | 1 Forage je 900 | 60 000 |
+| Llama | + 3, 100 % | – | 1 Forage je 1200 | 60 000 |
+| Reindeer | + 2, 100 % | – | 1 Forage je 900 | 40 000 |
+
+- **Wahl:** Passt die Ladung in die Hände, bleibt das Tier im Stall. Sonst nimmt eine Person das schnellste Transportmittel, das reicht, von gleich
+  schnellen das kleinste. Beispiel: Für 5 Volumen nimmt sie den Esel und nicht den Ochsen, für 8 den Esel mit Wagen, für 12 den Ochsen.
+- **Vorrat:** Hält eine Ware mehr als 16 Gänge, liegt nur eine davon im Gebäude. Deshalb hat jedes Gebäude höchstens 1 Wagen. Einen verzichtbaren Wagen
+  (Esel, Pferd, Yak) fragt ein Gebäude erst an, wenn der Spieler Wagen herstellen darf.
+- **Erster Ochse:** Ohne Wagen nützt er nichts. Kann der Spieler beides herstellen, fragt das Spiel Ochse und Wagen zusammen an
+  (`Haulage::CanGetFuelFor`).
+- **Futter holen:** Füllen die Waren eines Gebäudes ohne Träger die Hände immer ganz, kam nie Futter mit. Jetzt geht der Arbeiter einmal eigens dafür
+  los, wenn sonst alle Tiere im Stall stehen (`nobUsual::NeedsFuelForGear`). Beispiel: Ein Sägewerk holt je Gang 1 Stamm, mit dem Esel danach 3.
+- **Welches ein Gebäude am liebsten hat** (`civ::getUsefulGear`), richtet sich nach der Zeit statt nach der Zahl der Gänge.
+- **Arbeitstiere** (Esel, Pferd, Kamele, Lama, Ochse) kommen nur ins Slaughterhouse, wenn sie niemand zum Tragen braucht (`surplusOnly`). Solche Gruppen
+  stehen nicht im Produktionsgraphen der KI: In der ersten Testpartie hielt sie Fleisch sonst für kostenlos und baute 58 Slaughterhouses, von denen
+  32 nie etwas herstellten. Jetzt waren es 11, und eines davon stand.
+- **Milch** geben auch Pferd, Dromedar und Trampeltier, Wolle auch Trampeltier, Lama und Yak. Das geht ohne die Technologie `pack_animals`. Das
+  Wildpferd in Northamerica (AmericanHorse) fängt kein Hof.
+- **Bilder:** Alle Packtiere zeigen den eingefärbten Packesel (`tint`). Ein Bild für den Wagen gibt es nicht, er ist nicht zu sehen.
