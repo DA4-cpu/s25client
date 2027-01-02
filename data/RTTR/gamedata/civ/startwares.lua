@@ -47,7 +47,7 @@ rttr:SetStartWares{
     normal = {
         wares = {
             PineLog = 68, Boards = 0, Cobblestones = 68, -- Baumaterial
-            Fish = 16, Meat = 16, Bread = 8, Firewood = 8, BearSkin = 8, Water = 16, -- Nahrung und Bedürfniswaren
+            Fish = 16, Meat = 16, Bread = 8, Firewood = 8, BearSkin = 4, Water = 16, -- Nahrung und Bedürfniswaren
             -- Rohstoffe
             Yarn = 8,
             -- Werkzeuge
