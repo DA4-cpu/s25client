@@ -118,6 +118,8 @@ public:
 
 private:
     void DrawWithDonkey(DrawPoint drawPt);
+    /// Je nach Transportmittel (civ::GearMode::speed)
+    unsigned GetWalkGFs() const override;
     void GoalReached() override;
     void Walked() override;
     void HandleDerivedEvent(unsigned id) override;

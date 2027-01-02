@@ -6,6 +6,7 @@
 #include "addons/AddonForesterReachRadius.h"
 #include "addons/AddonStonemasonReachRadius.h"
 #include "addons/AddonWoodcutterReachRadius.h"
+#include "civ/Climate.h"
 #include "civ/Identifiers.h"
 #include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
@@ -412,6 +413,7 @@ Content::Content(const WorldDescription& desc) : Content()
         obj.overbuild = objDesc.overbuild;
         mapObjects_.push_back(obj);
     }
+    applyAnimalCare(desc);
 
     // Ores
     if(desc.ores.size() > NUM_CUSTOM_ORES)
@@ -616,6 +618,11 @@ Content::Content(const WorldDescription& desc) : Content()
                 bld.plantObjects.push_back(*objIdx);
             }
             bld.plantRadius = wsDesc.plantRadius;
+            if(hasOwnSources)
+            {
+                for(const RecipeDesc& recipe : wsDesc.recipes)
+                    bld.plantWildOnly.push_back(recipe.wildOnly);
+            }
         }
         if(wsDesc.IsMine())
         {
@@ -654,7 +661,7 @@ Content::Content(const WorldDescription& desc) : Content()
         }
 
         if(wsDesc.capture)
-            applyCapture(bld, bld.workDesc, bld.recipes.size(), *wsDesc.capture, context);
+            applyCapture(bld, bld.workDesc, wsDesc.recipes, *wsDesc.capture, context);
 
         bld.workDesc.job = getCustomJob(i);
         if(!hasOutput)
@@ -1337,15 +1344,32 @@ void Content::applyTransport(const WorldDescription& desc)
                                   "(rttr:SetTransport), otherwise nobody could fetch the first one");
         TransportGear gear;
         gear.ware = *good;
-        gear.capacity = gearDesc.capacity;
         gear.durability = gearDesc.durability;
+        GearMode mode;
+        mode.capacity = gearDesc.capacity;
+        mode.speed = gearDesc.speed;
         if(gearDesc.fuel)
-            gear.fuel = MakeFuel(*gearDesc.fuel, GetLongestTrip(true), context);
+            mode.fuels.push_back(MakeFuel(*gearDesc.fuel, GetLongestTrip(true), context));
+        if(mode.capacity > 0)
+            gear.modes.push_back(mode);
+        if(gearDesc.pull)
+        {
+            mode.capacity = gearDesc.pull->capacity;
+            mode.speed = gearDesc.pull->speed;
+            mode.pulls = true;
+            if(gearDesc.pull->fuel)
+                mode.fuels.push_back(MakeFuel(*gearDesc.pull->fuel, GetLongestTrip(true), context + ", pull"));
+            if(mode.fuels.size() == 2u && mode.fuels[0].kind == mode.fuels[1].kind)
+                throw GameDataError(context + ": fuel and the fuel of pull must be different wares");
+            gear.modes.push_back(mode);
+        }
         gear.isDonkey = gearDesc.animal == "Donkey";
+        gear.tint = gearDesc.tint;
         transportGear_.push_back(gear);
     }
-    std::stable_sort(transportGear_.begin(), transportGear_.end(),
-                     [](const TransportGear& lhs, const TransportGear& rhs) { return lhs.capacity < rhs.capacity; });
+    std::stable_sort(
+      transportGear_.begin(), transportGear_.end(),
+      [](const TransportGear& lhs, const TransportGear& rhs) { return lhs.GetCapacity() < rhs.GetCapacity(); });
     // Baumaterial muss jeder ohne Transportmittel tragen können, sonst käme ein Spieler ohne sie nicht mehr weiter
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -1381,6 +1405,33 @@ Fuel Content::MakeFuel(const FuelDesc& desc, const unsigned longest, const std::
     result.kind = static_cast<unsigned>(it - fuelKinds_.begin());
     if(it == fuelKinds_.end())
         fuelKinds_.push_back(std::move(wares));
+    return result;
+}
+
+unsigned TransportGear::GetCapacity() const
+{
+    unsigned result = 0;
+    for(const GearMode& mode : modes)
+        result = std::max(result, mode.capacity);
+    return result;
+}
+
+std::vector<TransportGear::FuelUse> TransportGear::GetFuels() const
+{
+    std::vector<FuelUse> result;
+    for(const GearMode& mode : modes)
+    {
+        for(const Fuel& fuel : mode.fuels)
+        {
+            if(helpers::contains_if(result, [&fuel](const FuelUse& use) { return use.fuel.kind == fuel.kind; }))
+                continue;
+            const bool isOptional = helpers::contains_if(modes, [&fuel](const GearMode& other) {
+                return !helpers::contains_if(other.fuels,
+                                             [&fuel](const Fuel& entry) { return entry.kind == fuel.kind; });
+            });
+            result.push_back({fuel, isOptional});
+        }
+    }
     return result;
 }
 
@@ -1469,9 +1520,8 @@ std::vector<GoodType> Content::GetJobTools(const Job job) const
         const ToolInfo* info = GetTool(good);
         return info ? static_cast<int>(info->speed) : 0;
     };
-    std::stable_sort(result.begin(), result.end(), [&](const GoodType lhs, const GoodType rhs) {
-        return getSpeed(lhs) < getSpeed(rhs);
-    });
+    std::stable_sort(result.begin(), result.end(),
+                     [&](const GoodType lhs, const GoodType rhs) { return getSpeed(lhs) < getSpeed(rhs); });
     return result;
 }
 
@@ -1561,6 +1611,7 @@ std::vector<InputSlot> Content::resolveInputs(const std::vector<InputDesc>& inpu
         slot.amount = static_cast<uint16_t>(input.amount);
         slot.storage = static_cast<uint8_t>(input.storage != 0 ? input.storage : defaultStorage);
         slot.surplusOnly = input.surplusOnly;
+        slot.graze = input.graze;
         if(slot.amount > slot.storage * 100u)
         {
             throw GameDataError(context + ": input " + joinTags(input.tags)
@@ -1718,6 +1769,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                 taken[shared] = true;
                 other.amount = std::max(other.amount, highest);
                 other.storage = std::max(other.storage, slot.storage);
+                other.graze |= slot.graze;
                 other.recipeAmounts[r] = std::move(amounts);
             }
         }
@@ -1758,6 +1810,7 @@ void Content::resolveRecipes(Products& result, std::vector<InputSlot>& inputs, c
                                     + ": animal is only possible for the hunter hunting animals (no collect object)");
             }
             product.animals = resolveAnimals(output.animals, outputContext);
+            product.byproduct = output.byproduct;
             if(matches.size() > 1u)
             {
                 // Mehrere Waren: nur Wissensmedien. Der Arbeitsschritt macht das, das am meisten fehlt
@@ -2291,7 +2344,10 @@ void Content::applyBuiltinBuildings(const WorldDescription& desc)
                                              building.mineResource);
             }
             if(bldDesc.capture)
-                applyCapture(luaWork, building.workDesc, building.products.recipes.size(), *bldDesc.capture, context);
+            {
+                applyCapture(luaWork, building.workDesc, bldDesc.recipes.value_or(std::vector<RecipeDesc>{}),
+                             *bldDesc.capture, context);
+            }
         }
         if(bldDesc.military)
         {
@@ -2440,6 +2496,63 @@ unsigned Content::GetHarvestPercent(const unsigned growth, const bool fertilized
 {
     const unsigned percent = minPlantYield_ + ((100u - minPlantYield_) * std::min(growth, 100u) + 50u) / 100u;
     return fertilized ? (percent * fertilizedYield_ + 50u) / 100u : percent;
+}
+
+unsigned AnimalCare::GetDistance(const unsigned temperatureHere, const unsigned humidityHere,
+                                 const unsigned heightHere) const
+{
+    const auto getOutside = [](const std::optional<std::pair<unsigned, unsigned>>& range, const unsigned value) {
+        if(!range)
+            return 0u;
+        return value < range->first ? range->first - value : value - std::min(value, range->second);
+    };
+    return getOutside(temperature, temperatureHere) + getOutside(humidity, humidityHere)
+           + getOutside(height, heightHere);
+}
+
+unsigned Content::GetAnimalYield(const AnimalCare& care, const ClimateMap& climate, const MapPoint pt) const
+{
+    if(!care.HasClimate() || !climate.HasClimate())
+        return 100;
+    const unsigned distance =
+      std::min(care.GetDistance(climate.GetTemperature(pt), climate.GetHumidity(pt), climate.GetHeight(pt)),
+               ANIMAL_CLIMATE_TOLERANCE);
+    return (100u * ANIMAL_CLIMATE_TOLERANCE - (100u - minPlantYield_) * distance) / ANIMAL_CLIMATE_TOLERANCE;
+}
+
+const AnimalCare& Content::GetAnimalCare(const GoodType good) const
+{
+    static const AnimalCare none;
+    const auto it = animalCare_.find(good);
+    return it == animalCare_.end() ? none : it->second;
+}
+
+void Content::applyAnimalCare(const WorldDescription& desc)
+{
+    const auto add = [&](const GoodType good, const AnimalCareDesc& careDesc, const std::string& context) {
+        AnimalCare care;
+        care.temperature = careDesc.temperature;
+        care.humidity = careDesc.humidity;
+        care.height = careDesc.height;
+        for(const std::string& name : careDesc.grazes)
+        {
+            const auto objIdx = FindMapObject(name);
+            if(!objIdx || mapObjects_[*objIdx].guest)
+            {
+                throw GameDataError(context + ", grazes: '" + name
+                                    + "' is no map object standing on the ground (rttr:AddMapObject)");
+            }
+            care.grazes.push_back(*objIdx);
+            // Es wächst nach seinem Klima nach wie eine Feldpflanze (noDeposit::GetRegrowGFs)
+            mapObjects_[*objIdx].isFieldPlant = true;
+        }
+        if(care.HasClimate() || !care.grazes.empty())
+            animalCare_[good] = std::move(care);
+    };
+    for(const auto& [name, wareDesc] : desc.builtinWares)
+        add(*goodFromIdentifier(name), wareDesc.care, "Built-in ware '" + name + "' (rttr:SetWare)");
+    for(unsigned i = 0; i < desc.wares.size(); ++i)
+        add(getCustomGood(i), desc.wares[i].care, "Ware '" + desc.wares[i].name + "'");
 }
 
 bool Content::HarvestsPlants(const BuildingType bld) const
@@ -2916,39 +3029,92 @@ std::vector<unsigned> Content::resolveAnimals(const std::vector<std::string>& na
     return result;
 }
 
-void Content::applyCapture(LuaWork& work, BldWorkDescription& workDesc, const std::size_t numRecipes,
-                           const CaptureDesc& desc, const std::string& context) const
+void Content::applyCapture(LuaWork& work, BldWorkDescription& workDesc, const std::vector<RecipeDesc>& recipes,
+                           const CaptureDesc& desc, const std::string& context)
 {
     Capture capture;
-    capture.animals = resolveAnimals(desc.animals, context + ", capture");
-    for(const unsigned kind : capture.animals)
-    {
-        if(animals_[kind].look == Species::Duck)
-            throw GameDataError(context + ", capture: '" + animals_[kind].name + "' lives on the water");
-    }
-    const std::vector<GoodType> wares = FindWares(desc.ware);
-    if(wares.size() != 1u)
-    {
-        throw GameDataError(context + ", capture: ware must match exactly 1 ware, but matches "
-                            + std::to_string(wares.size()));
-    }
-    capture.ware = wares.front();
     capture.count = desc.count;
     capture.radius = desc.radius;
-    // Der Eingang der Zuchttiere: so viele Plätze wie Tiere. Kein Arbeitsschritt verbraucht sie
-    if(helpers::contains_if(workDesc.inputs,
-                            [&](const InputSlot& slot) { return helpers::contains(slot.wares, capture.ware); }))
+    capture.grazeRadius = desc.grazeRadius;
+    for(const BreedDesc& breedDesc : desc.breeds)
     {
-        throw GameDataError(context + ", capture: the ware '" + getIdentifierOf(capture.ware)
-                            + "' is already an input of the building");
+        Breed breed;
+        breed.animals = resolveAnimals(breedDesc.animals, context + ", capture");
+        for(const unsigned kind : breed.animals)
+        {
+            if(animals_[kind].look == Species::Duck)
+                throw GameDataError(context + ", capture: '" + animals_[kind].name + "' lives on the water");
+        }
+        const std::vector<GoodType> wares = FindWares(breedDesc.ware);
+        if(wares.size() != 1u)
+        {
+            throw GameDataError(context + ", capture: ware must match exactly 1 ware, but matches "
+                                + std::to_string(wares.size()));
+        }
+        breed.ware = wares.front();
+        if(helpers::contains_if(capture.breeds, [&](const Breed& other) { return other.ware == breed.ware; }))
+        {
+            throw GameDataError(context + ", capture: two breeds have the ware '" + getIdentifierOf(breed.ware) + "'");
+        }
+        if(helpers::contains_if(workDesc.inputs, [&](const InputSlot& slot) {
+               return !slot.breeding && helpers::contains(slot.wares, breed.ware);
+           }))
+        {
+            throw GameDataError(context + ", capture: the ware '" + getIdentifierOf(breed.ware)
+                                + "' is already an input of the building");
+        }
+        breed.care = GetAnimalCare(breed.ware);
+        capture.breeds.push_back(std::move(breed));
     }
-    InputSlot slot;
-    slot.wares = {capture.ware};
-    slot.storage = static_cast<uint8_t>(capture.count);
-    slot.breeding = true;
-    if(numRecipes > 0)
-        slot.recipeAmounts.assign(numRecipes, std::vector<uint16_t>(1u, slot.amount));
-    workDesc.inputs.push_back(std::move(slot));
+    // Die Art jeder Gruppe
+    for(const RecipeDesc& recipe : recipes)
+    {
+        unsigned breed = 0;
+        if(!recipe.breed.empty())
+        {
+            const auto it = std::find_if(capture.breeds.begin(), capture.breeds.end(), [&](const Breed& other) {
+                return getIdentifierOf(other.ware) == recipe.breed;
+            });
+            if(it == capture.breeds.end())
+                throw GameDataError(context + ", breed '" + recipe.breed + "' of a recipe is not in capture (breeds)");
+            breed = static_cast<unsigned>(it - capture.breeds.begin());
+        } else if(capture.breeds.size() > 1u)
+        {
+            throw GameDataError(context
+                                + ": with several breeds every recipe needs its breed, e.g. breed = \"Zebu\" (the ware "
+                                  "of the breeding animal)");
+        }
+        work.recipeBreeds.push_back(breed);
+    }
+    if(recipes.empty() && capture.breeds.size() > 1u)
+        throw GameDataError(context + ": several breeds need recipes with breed = ...");
+    // Je Art der Eingang ihrer Zuchttiere: so viele Plätze wie Tiere. Kein Arbeitsschritt verbraucht sie
+    for(unsigned b = 0; b < capture.breeds.size(); ++b)
+    {
+        if(!recipes.empty() && !helpers::contains(work.recipeBreeds, b))
+        {
+            throw GameDataError(context + ", capture: no recipe has the breed '"
+                                + getIdentifierOf(capture.breeds[b].ware) + "'");
+        }
+        InputSlot slot;
+        slot.wares = {capture.breeds[b].ware};
+        slot.storage = static_cast<uint8_t>(capture.count);
+        slot.breeding = true;
+        slot.breed = static_cast<uint8_t>(b);
+        for(const unsigned breed : work.recipeBreeds)
+            slot.recipeAmounts.push_back(breed == b ? std::vector<uint16_t>(1u, slot.amount) : std::vector<uint16_t>{});
+        workDesc.inputs.push_back(std::move(slot));
+    }
+    const bool grazes = capture.grazeRadius > 0 && helpers::contains_if(capture.breeds, [](const Breed& breed) {
+                            return !breed.care.grazes.empty();
+                        });
+    if(grazes != helpers::contains_if(workDesc.inputs, [](const InputSlot& slot) { return slot.graze; }))
+    {
+        throw GameDataError(
+          context
+          + ": a herd needs all three: grazeRadius in capture, graze = true at its fodder (inputs) and "
+            "grazes at the ware of the breeding animal");
+    }
     work.capture = std::move(capture);
 }
 

@@ -353,9 +353,9 @@ rttr:AddTransportGear{ ware = "Basket", capacity = 1.5, durability = 200 })",
     BOOST_TEST_REQUIRE(content.GetTransportGear().size() == 2u);
     const civ::TransportGear& basket = content.GetTransportGear().front();
     BOOST_TEST((basket.ware == *content.FindGood("Basket")));
-    BOOST_TEST(basket.capacity == 150u);
+    BOOST_TEST(basket.GetCapacity() == 150u);
     BOOST_TEST(basket.durability == 200u);
-    BOOST_TEST(content.GetTransportGear(*content.FindGood("Cart"))->capacity == 200u);
+    BOOST_TEST(content.GetTransportGear(*content.FindGood("Cart"))->GetCapacity() == 200u);
     BOOST_TEST(!content.GetTransportGear(*content.FindGood("Log")));
     // Ersatz bei 10 % Rest (ohne rttr:SetToolReorder)
     BOOST_TEST(content.GetGearReorderNodes(basket.ware) == 20u);
@@ -376,7 +376,22 @@ rttr:AddTransportGear{ ware = "Basket", capacity = 1.5, durability = 200 })",
     BOOST_TEST(isValid("rttr:SetVolumes{ }"));
     // Ein Tier am Strick kann jeder holen
     BOOST_TEST(isValid("rttr:AddTransportGear{ ware = \"Ox\", capacity = 1, durability = 10, animal = \"Donkey\" }"));
+    // Ein Zugtier, das nichts auf dem Rücken trägt, und eins, das beides kann
+    BOOST_TEST(isValid("rttr:AddTransportGear{ ware = \"Ox\", durability = 10, tint = 0x906848,"
+                       " pull = { capacity = 10, speed = 70, fuel = { tags = \"Beer\", per = 8000 } } }"));
+    BOOST_TEST(
+      isValid("rttr:AddTransportGear{ ware = \"Ox\", capacity = 3, speed = 150, durability = 10,"
+              " fuel = { tags = \"Coins\", per = 8000 }, pull = { capacity = 10, fuel = { tags = \"Beer\", per = "
+              "8000 } } }"));
     for(const std::string invalid : {
+          "rttr:AddTransportGear{ ware = \"Ox\", durability = 10 }",
+          "rttr:AddTransportGear{ ware = \"Ox\", capacity = 1, durability = 10, speed = 20 }",
+          "rttr:AddTransportGear{ ware = \"Ox\", capacity = 1, durability = 10, tint = 0x1000000 }",
+          "rttr:AddTransportGear{ ware = \"Ox\", durability = 10, pull = { speed = 70 } }",
+          "rttr:AddTransportGear{ ware = \"Ox\", durability = 10, pull = { capacity = 10, speed = 400 } }",
+          // Futter und Wagen sind verschiedene Waren
+          "rttr:AddTransportGear{ ware = \"Ox\", durability = 10, fuel = { tags = \"Beer\", per = 8000 },"
+          " pull = { capacity = 10, fuel = { tags = \"Beer\", per = 8000 } } }",
           "rttr:SetVolumes{ default = 0 }",
           "rttr:SetVolumes{ default = 0.123 }",
           "rttr:SetVolumes{ typo = 1 }",
@@ -439,19 +454,23 @@ rttr:AddTransportGear{ ware = "Mule", capacity = 3, durability = 4000, fuel = { 
     const civ::TransportGear& ox = *content.GetTransportGear(ware("Ox"));
     const civ::TransportGear& mule = *content.GetTransportGear(ware("Mule"));
     const civ::ToolInfo& drill = *content.GetTool(ware("Drill"));
+    BOOST_TEST_REQUIRE(ox.GetFuels().size() == 1u);
+    BOOST_TEST_REQUIRE(mule.GetFuels().size() == 1u);
+    BOOST_TEST(!ox.GetFuels().front().isOptional);
+    const civ::Fuel oxFuel = ox.GetFuels().front().fuel, muleFuel = mule.GetFuels().front().fuel;
     // Ochse und Maultier fressen aus demselben Vorrat, der Bohrer braucht einen eigenen
     BOOST_TEST_REQUIRE(content.GetFuelKinds().size() == 2u);
-    BOOST_TEST(ox.fuel.kind == mule.fuel.kind);
-    BOOST_TEST(ox.fuel.kind != drill.fuel.kind);
-    BOOST_TEST((content.GetFuelKinds()[ox.fuel.kind] == std::vector<GoodType>{ware("Oats"), ware("Hay")}));
+    BOOST_TEST(oxFuel.kind == muleFuel.kind);
+    BOOST_TEST(oxFuel.kind != drill.fuel.kind);
+    BOOST_TEST((content.GetFuelKinds()[oxFuel.kind] == std::vector<GoodType>{ware("Oats"), ware("Hay")}));
     BOOST_TEST((content.GetFuelKinds()[drill.fuel.kind] == std::vector<GoodType>{GoodType::Coal}));
     BOOST_TEST(!ox.isDonkey);
     BOOST_TEST(mule.isDonkey);
     // Verbrauch in Millionsteln einer Ware
-    BOOST_TEST(ox.fuel.GetParts(600) == 1500000u);
-    BOOST_TEST(mule.fuel.GetParts(900) == 1000000u);
+    BOOST_TEST(oxFuel.GetParts(600) == 1500000u);
+    BOOST_TEST(muleFuel.GetParts(900) == 1000000u);
     BOOST_TEST(drill.fuel.GetParts(1) == 125000u);
-    BOOST_TEST(mule.fuel.GetParts(1) == 1112u); // Aufgerundet
+    BOOST_TEST(muleFuel.GetParts(1) == 1112u); // Aufgerundet
     BOOST_TEST(!civ::Fuel().IsNeeded());
 }
 
@@ -475,13 +494,13 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     };
     // Volumen: ein Stamm 2, ein Kohlkopf 0,6 (Nutzer, 2026-12-26 und 2026-12-28)
     const std::vector<std::pair<std::string, unsigned>> volumes = {
-      {"PineLog", 200},   {"EucalyptusLog", 200}, {"Boat", 200},         {"Handcart", 200},     {"Cabbage", 60},
-      {"Wheat", 60},      {"Flour", 200},         {"Bread", 60},         {"IronAxe", 60},       {"IronSword", 60},
-      {"CowSkin", 100},   {"Reed", 60},           {"Rope", 60},          {"Poultry", 100},      {"Acorn", 60},
-      {"WheatSeed", 20},  {"PineSapling", 20},    {"Coins", 20},         {"IronArrow", 20},     {"Beeswax", 20},
-      {"TeaLeaves", 20},  {"QuipuLWP", 40},       {"ParchmentMWP", 40},  {"Boards", 100},       {"Coal", 100},
-      {"Water", 100},     {"Beer", 100},          {"Adobe", 100},        {"Cobblestones", 170}, {"LoamBrick", 170},
-      {"Limestone", 170}, {"WoodenPress", 400},   {"BronzePlough", 400}, {"IronPlough", 400}};
+      {"PineLog", 200},  {"EucalyptusLog", 200}, {"Boat", 200},        {"Handcart", 200},     {"Cabbage", 60},
+      {"Wheat", 60},     {"Flour", 200},         {"Bread", 60},        {"IronAxe", 60},       {"IronSword", 60},
+      {"Hide", 100},     {"Reed", 60},           {"Rope", 60},         {"Poultry", 100},      {"Acorn", 60},
+      {"WheatSeed", 20}, {"PineSapling", 20},    {"Coins", 20},        {"IronArrow", 20},     {"Beeswax", 20},
+      {"TeaLeaves", 20}, {"QuipuLWP", 40},       {"ParchmentMWP", 40}, {"Boards", 100},       {"Coal", 100},
+      {"Water", 100},    {"Beer", 100},          {"Adobe", 100},       {"Cobblestones", 170}, {"LoamBrick", 170},
+      {"Hay", 60},       {"Limestone", 170},     {"WoodenPress", 400}, {"BronzePlough", 400}, {"IronPlough", 400}};
     for(const auto& [name, volume] : volumes)
     {
         BOOST_TEST_INFO(name);
@@ -492,49 +511,94 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     BOOST_TEST(!content.IsWalking(ware("GuineaPig")));
 
     // Korb + 1, Tragegestell + 1,5, Handkarren + 2 (Nutzer, 2026-12-26)
-    const auto& gears = content.GetTransportGear();
-    BOOST_TEST_REQUIRE(gears.size() == 4u);
-    BOOST_TEST((gears[0].ware == ware("Basket")));
-    BOOST_TEST(gears[0].capacity == 100u);
-    BOOST_TEST((gears[1].ware == ware("CarryingFrame")));
-    BOOST_TEST(gears[1].capacity == 150u);
-    BOOST_TEST((gears[2].ware == ware("Handcart")));
-    BOOST_TEST(gears[2].capacity == 200u);
-    // Esel + 4, frisst 1 Getreide je 600 Knoten, aber keine Eicheln
-    const civ::TransportGear& donkey = gears[3];
-    BOOST_TEST((donkey.ware == ware("Donkey")));
-    BOOST_TEST(donkey.capacity == 400u);
-    BOOST_TEST(donkey.isDonkey);
-    BOOST_TEST(content.IsWalking(donkey.ware));
-    BOOST_TEST(donkey.fuel.GetParts(600) == civ::Fuel::WARE_PARTS);
-    const std::vector<GoodType>& feed = content.GetFuelKinds()[donkey.fuel.kind];
-    for(const char* name : {"Wheat", "Corn", "Barley", "Sorghum", "PearlMillet", "KangarooGrass"})
+    const auto gearOf = [&](const std::string& name) -> const civ::TransportGear& {
+        const civ::TransportGear* gear = content.GetTransportGear(ware(name));
+        BOOST_TEST_REQUIRE(gear);
+        return *gear;
+    };
+    BOOST_TEST(gearOf("Basket").GetCapacity() == 100u);
+    BOOST_TEST(gearOf("CarryingFrame").GetCapacity() == 150u);
+    BOOST_TEST(gearOf("Handcart").GetCapacity() == 200u);
+    // Packtiere (Nutzer, 2027-01-01): Tragkraft und Tempo ohne und mit Wagen
+    for(const auto& [name, capacity, speed, pullCapacity, pullSpeed] :
+        std::vector<std::tuple<std::string, unsigned, unsigned, unsigned, unsigned>>{{"Donkey", 400, 100, 600, 100},
+                                                                                     {"Horse", 300, 150, 500, 130},
+                                                                                     {"Dromedary", 600, 100, 0, 0},
+                                                                                     {"BactrianCamel", 600, 100, 0, 0},
+                                                                                     {"Yak", 400, 80, 1000, 70},
+                                                                                     {"Llama", 300, 100, 0, 0},
+                                                                                     {"Reindeer", 200, 100, 0, 0},
+                                                                                     {"Ox", 0, 0, 1000, 70}})
+    {
+        BOOST_TEST_CONTEXT(name)
+        {
+            const civ::TransportGear& gear = gearOf(name);
+            BOOST_TEST(gear.isDonkey);
+            BOOST_TEST(content.IsWalking(gear.ware));
+            BOOST_TEST_REQUIRE(gear.modes.size() == (capacity > 0 ? 1u : 0u) + (pullCapacity > 0 ? 1u : 0u));
+            if(capacity > 0)
+            {
+                BOOST_TEST(gear.modes.front().capacity == capacity);
+                BOOST_TEST(gear.modes.front().speed == speed);
+                BOOST_TEST(!gear.modes.front().pulls);
+                BOOST_TEST(gear.modes.front().fuels.size() == 1u);
+            }
+            if(pullCapacity > 0)
+            {
+                BOOST_TEST(gear.modes.back().capacity == pullCapacity);
+                BOOST_TEST(gear.modes.back().speed == pullSpeed);
+                BOOST_TEST(gear.modes.back().pulls);
+                // Futter und der Wagen
+                BOOST_TEST_REQUIRE(gear.modes.back().fuels.size() == 2u);
+                const civ::Fuel& wagon = gear.modes.back().fuels.back();
+                BOOST_TEST((content.GetFuelKinds()[wagon.kind] == std::vector<GoodType>{ware("Wagon")}));
+                BOOST_TEST(wagon.GetParts(8000) == civ::Fuel::WARE_PARTS);
+            }
+        }
+    }
+    // Der Esel frisst 1 Gras oder Getreide je 600 Knoten, aber keine Eicheln. Den Wagen braucht er nicht, der Ochse
+    // schon
+    const civ::TransportGear& donkey = gearOf("Donkey");
+    BOOST_TEST_REQUIRE(donkey.GetFuels().size() == 2u);
+    BOOST_TEST(!donkey.GetFuels()[0].isOptional);
+    BOOST_TEST(donkey.GetFuels()[1].isOptional);
+    BOOST_TEST(!gearOf("Ox").GetFuels()[1].isOptional);
+    BOOST_TEST(donkey.GetFuels()[0].fuel.GetParts(600) == civ::Fuel::WARE_PARTS);
+    const std::vector<GoodType>& feed = content.GetFuelKinds()[donkey.GetFuels()[0].fuel.kind];
+    for(const char* name : {"Wheat", "Corn", "Barley", "Sorghum", "PearlMillet", "KangarooGrass", "Hay", "Alfalfa"})
         BOOST_TEST(helpers::contains(feed, ware(name)));
     BOOST_TEST(!helpers::contains(feed, ware("Acorn")));
-    // Die DonkeyFarm fängt zuerst 2 Wildesel, wie die anderen Zuchten. Die Eselzucht des Originals gibt es nicht mehr
-    const BuildingType farm = *content.FindBuilding("DonkeyFarm");
+    // Die PackAnimalFarm fängt zuerst 2 Wildesel, wie die anderen Zuchten. Die Eselzucht des Originals gibt es nicht
+    // mehr
+    const BuildingType farm = *content.FindBuilding("PackAnimalFarm");
     const auto packAnimals = tree.find("pack_animals");
     BOOST_TEST_REQUIRE(packAnimals.has_value());
-    BOOST_TEST(helpers::contains(tree.get(*packAnimals).unlockedBuildings, farm));
+    BOOST_TEST(helpers::contains(tree.get(*packAnimals).unlockedProducts, std::make_pair(farm, donkey.ware)));
     BOOST_TEST(helpers::contains_if(BLD_WORK_DESC[farm].inputs, [&](const InputSlot& slot) {
         return slot.breeding && slot.wares.front() == donkey.ware;
     }));
     civ::completeResearch(world, 0, *packAnimals);
     BOOST_TEST(world.GetPlayer(0).IsBuildingEnabled(farm));
     BOOST_TEST(!world.GetPlayer(0).IsBuildingEnabled(BuildingType::DonkeyBreeder));
-    // Niemand schlachtet ihn
-    for(const InputSlot& slot : BLD_WORK_DESC[BuildingType::Slaughterhouse].inputs)
-        BOOST_TEST(!helpers::contains(slot.wares, donkey.ware));
+    // Arbeitstiere schlachtet jemand nur, wenn sie niemand zum Tragen braucht
+    for(const char* name : {"Donkey", "Horse", "Dromedary", "BactrianCamel", "Llama", "Ox"})
+    {
+        for(const InputSlot& slot : BLD_WORK_DESC[BuildingType::Slaughterhouse].inputs)
+        {
+            BOOST_TEST_INFO(name);
+            BOOST_TEST((slot.surplusOnly || !helpers::contains(slot.wares, ware(name))));
+        }
+    }
     // Den Korb gibt es von Beginn an, nur aus flechtbarem Material (F-232). Die anderen schaltet eine Technologie frei
     const BuildingType weaver = *content.FindBuilding("BasketWeaver");
     BOOST_TEST(world.GetPlayer(0).IsBuildingEnabled(weaver));
     const std::vector<GoodType>& wicker = BLD_WORK_DESC[weaver].inputs.front().wares;
-    BOOST_TEST(wicker.size() == 6u);
-    for(const char* name : {"Reed", "PapyrusPlant", "Thatch", "LindenBast", "Agave", "Bamboo"})
+    BOOST_TEST(wicker.size() == 7u);
+    for(const char* name : {"Reed", "PapyrusPlant", "Thatch", "LindenBast", "Agave", "Bamboo", "Ichu"})
         BOOST_TEST(helpers::contains(wicker, ware(name)));
     const BuildingType workshop = *content.FindBuilding("WoodWorkshop");
-    for(const auto& [name, tech] :
-        {std::make_pair("CarryingFrame", "carrying_frames"), std::make_pair("Handcart", "handcarts")})
+    for(const auto& [name, tech] : {std::make_pair("CarryingFrame", "carrying_frames"),
+                                    std::make_pair("Handcart", "handcarts"), std::make_pair("Wagon", "ox_carts")})
     {
         const auto idx = tree.find(tech);
         BOOST_TEST_REQUIRE(idx.has_value());
@@ -542,15 +606,19 @@ BOOST_FIXTURE_TEST_CASE(ShippedTransport, WorldWithGCExecution1P)
     }
     BOOST_TEST(!content.FindGood("WoodenWheelbarrows"));
 
-    // Welches Transportmittel nützt wem? Mit dem Handkarren trägt man 2 Stämme, mit dem Esel 3, mit Korb und
-    // Tragegestell nur 1. Bei Getreide reicht der Korb
+    // Welches Transportmittel nützt wem? Mit dem Handkarren trägt man 2 Stämme, mit dem Ochsen 6, mit Korb und
+    // Tragegestell nur 1
     const auto& sawmill = civ::getUsefulGear(world, BuildingType::Sawmill);
-    BOOST_TEST_REQUIRE(sawmill.size() == 2u);
-    BOOST_TEST((sawmill.front() == ware("Donkey")));
-    BOOST_TEST((sawmill.back() == ware("Handcart")));
+    BOOST_TEST(sawmill.size() == 9u);
+    for(const char* name : {"Handcart", "Donkey", "Horse", "Ox"})
+        BOOST_TEST(helpers::contains(sawmill, ware(name)));
+    BOOST_TEST(!helpers::contains(sawmill, ware("Basket")));
     const auto& mill = civ::getUsefulGear(world, BuildingType::Mill);
     BOOST_TEST_REQUIRE(!mill.empty());
-    BOOST_TEST((mill.front() == ware("Basket")));
+    // Die Mühle trägt mit dem Korb 5 Getreide, mit dem Handkarren nur 6: Der Korb ist ihr lieber
+    const auto posOf = [&](const char* name) { return helpers::indexOf(mill, ware(name)); };
+    BOOST_TEST(posOf("Basket") >= 0);
+    BOOST_TEST(posOf("Basket") < posOf("Handcart"));
     // Wer nichts holt, braucht keins
     BOOST_TEST(civ::getUsefulGear(world, BuildingType::Woodcutter).empty());
     BOOST_TEST(civ::getUsefulGear(world, BuildingType::Headquarters).empty());
@@ -1088,7 +1156,7 @@ BOOST_FIXTURE_TEST_CASE(DonkeyCarriesAndEats, TransportFixture)
 
     // Jetzt geht der Esel mit und trägt 6 Volumen
     RTTR_EXEC_TILL(12000, shop.GetFetchingCraftsman() && shop.GetFetchingCraftsman()->GetGear().ware == DONKEY);
-    const civ::Fuel& fuel = civ::getActiveContent().GetTransportGear(DONKEY)->fuel;
+    const civ::Fuel fuel = civ::getActiveContent().GetTransportGear(DONKEY)->GetFuels().front().fuel;
     // Was es an Futter gibt: im Lager und unterwegs (Inventar), im Haus, beim Esel
     const auto countFeed = [&]() {
         const auto& all = crew.GetAllGear();
@@ -1112,6 +1180,119 @@ BOOST_FIXTURE_TEST_CASE(DonkeyCarriesAndEats, TransportFixture)
     RTTR_EXEC_TILL(60000, inInventory(PRODUCT) == 60u);
     checkInventory(RAW);
     checkInventory(PRODUCT);
+}
+
+namespace {
+const GoodType WAGON = getCustomGood(6);
+constexpr unsigned OX_SPEED = 50, WAGON_NODES = 8000;
+/// makeDonkeyDesc, aber das Tier ist ein Ochse: Es trägt nichts auf dem Rücken und zieht 10 mehr mit halbem Tempo. Ein
+/// Wagen hält 8000 Knoten
+WorldDescription makeOxDesc(const unsigned porters)
+{
+    WorldDescription desc = makeDonkeyDesc(porters);
+    desc.wares.push_back(makeWare("Wagon"));
+    // Raw wird so schwer wie ein Stamm: 1 in den Händen, 6 im Wagen
+    desc.wares[0].volume = 200;
+    TransportGearDesc& ox = desc.transportGear.front();
+    ox.capacity = 0;
+    ox.pull = GearPullDesc();
+    ox.pull->capacity = 1000;
+    ox.pull->speed = OX_SPEED;
+    ox.pull->fuel = FuelDesc();
+    ox.pull->fuel->tags = {"Wagon"};
+    ox.pull->fuel->per = WAGON_NODES;
+    return desc;
+}
+const GoodType OX = CART;
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(OxPullsAWagon, TransportFixture)
+{
+    // F-307 „Ochsen und Wagen“: Ohne Wagen will niemand einen Ochsen
+    init(makeOxDesc(0));
+    stock(RAW, 200);
+    stock(OX, 1);
+    stock(FEED, 10);
+    const MapPoint pos = place(SHOP, FAR);
+    nobUsual& shop = get(pos);
+    PorterCrew& crew = *shop.GetPorterCrew();
+    RTTR_EXEC_TILL(3000, shop.HasWorker());
+    BOOST_TEST(shop.GetUsableGear().empty());
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(inInventory(OX) == 1u);
+
+    stock(WAGON, 2);
+    BOOST_TEST(shop.GetUsableGear().size() == 1u);
+    RTTR_EXEC_TILL(6000, !crew.GetGear().empty());
+    // Futter wie beim Esel, dazu 1 Wagen: Er hält viele Gänge
+    const auto needs = shop.GetFuelNeeds();
+    BOOST_TEST_REQUIRE(needs.size() == 2u);
+    BOOST_TEST(needs[0].places == 4u);
+    BOOST_TEST(needs[1].places == 1u);
+    BOOST_TEST(!needs[1].isOptional);
+    // Für Futter und Wagen geht der Arbeiter eigens los: Neben einem Raw hat nichts mehr Platz in seinen Händen. Ist
+    // beides da, zieht der Ochse 12 Volumen
+    RTTR_EXEC_TILL(20000, shop.GetFetchingCraftsman() && shop.GetFetchingCraftsman()->GetGear().ware == OX);
+    BOOST_TEST(shop.GetFetchingCraftsman()->GetCapacity() == 1200u);
+    BOOST_TEST(inInventory(WAGON) == 1u);
+    // Ein Gang dauert mit halbem Tempo doppelt so lange
+    const unsigned start = em.GetCurrentGF();
+    RTTR_EXEC_TILL(3000, !shop.GetFetchingCraftsman());
+    const unsigned duration = em.GetCurrentGF() - start;
+    BOOST_TEST(duration >= TRIP_GFS * 100u / OX_SPEED);
+    BOOST_TEST(duration <= TRIP_GFS * 100u / OX_SPEED + 60u);
+    // Abgenutzt sind der Ochse und der Wagen
+    BOOST_TEST_REQUIRE(crew.GetGear().size() == 1u);
+    BOOST_TEST(crew.GetGear().front().nodesLeft == DONKEY_NODES - 2u * NODES);
+    BOOST_TEST(crew.GetFuel().GetParts(needs[1].kind)
+               <= civ::Fuel::WARE_PARTS - 2u * NODES * civ::Fuel::WARE_PARTS / WAGON_NODES);
+    BOOST_TEST(crew.GetFuel().GetParts(needs[1].kind) > civ::Fuel::WARE_PARTS / 2u);
+
+    BOOST_TEST(shop.GetNumMissingFuel(needs[1]) == 0u);
+
+    // Der Wagen ist fast hinüber und reicht für keinen Gang mehr: Der nächste kommt
+    BOOST_TEST_REQUIRE(crew.GetFuel().Take(civ::getActiveContent().GetTransportGear(OX)->GetFuels()[1].fuel, 7800));
+    BOOST_TEST(!crew.IsReady(crew.GetGear().front()));
+    BOOST_TEST(shop.GetNumMissingFuel(needs[1]) == 1u);
+    RTTR_EXEC_TILL(20000, inInventory(WAGON) == 0u);
+    saveAndLoad();
+    RTTR_EXEC_TILL(200000, inInventory(PRODUCT) == 200u);
+    checkInventory(RAW);
+    checkInventory(PRODUCT);
+}
+
+BOOST_FIXTURE_TEST_CASE(FastestGearForTheLoad, TransportFixture)
+{
+    // Basket (trägt 1,5 dazu, 100 %) und Ochse mit Wagen (10 dazu, 50 %): Der Gang soll so kurz wie möglich dauern
+    WorldDescription desc = makeOxDesc(0);
+    TransportGearDesc basket;
+    basket.ware = "Basket";
+    basket.capacity = 150;
+    basket.durability = 200;
+    desc.transportGear.push_back(basket);
+    init(desc);
+    PorterCrew crew;
+    crew.AddNewGear(OX);
+    crew.AddNewGear(BASKET);
+    // Nichts da für den Ochsen
+    BOOST_TEST(crew.GetBestFreeGear() == 150u);
+    const auto fuels = civ::getActiveContent().GetTransportGear(OX)->GetFuels();
+    BOOST_TEST_REQUIRE(fuels.size() == 2u);
+    crew.GetFuel().AddWare(fuels[0].fuel.kind);
+    BOOST_TEST(crew.GetBestFreeGear() == 150u);
+    crew.GetFuel().AddWare(fuels[1].fuel.kind);
+    BOOST_TEST(crew.GetBestFreeGear() == 1000u);
+    GearItem item = crew.TakeGear(100);
+    BOOST_TEST((item.ware == BASKET));
+    crew.PutGear(item);
+    item = crew.TakeGear(200);
+    BOOST_TEST((item.ware == OX));
+    BOOST_TEST(item.fuelNodes == civ::getActiveContent().GetLongestTrip(false));
+    BOOST_TEST(crew.GetFuel().GetParts(fuels[1].fuel.kind) < civ::Fuel::WARE_PARTS);
+    // Zurück ohne einen Schritt: Nichts ist verbraucht
+    crew.PutGear(item);
+    for(const auto& use : fuels)
+        BOOST_TEST(crew.GetFuel().GetParts(use.fuel.kind) == civ::Fuel::WARE_PARTS);
 }
 
 BOOST_FIXTURE_TEST_CASE(WarehouseFeedsItsDonkeys, TransportFixture)

@@ -66,6 +66,33 @@ namespace {
 /// Größtes Volumen einer Ware und größte Tragkraft
 constexpr double MIN_VOLUME = 0.05, MAX_VOLUME = 100;
 
+/// Liest climate = { temperature = {60, 100}, humidity = {10, 70} } und grazes = { "GrasslandDeposit" } einer Ware, die
+/// ein Zuchttier ist
+void readAnimalCare(CheckedLuaTable& luaData, AnimalCareDesc& care, const std::string& context)
+{
+    if(const auto climateTable = luaData.getOptional<kaguya::LuaTable>("climate"))
+    {
+        CheckedLuaTable data(*climateTable);
+        const auto readRange = [&](const std::string& key, std::optional<std::pair<unsigned, unsigned>>& range) {
+            const auto values = data.getOptional<std::vector<unsigned>>(key);
+            if(!values)
+                return;
+            if(values->size() != 2u || (*values)[0] > (*values)[1] || (*values)[1] > 100u)
+            {
+                throw GameDataError(context + ": " + key
+                                    + " of climate must be two numbers from 0 to 100, e.g. { 60, 100 }");
+            }
+            range = std::make_pair((*values)[0], (*values)[1]);
+        };
+        readRange("temperature", care.temperature);
+        readRange("humidity", care.humidity);
+        readRange("height", care.height);
+        data.checkUnused();
+    }
+    if(const auto grazes = luaData.getOptional<std::vector<std::string>>("grazes"))
+        care.grazes = *grazes;
+}
+
 /// volume und walks einer Ware
 template<class T_Desc>
 void readVolume(CheckedLuaTable& luaData, T_Desc& desc, const std::string& context)
@@ -73,6 +100,7 @@ void readVolume(CheckedLuaTable& luaData, T_Desc& desc, const std::string& conte
     if(const auto volume = luaData.getOptional<double>("volume"))
         desc.volume = parseHundredths(*volume, MIN_VOLUME, MAX_VOLUME, context + ": volume");
     desc.walks = luaData.getOrDefault("walks", false);
+    readAnimalCare(luaData, desc.care, context);
 }
 } // namespace
 
@@ -145,9 +173,32 @@ TransportGearDesc::TransportGearDesc(const kaguya::LuaTable& luaTable)
     CheckedLuaTable luaData(luaTable);
     luaData.getOrThrow(ware, "ware");
     const std::string context = "Transport gear '" + ware + "'";
-    double value;
-    luaData.getOrThrow(value, "capacity");
-    capacity = parseHundredths(value, 0.1, MAX_VOLUME, context + ": capacity");
+    const auto readCapacity = [&](CheckedLuaTable& data, const std::string& where) {
+        double value;
+        data.getOrThrow(value, "capacity");
+        return parseHundredths(value, 0.1, MAX_VOLUME, where + ": capacity");
+    };
+    const auto readSpeed = [&](CheckedLuaTable& data, const std::string& where) {
+        const unsigned result = data.getOrDefault("speed", 100u);
+        if(result < 25 || result > 300)
+            throw GameDataError(where + ": speed must be in [25, 300] (percent)");
+        return result;
+    };
+    if(const auto pullTable = luaData.getOptional<kaguya::LuaTable>("pull"))
+    {
+        const std::string pullContext = context + ", pull";
+        CheckedLuaTable data(*pullTable);
+        GearPullDesc desc;
+        desc.capacity = readCapacity(data, pullContext);
+        desc.speed = readSpeed(data, pullContext);
+        desc.fuel = readFuel(data, pullContext);
+        data.checkUnused();
+        pull = desc;
+    }
+    // Ohne capacity trägt es nichts auf dem Rücken, es zieht nur (Ox)
+    if(!pull || luaData.getOptional<double>("capacity"))
+        capacity = readCapacity(luaData, context);
+    speed = readSpeed(luaData, context);
     luaData.getOrThrow(durability, "durability");
     if(durability == 0 || durability > 1000000)
         throw GameDataError(context + ": durability must be in [1, 1000000] (nodes)");
@@ -155,6 +206,9 @@ TransportGearDesc::TransportGearDesc(const kaguya::LuaTable& luaTable)
     animal = luaData.getOrDefault("animal", std::string());
     if(!animal.empty() && animal != "Donkey")
         throw GameDataError(context + ": animal must be \"Donkey\"");
+    tint = luaData.getOrDefault("tint", tint);
+    if(tint > 0xFFFFFF)
+        throw GameDataError(context + ": tint must be a color like 0xB07040");
     luaData.checkUnused();
 }
 
@@ -472,7 +526,7 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
             if(fieldValue.type() != kaguya::LuaRef::TYPE_STRING || fieldValue.get<std::string>().empty())
                 throw GameDataError(context + ": technology must be the name of a technology (techtree.lua)");
             result.technology = fieldValue.get<std::string>();
-        } else if(field == "amount" || field == "tree" || field == "animal")
+        } else if(field == "amount" || field == "tree" || field == "animal" || field == "byproduct")
         {
             // Ohne Gruppen wählt das Gebäude je Arbeitsschritt eins seiner Produkte. Mehrere zugleich gibt es nur in
             // einer Gruppe: der Hinweis dazu, damit niemand den Eimer als Wahl neben dem Essen angibt
@@ -488,7 +542,12 @@ OutputDesc parseOutput(const kaguya::LuaRef& value, const bool inRecipe, const s
                   readHundredths(fieldValue, MAX_FIXED_AMOUNT, "amount (wares per work step)", context);
             else if(field == "tree")
                 result.trees = parseTagQuery(fieldValue, context + ", tree");
-            else
+            else if(field == "byproduct")
+            {
+                if(fieldValue.type() != kaguya::LuaRef::TYPE_BOOLEAN)
+                    throw GameDataError(context + ": byproduct must be true or false");
+                result.byproduct = fieldValue.get<bool>();
+            } else
                 result.animals = parseTagQuery(fieldValue, context + ", animal");
         } else
             throw GameDataError(context + ": unknown field '" + field + "'");
@@ -629,6 +688,7 @@ InputDesc parseInput(const kaguya::LuaRef& value, const std::string& context)
     }
     result.surplusOnly = data.getOrDefault("surplusOnly", false);
     result.separate = data.getOrDefault("separate", false);
+    result.graze = data.getOrDefault("graze", false);
     data.checkUnused();
     return result;
 }
@@ -681,6 +741,20 @@ std::vector<RecipeDesc> parseRecipes(const kaguya::LuaTable& table, const std::s
         recipe.outputs = parseOutputs(*outputsTable, true, recipeContext + ", outputs");
         recipe.object = data.getOrDefault("object", std::string());
         recipe.resource = data.getOrDefault("resource", std::string());
+        recipe.wildOnly = data.getOrDefault("wildOnly", false);
+        recipe.breed = data.getOrDefault("breed", std::string());
+        if(recipe.outputs.front().byproduct)
+        {
+            throw GameDataError(recipeContext
+                                + ": the first output can not be a byproduct. Put the product the building works for "
+                                  "first, byproducts behind it");
+        }
+        if(recipe.wildOnly && (recipe.object.empty() || !recipe.inputs.empty()))
+        {
+            throw GameDataError(recipeContext
+                                + ": wildOnly needs its own object and no inputs (the plant is only harvested where it "
+                                  "grows wild and never planted)");
+        }
         // Technologie der ganzen Gruppe: gilt für jedes Produkt ohne eigene
         const auto technology = data.getOrDefault("technology", std::string());
         for(OutputDesc& output : recipe.outputs)
@@ -880,26 +954,64 @@ std::optional<kaguya::LuaTable> readBuiltinWorkField(CheckedLuaTable& luaData, c
     return value->get<kaguya::LuaTable>();
 }
 
-/// Liest capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" }
+/// Liest capture = { animals = { "WildBoar" }, count = 2, radius = 19, ware = "Pig" } oder mit mehreren Arten
+/// capture = { breeds = { { ware = "Cow", animals = { "Aurochs" } }, ... }, count = 2, radius = 19, grazeRadius = 9 }
 CaptureDesc parseCapture(const kaguya::LuaTable& luaTable, const std::string& context)
 {
     CheckedLuaTable data(luaTable);
     CaptureDesc result;
-    const auto animals = data.getOptional<kaguya::LuaRef>("animals");
-    const auto ware = data.getOptional<kaguya::LuaRef>("ware");
-    if(!animals || !ware)
-        throw GameDataError(context + ": capture needs animals and ware, e.g. capture = { animals = { \"WildBoar\" }, "
-                            + "count = 2, radius = 19, ware = \"Pig\" }");
-    result.animals = parseTagQuery(*animals, context + ", animals");
-    result.ware = parseTagQuery(*ware, context + ", ware");
+    const auto readBreed = [](CheckedLuaTable& breedData, const std::string& breedContext) {
+        BreedDesc breed;
+        const auto animals = breedData.getOptional<kaguya::LuaRef>("animals");
+        const auto ware = breedData.getOptional<kaguya::LuaRef>("ware");
+        if(!animals || !ware)
+        {
+            throw GameDataError(breedContext + ": needs animals and ware, e.g. capture = { animals = { \"WildBoar\" }, "
+                                + "count = 2, radius = 19, ware = \"Pig\" }");
+        }
+        breed.animals = parseTagQuery(*animals, breedContext + ", animals");
+        breed.ware = parseTagQuery(*ware, breedContext + ", ware");
+        return breed;
+    };
+    if(const auto breeds = data.getOptional<kaguya::LuaTable>("breeds"))
+    {
+        for(const kaguya::LuaRef& entry : breeds->values())
+        {
+            const std::string breedContext = context + ", breed " + std::to_string(result.breeds.size() + 1);
+            if(entry.type() != kaguya::LuaRef::TYPE_TABLE)
+                throw GameDataError(breedContext
+                                    + ": must be a table like { ware = \"Cow\", animals = { \"Aurochs\" } }");
+            CheckedLuaTable breedData(entry.get<kaguya::LuaTable>());
+            result.breeds.push_back(readBreed(breedData, breedContext));
+            breedData.checkUnused();
+        }
+        if(result.breeds.empty() || result.breeds.size() > MAX_BREEDS)
+            throw GameDataError(context + ": breeds needs 1 to " + std::to_string(MAX_BREEDS) + " entries");
+    } else
+        result.breeds.push_back(readBreed(data, context));
     result.count = data.getOrDefault("count", result.count);
     if(result.count == 0 || result.count > 20)
         throw GameDataError(context + ": count must be in [1, 20] (breeding animals)");
     data.getOrThrow(result.radius, "radius");
     if(result.radius == 0 || result.radius > MAX_WORK_RADIUS)
         throw GameDataError(context + ": radius must be in [1, " + std::to_string(MAX_WORK_RADIUS) + "] (nodes)");
+    result.grazeRadius = data.getOrDefault("grazeRadius", 0u);
+    if(result.grazeRadius > MAX_WORK_RADIUS)
+        throw GameDataError(context + ": grazeRadius must be at most " + std::to_string(MAX_WORK_RADIUS) + " (nodes)");
     data.checkUnused();
     return result;
+}
+
+/// breed und graze in recipes gehören zu einem Hof (capture)
+void checkNoBreeds(const std::vector<RecipeDesc>& recipes, const std::string& context)
+{
+    for(const RecipeDesc& recipe : recipes)
+    {
+        const bool grazes =
+          std::any_of(recipe.inputs.begin(), recipe.inputs.end(), [](const InputDesc& input) { return input.graze; });
+        if(!recipe.breed.empty() || grazes)
+            throw GameDataError(context + ": breed and graze in a recipe are only possible with capture");
+    }
 }
 
 /// Woher die Gruppen eines Sammlers, einer Plantage oder einer Mine ihre Sache nehmen: entweder alle dieselbe (object
@@ -916,6 +1028,8 @@ void checkRecipeSources(const WorkshopDesc& desc, const std::string& context)
     unsigned numOwn = 0;
     for(const RecipeDesc& recipe : desc.recipes)
     {
+        if(recipe.wildOnly && !desc.IsPlanter())
+            throw GameDataError(context + ": wildOnly in a recipe is only possible with plant");
         if((!recipe.object.empty() && !isOutside) || (!recipe.resource.empty() && !desc.IsMine()))
         {
             throw GameDataError(context
@@ -1316,6 +1430,8 @@ WorkshopDesc::WorkshopDesc(const kaguya::LuaTable& luaTable)
                                   "(no library, collector, plantation or mine)");
     }
     checkRecipeSources(*this, context);
+    if(!capture)
+        checkNoBreeds(recipes, context);
     if((size == "mine") != IsMine())
         throw GameDataError(context + ": size = \"mine\" and mine = { resource = ... } belong together");
     if(const auto knowledgeTable = luaData.getOptional<kaguya::LuaTable>("knowledge"))
@@ -1439,6 +1555,8 @@ BuiltinBuildingDesc::BuiltinBuildingDesc(const kaguya::LuaTable& luaTable)
     }
     if(const auto captureTable = luaData.getOptional<kaguya::LuaTable>("capture"))
         capture = parseCapture(*captureTable, context + ", capture");
+    if(!capture && recipes)
+        checkNoBreeds(*recipes, context);
     if(const auto militaryTable = luaData.getOptional<kaguya::LuaTable>("military"))
         military = parseMilitary(*militaryTable, context);
     if(const auto warehouseTable = luaData.getOptional<kaguya::LuaTable>("warehouse"))

@@ -14,6 +14,7 @@
 #include "buildings/nobHQ.h"
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
+#include "civ/Identifiers.h"
 #include "civ/PlayerResearch.h"
 #include "civ/Recipes.h"
 #include "civ/Research.h"
@@ -27,6 +28,7 @@
 #include "lua/GameDataLoader.h"
 #include "worldFixtures/MockLocalGameState.h"
 #include "worldFixtures/WorldWithGCExecution.h"
+#include "nodeObjs/noDeposit.h"
 #include "gameTypes/GameTypesOutput.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/WorldDescription.h"
@@ -34,6 +36,7 @@
 #include "rttr/test/TmpFolder.hpp"
 #include <boost/nowide/fstream.hpp>
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 
@@ -114,6 +117,7 @@ struct RecipeFixture : public WorldWithGCExecution1P
         this->BuildRoadForBlds(pos, hqPos);
         return *world.GetSpecObj<nobUsual>(pos);
     }
+    void connect(const MapPoint pos) { this->BuildRoadForBlds(pos, hqPos); }
     static bool isWaiting(const nobUsual& shop)
     {
         return shop.HasWorker()
@@ -229,6 +233,159 @@ BOOST_FIXTURE_TEST_CASE(SeparateInputTakesWaresOfOtherRecipes, RecipeFixture)
     BOOST_TEST(inInventory(HIDE) == 0u);
 }
 
+BOOST_FIXTURE_TEST_CASE(SurplusGroupIsNoWayToItsProduct, RecipeFixture)
+{
+    // Wie das Slaughterhouse (Nutzer, 2027-01-01): Cattle ist Schlachtvieh, Goat ein Arbeitstier, das nur aus
+    // Überschuss geschlachtet wird. Die KI plant damit keine Milk, sonst hielte sie sie für kostenlos
+    init("recipes = { { inputs = { \"Cattle\" }, outputs = { \"Milk\" } }, "
+         "{ inputs = { { tags = \"Goat\", surplusOnly = true } }, outputs = { \"Milk\" } } }",
+         shopLua("OnlySurplus", "inputs = { { tags = \"Feed\", surplusOnly = true } }, outputs = { \"Hide\" }"));
+    const civai::EconomyGraph& graph = world.GetDistributionData().graph;
+    const std::vector<civai::Recipe> recipes = getRecipes(graph, SHOP);
+    BOOST_TEST_REQUIRE(recipes.size() == 1u);
+    BOOST_TEST(recipes[0].group == 0u);
+    BOOST_TEST((recipes[0].inputWares == std::vector<GoodType>{CATTLE}));
+    // Ein Gebäude, das nur Überschuss nimmt, behält seine Gruppe (Composter)
+    BOOST_TEST(getRecipes(graph, getCustomBuilding(3)).size() == 1u);
+
+    // Goat ist Überschuss: Der Shop verwertet sie
+    nobUsual& shop = placeShop();
+    add(GOAT, 3);
+    setPaused(GOAT, true);
+    RTTR_EXEC_TILL(10000, inInventory(MILK) == 1u);
+    // Braucht niemand Milk, hält er an, obwohl noch Goats da sind
+    setPaused(MILK, true);
+    BOOST_TEST(shop.IsProductionStopped());
+}
+
+BOOST_AUTO_TEST_CASE(EveryShippedRecipeCanBeMade)
+{
+    // Die Daten des Spiels: Jedes Gebäude macht in jeder seiner Gruppen alle Produkte, wenn es Arbeiter, Werkzeuge und
+    // nur die Waren und Vorkommen dieser Gruppe hat. Nicht dabei sind Minen, Steinhaufen und Gäste auf Bäumen. Ein Hof
+    // bekommt seine ersten Tiere aus dem Lager
+    WorldDescription desc;
+    {
+        GameDataLoader loader(desc, RTTRCONFIG.ExpandPath(s25::folders::gamedata) / "civ");
+        BOOST_TEST_REQUIRE(loader.Load());
+    }
+    // Kurze Arbeitsschritte: Ein Yak braucht hier 30 davon, und bis dahin soll niemand verhungern
+    for(WorkshopDesc& workshop : desc.workshops)
+    {
+        workshop.waitTime = 20;
+        workshop.workTime = 50;
+    }
+    const civ::TechTree shipped(desc);
+    const civ::Content& content = shipped.GetContent();
+    const auto nameOf = [&content](const GoodType good) {
+        const civ::CustomWare* ware = content.GetWare(good);
+        return ware ? ware->name : civ::getIdentifier(good);
+    };
+    unsigned numRecipes = 0;
+    for(const auto bld : helpers::enumRange<BuildingType>())
+    {
+        const civ::Products* const made = content.IsUsed(bld) ? content.GetProducts(bld) : nullptr;
+        const civ::LuaWork* const work = made ? content.GetLuaWork(bld) : nullptr;
+        // Köhler und Brunnen brauchen Gelände und Wasser
+        if(!made || !made->HasProduct() || bld == BuildingType::Charburner || bld == BuildingType::Well
+           || (work && work->IsMine()))
+            continue;
+        const auto numGroups = std::max<std::size_t>(1u, made->recipes.size());
+        for(unsigned recipe = 0; recipe < numGroups; ++recipe)
+        {
+            // Je Produkt: diese Ware, oder bei Wissensmedien eine von mehreren
+            std::vector<std::vector<GoodType>> products;
+            if(made->recipes.empty())
+                products = {{made->GetAllProducts().front()}};
+            else
+            {
+                for(const civ::RecipeProduct& product : made->recipes[recipe].products)
+                    products.push_back(product.media.empty() ? std::vector<GoodType>{product.ware} : product.media);
+            }
+            // Vorkommen dieser Gruppe
+            const bool takesObject = work && (work->IsCollector() || work->IsPlanter());
+            const unsigned object = !takesObject        ? 0u :
+                                    work->IsCollector() ? work->GetCollectObject(recipe) :
+                                                          work->GetPlantObject(recipe);
+            if(takesObject && (object == civ::STONE_PILES || content.GetMapObjects()[object].guest))
+                continue;
+            RecipeFixture game;
+            game.ggs.setSelection(AddonId::CIVILIZATION, 1);
+            game.ggs.setSelection(AddonId::LEATHER, 1);
+            GameWorld& world = game.world;
+            world.SetTechTree(std::make_unique<civ::TechTree>(desc));
+            // Ohne Eingänge oder nur aus Überschuss (Composter)
+            const auto& inputs = BLD_WORK_DESC[bld].inputs;
+            if(!takesObject
+               && std::all_of(inputs.begin(), inputs.end(), [](const InputSlot& slot) { return slot.surplusOnly; }))
+                break;
+            BOOST_TEST_CONTEXT(civ::getIdentifier(bld)
+                               << ", group " << recipe + 1u << ": " << nameOf(products.front().front()))
+            {
+                civ::startGame(world);
+                for(unsigned tech = 0; tech < world.GetTechTree().GetTechs().size(); ++tech)
+                    civ::completeResearch(world, 0, tech);
+                // Alle anderen Produkte sind angehalten, auch die übrigen dieser Gruppe: Sie entstehen trotzdem mit
+                std::vector<std::pair<GoodType, civ::WareSetting>> settings;
+                for(const GoodType good : made->GetAllProducts())
+                {
+                    civ::WareSetting setting = game.distribution().GetSetting(good);
+                    setting.autoPause = false;
+                    setting.paused = !helpers::contains(products.front(), good);
+                    settings.emplace_back(good, setting);
+                }
+                BOOST_TEST_REQUIRE(game.SetWareDistribution(settings));
+                PeopleCounts people;
+                people[Job::Helper] = 5;
+                game.hq().AddToInventory(people, true);
+                for(const auto& slot : content.GetBuildingTools(bld).slots)
+                    game.add(slot.wares.back(), 2);
+                for(const InputSlot& slot : BLD_WORK_DESC[bld].inputs)
+                {
+                    // Zuchttiere nur von der Art dieser Gruppe
+                    if(slot.breeding ? slot.breed == work->GetBreedOf(recipe) : slot.IsUsedBy(recipe))
+                        game.add(slot.wares.front(), 100);
+                }
+                civ::updateDistribution(world, 0);
+                const MapPoint pos = world.MakeMapPoint(game.hqPos + Position(4, 2));
+                for(unsigned i = 0; takesObject && i < 4u; ++i)
+                {
+                    const MapPoint pt = world.MakeMapPoint(pos + Position(static_cast<int>(i) - 2, 3));
+                    if(world.GetNO(pt)->GetType() == NodalObjectType::Nothing)
+                        world.SetNO(pt, new noDeposit(pt, object, content.GetMapObjects()[object].sizes - 1u));
+                }
+                BuildingFactory::CreateBuilding(world, bld, pos, 0, Nation::Romans);
+                BOOST_TEST_REQUIRE(world.GetSpecObj<nobUsual>(pos));
+                game.connect(pos);
+                const auto count = [&game](const std::vector<GoodType>& wares) {
+                    unsigned result = 0;
+                    for(const GoodType good : wares)
+                        result += game.inInventory(good);
+                    return result;
+                };
+                std::vector<unsigned> before;
+                for(const auto& wares : products)
+                    before.push_back(count(wares));
+                const auto isMade = [&](const unsigned i) { return count(products[i]) > before[i]; };
+                rttr_exec_till_ct_gf(game.em, 40000, [&]() {
+                    for(unsigned i = 0; i < products.size(); ++i)
+                    {
+                        if(!isMade(i))
+                            return false;
+                    }
+                    return true;
+                });
+                for(unsigned i = 0; i < products.size(); ++i)
+                {
+                    BOOST_TEST_INFO(nameOf(products[i].front()));
+                    BOOST_TEST(isMade(i));
+                }
+                ++numRecipes;
+            }
+        }
+    }
+    BOOST_TEST(numRecipes > 100u);
+}
+
 BOOST_AUTO_TEST_CASE(InvalidRecipes)
 {
     // Fehler beim Lesen
@@ -250,6 +407,16 @@ BOOST_AUTO_TEST_CASE(InvalidRecipes)
           std::string(R"(recipes = { { outputs = { { "Milk", technology = 5 } } } })"),
           // Eine feste Menge gibt es nur in einer Gruppe
           std::string(R"(outputs = { "Milk", { "Pail", amount = 0.9 } })"),
+          // Nebenprodukte: nur in einer Gruppe und nie als erstes Produkt
+          std::string(R"(outputs = { "Milk", { "Pail", byproduct = true } })"),
+          std::string(R"(recipes = { { outputs = { { "Milk", byproduct = true }, "Cattle" } } })"),
+          std::string(R"(recipes = { { outputs = { "Milk", { "Cattle", byproduct = 1 } } } })"),
+          // wildOnly: nur Plantagen, mit eigenem Objekt und ohne Eingänge
+          std::string(R"(recipes = { { wildOnly = true, outputs = { "Milk" } } })"),
+          std::string(
+            R"(collect = { radius = 3 }, recipes = { { object = "Bush", wildOnly = true, outputs = { "Milk" } } })"),
+          std::string(R"(plant = { radius = 3 }, recipes = { { object = "Bush", wildOnly = true, inputs = { "Feed" },
+    outputs = { "Milk" } } })"),
         })
     {
         WorldDescription desc;
@@ -728,6 +895,104 @@ BOOST_FIXTURE_TEST_CASE(ReturnedWaresDoNotKeepItRunning, RecipeFixture)
     BOOST_TEST(civ::isRecipeWanted(world, shop, 0));
 }
 
+BOOST_FIXTURE_TEST_CASE(ByproductsDoNotKeepItRunning, RecipeFixture)
+{
+    // F-195 (Nutzer, 2027-01-01): Hide ist ein Nebenprodukt wie der Mist einer CowFarm. Es entsteht mit, aber nur
+    // seinetwegen arbeitet der Shop nicht. Bestellt der Spieler es, arbeitet er weiter
+    init(
+      "recipes = { { inputs = { \"Feed\" }, outputs = { \"Cattle\", { \"Hide\", amount = 1, byproduct = true } } } }");
+    const civ::BuildingProducts& products = civ::getBuildingProducts(world, SHOP);
+    BOOST_TEST(products.IsOnlySideProduct(HIDE));
+    BOOST_TEST(!products.IsOnlySideProduct(CATTLE));
+    const nobUsual& shop = placeShop();
+    BOOST_TEST(!shop.IsPausedByDistribution());
+    add(FEED, 5);
+    RTTR_EXEC_TILL(5000, inInventory(HIDE) == 3u && inInventory(CATTLE) == 3u);
+    setPaused(CATTLE, true);
+    BOOST_TEST(!distribution().IsUnwanted(HIDE));
+    BOOST_TEST(shop.IsPausedByDistribution());
+    BOOST_TEST(!civ::isRecipeWanted(world, shop, 0));
+    this->ChangeWareOrders(HIDE, 1);
+    BOOST_TEST(!shop.IsPausedByDistribution());
+    BOOST_TEST(civ::isRecipeWanted(world, shop, 0));
+    // Die KI sucht sich für Hide kein solches Gebäude
+    const std::vector<civai::Recipe> recipes = getRecipes(world.GetDistributionData().graph, SHOP);
+    BOOST_TEST_REQUIRE(recipes.size() == 1u);
+    BOOST_TEST((recipes[0].sideProducts == std::vector<GoodType>{HIDE}));
+}
+
+BOOST_FIXTURE_TEST_CASE(ReturnedWareOfTheKindInUse, RecipeFixture)
+{
+    // Milk entsteht mit einem Gefäß (Vessel): Pail oder Gourd. Der Shop gibt laut Lua einen Pail zurück. Benutzt der
+    // Spieler nur Gourds, kommen Gourds zurück, sonst entstünden aus ihnen Pails (Nutzer, 2027-01-01)
+    init("recipes = { { inputs = { \"Milk\" }, outputs = { \"Cattle\", { \"Pail\", amount = 1 } } } }",
+         "rttr:AddWare{ name = \"Gourd\", kind = \"Vessel\", look = \"Water\", transport = \"Water\" }\n"
+           + shopLua("MilkMaker", "inputs = { \"Vessel\" }, outputs = { \"Milk\" }"));
+    const GoodType gourd = getCustomGood(8);
+    const BuildingType milkMaker = getCustomBuilding(3);
+    BOOST_TEST_REQUIRE((world.GetTechTree().GetContent().FindGood("Gourd") == gourd));
+    BOOST_TEST((civ::getReturnedWare(world, 0, PAIL, 1) == PAIL));
+    GamePlayer& player = world.GetPlayer(0);
+    player.CountUsedBy(milkMaker, gourd);
+    BOOST_TEST((civ::getReturnedWare(world, 0, PAIL, 1) == gourd));
+    placeShop();
+    add(MILK, 3);
+    RTTR_EXEC_TILL(5000, inInventory(CATTLE) == 3u);
+    BOOST_TEST(inInventory(gourd) == 3u);
+    BOOST_TEST(inInventory(PAIL) == 0u);
+    // Beide in Gebrauch: nach ihrem Anteil gewürfelt. 1 zu 9: ungefähr jeder zehnte
+    for(unsigned i = 0; i < 9; ++i)
+        player.CountUsedBy(milkMaker, PAIL);
+    unsigned numGourds = 0;
+    for(unsigned i = 0; i < 1000; ++i)
+        numGourds += civ::getReturnedWare(world, 0, PAIL, 1) == gourd ? 1u : 0u;
+    BOOST_TEST(numGourds > 50u);
+    BOOST_TEST(numGourds < 150u);
+}
+
+BOOST_FIXTURE_TEST_CASE(WildPlantsAreOnlyHarvested, RecipeFixture)
+{
+    // Wie das Grasland der GrainFarm (Nutzer, 2027-01-01): Meadow erntet der Shop, wo sie wild steht, pflanzt sie aber
+    // nie, obwohl sie keinen Eingang hat. Crop pflanzt er mit Feed
+    init("plant = { radius = 4 }, recipes = { { object = \"Meadow\", wildOnly = true, outputs = { \"Hide\" } }, "
+         "{ object = \"Crop\", inputs = { \"Feed\" }, outputs = { \"Cattle\" } } }",
+         "rttr:AddMapObject{ name = \"Meadow\", sizes = 2, look = \"Granite1\", growTime = 100, regrow = 3000 }\n"
+         "rttr:AddMapObject{ name = \"Crop\", sizes = 2, look = \"Granite1\", growTime = 100 }\n");
+    nobUsual& shop = placeShop();
+    const auto countDeposits = [&](const unsigned objIdx) {
+        unsigned result = 0;
+        for(const MapPoint pt : world.GetPointsInRadius(shop.GetPos(), 4))
+        {
+            const auto* deposit = world.GetSpecObj<noDeposit>(pt);
+            if(deposit && deposit->GetObjectIdx() == objIdx)
+                ++result;
+        }
+        return result;
+    };
+    // Ohne Meadow im Umkreis gibt es diese Quelle hier nicht
+    shop.UpdateSources();
+    BOOST_TEST(!shop.HasSourceForRecipe(0));
+    RTTR_SKIP_GFS(3000);
+    BOOST_TEST(countDeposits(0) == 0u);
+    const MapPoint meadowPt = world.MakeMapPoint(shop.GetPos() + Position(3, 1));
+    BOOST_TEST_REQUIRE((world.GetNO(meadowPt)->GetType() == NodalObjectType::Nothing));
+    world.SetNO(meadowPt, new noDeposit(meadowPt, 0, 1));
+    RTTR_EXEC_TILL(10000, inInventory(HIDE) == 2u);
+    // Gemäht: Sie wächst nach und bleibt eine Quelle
+    BOOST_TEST_REQUIRE(world.GetSpecObj<noDeposit>(meadowPt));
+    BOOST_TEST(world.GetSpecObj<noDeposit>(meadowPt)->IsEmpty());
+    shop.UpdateSources();
+    BOOST_TEST(shop.HasSourceForRecipe(0));
+    add(FEED, 4);
+    RTTR_EXEC_TILL(10000, countDeposits(1) >= 2u);
+    BOOST_TEST(countDeposits(0) == 1u);
+    // Für die KI ist sie ein Vorkommen wie bei einem Sammler, kein Feld
+    const std::vector<civai::Recipe> recipes = getRecipes(world.GetDistributionData().graph, SHOP);
+    BOOST_TEST_REQUIRE(recipes.size() == 2u);
+    BOOST_TEST((recipes[0].source.kind == civai::SourceKind::MapObject));
+    BOOST_TEST((recipes[1].source.kind == civai::SourceKind::Plantable));
+}
+
 BOOST_AUTO_TEST_CASE(ShippedRecipes)
 {
     // Die Daten des Spiels: Was bis 2026-12-22 in byproducts.lua stand, steht in recipes
@@ -746,7 +1011,15 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     for(const auto& [building, ware] :
         std::vector<std::pair<std::string, std::string>>{{"Hunter", "Bones"},
                                                          {"Slaughterhouse", "Bones"},
-                                                         {"Slaughterhouse", "CowSkin"},
+                                                         {"Slaughterhouse", "Hide"},
+                                                         {"Slaughterhouse", "Pelt"},
+                                                         {"Slaughterhouse", "Tallow"},
+                                                         {"CowFarm", "Manure"},
+                                                         {"GoatFarm", "CowMilk"},
+                                                         {"SheepFarm", "RichMilk"},
+                                                         {"GrainFarm", "Hay"},
+                                                         {"FiberFarm", "Ichu"},
+                                                         {"VegetableFarm", "Calabash"},
                                                          {"GrainFarm", "Thatch"},
                                                          {"GrainFarm", "WheatSeed"},
                                                          {"GrainFarm", "CornSeed"},
@@ -788,10 +1061,15 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
     // Die CowFarm nach dem Beispiel des Nutzers
     const auto cowFarm = content.FindBuilding("CowFarm");
     BOOST_TEST_REQUIRE(cowFarm.has_value());
-    BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 2u);
-    // Getreide, Eimer und der Platz der 2 Zuchttiere (capture)
-    BOOST_TEST_REQUIRE(content.GetBuilding(*cowFarm)->workDesc.inputs.size() == 3u);
-    BOOST_TEST(content.GetBuilding(*cowFarm)->workDesc.inputs[2].breeding);
+    // 5 Rinderarten: Fleisch, Milch (außer beim Fleischrind) und Ochsen
+    BOOST_TEST(content.GetProducts(*cowFarm)->recipes.size() == 14u);
+    // Futter, Eimer, Wasser der Büffel und je Art ein Platz für 2 Zuchttiere (capture)
+    const auto& cowInputs = content.GetBuilding(*cowFarm)->workDesc.inputs;
+    BOOST_TEST(cowInputs.size() == 8u);
+    BOOST_TEST(std::count_if(cowInputs.begin(), cowInputs.end(), [](const InputSlot& slot) { return slot.breeding; })
+               == 5);
+    BOOST_TEST(std::count_if(cowInputs.begin(), cowInputs.end(), [](const InputSlot& slot) { return slot.graze; })
+               == 1);
     // Zusammengelegte Gebäude (T52): Die eingebauten, die sie ersetzen, gibt es nicht mehr
     for(const BuildingType bld : {BuildingType::Farm, BuildingType::GraniteMine, BuildingType::CoalMine,
                                   BuildingType::IronMine, BuildingType::GoldMine})
@@ -813,7 +1091,7 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
         BOOST_TEST_REQUIRE(good.has_value());
         BOOST_TEST(
           helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs, [&](const InputSlot& slot) {
-              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 9) == 50u;
+              return helpers::contains(slot.wares, *good) && slot.GetAmount(0, 10) == 50u;
           }));
     }
     // RodAndLine und Bow brauchen Rope, für die anderen Werkzeuge bleibt es trotzdem einer von mehreren "fastener"
@@ -827,10 +1105,9 @@ BOOST_AUTO_TEST_CASE(ShippedRecipes)
         {
             if(recipes[r].products.front().ware != *good)
                 continue;
-            return helpers::contains_if(content.GetBuilding(*woodWorkshop)->workDesc.inputs,
-                                        [&](const InputSlot& slot) {
-                                            return slot.IsUsedBy(r) && helpers::contains(slot.wares, ware);
-                                        });
+            return helpers::contains_if(
+              content.GetBuilding(*woodWorkshop)->workDesc.inputs,
+              [&](const InputSlot& slot) { return slot.IsUsedBy(r) && helpers::contains(slot.wares, ware); });
         }
         return false;
     };

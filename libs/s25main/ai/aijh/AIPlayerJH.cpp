@@ -1873,6 +1873,16 @@ void AIPlayerJH::HandleLostLand(const MapPoint pt)
     RemoveAllUnusedRoads(pt);
 }
 
+void AIPlayerJH::SetTroopLimits(const nobMilitary& building, const unsigned recruits, const unsigned others)
+{
+    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
+    {
+        const unsigned limit = rank == 0 ? recruits : others;
+        if(building.GetTroopLimit(rank) != limit)
+            aii.SetTroopLimit(building.GetPos(), rank, limit);
+    }
+}
+
 void AIPlayerJH::MilUpgradeOptim()
 {
     const auto* upgradeBld = UpdateUpgradeBuilding();
@@ -1903,43 +1913,34 @@ void AIPlayerJH::MilUpgradeOptim()
         {
             if(milBld->IsGoldDisabled() && milBld->GetFrontierDistance() != FrontierDistance::Far)
                 aii.SetCoinsAllowed(milBld->GetPos(), true);
-            // No training building (anymore) - make sure nobody is stuck without recruits from an earlier funnel
-            if(milBld->GetTroopLimit(0) != milBld->GetMaxTroopsCt())
-                aii.SetTroopLimit(milBld->GetPos(), 0, milBld->GetMaxTroopsCt());
+            // Kein Ausbildungsgebäude (mehr): Jeder Rang ist wieder überall willkommen
+            SetTroopLimits(*milBld, milBld->GetMaxTroopsCt(), milBld->GetMaxTroopsCt());
         } else if(milBld != upgradeBld) // not upgrade building
         {
             if(!milBld->IsGoldDisabled()) // deactivate gold for all other buildings - only the upgrade
                                           // building may accept coins
                 aii.SetCoinsAllowed(milBld->GetPos(), false);
-            // For dedicated inland buildings send out troops until 1 private is left, then cancel road
             // Connect frontier buildings to road system.
             if(milBld->GetFrontierDistance() != FrontierDistance::Far)
                 construction->AddConnectFlagJob(milBld->GetFlag());
-            else if(count + numPlannedConnectedInlandMilitaryBlds < militaryBuildings.size())
+            // Im Landesinneren bleibt 1 Soldat (F-312, Nutzer 2027-01-01), außer in den letzten Gebäuden der Liste
+            const bool keepOne = milBld->GetFrontierDistance() == FrontierDistance::Far && !milBld->IsNewBuilt()
+                                 && count + numPlannedConnectedInlandMilitaryBlds < militaryBuildings.size();
+            if(keepOne)
             {
-                if(milBld->GetNumTroops() > 1) // more than 1 soldier remaining? -> send out order
-                {
-                    aii.SetTroopLimit(milBld->GetPos(), 0, 1);
-                    for(unsigned rank = 1; rank < NUM_SOLDIER_RANKS; ++rank)
-                        aii.SetTroopLimit(milBld->GetPos(), rank, 0);
-
-                    // TODO: Currently the AI still manages soldiers by disconnecting roads, if in the future it
-                    // uses only SetTroopLimit then this can be removed
-                    for(unsigned rank = 0; rank < NUM_SOLDIER_RANKS; ++rank)
-                        aii.SetTroopLimit(milBld->GetPos(), rank, milBld->GetMaxTroopsCt());
-                } else if(!milBld->IsNewBuilt())
-                {
-                    // 0-1 soldier remains and the building has had at least 1 soldier
-                    // at some point and the building is not new on the list
-                    // -> cancel road (and fix roadsystem if necessary)
+                // Der letzte Soldat geht nie (nobMilitary::RegulateTroops). Mit 0 für jeden Rang fordert das Gebäude
+                // auch keinen neuen an. Bis dahin stellte die KI den Regler sofort wieder auf voll. Hatte sie Münzen,
+                // wollte sie im Landesinneren aber volle Gebäude (Einstellung 4 in AdjustSettings): Alle 73 GF gingen
+                // dieselben Soldaten hinaus und neue herein, im Hauptquartier blieb keiner für neue Gebäude
+                SetTroopLimits(*milBld, 0, 0);
+                // 0-1 soldier remains -> cancel road (and fix roadsystem if necessary)
+                if(milBld->GetNumTroops() <= 1)
                     RemoveUnusedRoad(*milBld->GetFlag(), Direction::NorthWest, true, true, true);
-                }
+            } else
+            {
+                // Rekruten (Rang 0) sammeln sich im Ausbildungsgebäude, solange es Münzen gibt
+                SetTroopLimits(*milBld, recruitFunnelActive ? 0 : milBld->GetMaxTroopsCt(), milBld->GetMaxTroopsCt());
             }
-            // Final say on rank 0 (recruits): overrides whatever the blocks above set, so the coin-based funnel
-            // always wins, whether this is a frontier building, a pruned inland building or anything else.
-            const unsigned wantedRecruitLimit = recruitFunnelActive ? 0 : milBld->GetMaxTroopsCt();
-            if(milBld->GetTroopLimit(0) != wantedRecruitLimit)
-                aii.SetTroopLimit(milBld->GetPos(), 0, wantedRecruitLimit);
         } else // upgrade building
         {
             if(!construction->IsConnectedToRoadSystem(milBld->GetFlag()))

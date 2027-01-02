@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "GameCommands.h"
 #include "GamePlayer.h"
 #include "PointOutput.h"
 #include "RttrForeachPt.h"
@@ -38,6 +39,7 @@
 namespace {
 // We need border land
 using BiggerWorldWithGCExecution = WorldWithGCExecution<1, 24, 22>;
+using MilitaryWorld = WorldWithGCExecution<1, 40, 36>;
 using EmptyWorldFixture1P = WorldFixture<CreateEmptyWorld, 1>;
 using EmptyWorldFixture2P = WorldFixture<CreateEmptyWorld, 2>;
 
@@ -533,6 +535,79 @@ BOOST_FIXTURE_TEST_CASE(MilitarySitesNeedSoldiers, BiggerWorldWithGCExecution)
         BOOST_TEST_REQUIRE(numSites <= 1u);
     });
     BOOST_TEST(maxMilitarySites == 1u);
+}
+
+BOOST_FIXTURE_TEST_CASE(InlandBuildingsKeepOneSoldier, MilitaryWorld)
+{
+    // F-312 (Nutzer 2027-01-01): Mit Münzen und einem Ausbildungsgebäude wollte die KI im Landesinneren volle Gebäude
+    // und schickte zugleich alle 73 GF alle Soldaten bis auf einen weg. So liefen dieselben Soldaten ständig zwischen
+    // dem Hauptquartier und den Gebäuden hin und her, und für neue Gebäude war keiner da
+    auto* hq = world.GetSpecObj<nobBaseWarehouse>(hqPos);
+    hq->SetRealReserve(0, 0);
+    hq->AddToInventory(GoodCounts::make(GoodType::Coins, 20), true);
+    PeopleCounts soldiers;
+    soldiers[Job::Private] = 20;
+    soldiers[Job::Sergeant] = 20;
+    hq->AddToInventory(soldiers, true);
+    // Zwei Reihen, je 5 Gebäude an einer Straße. Die ersten der Liste dünnt die KI aus, die letzten 6 bleiben voll
+    // (GetNumPlannedConnectedInlandMilitaryBlds)
+    const auto getPos = [&](const Position offset) { return world.MakeMapPoint(hqPos + offset); };
+    const auto build = [&](const BuildingType type, const Position offset) {
+        auto* building = dynamic_cast<nobMilitary*>(
+          BuildingFactory::CreateBuilding(world, type, getPos(offset), curPlayer, Nation::Romans));
+        BOOST_TEST_REQUIRE(building);
+        return building;
+    };
+    const std::vector<const nobMilitary*> thinned = {build(BuildingType::Guardhouse, Position(-6, 4)),
+                                                     build(BuildingType::Guardhouse, Position(6, 4))};
+    build(BuildingType::Watchtower, Position(0, 4));
+    for(const Position offset : {Position(-3, 4), Position(3, 4), Position(0, -4), Position(-3, -4), Position(3, -4),
+                                 Position(-6, -4), Position(6, -4)})
+        build(BuildingType::Barracks, offset);
+    for(const int y : {4, -4})
+    {
+        this->BuildRoadForBlds(getPos(Position(0, y)), hqPos);
+        for(const int x : {-3, 3})
+        {
+            this->BuildRoadForBlds(getPos(Position(x, y)), getPos(Position(0, y)));
+            this->BuildRoadForBlds(getPos(Position(2 * x, y)), getPos(Position(x, y)));
+        }
+    }
+    for(const nobMilitary* building : thinned)
+        BOOST_TEST_REQUIRE((building->GetFrontierDistance() == FrontierDistance::Far));
+    world.InitAfterLoad();
+    auto ai = AIFactory::Create(AI::Info(AI::Type::Default, AI::Level::Hard), curPlayer, world);
+    // Wie runAIWithNWFs, aber die KI darf nichts abreißen: So nah am Hauptquartier sind die meisten Gebäude nutzlos
+    const auto run = [&](const unsigned numGFs, const auto& check) {
+        for(unsigned gf = 0; gf < numGFs; gf += 5)
+        {
+            const std::vector<gc::GameCommandPtr> commands = ai->FetchGameCommands();
+            for(unsigned i = 0; i < 5; ++i)
+            {
+                em.ExecuteNextGF();
+                ai->RunGF(em.GetCurrentGF(), i == 0);
+            }
+            for(const gc::GameCommandPtr& command : commands)
+            {
+                if(!dynamic_cast<const gc::DestroyBuilding*>(command.get()))
+                    command->Execute(world, curPlayer);
+            }
+            check();
+        }
+    };
+    run(6000, [] {});
+    const auto countInHQ = [&]() { return hq->GetNumRealFigures(Job::Private) + hq->GetNumRealFigures(Job::Sergeant); };
+    // Die KI hat ein Ausbildungsgebäude und stellt im Landesinneren auf voll
+    BOOST_TEST_REQUIRE(static_cast<AIJH::AIPlayerJH&>(*ai).UpdateUpgradeBuilding());
+    BOOST_TEST_REQUIRE(world.GetPlayer(curPlayer).GetMilitarySetting(4) == 8u);
+    unsigned fewest = 100;
+    run(3000, [&] {
+        fewest = std::min(fewest, countInHQ());
+        for(const nobMilitary* building : thinned)
+            BOOST_TEST_REQUIRE(building->GetNumTroops() == 1u);
+    });
+    // Für ein neues Militärgebäude ist immer jemand da
+    BOOST_TEST(fewest >= 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(NoBuildingSitesWithoutMaterial, BiggerWorldWithGCExecution)

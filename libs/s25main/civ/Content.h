@@ -18,6 +18,7 @@
 #include "gameTypes/GoodTypes.h"
 #include "gameTypes/GoodsAndPeopleArray.h"
 #include "gameTypes/JobTypes.h"
+#include "gameTypes/MapCoordinates.h"
 #include "gameTypes/Nation.h"
 #include "gameTypes/Resource.h"
 #include "gameData/EffectDesc.h"
@@ -38,6 +39,8 @@ struct CaptureDesc;
 struct FuelDesc;
 
 namespace civ {
+
+class ClimateMap;
 
 /// A list of tags. A ware matches if it has all of them
 using TagQuery = std::vector<std::string>;
@@ -337,18 +340,45 @@ struct Fuel
     }
 };
 
+/// Eine Art, ein Transportmittel zu benutzen. Beispiel Esel: Auf dem Rücken trägt er 4, vor einem Wagen zieht er 6
+struct GearMode
+{
+    /// So viel mehr trägt eine Person damit, in Hundertsteln
+    unsigned capacity = 0;
+    /// So schnell geht sie damit, in Prozent
+    unsigned speed = 100;
+    /// Verbrauch je Knoten: Futter, dazu beim Ziehen der Wagen
+    std::vector<Fuel> fuels;
+    /// Es zieht einen Wagen
+    bool pulls = false;
+
+    /// Tragkraft mal Tempo: So viel schafft eine Person damit in der Zeit, in der sie ohne Transportmittel `hands`
+    /// schafft. Beispiel: Ochse mit Wagen, (2 + 10) * 70 % = 8,4
+    unsigned GetPower(const unsigned hands) const { return (hands + capacity) * speed / 100u; }
+};
+
 /// Transportmittel (rttr:AddTransportGear): Eine Person trägt damit mehr
 struct TransportGear
 {
     GoodType ware = GoodType::Nothing;
-    /// So viel mehr trägt eine Person damit, in Hundertsteln
-    unsigned capacity = 0;
+    /// Mindestens eine: auf dem Rücken oder in der Hand, dann mit Wagen (pull)
+    std::vector<GearMode> modes;
     /// So viele Knoten kann man damit laufen, bis es kaputt ist
     unsigned durability = 0;
-    /// Verbrauch je Knoten
-    Fuel fuel;
     /// Ein Packesel trägt die Waren neben der Person her (nur für das Bild)
     bool isDonkey = false;
+    unsigned tint = 0xFFFFFF;
+
+    /// Die größte Tragkraft, die es dazugibt (Hundertstel)
+    unsigned GetCapacity() const;
+    /// Was es verbraucht, jede Art (Fuel::kind) einmal
+    struct FuelUse
+    {
+        Fuel fuel;
+        /// Es geht auch ohne, dann trägt es weniger. Beispiel: der Wagen eines Esels. Der Ochse braucht einen
+        bool isOptional;
+    };
+    std::vector<FuelUse> GetFuels() const;
 };
 
 /// Frames of the worker of a building: work per work step, waiting before the work and waiting after the work (before
@@ -377,6 +407,8 @@ struct RecipeProduct
     std::vector<unsigned> trees;
     /// Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat (Nummern der Tierarten). Leer: immer
     std::vector<unsigned> animals;
+    /// Nebenprodukt (F-195): Wegen ihm allein arbeitet das Gebäude nicht (areRecipeProductsWanted)
+    bool byproduct = false;
 
     /// Das Produkt gibt es bei dieser gefällten Baumart und diesem erlegten Tier (nichts: kein Baum oder kein Tier,
     /// dann nur Produkte ohne trees und animals)
@@ -431,17 +463,42 @@ struct Products
     std::vector<KnowledgeType> productChoiceTypes;
 };
 
-/// Zucht (capture): Das Gebäude arbeitet erst, wenn es `count` Zuchttiere hat. Sie liegen in einem eigenen Eingang
-/// (InputSlot::breeding) und bleiben dort. Er bestellt die Ware, sonst fängt der Züchter Wildtiere im Umkreis
-struct Capture
+/// Zuchttier (climate und grazes in rttr:AddWare): wo es gedeiht und was es abweidet (T122, Nutzer 2027-01-01)
+struct AnimalCare
 {
-    /// Tierarten, die er fängt (Nummern in Content::GetAnimalKinds)
+    /// Bereiche der Klimawerte (0 bis 100). Nichts: überall gut
+    std::optional<std::pair<unsigned, unsigned>> temperature, humidity, height;
+    /// Kartenobjekte (Content::GetMapObject), die es abweidet. Leer: Es weidet nicht
+    std::vector<unsigned> grazes;
+
+    bool HasClimate() const { return temperature || humidity || height; }
+    /// So viele Punkte liegt dieser Ort außerhalb der Bereiche (alle drei Werte zusammen). 0: Hier gedeiht es
+    unsigned GetDistance(unsigned temperatureHere, unsigned humidityHere, unsigned heightHere) const;
+};
+/// So viele Punkte außerhalb seines Klimas bringt ein Tier nur noch die kleinste Menge (minYield)
+constexpr unsigned ANIMAL_CLIMATE_TOLERANCE = 30;
+
+/// Tierart eines Hofs
+struct Breed
+{
+    /// Wildtiere, die der Züchter dafür fängt (Nummern in Content::GetAnimalKinds)
     std::vector<unsigned> animals;
     /// Ware, die ein Zuchttier ist
     GoodType ware = GoodType::Nothing;
+    AnimalCare care;
+};
+
+/// Zucht (capture): Das Gebäude arbeitet erst, wenn es `count` Zuchttiere hat. Sie liegen in einem eigenen Eingang
+/// (InputSlot::breeding) und bleiben dort. Er bestellt die Ware, sonst fängt der Züchter Wildtiere im Umkreis.
+/// Mehrere Arten: Er hält immer nur eine davon (nobUsual::GetBreed), jede hat ihren eigenen Eingang
+struct Capture
+{
+    std::vector<Breed> breeds;
     unsigned count = 2;
-    /// Umkreis in Knoten
+    /// Umkreis in Knoten, in dem er fängt
     unsigned radius = 0;
+    /// Umkreis in Knoten, in dem die Herde weidet. 0: gar nicht
+    unsigned grazeRadius = 0;
 };
 
 /// Steht in LuaWork::collectObjects für die Steinhaufen der Karte (noGranite, in Lua object = "stones" wie in
@@ -465,12 +522,18 @@ struct LuaWork
     std::vector<unsigned> plantObjects;
     /// Plantation: Maximum distance of the planted objects
     unsigned plantRadius = 0;
+    /// Plantage: je Gruppe, ob sie ihre Pflanze nur wild erntet und nie pflanzt (wildOnly). Leer: keine
+    std::vector<bool> plantWildOnly;
     /// Mine: je Gruppe das Erz. Leer: keine Mine
     std::vector<ResourceType> mineResources;
     /// Sammler: Gäste (Indizes der Kartenobjekte), deren Wirte er nicht nimmt (collect = { spare = ... })
     std::vector<unsigned> spare;
     /// Zucht: braucht zuerst Zuchttiere (capture = { ... }). Nur, wenn der Arbeiter im Gebäude arbeitet
     std::optional<Capture> capture;
+    /// Hof mit mehreren Tierarten: je Gruppe ihre Art (Nummer in capture->breeds). Leer: alle die erste
+    std::vector<unsigned> recipeBreeds;
+    unsigned GetBreedOf(unsigned recipe) const { return recipe < recipeBreeds.size() ? recipeBreeds[recipe] : 0u; }
+    bool HasSeveralBreeds() const { return capture && capture->breeds.size() > 1u; }
 
     bool IsCollector() const { return !collectObjects.empty(); }
     bool IsPlanter() const { return !plantObjects.empty(); }
@@ -479,11 +542,14 @@ struct LuaWork
     unsigned GetCollectObject(unsigned recipe) const { return GetOf(collectObjects, recipe); }
     unsigned GetPlantObject(unsigned recipe) const { return GetOf(plantObjects, recipe); }
     ResourceType GetMineResource(unsigned recipe) const { return GetOf(mineResources, recipe); }
-    /// Die Gruppen nehmen oder pflanzen Verschiedenes (OreCollector, GrainFarm, Mine). Vor jedem Arbeitsschritt wählt
-    /// der Arbeiter die Gruppe
+    /// Die Gruppe erntet ihre Pflanze nur, wo sie wild steht
+    bool IsWildOnly(unsigned recipe) const { return recipe < plantWildOnly.size() && plantWildOnly[recipe]; }
+    /// Die Gruppen nehmen oder pflanzen Verschiedenes (OreCollector, GrainFarm, Mine) oder gehören zu verschiedenen
+    /// Tierarten (CowFarm). Vor jedem Arbeitsschritt wählt der Arbeiter die Gruppe
     bool HasSeveralSources() const
     {
-        return HasSeveral(collectObjects) || HasSeveral(plantObjects) || HasSeveral(mineResources);
+        return HasSeveral(collectObjects) || HasSeveral(plantObjects) || HasSeveral(mineResources)
+               || HasSeveralBreeds();
     }
 
 private:
@@ -836,6 +902,11 @@ public:
     /// (rttr:SetPlantGrowth, yield in rttr:SetFertilizer). Beispiel mit minYield = 0.5: Wachstum 25 % ergibt 63, mit
     /// Dünger (yield = 1.25) 79
     unsigned GetHarvestPercent(unsigned growth, bool fertilized) const;
+    /// Menge in Prozent, die ein Hof mit dieser Tierart an diesem Ort bringt: 100 in ihrem Klima, außerhalb
+    /// gleichmäßig weniger bis minYield bei ANIMAL_CLIMATE_TOLERANCE Punkten Abstand. Karten ohne Klima: 100
+    unsigned GetAnimalYield(const AnimalCare& care, const ClimateMap& climate, MapPoint pt) const;
+    /// Wo das Zuchttier gedeiht und was es abweidet
+    const AnimalCare& GetAnimalCare(GoodType good) const;
     /// Wie gut eine Pflanze bei einer Plantage wächst, ist das Mittel der so vielen besten Knoten im Umkreis
     unsigned GetNumBestFields() const { return numBestFields_; }
     /// Fischgründe (rttr:SetFishGrounds): GFs je Fisch, der an einem Knoten nachwächst. 0: keiner (Original)
@@ -877,9 +948,12 @@ private:
                         const std::string& context) const;
     /// Nummern der Tierarten einer Liste von Bezeichnern. Unbekannte sind ein Fehler
     std::vector<unsigned> resolveAnimals(const std::vector<std::string>& names, const std::string& context) const;
-    /// Zucht aus Lua (capture): trägt sie ein und legt den Eingang für die Zuchttiere an
-    void applyCapture(LuaWork& work, BldWorkDescription& workDesc, std::size_t numRecipes, const CaptureDesc& desc,
-                      const std::string& context) const;
+    /// Zucht aus Lua (capture): trägt sie ein und legt je Tierart den Eingang für ihre Zuchttiere an. recipes: die
+    /// Gruppen des Gebäudes mit ihrer Art (breed), leer ohne Gruppen
+    void applyCapture(LuaWork& work, BldWorkDescription& workDesc, const std::vector<RecipeDesc>& recipes,
+                      const CaptureDesc& desc, const std::string& context);
+    /// climate und grazes der Waren (rttr:AddWare, rttr:SetWare)
+    void applyAnimalCare(const WorldDescription& desc);
     /// Eingänge aus Lua (inputs): je Eintrag ein Platz für alle Waren der Tag-Abfrage. defaultStorage: Plätze eines
     /// Eingangs ohne eigenes storage
     std::vector<InputSlot> resolveInputs(const std::vector<InputDesc>& inputs, unsigned defaultStorage,
@@ -918,6 +992,8 @@ private:
 
     std::vector<CustomWare> wares_;
     std::vector<CustomMapObject> mapObjects_;
+    /// Zuchttiere mit climate oder grazes
+    std::map<GoodType, AnimalCare> animalCare_;
     std::vector<TreeSpecies> trees_;
     std::vector<AnimalKind> animals_;
     std::vector<CustomOre> ores_;

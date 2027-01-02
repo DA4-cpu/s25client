@@ -317,10 +317,11 @@ std::string WareGuide::DescribeSource(const civai::Source& source) const
         case civai::SourceKind::Breeders:
         {
             std::string animals;
-            const LuaWork* work = content.GetLuaWork(static_cast<BuildingType>(source.index));
-            if(work && work->capture)
+            const auto [bld, breed] = civai::splitBreederIndex(source.index);
+            const LuaWork* work = content.GetLuaWork(bld);
+            if(work && work->capture && breed < work->capture->breeds.size())
             {
-                for(const unsigned idx : work->capture->animals)
+                for(const unsigned idx : work->capture->breeds[breed].animals)
                 {
                     if(const AnimalKind* kind = content.GetAnimalKind(idx))
                         animals += (animals.empty() ? "" : " / ") + splitName(kind->title);
@@ -428,7 +429,11 @@ void WareGuide::DescribeBuildings(const GameWorldBase& world)
         for(unsigned r = 0; r < numRecipes; ++r)
         {
             GuideRecipe recipe;
-            const civai::Recipe* graphRecipe = r < graphRecipes.size() ? &graph.GetRecipes()[graphRecipes[r]] : nullptr;
+            // Gruppen nur aus Überschuss stehen nicht im Produktionsgraphen
+            const auto graphIdx =
+              helpers::find_if(graphRecipes, [&](const unsigned idx) { return graph.GetRecipes()[idx].group == r; });
+            const civai::Recipe* graphRecipe =
+              graphIdx != graphRecipes.end() ? &graph.GetRecipes()[*graphIdx] : nullptr;
             if(graphRecipe)
                 recipe.source = DescribeSource(graphRecipe->source);
             else if(bld == BuildingType::Forester)

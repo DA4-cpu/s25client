@@ -129,6 +129,11 @@ Alles ist ein **optionaler Spielmodus** (Addon „Zivilisationsmodus“); normal
 | 2026-12-31 | **Soldaten in Lagern werden versorgt** (T120, Nutzer: „dann sollten die Soldaten in Lagerhäusern auch versorgt werden“): Ein Lager mit Soldaten bestellt wie ein Militärgebäude, auch von den Fahnen, z. B. am Well. Sind Soldaten in Not, warten alle, denen es gut geht. Bis dahin verdursteten bis zu 100 Soldaten je Partie, weil Water nie in einem anderen Lager lag. Abschnitt „Wohnhäuser“, Regel 13. |
 | 2027-01-01 | **Wer bei Mangel zuerst bekommt, kein Waffenvorrat, weniger Umlagern** (F-293, F-294, F-295, T121, Nutzer: „Ja“, „Ja“, „Soldaten sollen doch nicht mehr vor Siedlern sterben. Also erst Arbeitslose, dann Soldaten und dann der Rest.“, „Analysiere warum jetzt mehr verhungern und behebe das Problem.“): Im Hauptquartier sterben zuerst Siedler ohne Arbeit, dann Soldaten, dann alle anderen. In dieser Reihenfolge verzichten auch alle Häuser und Militärgebäude, wenn Nahrung, Wasser oder Wärme nicht reicht, sonst bekommt zuerst, wer schlechter versorgt ist. Vorher holten Bewohner ohne Arbeit alles weg, und wer arbeitete, verhungerte. Waffen entstehen nur noch für freie Soldatenplätze. In ein anderes Lager kommen nur so viele Stück, wie dem Besteller fehlen. Abschnitte „Wohnhäuser“ (Regeln 7, 8 und 13), „Gesamtverteilung“ (Regel 4) und „Transport: Träger in Gebäuden“ (Regeln 8 und 10). Spielstand-Version 70. |
 | 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 1: Wildtiere** (T122, F-296, Nutzer: „Hier schon mal ein paar mehr Nutztiere.“, „Ok“): 13 neue Arten, Auerochse, Wildschwein, Wolf, Wildpferd und Rentier in weiteren Zonen, überall dieselben Klimagrenzen. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 2: Produkte, Futter und Mist** (T122, F-306, F-195, Nutzer: „eigentlich gibt jedes Tier Dünger ab.“, „1. Ja“): Jedes Schlachttier gibt Fleisch, Knochen, Sehnen, Talg und Haut oder Fell. Gleiche Produkte sind dieselbe Ware. Neu sind Mist, Heu, Luzerne, Ichu, Kalebasse und Eier. Der Skinner entfällt. Für ein Nebenprodukt allein arbeitet kein Gebäude. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 3: Rohstoffe** (T122, F-304, F-310, Nutzer: „Jade ist auf jeden Fall sinnvoll.“, „Ja, aber Quartzite und Rock Tools bleiben gleich.“): Küste, Salz, Gips und Beton, gediegenes Kupfer, Silber, Flussgold, Meteorite, Farben, Jade und Speckstein. Neue Gebäude ShoreGatherer, Saltworks und ConcreteWorks. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Inhaltsupdate Nutztiere, Schritt 4 bis 6: Höfe, Weide, Packtiere** (T122, F-299, F-302, F-307, F-309, Nutzer: „Was ist mit Ochsen? Die können Wägen ziehen. Der Wagen ist dann neben Futter als Verbrauchsgut für den Ochsen.“, „Es gibt ja wohl mehr Weidetiere als nur Yak und Rentier.“): 9 Höfe für 21 Tiere, ein Hof hält immer nur eine Art und wählt sie nach Wert und Klima. Herden weiden auf Grasland, Futter aus dem Lager nur, wo Gras fehlt. Packtiere mit eigenem Tempo, Ochse und Wagen. Abschnitt „Inhaltsupdate Nutztiere“. |
+| 2027-01-01 | **Höfe und Farmen wählen nach dem Nutzen für die Wirtschaft** (Nutzer: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung des Klimas. Das gilt auch für Pflanzenfarmen.“): Preis im ganzen Reich × Menge im Klima hier. Höfe wechseln die Tierart, sobald eine andere dauerhaft mindestens ein Viertel mehr bringt. Farmen zählen, was auf allen Feldern des Reichs steht, und holen besseres Saatgut auch bei vollem Vorrat. Abschnitte „Wachstum nach Klima“ und „Schritt 4: Höfe für mehrere Tierarten“. Spielstand-Version 72. |
+| 2027-01-01 | **Soldaten im Landesinneren** (F-312, erster Teil von T14, Nutzer: „Ja“): Gebäude, die die KI ausdünnt, behalten 1 Soldaten und fordern keinen neuen an. Abschnitt „Besatzung im Landesinneren“. |
 
 ## Zuordnung Humankind → Siedler
 
@@ -756,21 +761,36 @@ rttr:SetFertilizer{ tags = "Fertilizer", amount = 1, growthSpeed = 1.5, yield = 
 6. **Wie gut eine Pflanze bei einer Farm wächst:** das Mittel der `bestFields` = 8 besten Knoten im Umkreis, die frei sind oder ein
    gesätes Feld tragen. Fehlende zählen 0. Beispiel: Farm X hat 10 Knoten mit 100 % und 40 mit 0 %, Farm Y 50 mit 50 %. X zählt
    100 %, Y 50 %, denn eine Farm nutzt nur wenige Knoten gleichzeitig. Neu berechnet alle 200 GF mit der Gesamtverteilung.
-7. **Welche Pflanze:** Wert der Produkte × Ernte (Regel 3) × (Wachstum hier ÷ bestes Wachstum bei allen eigenen Farmen dieses Typs,
-   die einen Arbeiter haben und nicht angehalten sind) ÷ (Felder dieser Pflanze + 1). Überschuss wird wie bisher gar nicht angebaut.
-   Beispiel mit 12 Feldern, Corn und Rye je 6 wert:
+7. **Welche Pflanze** (neu seit 2027-01-01, Nutzer: „Es sollte das gewählt werden, was am meisten für die Wirtschaft bringt unter
+   Berücksichtigung des Klimas. Das gilt auch für Pflanzenfarmen.“): die, deren nächstes Feld der Wirtschaft am meisten bringt
+   (`civ::calcSowingWorth`): **Preis der Waren × Ernte im Klima hier (Regel 3)**, je Arbeitsschritt des Bauern (Säen zählt mit).
+   - Der Preis ist der des ganzen Reichs (Bedarf ÷ Angebot). Als Angebot der Farmen zählt hier, **was auf den Feldern aller eigenen
+     Farmen steht** und als Saatgut in ihnen liegt, höchstens so viel, wie ihre Bauern in 10 Minuten ernten können
+     (`countFieldStock`, `WareValues::GetSowingShare`). Je mehr Corn schon wächst, desto weniger bringt das nächste Feld Corn.
+   - Was niemand braucht (Überschuss), sät sie wie bisher gar nicht.
 
-   | | Corn wächst | Rye wächst | Wert Corn | Wert Rye | Felder |
-   | --- | --- | --- | --- | --- | --- |
-   | Farm A | 100 % | 90 % | 6,0 | 5,1 | 7 Corn, 5 Rye |
-   | Farm B | 25 % | 100 % | 0,9 | 6,0 | 1 Corn, 11 Rye |
+   *Beispiel:* Corn wächst bei Farm A zu 100 %, bei Farm B zu 25 % (63 % Ernte), Rye bei A zu 90 % (95 % Ernte), bei B zu 100 %.
 
-   Gibt es Farm A nicht, ist Farm B die beste für Corn und baut es an, solange es gebraucht wird.
-8. **Wer das Saatgut bekommt:** Jede Farm holt ihr Saatgut selbst (Abschnitt „Transport“). Liegt davon in den Lagern höchstens so
-   viel, wie es eigene Farmen gibt, bei denen diese Pflanze besser wächst und mehr wert ist und die es gerade holen würden, lässt sie
-   es liegen. Beispiel: Im Lager liegt 1 CornSeed. Farm B fragt zuerst und lässt es liegen, Farm A holt es. Bei 2 CornSeed holt sich
-   auch Farm B eines. Eine Farm „würde es holen“, wenn sie einen Arbeiter hat, nicht angehalten ist, Platz dafür hat und entweder noch
-   gar kein Saatgut besitzt oder gerade jemand gehen kann. So wartet keine Farm auf eine, die gar nicht kommt.
+   | | Farm A: Corn | Farm A: Rye | Farm B: Corn | Farm B: Rye |
+   | --- | --- | --- | --- | --- |
+   | Corn und Rye je 6 wert | **6,0** | 5,7 | 3,8 | **6,0** |
+   | Corn fehlt: 12 wert, Rye 6 | **12,0** | 5,7 | **7,5** | 6,0 |
+
+   Sind beide gleich gefragt, sät jede Farm, was bei ihr besser wächst. Fehlt Corn doppelt so sehr, sät auch Farm B Corn, bis im Reich
+   genug davon wächst. Bis dahin galt zusätzlich „× Wachstum hier ÷ bestes Wachstum bei allen eigenen Farmen“ und „÷ (eigene Felder
+   dieser Pflanze + 1)“: Farm B hätte fast nur Rye gesät, auch wenn die Wirtschaft Corn viel dringender brauchte, und niemand zählte, was
+   auf den Feldern der anderen stand.
+8. **Saatgut:** Jede Farm holt ihr Saatgut selbst (Abschnitt „Transport“), das beste zuerst. Ihr Wert zählt dabei geteilt durch
+   (Saatgut dieser Pflanze im Haus + 1), damit sie mehrere Pflanzen säen kann.
+   - **Besseres Saatgut** (neu seit 2027-01-01, `nobUsual::UpdateBetterSeed`): Bringt eine Pflanze der Wirtschaft mindestens ein Viertel
+     mehr als alle, deren Saatgut im Haus liegt, holt die Farm es auch dann, wenn ihr Vorrat voll ist. *Beispiel:* Im Haus liegen 6
+     RyeSeed, und die Brewery braucht dringend Barley. Bis dahin säte sie weiter Rye, denn mit jeder Ernte kam RyeSeed zurück, und der
+     Vorrat war nie leer.
+   - **Wer knappes Saatgut bekommt:** Liegt davon in den Lagern höchstens so viel, wie es eigene Farmen gibt, bei denen diese Pflanze
+     besser wächst und mehr bringt und die es gerade holen würden, lässt eine Farm es liegen. Beispiel: Im Lager liegt 1 CornSeed.
+     Farm B fragt zuerst und lässt es liegen, Farm A holt es. Bei 2 CornSeed holt sich auch Farm B eines. Eine Farm „würde es holen“,
+     wenn sie einen Arbeiter hat, nicht angehalten ist, Platz dafür hat und entweder noch gar kein Saatgut besitzt oder gerade jemand
+     gehen kann. So wartet keine Farm auf eine, die gar nicht kommt.
 9. **Prognose und Warenwerte** rechnen mit der Ernte am Platz jeder Farm. Beispiel: Zwei GrainFarms,
    eine mit 100 % und eine mit 25 % Wachstum, zählen für dieses Getreide zusammen wie 1,63 GrainFarms mit 100 %.
 10. **KI:** Sie rechnet eine neue Farm mit der Ernte, die im eigenen Land zu erwarten ist: Mittel des Wachstums auf allen Knoten, auf
@@ -798,12 +818,13 @@ Die 10 % sind gewollt: Der bessere Knoten liegt dort so weit weg, dass der Weg m
 Farmtyp nur Saatgut einer Pflanze, muss jede dieser Farmen sie anbauen, auch an einem schlechten Ort. Die Messung
 entstand vor den neuen Klimawerten im nächsten Abschnitt. Damals wuchs Reed am nassen Ufer nur mit höchstens 25 %.
 
-**Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen.
+**Noch nicht umgesetzt:** Schritt B von T9 (Förster und Bäume). Bäume haben keine eigenen Klimaregeln, nur die Pakete der Zonen. Auch der
+Förster soll dann pflanzen, was der Wirtschaft am meisten bringt.
 
 **Code:** `ClimateMap::GetGrowth` (mit Zwischenspeicher je Pflanze und Knoten), `nofCustomPlanter::GetGrowthAt`, `FindPlantPoint`,
-`GetHarvestPercent`; `Content::GetHarvestPercent`; `civ::findPlantGrowthAt`, `updatePlantShares`, `isSeedForBetterPlace`
-(`civ/SourcesAtPlace.*`); `civ::calcPlaceWorth`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`, `GetPlantShare`;
-`EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
+`GetHarvestPercent`; `Content::GetHarvestPercent`; `civ::findPlantGrowthAt`, `countFieldStock`, `isSeedForBetterPlace`
+(`civ/SourcesAtPlace.*`); `civ::calcSowingWorth`, `getSowingOrder`, `getHarvestAt` (`civ/Recipes.*`); `nobUsual::GetPlantGrowth`,
+`UpdateBetterSeed`; `WareValues::GetSowingShare`; `EconomyForecast::ComputeFlowsByPlace`; KI: `EconomyPlanner::GetExpectedGrowth`, `GetHarvestFactor`, `FindPlaceNear`. Tests:
 `CivSeveralSourcesSuite/CivPlantGrowthSuite`, `CivFertilizerSuite/FertilizedFieldBringsMore`.
 
 ### Klimawerte der 33 Feldpflanzen (Stand 2026-12-26, F-242 „Abstufung“)
@@ -5403,6 +5424,15 @@ noch Goldgrube und Mint. `EconomyPlanner::PlanPromotion` zählt die Militärgeb�
 Rang steigen können: Ihre freien Plätze für Coins, ohne den Vorrat im Lager, sollen in 30 Minuten gefüllt sein. *Beispiel:* 6 Plätze, 1
 Münze liegt darin: 5 fehlen, 0,17 je Minute. Das Ziel kommt nach „Soldaten“ und vor „Transport“.
 
+**Besatzung im Landesinneren** (erster Teil von T14 „KI: Besatzung über den Regler“, F-312 „Soldaten im Landesinneren“, Nutzer 2027-01-01:
+„Ja“, `AIPlayerJH::MilUpgradeOptim`): In den Gebäuden im Landesinneren, die die KI ausdünnt, bleibt 1 Soldat. Ihr Besatzungsregler steht dann
+für jeden Rang auf 0: Der letzte Soldat geht nie, und das Gebäude fordert keinen neuen an. Kommt die Grenze näher, stellt die KI ihn wieder
+auf voll. Die letzten 6 Gebäude der Liste (oder ein Fünftel, wenn das mehr ist), die Gebäude an der Grenze und das Ausbildungsgebäude ändern
+sich nicht.
+- *Warum:* Hatte die KI Münzen, verlangte sie im Landesinneren volle Gebäude (Militäreinstellung 4) und schickte zugleich alle 73 GF alle
+  Soldaten bis auf einen weg. 17 bis 86 Soldaten je Minute liefen so im Kreis, und im Hauptquartier fehlten sie für neue Gebäude.
+- Offen bleibt F-58 „Soldaten je Gebäude“: welcher Rang wo stehen soll. Test: `InlandBuildingsKeepOneSoldier`.
+
 ### Warenwerte (Stand 2026-12-30)
 
 Idee des Nutzers (F-115, F-116): Jede Ware hat einen Wert, der sich aus der Lage ergibt. Alle Kosten sind Summen dieser
@@ -6094,6 +6124,11 @@ Entscheidungen des Nutzers (2026-11-14). Nur im Zivilisationsmodus; Einstellunge
   - Die KI baut solche Lager noch nicht.
 - **KI:** `rttr:SetAIStorageFull(90)` in `ai.lua`. Ab 90 % Belegung aller Lager zusammen gibt es nur noch benötigte
   Aufträge, und ein benötigter Auftrag „Lagerhaus“ entsteht (einer zur Zeit, auch direkt neben einem anderen Lager).
+  - **Baumaterial an Fahnen zählt mit** (2027-01-01, `AIConstruction::GetFreeConstructionMaterial`): Die KI rechnet als
+    freies Baumaterial, was in den Lagern und was ohne Ziel an Fahnen liegt, denn beides bekommt eine Baustelle. Vorher
+    zählte nur das Lager. War das Hauptquartier voll, kam dort kein Baumaterial mehr an, und das Lagerhaus, das Platz
+    schaffen sollte, wurde nie gebaut. Beispiel (Testpartie, Karte 4): voll ab Minute 30, nach 3 Stunden noch kein
+    Lagerhaus. Das entspricht der Regel „Waren ohne Ziel zählen zum Bestand“ (Nutzer, 2026-11-21).
 - **Vergleich** (7 Karten, 2 KI, 2 h): Land 74 238 (ohne Kapazität 74 559). Die KI erreicht die 90 % selten, weil die
   alte KI weiter eigene Lagerhäuser baut. Das Hauptquartier startet mit 308 von 500 Waren.
 
@@ -6247,13 +6282,14 @@ rttr:AddAnimal{ name = "Elephant", title = "Elephant", look = "PolarBear", tint 
 | Hof | fängt | bringt |
 |---|---|---|
 | PigFarm | WildBoar (Europa, Orient, Africa, Asia) | Pig |
-| CowFarm | Aurochs (Europa, Orient, Africa), WaterBuffalo (Asia) | Cow, CowMilk |
-| SheepFarm | Sheep (Orient) | Sheep, SheepWool |
-| GoatFarm | WildGoat (Orient) | Goat, GoatMilk |
-| PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica) | Poultry, Feathers |
-| LlamaFarm | Guanaco (Southamerica) | Llama, LlamaWool |
-| GuineaPigFarm | GuineaPig (Southamerica) | GuineaPig |
-| DonkeyFarm (seit T85, 2026-12-26) | WildAss (Africa und Orient) | Donkey (Transportmittel, wird nicht geschlachtet) |
+| CowFarm | Aurochs (Europa, Orient, Africa), Banteng, Gaur, IndianAurochs, WaterBuffalo, WildYak (Asia) | Cow, BeefCattle, Zebu, Buffalo, Yak, Ox, CowMilk, RichMilk, SheepWool |
+| SheepFarm | Sheep (Orient), Vicuna (Southamerica) | Sheep, Alpaca, SheepWool, RichMilk |
+| GoatFarm | WildGoat (Orient) | Goat, CowMilk |
+| PoultryFarm | GuineaFowl (Africa), Junglefowl (Asia), Turkey (Northamerica), MuscovyDuck (Southamerica), GreylagGoose (Europa), SwanGoose (Asia) | Poultry, Goose, Feathers, Egg |
+| PackAnimalFarm | WildAss (Africa, Orient), WildHorse (Europa, Asia), WildDromedary (Orient), WildBactrianCamel (Asia), Guanaco (Southamerica), Reindeer (Europa, Asia) | Donkey, Horse, Dromedary, BactrianCamel, Llama, Reindeer, CowMilk, SheepWool |
+| SmallAnimalFarm | GuineaPig (Southamerica), WildRabbit (Europa) | GuineaPig, Rabbit |
+| Dovecote | RockDove (Europa, Orient) | Pigeon, Manure |
+| Kennel | Wolf (Europa, Orient, Asia), Wildcat (Orient, Africa) | Dog, Cat (Werkzeuge), Manure |
 
 ### KI
 
@@ -6307,3 +6343,134 @@ liefert, was andere auch können.“ Gleiche Produkte sind deshalb dieselbe Ware
   Wildpferd, im Feuchten Rentier. Ein unbekannter Klimaname ist ein Fehler beim Laden.
 - **Alle Namen der Regeln sind englisch** („bitte alles immer auf Englisch“, Kommentar des Nutzers), z. B. `Forest` statt `Wald`.
 
+### Schritt 2: Produkte, Futter und Mist
+
+- **Jedes Schlachttier gibt alles, was es hat** (Slaughterhouse, drei Gruppen): Fleisch, Knochen und Sehnen, dazu Hide (Haut von Kuh und
+  Schwein) oder Pelt (Fell von Schaf, Ziege und Lama) und Tallow (Talg). Beispiel Kuh: 4 Meat, 4 Bones, 1 Hide, 2 AnimalTendon und 1,2 Tallow. Eine
+  Kuh kommt dafür nur jeden 4. Arbeitsschritt dazu. Vorher gab sie 1 Fleisch und kam jeden Schritt. Der Skinner entfällt: Er machte aus einer
+  ganzen Kuh 1 Haut.
+- **Gemeinsame Waren:** CowSkin heißt Hide. GoatMilk und LlamaWool entfallen: Ziegen geben CowMilk (Titel „Milk“), Lamas SheepWool (Titel „Wool“).
+  RichMilk ist die fette Milch des Schafs, 1 davon zählt beim Käse wie 2 CowMilk. Egg kommt von der PoultryFarm.
+- **Futter in drei Tags:** Fodder (Getreide, Eicheln), Forage (Getreide, Gras), Feed (alles). Kuh, Schaf, Lama und Esel fressen Forage, Schwein und
+  Geflügel Fodder, Ziege und Meerschweinchen Feed. 2 Hay ersetzen 1 Getreide.
+- **Grasland** (GrasslandDeposit, alle Zonen) wächst wild nach. Die GrainFarm mäht es, 1 Einheit gibt 2 Hay. Sie pflanzt es nie, dafür steht
+  `wildOnly = true` an ihrer Gruppe.
+- **Neue Pflanzen:** Alfalfa (Luzerne, Orient: Futter), Ichu (Andengras, Southamerica: Futter, Faser und Dach), Calabash (Flaschenkürbis, Africa). Die
+  Calabash ist ein Gefäß wie der WoodenBucket. Welches leere Gefäß ein Gebäude oder Haushalt zurückgibt, richtet sich danach, womit die Well in den
+  letzten 10 Minuten geschöpft hat (`civ::getReturnedWare`). Beispiel: Schöpfte sie mit 3 Calabash und 1 WoodenBucket, sind 3 von 4 zurückgegebenen
+  Gefäßen Calabash.
+- **Nebenprodukte** (F-195): `byproduct = true` an einem Produkt. Es entsteht mit den anderen, aber niemand arbeitet nur dafür. Beispiel: Fehlt nur
+  Manure (Mist), ruht die CowFarm. Auch die KI baut dafür kein Gebäude. Manure düngt Felder oder heizt Häuser, aus Tallow werden Fackeln.
+- **Test für alle Gruppen:** `EveryShippedRecipeCanBeMade` baut jedes Gebäude der Spieldaten für jede seiner Gruppen einmal auf und prüft, dass alle
+  Produkte entstehen. Ausgenommen sind Minen, Steinhaufen, Gäste auf Bäumen, Köhler, Brunnen und Composter.
+
+### Schritt 3: Rohstoffe
+
+Grundlage ist `claude/konzept-2026-12-24-neue-vorkommen.md` (Pakete 1 bis 7), angepasst an die Steinwerkzeuge des Nutzers. Nur Lua.
+
+- **Küste:** Der **ShoreGatherer** sammelt am Ufer Muscheln (Nahrung, dazu Shell), Tang (Dünger und Futter), Guano (Dünger), Treibholz (Holz),
+  Purpurschnecken und Wildreis (Northamerica, Getreide ohne Feld). Alles davon wächst nach.
+- **Salz:** Die **Saltworks** nimmt Salzpfannen (ohne Feuerholz), Gezeitenbecken (0,5 Firewood je Salt) und Solequellen (0,25). Steinsalz kommt aus der
+  Mine. Die Kitchen pökelt aus 4 Meat und 1 Salt 6 SaltedMeat, ohne Wasser und ohne Feuerholz.
+- **Gips und Beton:** Der LimeKiln brennt Kalk und Muschelschalen zu Quicklime, Gips zu Plaster. Die **ConcreteWorks** macht aus 2 Cobblestones 3
+  Concrete oder, mit Vulkanasche, 4 RomanConcrete. Beide zählen als Steine.
+- **Metalle:** Gediegenes Kupfer (NativeCopper) hämmert die Copperworks kalt zu Messer, Axt, Speer und Pfeilen, ohne Coal. Dafür hat sie jetzt je
+  Produkt eine Gruppe. Meteorite geben fertiges Eisen, Flussgold kommt aus der DiggingPit, Silber aus der Mine. Die Mint prägt 1 Gold oder 2
+  SilverOre.
+- **Steinwerkzeuge:** Neu sind JadeWedge und JadeAxe: so gut wie Feuerstein (14 %), halten 150 statt 100 Arbeitsschritte, brauchen aber 3 Arbeitsschritte
+  in der Herstellung. Die Werte von Quartzite und Rock sind unverändert (F-310). Aus Speckstein macht der Stone Workshop (früher Obsidian
+  Workshop) eine Gussform, die doppelt so lange hält wie die aus Ton. Der Schleifstein nützt jetzt Mill und Stone Workshop, die Ahle dem LeatherWorks,
+  der Glätter der Tannery.
+- **Farben** (Ocker, Purpur, Cochenille) haben noch keinen Abnehmer, so vom Nutzer gewünscht (2026-12-24).
+
+### Schritt 4: Höfe für mehrere Tierarten
+
+- **9 statt 8 Höfe, aber für 21 Tiere** (F-302): CowFarm („Cattle Farm“: Cow, BeefCattle, Zebu, Buffalo, Yak), SheepFarm (Sheep, Alpaca), GoatFarm
+  (mittlerer Bauplatz), PigFarm, PoultryFarm (Poultry, Goose), PackAnimalFarm (ersetzt DonkeyFarm und LlamaFarm), SmallAnimalFarm (ersetzt
+  GuineaPigFarm: GuineaPig, Rabbit), Dovecote (Pigeon) und Kennel (Dog, Cat).
+- **Lua:** `capture = { count = 2, radius = 19, breeds = { { ware = "Zebu", animals = { "IndianAurochs" } }, ... } }`, und jede Gruppe nennt ihre Art:
+  `{ breed = "Zebu", inputs = ..., outputs = ... }`. Mit nur einer Art gilt die alte Schreibweise weiter.
+- **Ein Hof hält immer nur eine Art: die, die der Wirtschaft am meisten bringt** (`civ::chooseBreed`, Nutzer 2027-01-01: „Es sollte das
+  gewählt werden, was am meisten für die Wirtschaft bringt unter Berücksichtigung des Klimas.“). Ein Arbeitsschritt bringt den Preis seiner
+  Produkte (Bedarf ÷ Angebot im ganzen Reich) × Menge im Klima hier, minus Futter und andere Eingänge. Gras auf der Weide kostet nichts
+  (`findPastureShares`). Zur Wahl stehen nur Arten, von denen 2 Tiere im Lager liegen oder im Umkreis leben.
+  - *Beispiel in der Wüste (Temperatur 85):* Kühe geben dort je Schritt 0,58 Milk statt 1, von den Fleischrindern kommt wie üblich 1 in 4
+    Schritten dazu. Fehlt Milk (1 Milk ist 6 wert, 1 Fleischrind 10), hält der Hof Kühe (3,5 gegen 2,5), obwohl Fleischrinder dort besser
+    gedeihen.
+  - **Wechsel** (`civ::updateBreeds`): Brächte eine andere Art 10 Minuten lang ununterbrochen mindestens ein Viertel mehr, wechselt er. Die
+    alten Tiere kommen ins Lager. Je Hoftyp wechselt in 10 Minuten höchstens einer, zuerst der mit dem größten Gewinn: Sonst stellten alle
+    auf einmal um, und dann fehlte, was sie vorher machten. Bis dahin wechselte ein Hof erst, wenn 30 Minuten lang niemand etwas von
+    seiner Art brauchte.
+- **Klima der Tiere** (`climate` an der Ware, `Content::GetAnimalYield`): In seinem Bereich bringt ein Tier die volle Menge, 30 Punkte daneben die
+  Hälfte, nie weniger. Das Futter bleibt gleich. Beispiel: In der Wüste mit Temperatur 85 gibt die Kuh (20 bis 60) 58 % Milch, das Zebu (60 bis
+  100) 100 % und frisst dabei nur 0,6 statt 1 Futter. Die KI rechnet beim Bau mit der Menge am Bauplatz.
+- **Helfer:** Hunde vom Wolf sind ein Werkzeug für Hunter, SheepFarm und GoatFarm (200 Arbeitsschritte, + 15 % Tempo, + 0,25 Ausbeute), Katzen von der
+  Falbkatze für Mill und Brewery (300 Arbeitsschritte, + 0,1 Ausbeute). Beide fressen Fleisch, die Katze auch Fisch. Niemand schlachtet sie.
+- **Im Slaughterhouse** gibt jedes Tier so viel, wie es wiegt: Fleischrind 5 Meat, Kuh und Büffel 4, Zebu und Yak 3, Schwein, Lama und Rentier 2,
+  Schaf, Ziege und Alpaka 1. Ein Arbeitsschritt braucht 2 Hühner, Gänse oder Meerschweinchen, 3 Kaninchen oder 4 Tauben.
+
+### Schritt 5: Weide
+
+- **Weidetiere** (F-309): Cow, BeefCattle, Zebu, Buffalo, Yak, Sheep, Alpaca, Goat, Goose und alle Packtiere. In der Wartezeit vor dem Arbeitsschritt
+  geht der Züchter mit der Herde zum nächsten Grasland im Umkreis von 9 Knoten. Sie frisst dort 1 Einheit, und der Hof spart 1 Forage. Das kostet
+  keine zusätzliche Zeit, wenn die Wartezeit für den Weg reicht.
+- **Ist nichts zu fressen da,** nimmt der Hof Futter aus seinem Vorrat. Ohne Futter ruht er, kein Tier stirbt. Was die Herde frisst, kann die
+  GrainFarm nicht mähen.
+- **Lua:** Ein Hof braucht alle drei Angaben: `grazeRadius` in `capture`, `graze = true` am Futter und `grazes = { "GrasslandDeposit" }` am Zuchttier.
+- **Yak und Rentier:** Der Yak steht bei den Rindern (Kälte und Hochland), das Rentier bei den Packtieren. Es frisst auch die Rentierflechte
+  (LichenDeposit, nur in der Kälte von Europa und Asia, wächst sechsmal langsamer nach als Gras).
+- **Keine Jahreszeiten** (F-308): Sie kommen erst, wenn die Karte einen Äquator hat (T123 „Äquator und Jahreszeiten“).
+
+### Schritt 6: Packtiere, Ochse und Wagen
+
+- **Ochse** (F-307): Mit der Technologie `ox_carts` macht die CowFarm aus jeder Rinderart auch Ochsen, 1 je 6 Arbeitsschritte. Der WoodWorkshop macht
+  Wagen aus 3 Boards und 1 Seil (`fastener`).
+- **Lua:** `speed` (Tempo in Prozent) und `pull = { capacity = 10, speed = 70, fuel = { tags = "Wagon", amount = 1, per = 8000 } }` an
+  `rttr:AddTransportGear`. Ein Transportmittel hat damit ein oder zwei Arten der Benutzung (`civ::GearMode`): auf dem Rücken und vor dem Wagen.
+  Der Wagen ist ein Verbrauchsgut wie das Futter: 1 Wagen je 8000 Knoten.
+
+| Tier | auf dem Rücken: Tragkraft, Tempo | mit Wagen | Futter | Haltbarkeit in Knoten |
+|---|---|---|---|---|
+| Ox | – | + 10, 70 % | 1 Forage je 600 Knoten | 60 000 |
+| Donkey | + 4, 100 % | + 6, 100 % | 1 Forage je 600 | 60 000 |
+| Horse | + 3, 150 % | + 5, 130 % | 1 Grain je 300 | 50 000 |
+| Dromedary | + 6, 100 % | – | 1 Forage je 1200 | 80 000 |
+| BactrianCamel | + 6, 100 % | – | 1 Forage je 900 | 80 000 |
+| Yak | + 4, 80 % | + 10, 70 % | 1 Forage je 900 | 60 000 |
+| Llama | + 3, 100 % | – | 1 Forage je 1200 | 60 000 |
+| Reindeer | + 2, 100 % | – | 1 Forage je 900 | 40 000 |
+
+- **Wahl:** Passt die Ladung in die Hände, bleibt das Tier im Stall. Sonst nimmt eine Person das schnellste Transportmittel, das reicht, von gleich
+  schnellen das kleinste. Beispiel: Für 5 Volumen nimmt sie den Esel und nicht den Ochsen, für 8 den Esel mit Wagen, für 12 den Ochsen.
+- **Vorrat:** Hält eine Ware mehr als 16 Gänge, liegt nur eine davon im Gebäude. Deshalb hat jedes Gebäude höchstens 1 Wagen. Einen verzichtbaren Wagen
+  (Esel, Pferd, Yak) fragt ein Gebäude erst an, wenn der Spieler Wagen herstellen darf.
+- **Erster Ochse:** Ohne Wagen nützt er nichts. Kann der Spieler beides herstellen, fragt das Spiel Ochse und Wagen zusammen an
+  (`Haulage::CanGetFuelFor`).
+- **Futter holen:** Füllen die Waren eines Gebäudes ohne Träger die Hände immer ganz, kam nie Futter mit. Jetzt geht der Arbeiter einmal eigens dafür
+  los, wenn sonst alle Tiere im Stall stehen (`nobUsual::NeedsFuelForGear`). Beispiel: Ein Sägewerk holt je Gang 1 Stamm, mit dem Esel danach 3.
+- **Welches ein Gebäude am liebsten hat** (`civ::getUsefulGear`), richtet sich nach der Zeit statt nach der Zahl der Gänge.
+- **Arbeitstiere** (Esel, Pferd, Kamele, Lama, Ochse) kommen nur ins Slaughterhouse, wenn sie niemand zum Tragen braucht (`surplusOnly`). Solche Gruppen
+  stehen nicht im Produktionsgraphen der KI: In der ersten Testpartie hielt sie Fleisch sonst für kostenlos und baute 58 Slaughterhouses, von denen
+  32 nie etwas herstellten. Jetzt waren es 11, und eines davon stand.
+- **Milch** geben auch Pferd, Dromedar und Trampeltier, Wolle auch Trampeltier, Lama und Yak. Das geht ohne die Technologie `pack_animals`. Das
+  Wildpferd in Northamerica (AmericanHorse) fängt kein Hof.
+- **Bilder:** Alle Packtiere zeigen den eingefärbten Packesel (`tint`). Ein Bild für den Wagen gibt es nicht, er ist nicht zu sehen.
+
+### Messung des Inhaltsupdates (2027-01-01)
+
+Drei Karten (3, 4 und 5; 512 × 512, viele Startwaren, je 4 KI, 3 Stunden), Summe der drei Karten. Fassungen: „vorher“ `6a6b8c8`, „Schritt 1 bis
+6“ `8e6658a`, „Lager“ `b8b274b` mit der Korrektur „Baumaterial an Fahnen zählt mit“ (Abschnitt „Lagerkapazität“), „Wirtschaft“ `0ef2881` mit der
+Wahl nach dem Nutzen für die Wirtschaft und der Besatzung im Landesinneren.
+
+| | vorher | Schritt 1 bis 6 | Lager | Wirtschaft |
+|---|---|---|---|---|
+| Land | 133 220 | 116 716 | 129 601 | 136 122 |
+| Gebäude | 3 077 | 3 033 | 3 113 | 3 306 |
+| Siedler | 16 828 | 15 365 | 16 600 | 17 337 |
+| Tote | 52 | 322 | 31 | 36 |
+| Militärstärke | 2 686 | 2 574 | 1 997 | 2 740 |
+| Waren je GrainFarm in 10 Minuten (ab Minute 60) | – | – | 11,1 | 11,2 |
+| Waren je FiberFarm | – | – | 13,1 | 14,8 |
+| Waren je VegetableFarm | – | – | 7,0 | 8,8 |
+
+Je Fassung und Karte gibt es nur eine Partie. Wie viel jede der beiden letzten Änderungen einzeln beiträgt, ist nicht gemessen.

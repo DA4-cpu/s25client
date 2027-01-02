@@ -467,7 +467,7 @@ BOOST_AUTO_TEST_CASE(ShippedPopulationIsValid)
     BOOST_TEST(warmth.GetNeededSlots(cold) == 1000);
     // Skins ist das umbenannte eingebaute Fell der Kuh
     BOOST_TEST(warmth.GetGives(GoodType::Skins) == 500u);
-    BOOST_TEST(warmth.satisfiers.size() == 14u);
+    BOOST_TEST(warmth.satisfiers.size() == 16u);
     BOOST_TEST(content.GetDwelling(BuildingType::Hunter).has_value());
     BOOST_TEST(content.GetDwelling(BuildingType::Fishery)->beds == 2u);
     BOOST_TEST(!content.GetDwelling(BuildingType::Quarry).has_value());

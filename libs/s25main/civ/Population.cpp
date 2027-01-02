@@ -22,6 +22,7 @@
 #include "civ/Climate.h"
 #include "civ/Content.h"
 #include "civ/InputDistribution.h"
+#include "civ/Recipes.h"
 #include "civ/Research.h"
 #include "civ/WareDistribution.h"
 #include "factories/JobFactory.h"
@@ -103,8 +104,7 @@ namespace {
 
     std::vector<GoodType> getJobTools(const Job job)
     {
-        return job == Job::Helper || job == Job::Porter ? std::vector<GoodType>{} :
-                                                          getActiveContent().GetJobTools(job);
+        return job == Job::Helper || job == Job::Porter ? std::vector<GoodType>{} : getActiveContent().GetJobTools(job);
     }
 
     /// So viele Leute mit diesem Beruf behalten ihn, auch wenn sie gerade nichts zu tun haben
@@ -1986,10 +1986,13 @@ void Population::ReturnEmpties(const Dwelling& dwelling, const Need& need, nobBa
     if(savedReturns_[idx] >= 100u)
     {
         savedReturns_[idx] -= 100u;
+        // In der Art, die die Brunnen des Spielers benutzen (WoodenBucket oder Calabash)
+        const GoodType ware =
+          getReturnedWare(world_, dwelling.building->GetPlayer(), need.returns, dwelling.building->GetObjId());
         if(warehouse)
-            warehouse->AddToInventory(GoodCounts::make(need.returns, 1), true, WareSource::Returned);
+            warehouse->AddToInventory(GoodCounts::make(ware, 1), true, WareSource::Returned);
         else
-            ReturnTools(*dwelling.building, {need.returns});
+            ReturnTools(*dwelling.building, {ware});
     }
 }
 

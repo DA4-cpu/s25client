@@ -77,6 +77,11 @@ struct InputSlot
     /// Zuchttiere (capture in Lua): storage Tiere, die im Gebäude bleiben. Ein Arbeitsschritt braucht sie alle, aber
     /// verbraucht sie nicht. Der Züchter bestellt sie als Ware oder fängt Wildtiere (nofBreeder)
     bool breeding = false;
+    /// Zuchttiere: die Tierart des Hofs (Nummer in civ::Capture::breeds), die hier liegt
+    uint8_t breed = 0;
+    /// Futter (graze in Lua): Zuerst frisst die Herde auf der Weide, nur was fehlt, kommt aus diesem Eingang
+    /// (nofBreeder)
+    bool graze = false;
     /// Gruppen des Gebäudes (recipes in Lua, Nutzer 2026-12-22): je Gruppe die Menge je Ware in Hundertsteln (gleiche
     /// Reihenfolge wie wares), leer: Die Gruppe nimmt nichts aus diesem Eingang. Ohne Gruppen leer. Gruppen mit
     /// denselben Waren teilen sich einen Eingang (z. B. Grain); amount ist dann die höchste Menge aller Gruppen

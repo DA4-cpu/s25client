@@ -7,6 +7,7 @@
 #include "GlobalGameSettings.h"
 #include "Jobs.h"
 #include "Point.h"
+#include "Ware.h"
 #include "addons/const_addons.h"
 #include "ai/AIInterface.h"
 #include "ai/aijh/AIPlayerJH.h"
@@ -319,6 +320,14 @@ ConstructionMaterial AIConstruction::GetFreeConstructionMaterial() const
     {
         for(const auto good : helpers::enumRange<GoodType>())
             result[good] += static_cast<int>(wh->GetNumRealWares(good));
+    }
+    // Waren ohne Ziel an einer Fahne bekommt eine Baustelle genauso (civ::Haulage, GamePlayer::OrderLostWare). Sind
+    // alle Lager voll, liegt neues Baumaterial nur dort. Zählte es nicht, käme nie Material für das Lagerhaus zusammen,
+    // das Platz schaffen soll
+    for(const Ware* ware : aijh.player.GetWares())
+    {
+        if(ware->IsLostWare() && ware->IsWaitingAtFlag() && ware->type != GoodType::Nothing)
+            ++result[ware->type];
     }
     // What existing building sites still need: costs minus used, lying at the site and on the way
     for(const noBuildingSite* site : aii.GetBuildingSites())

@@ -25,6 +25,7 @@
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
 #include "civ/Haulage.h"
+#include "civ/Herds.h"
 #include "civ/InputDistribution.h"
 #include "civ/PlaceSurvey.h"
 #include "civ/PlayerResearch.h"
@@ -612,7 +613,7 @@ void EconomyPlanner::RegisterGroups()
             if(!gears.empty())
                 GetGroupIdx(gears, true);
             helpers::erase_if(gears,
-                              [&](const GoodType good) { return content.GetTransportGear(good)->fuel.IsNeeded(); });
+                              [&](const GoodType good) { return !content.GetTransportGear(good)->GetFuels().empty(); });
             if(!gears.empty())
                 GetGroupIdx(gears, true);
         };
@@ -1092,13 +1093,14 @@ bool EconomyPlanner::NeedsPlantsToStart(const Recipe& recipe) const
 bool EconomyPlanner::NeedsBreedersToStart(const Recipe& recipe) const
 {
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(recipe.building);
-    return work && work->capture && snapshot_.inWarehouses[work->capture->ware] < work->capture->count;
+    return work && work->capture
+           && snapshot_.inWarehouses[work->capture->breeds[recipe.breed].ware] < work->capture->count;
 }
 
 Source EconomyPlanner::GetNeededSource(const Recipe& recipe) const
 {
     if(NeedsBreedersToStart(recipe))
-        return {SourceKind::Breeders, static_cast<unsigned>(recipe.building)};
+        return {SourceKind::Breeders, makeBreederIndex(recipe.building, recipe.breed)};
     // Index der Anbaufläche = Index des Kartenobjekts
     if(NeedsPlantsToStart(recipe))
         return {SourceKind::MapObject, recipe.source.index};
@@ -1150,6 +1152,15 @@ PlanType EconomyPlanner::TypeOf(const Recipe& recipe) const
 bool EconomyPlanner::HasSourceAt(const Recipe& recipe, const MapPoint pt) const
 {
     const GameWorldBase& world = player_.GetGameWorld();
+    if(const civ::LuaWork* farm = civ::getActiveContent().GetLuaWork(recipe.building); farm && farm->HasSeveralBreeds())
+    {
+        // Hof: Er hält die Art schon oder kann hier mit ihr anfangen
+        const auto* building = world.GetSpecObj<nobUsual>(pt);
+        const std::optional<unsigned> breed = building ? building->GetBreed() : std::nullopt;
+        return breed ? *breed == recipe.breed :
+                       civ::canStartBreed(world, player_.GetPlayerId(), pt, *farm->capture,
+                                          farm->capture->breeds[recipe.breed]);
+    }
     if(recipe.source.kind != SourceKind::Plantable)
         return recipe.reach == 0 || MapProfile::CountSourceNodes(world, pt, recipe.reach, recipe.source) > 0;
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(recipe.building);
@@ -1167,6 +1178,18 @@ int EconomyPlanner::GetGroupAt(const BuildingType bld, const MapPoint pt) const
     const EconomyGraph& graph = civAI_.GetGraph();
     if(!graph.HasSeveralSources(bld))
         return -1;
+    // Hof: die Art, die er hält. Ohne Tiere zählt er für die, für die er gebaut wurde
+    if(const auto* farm = player_.GetGameWorld().GetSpecObj<nobUsual>(pt); farm && farm->GetBuildingType() == bld)
+    {
+        const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
+        const std::optional<unsigned> breed = farm->GetBreed();
+        for(const unsigned idx : graph.GetRecipesOf(bld))
+        {
+            const Recipe& group = graph.GetRecipes()[idx];
+            if(work && work->HasSeveralBreeds() && breed && group.breed == *breed)
+                return static_cast<int>(group.planGroup);
+        }
+    }
     GroupAt& entry = groupAt_[pt];
     if(entry.gf != 0 && entry.building == bld && entry.gf + SOURCE_CHECK_GFS > currentGF_)
         return entry.group;
@@ -1187,6 +1210,8 @@ int EconomyPlanner::GetGroupAt(const BuildingType bld, const MapPoint pt) const
         for(const unsigned idx : graph.GetRecipesOf(bld))
         {
             const Recipe& group = graph.GetRecipes()[idx];
+            if(group.planGroup != group.group)
+                continue;
             unsigned amount;
             if(group.reach > 0)
                 amount = MapProfile::CountSourceNodes(player_.GetGameWorld(), pt, group.reach, group.source);
@@ -1558,8 +1583,10 @@ std::vector<EconomyPlanner::WayCheck> EconomyPlanner::RankProducers(const GoodTy
         if(!managed_[recipe.building])
             continue;
         // A product is only a way once its technology is researched (technology in outputs)
-        // Eine Ware, die nur zurückkommt, stellt das Gebäude nicht her (F-131)
-        if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good))
+        // Eine Ware, die nur zurückkommt, stellt das Gebäude nicht her (F-131). Wegen eines Nebenprodukts baut sie es
+        // nicht (F-195)
+        if(!ProducesWare(recipe, good) || helpers::contains(recipe.returned, good)
+           || helpers::contains(recipe.sideProducts, good))
             continue;
         result.push_back(CheckWay(idx, good, depth));
     }
@@ -1901,7 +1928,7 @@ std::vector<unsigned> EconomyPlanner::GetRecipesOf(const PlanType& type) const
     std::vector<unsigned> result;
     for(const unsigned idx : graph.GetRecipesOf(type.building))
     {
-        if(type.group < 0 || static_cast<int>(graph.GetRecipes()[idx].group) == type.group)
+        if(type.group < 0 || static_cast<int>(graph.GetRecipes()[idx].planGroup) == type.group)
             result.push_back(idx);
     }
     return result;
@@ -3478,6 +3505,28 @@ double EconomyPlanner::GetExclusivePlaces(const Recipe& recipe) const
     return nodes * GetWorths().GetPlaceDensity() / 1000.;
 }
 
+double EconomyPlanner::GetExpectedBreedYield(const Recipe& recipe) const
+{
+    const PlanType type = TypeOf(recipe);
+    const auto cached = growthCache_.find(type);
+    if(cached != growthCache_.end())
+        return cached->second;
+    // Das Mittel an den Orten, um die herum er bauen kann: Lager und Militärgebäude
+    const GameWorldBase& world = player_.GetGameWorld();
+    unsigned sum = 0, num = 0;
+    const auto add = [&](const MapPoint pt) {
+        sum += civ::getBreedYield(world, recipe.building, pt, recipe.group);
+        ++num;
+    };
+    for(const nobBaseWarehouse* building : player_.GetBuildingRegister().GetStorehouses())
+        add(building->GetPos());
+    for(const nobMilitary* building : player_.GetBuildingRegister().GetMilitaryBuildings())
+        add(building->GetPos());
+    const double result = num > 0 ? sum / (100. * num) : 1.;
+    growthCache_.emplace(type, result);
+    return result;
+}
+
 double EconomyPlanner::GetExpectedGrowth(const Recipe& recipe) const
 {
     if(recipe.source.kind != SourceKind::Plantable)
@@ -3509,6 +3558,9 @@ double EconomyPlanner::GetExpectedGrowth(const Recipe& recipe) const
 
 double EconomyPlanner::GetHarvestFactor(const Recipe& recipe, const GoodType good) const
 {
+    // Hof: Die Menge hängt am Klima (Mist und Eimer nicht, sie haben eine feste Menge)
+    if(const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(recipe.building); work && work->capture)
+        return helpers::contains(recipe.fixedByproducts, good) ? 1. : GetExpectedBreedYield(recipe);
     if(recipe.source.kind != SourceKind::Plantable
        || civ::getBuildingProducts(player_.GetGameWorld(), recipe.building).IsOwnSeed(recipe.group, good))
         return 1;
@@ -5109,21 +5161,45 @@ void EconomyPlanner::PlanGoals()
 double EconomyPlanner::GetGearCostPerNode(const civ::TransportGear& gear) const
 {
     const civ::WareValues& worths = GetWorths();
-    double cost = toMinutes(worths.GetBase(gear.ware)) / std::max(1u, gear.durability);
-    if(gear.fuel.IsNeeded())
+    const double wear = toMinutes(worths.GetBase(gear.ware)) / std::max(1u, gear.durability);
+    const unsigned hands = civ::getActiveContent().GetTransport().capacity;
+    double best = std::numeric_limits<double>::max();
+    for(const civ::GearMode& mode : gear.modes)
     {
-        // Das billigste Futter
-        double cheapest = std::numeric_limits<double>::max();
-        for(const GoodType good : civ::getActiveContent().GetFuelKinds()[gear.fuel.kind])
+        double cost = wear;
+        bool isComplete = true;
+        for(const civ::Fuel& fuel : mode.fuels)
         {
-            if(worths.IsObtainable(good))
-                cheapest = std::min(cheapest, toMinutes(worths.GetBase(good)));
+            // Das billigste Futter
+            double cheapest = std::numeric_limits<double>::max();
+            for(const GoodType good : civ::getActiveContent().GetFuelKinds()[fuel.kind])
+            {
+                if(worths.IsObtainable(good))
+                    cheapest = std::min(cheapest, toMinutes(worths.GetBase(good)));
+            }
+            isComplete &= cheapest != std::numeric_limits<double>::max();
+            if(isComplete)
+                cost += cheapest * fuel.amount / 100. / fuel.per;
         }
-        if(cheapest == std::numeric_limits<double>::max())
-            return cheapest;
-        cost += cheapest * gear.fuel.amount / 100. / gear.fuel.per;
+        if(!isComplete)
+            continue;
+        // Je Volumen, das jemand damit in derselben Zeit mehr schafft
+        const unsigned power = mode.GetPower(hands);
+        best = std::min(best, cost * 100. / std::max(1u, power > hands ? power - hands : 0u));
     }
-    return cost * 100. / std::max(1u, gear.capacity);
+    return best;
+}
+
+bool EconomyPlanner::CanGetFuelFor(const civ::TransportGear& gear) const
+{
+    const civ::WareValues& worths = GetWorths();
+    return helpers::contains_if(gear.modes, [&](const civ::GearMode& mode) {
+        return std::all_of(mode.fuels.begin(), mode.fuels.end(), [&](const civ::Fuel& fuel) {
+            return helpers::contains_if(civ::getActiveContent().GetFuelKinds()[fuel.kind], [&](const GoodType good) {
+                return worths.IsObtainable(good) || snapshot_.inWarehouses[good] > 0;
+            });
+        });
+    });
 }
 
 void EconomyPlanner::PlanTransport()
@@ -5159,11 +5235,11 @@ void EconomyPlanner::PlanTransport()
         unsigned stock = 0;
         for(const civ::TransportGear& gear : content.GetTransportGear())
         {
+            if(!CanGetFuelFor(gear))
+                continue;
+            wares.push_back(gear.ware);
             if(civ::Haulage::HasFuelFor(player_, gear))
-            {
-                wares.push_back(gear.ware);
                 stock += snapshot_.inWarehouses[gear.ware];
-            }
         }
         wares = sorted(std::move(wares));
         if(amount > stock && !wares.empty())
@@ -5185,6 +5261,22 @@ void EconomyPlanner::PlanTransport()
             const std::vector<GoodType> planned = ranked.empty() ? wares : std::vector<GoodType>{ranked.front().second};
             PlanDemand(planned, (amount - stock) / TOOL_FILL_MINUTES, PlanGoal::Transport,
                        shortWares(planned) + " für den Transport", 0);
+            // Ein Ochse ohne Wagen nützt nichts: auch ihn herstellen, für jeden einen
+            for(const GoodType good : planned)
+            {
+                const civ::TransportGear& gear = *content.GetTransportGear(good);
+                if(civ::Haulage::HasFuelFor(player_, gear))
+                    continue;
+                for(const civ::TransportGear::FuelUse& use : gear.GetFuels())
+                {
+                    const std::vector<GoodType>& fuels = content.GetFuelKinds()[use.fuel.kind];
+                    if(!use.isOptional && std::all_of(fuels.begin(), fuels.end(), [this](const GoodType fuel) {
+                           return snapshot_.inWarehouses[fuel] == 0;
+                       }))
+                        PlanDemand(fuels, (amount - stock) / TOOL_FILL_MINUTES, PlanGoal::Transport,
+                                   shortWares(fuels) + " für " + wareName(good), 0);
+                }
+            }
         }
         // Der Verschleiß: was in den letzten 10 Minuten in Gebrauch kam
         for(const civ::TransportGear& gear : content.GetTransportGear())
@@ -5234,8 +5326,7 @@ void EconomyPlanner::PlanPromotion()
     goalNotes_.push_back("Beförderung: " + std::to_string(promotable) + " Soldaten können im Rang steigen, "
                          + std::to_string(missing) + " Münzen fehlen");
     // Was in den letzten 10 Minuten verbraucht wurde, fehlt auch in den nächsten
-    const double perMinute =
-      std::max(missing / TOOL_FILL_MINUTES, GetWareStatus(GoodType::Coins).consumptionPerMinute);
+    const double perMinute = std::max(missing / TOOL_FILL_MINUTES, GetWareStatus(GoodType::Coins).consumptionPerMinute);
     if(promotable == 0 || missing == 0 || perMinute <= 0)
         return;
     PlanDemand({GoodType::Coins}, perMinute, PlanGoal::Promotion,
@@ -5340,12 +5431,13 @@ double EconomyPlanner::GetNeededSettlers() const
 
 unsigned EconomyPlanner::GetPlannedSettlers() const
 {
-    // So viele Siedler sollen versorgt werden: alle, die da sind, auch die ohne Arbeit. Bis 2026-12-31 plante die KI für
-    // Überzählige nur 80 % und gab den Haushalten nur so viel Nahrung, dass keine neuen dazukamen, auch bei vollen
+    // So viele Siedler sollen versorgt werden: alle, die da sind, auch die ohne Arbeit. Bis 2026-12-31 plante die KI
+    // für Überzählige nur 80 % und gab den Haushalten nur so viel Nahrung, dass keine neuen dazukamen, auch bei vollen
     // Lagern. Die Soldaten aßen aus demselben Anteil und verhungerten (Nutzer 2026-12-31: „massenweise Soldaten
     // sterben“, „Bei vollem Lager bekommt trotzdem kaum jemand etwas“)
     const double settlers = player_.GetPopulation().GetNumSettlers();
-    return static_cast<unsigned>(std::ceil(std::max(settlers, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
+    return static_cast<unsigned>(
+      std::ceil(std::max(settlers, std::min(GetNeededSettlers(), settlers * SUPPLY_GROWTH))));
 }
 
 void EconomyPlanner::PlanSupply()
@@ -6876,12 +6968,14 @@ std::string EconomyPlanner::DescribeMissingMaterial(const BuildingType bld, std:
     for(const unsigned i : AIJH::getEntryOrder(costs))
     {
         const CostEntry& entry = costs[i];
-        int available = 0, stock = 0, forSites = 0, forOrdersAbove = 0;
+        int available = 0, stock = 0, atFlags = 0, forSites = 0, forOrdersAbove = 0;
         for(const GoodType good : entry.wares)
         {
             available += std::max(0, free[good]);
             stock += static_cast<int>(snapshot_.inWarehouses[good]);
-            forSites += static_cast<int>(snapshot_.inWarehouses[good]) - stepFreeMaterial_[good];
+            atFlags += static_cast<int>(snapshot_.withoutGoal[good]);
+            forSites +=
+              static_cast<int>(snapshot_.inWarehouses[good] + snapshot_.withoutGoal[good]) - stepFreeMaterial_[good];
             forOrdersAbove += std::max(0, stepFreeMaterial_[good]) - std::max(0, freeMaterial_[good]);
         }
         int amount = entry.amount;
@@ -6901,8 +6995,8 @@ std::string EconomyPlanner::DescribeMissingMaterial(const BuildingType bld, std:
         }
         std::ostringstream out;
         out << wareNames(BUILDING_COSTS[bld][i].wares) << " fehlt: " << static_cast<unsigned>(entry.amount)
-            << " nötig, " << available << " frei (Lager " << stock << ", Baustellen brauchen noch " << forSites
-            << ", für Aufträge darüber " << forOrdersAbove << ")";
+            << " nötig, " << available << " frei (Lager " << stock << ", ohne Ziel an Fahnen " << atFlags
+            << ", Baustellen brauchen noch " << forSites << ", für Aufträge darüber " << forOrdersAbove << ")";
         result += (result.empty() ? "" : "; ") + out.str();
     }
     return result;
@@ -7394,9 +7488,9 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
         rejectedFar_ = pt;
         return false;
     }
-    // Wohnhäuser zuerst dorthin, wo die Bewohner am Ufer trinken können. Sonst hängen sie allein an den Brunnen, und die
-    // versorgen auch Kitchen und Brewery. Testpartie 2026-12-31: In solchen Häusern verdursteten die meisten der 169
-    // verdursteten Leute einer KI, während ihr Land im Mittel zu 87 % mit Water versorgt war
+    // Wohnhäuser zuerst dorthin, wo die Bewohner am Ufer trinken können. Sonst hängen sie allein an den Brunnen, und
+    // die versorgen auch Kitchen und Brewery. Testpartie 2026-12-31: In solchen Häusern verdursteten die meisten der
+    // 169 verdursteten Leute einer KI, während ihr Land im Mittel zu 87 % mit Water versorgt war
     if(NeedsShore(order))
     {
         const unsigned gf = world.GetEvMgr().GetCurrentGF();
@@ -7449,7 +7543,8 @@ bool EconomyPlanner::IsPlaceValid(const Order& order, const Recipe* recipe, cons
     }
     // Eine Zucht ohne Zuchttiere im Lager: genug Wildtiere in Reichweite des Züchters
     if(recipe && NeedsBreedersToStart(*recipe)
-       && MapProfile::CountBreeders(world, pt, bld) < content.GetLuaWork(bld)->capture->count)
+       && !civ::canStartBreed(world, player_.GetPlayerId(), pt, *content.GetLuaWork(bld)->capture,
+                              content.GetLuaWork(bld)->capture->breeds[recipe->breed]))
         return false;
     // Jäger teilen sich die Tiere (Nutzer, 2026-12-17): So viele, wie einer allein braucht, auch nach dem Teilen
     if(bld == BuildingType::Hunter && !content.GetLuaWork(bld) && GetAnimalsForHunter(pt) < ANIMALS_PER_HUNTER)
@@ -8188,7 +8283,7 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
         if(!IsPlaceValid(order, recipe, pt))
             continue;
         if(bandEnd == std::numeric_limits<unsigned>::max())
-            bandEnd = distance + (plantation ? PLANTATION_PLACE_BAND : PLACE_BAND);
+            bandEnd = distance + (plantation || (work && work->capture) ? PLANTATION_PLACE_BAND : PLACE_BAND);
         double score = 0;
         if(plantation)
         {
@@ -8197,6 +8292,19 @@ MapPoint EconomyPlanner::FindPlaceNear(const Order& order, const Recipe* recipe,
             const auto plant = static_cast<unsigned>(std::max(order.Type().group, 0));
             if(plant < growth.size())
                 score += PLACE_NODES_PER_HARVEST * civ::getActiveContent().GetHarvestPercent(growth[plant], false);
+            score -= distance;
+        }
+        if(work && work->capture && recipe)
+        {
+            // Hof: wo seine Tierart gedeiht und wo Gras für sie wächst
+            constexpr unsigned ENOUGH_PASTURES = 6;
+            const civ::Breed& breed = work->capture->breeds[recipe->breed];
+            score += PLACE_NODES_PER_HARVEST * civ::getBreedYield(world, bld, pt, recipe->group);
+            if(work->capture->grazeRadius > 0 && !breed.care.grazes.empty())
+            {
+                score += PLACE_NODES_PER_PASTURE
+                         * std::min(ENOUGH_PASTURES, civ::countPastures(world, pt, work->capture->grazeRadius, breed));
+            }
             score -= distance;
         }
         if(harvester)

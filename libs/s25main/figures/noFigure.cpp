@@ -348,7 +348,7 @@ void noFigure::StartWalking(const Direction dir)
     } else
     {
         // Normal hinlaufen
-        StartMoving(dir, 20);
+        StartMoving(dir, GetWalkGFs());
     }
 }
 

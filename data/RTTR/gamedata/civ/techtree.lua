@@ -367,16 +367,32 @@ rttr:AddTechnology{
     aiPriority = 30,
 }
 
--- Packtiere: Die DonkeyFarm fängt 2 Wildesel (in Africa und im Orient, world/mapgen.lua) oder beginnt mit 2 Eseln aus dem Lager
+-- Packtiere: Die PackAnimalFarm fängt Wildesel, Wildpferde oder Kamele (world/mapgen.lua) oder beginnt mit 2 Tieren aus dem
+-- Lager. Lamas und Rentiere züchtet sie auch ohne diese Technologie, ebenso Stuten und Kamele für Milch
 rttr:AddTechnology{
     name = "pack_animals",
     title = "Pack Animals",
-    description = "Wild asses are caught and bred. A person who leads a donkey carries three times as much. Donkeys eat grain.",
+    description = "Wild asses, horses and camels are caught and bred on the Pack Animal Farm. A person who leads a donkey carries three times as "
+        .. "much. Horses are faster, camels and dromedaries carry even more. They eat grass or grain.",
     era = 1,
     requires = { "animal_husbandry" },
     knowledge = { LWP = 12+2 },
     time = 60,
-    unlocks = { buildings = { "DonkeyFarm" } },
+    -- schaltet in der PackAnimalFarm Esel, Pferde und Kamele frei (workshops.lua, technology)
+    aiPriority = 50,
+}
+
+-- Ochsenkarren: die ältesten sicher datierten Wagen stammen aus der Zeit um 3500 v. Chr. Rinder zogen Lasten schon früher
+rttr:AddTechnology{
+    name = "ox_carts",
+    title = "Ox Carts",
+    description = "Cattle Farms train oxen, and the Wood Workshop makes wagons for them. An ox with a wagon is slow, but "
+        .. "carries six times as much as a person. Donkeys and horses can pull wagons too.",
+    era = 1,
+    requires = { "animal_husbandry", "handcarts" },
+    knowledge = { IWP = 10, LWP = 6 },
+    time = 60,
+    -- schaltet in der CowFarm den Ox und im WoodWorkshop den Wagon frei (workshops.lua, technology)
     aiPriority = 50,
 }
 
@@ -389,7 +405,7 @@ rttr:AddTechnology{
     knowledge = { LWP = 8+1, IWP = 8+1 },
     cost = { },
     time = 60,
-    unlocks = { buildings = { "Skinner", "Tannery", "LeatherWorks" } },
+    unlocks = { buildings = { "Tannery", "LeatherWorks" } },
     addon = "LEATHER",
     aiPriority = 70,
 }
@@ -535,11 +551,12 @@ rttr:AddTechnology{
 rttr:AddTechnology{
     name = "lime_burning",
     title = "Lime Burning",
-    description = "The Lime Kiln burns limestone to quicklime.",
+    description = "The Lime Kiln burns limestone and shells to quicklime and gypsum to plaster. The Concrete Works mixes them "
+        .. "with stones and water to concrete.",
     era = 0,
     knowledge = { IWP = 5 },
     time = 60,
-    unlocks = { buildings = { "LimeKiln" } },
+    unlocks = { buildings = { "LimeKiln", "ConcreteWorks" } },
     aiPriority = 50,
 }
 

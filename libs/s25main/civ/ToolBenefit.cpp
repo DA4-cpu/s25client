@@ -128,7 +128,8 @@ namespace {
                         continue;
                     perPiece += getChoiceWorth(distribution, good) * static_cast<Worth>(recipe.byproductAmounts[j])
                                 * static_cast<Worth>(recipe.byproductShares[j]) / 10000;
-                    isWanted |= !helpers::contains(recipe.returned, good) && !distribution.IsUnwanted(good);
+                    isWanted |= !helpers::contains(recipe.returned, good)
+                                && !helpers::contains(recipe.sideProducts, good) && !distribution.IsUnwanted(good);
                 }
                 best.Add(isWanted, pieces * perPiece - inputs);
             }
@@ -466,7 +467,7 @@ GoodType ToolChooser::ChooseGear(const std::vector<GoodType>& gears, const bool 
     {
         const auto getCapacity = [&content](const GoodType good) {
             const TransportGear* gear = content.GetTransportGear(good);
-            return gear ? gear->capacity : 0u;
+            return gear ? gear->GetCapacity() : 0u;
         };
         const auto it = std::max_element(gears.begin(), gears.end(), [&](const GoodType lhs, const GoodType rhs) {
             return getCapacity(lhs) < getCapacity(rhs);
@@ -501,10 +502,31 @@ GoodType ToolChooser::ChooseGear(const std::vector<GoodType>& gears, const bool 
             if(!gear || !price)
                 continue;
             isAny = true;
-            Worth gain = way * static_cast<Worth>(gear->capacity) / hands
-                         - *price * NODES / static_cast<Worth>(std::max(1u, gear->durability));
-            if(gear->fuel.IsNeeded())
-                gain -= calcFuelWorth(distribution, gear->fuel, NODES).value_or(0) / 100;
+            // Was es auf den 1000 Knoten spart: So lange bräuchte jemand ohne Transportmittel für dieselbe Ladung,
+            // minus so lange braucht er damit. Dazu kommen Futter und Wagen. Von seinen Arten (modes) zählt die beste,
+            // für die er alles bekommt. Beispiel Esel: 6 Volumen trägt er auf 1 Gang statt auf 3, das spart 2000 Knoten
+            // Weg
+            std::optional<Worth> saved;
+            for(const bool withAll : {true, false})
+            {
+                for(const GearMode& mode : gear->modes)
+                {
+                    Worth value = way * (hands + static_cast<Worth>(mode.capacity)) / hands
+                                  - way * 100 / static_cast<Worth>(mode.speed);
+                    bool isComplete = true;
+                    for(const Fuel& fuel : mode.fuels)
+                    {
+                        const std::optional<Worth> fuelWorth = calcFuelWorth(distribution, fuel, NODES);
+                        isComplete &= fuelWorth.has_value();
+                        value -= fuelWorth.value_or(0) / 100;
+                    }
+                    if((isComplete || !withAll) && (!saved || value > *saved))
+                        saved = value;
+                }
+                if(saved)
+                    break;
+            }
+            const Worth gain = saved.value_or(0) - *price * NODES / static_cast<Worth>(std::max(1u, gear->durability));
             if(best == GoodType::Nothing ? isNeeded || gain > 0 : gain > bestGain)
             {
                 best = good;

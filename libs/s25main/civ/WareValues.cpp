@@ -27,6 +27,7 @@
 #include "helpers/containerUtils.h"
 #include "helpers/serializeContainers.h"
 #include "world/GameWorld.h"
+#include "nodeObjs/noAnimal.h"
 #include "nodeObjs/noDeposit.h"
 #include "gameData/BuildingConsts.h"
 #include "gameData/BuildingProperties.h"
@@ -380,13 +381,23 @@ WareValues::PriceCalculation::PriceCalculation(WareValues& values, const GamePla
 /// nutzen kann. Beispiel: Yarn ist in Europa nicht so billig, wie es mit Baumwolle wäre
 bool WareValues::PriceCalculation::IsReachable(const civai::Recipe& recipe) const
 {
-    if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
-       && recipe.source.kind != civai::SourceKind::Ore)
-        return true;
     const std::vector<uint32_t>& sources = values_.own_.sources;
     const auto isInOwnLand = [&sources](const civai::Source& source) {
         return std::binary_search(sources.begin(), sources.end(), makeSourceCode(source));
     };
+    // Hof mit mehreren Tierarten: Der Spieler hat Tiere dieser Art, oder sie leben wild in seinem Land
+    if(const LuaWork* work = content_.GetLuaWork(recipe.building); work && work->HasSeveralBreeds())
+    {
+        const Breed& breed = work->capture->breeds[recipe.breed];
+        return !values_.placesCounted_ || player_.GetInventory()[breed.ware] > 0
+               || helpers::contains_if(
+                 breed.animals, [&](const unsigned kind) { return isInOwnLand({civai::SourceKind::Animals, kind}); })
+               || helpers::contains_if(player_.GetBuildingRegister().GetBuildings(recipe.building),
+                                       [&](const nobUsual* building) { return building->GetBreed() == recipe.breed; });
+    }
+    if(recipe.source.kind != civai::SourceKind::MapObject && recipe.source.kind != civai::SourceKind::Plantable
+       && recipe.source.kind != civai::SourceKind::Ore)
+        return true;
     if(!values_.placesCounted_)
         return true;
     // Eine Pflanze braucht mehr als einen Platz, an dem sie wachsen kann: Saatgut, das der Spieler besitzt, oder ein
@@ -1278,7 +1289,7 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         const Amount consumption =
           std::max(status.consumption, static_cast<Amount>(BALANCE_MINUTES) * status.consumptionPerMinute);
         return DemandGroup{wares, status.openDemand + status.planned + consumption, getSupply(status),
-                           status.openProduction};
+                           status.openProduction, status.fieldChange};
     };
     // Die Gruppen, die ein Abnehmer genau so anfragt
     std::vector<std::vector<GoodType>> groups;
@@ -1307,7 +1318,8 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         {
             // Werkzeuge: Der Ersatz der nächsten 10 Minuten ist schon geplant, und zwar mit dem Werkzeug, das
             // sich dann am meisten lohnt. Was in den letzten verbraucht wurde, sagt darüber nichts
-            result.push_back({{good}, forecast.GetDemandAlone(good), getSupply(status), status.openProduction});
+            result.push_back(
+              {{good}, forecast.GetDemandAlone(good), getSupply(status), status.openProduction, status.fieldChange});
             continue;
         }
         if(takers.empty())
@@ -1317,7 +1329,7 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
         }
         const Amount demand = forecast.GetDemandAlone(good);
         if(demand > 0)
-            result.push_back({{good}, demand, getSupply(status), status.openProduction});
+            result.push_back({{good}, demand, getSupply(status), status.openProduction, status.fieldChange});
         else if(!isAsked[good] && status.consumptionPerMinute > 0)
         {
             // In der letzten Bilanzlänge verbraucht, aber gerade fragt sie niemand an: Es zählt der Eingang, der von
@@ -1357,31 +1369,36 @@ std::vector<DemandGroup> calcDemandGroups(const GamePlayer& player, const Econom
 void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecast& forecast,
                                   const EconomySnapshot& snapshot)
 {
-    // withoutOpen: ohne das Angebot der Gebäude, die noch auf ihre Leute warten (für GetJobIncome)
-    helpers::EnumArray<unsigned, GoodType> scarcities{}, withoutOpen{};
+    // withoutOpen: ohne das Angebot der Gebäude, die noch auf ihre Leute warten (für GetJobIncome). withFields: mit
+    // dem, was auf den Feldern steht (für GetSowingShare)
+    helpers::EnumArray<unsigned, GoodType> scarcities{}, withoutOpen{}, withFields{};
     for(const auto good : getActiveContent().GetGoods())
     {
         buyers_[good].clear();
         if(good != GoodType::Nothing)
-            scarcities[good] = withoutOpen[good] = MIN_SCARCITY;
+            scarcities[good] = withoutOpen[good] = withFields[good] = MIN_SCARCITY;
     }
     const DistributionData& data = player.GetGameWorld().GetDistributionData();
-    std::vector<std::optional<unsigned>> groupScarcities(data.groups.size()), groupsWithoutOpen(data.groups.size());
+    std::vector<std::optional<unsigned>> groupScarcities(data.groups.size()), groupsWithoutOpen(data.groups.size()),
+      groupsWithFields(data.groups.size());
     const std::vector<DemandGroup> demandGroups = calcDemandGroups(player, forecast, snapshot);
     // Eine Ware ist so knapp wie die knappste Gruppe, die sie decken kann
     for(const DemandGroup& group : demandGroups)
     {
         const unsigned scarcity = group.GetScarcity();
         const unsigned scarcityWithoutOpen = group.GetScarcityWithoutOpen();
+        const unsigned scarcityWithFields = group.GetScarcityWithFields();
         if(const std::optional<unsigned> idx = data.FindGroup(group.wares))
         {
             groupScarcities[*idx] = std::max(groupScarcities[*idx].value_or(MIN_SCARCITY), scarcity);
             groupsWithoutOpen[*idx] = std::max(groupsWithoutOpen[*idx].value_or(MIN_SCARCITY), scarcityWithoutOpen);
+            groupsWithFields[*idx] = std::max(groupsWithFields[*idx].value_or(MIN_SCARCITY), scarcityWithFields);
         }
         for(const GoodType good : group.wares)
         {
             scarcities[good] = std::max(scarcities[good], scarcity);
             withoutOpen[good] = std::max(withoutOpen[good], scarcityWithoutOpen);
+            withFields[good] = std::max(withFields[good], scarcityWithFields);
         }
     }
     // Was die Abnehmer bezahlen (GetUseWorth): Der, dem sie am meisten fehlt, bezahlt ihren ganzen Preis, die anderen
@@ -1400,7 +1417,7 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         const std::optional<unsigned> idx = data.FindGroup(getActiveContent().GetNeeds()[entry.need].wares);
         if(idx && entry.usable < entry.demand)
         {
-            for(auto* groups : {&groupScarcities, &groupsWithoutOpen})
+            for(auto* groups : {&groupScarcities, &groupsWithoutOpen, &groupsWithFields})
             {
                 (*groups)[*idx] =
                   std::max((*groups)[*idx].value_or(MIN_SCARCITY), calcScarcity(entry.demand, entry.usable));
@@ -1423,6 +1440,7 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
     };
     helpers::EnumArray<unsigned, GoodType> urgencies = calcUrgencies(scarcities, groupScarcities);
     const helpers::EnumArray<unsigned, GoodType> urgenciesWithoutOpen = calcUrgencies(withoutOpen, groupsWithoutOpen);
+    const helpers::EnumArray<unsigned, GoodType> urgenciesWithFields = calcUrgencies(withFields, groupsWithFields);
     for(const auto good : helpers::enumRange<GoodType>())
     {
         // Der Preis steigt höchstens so weit wie die Knappheit
@@ -1430,6 +1448,10 @@ void WareValues::UpdateScarcities(const GamePlayer& player, const EconomyForecas
         openPriceRise_[good] = static_cast<unsigned>(
           std::clamp<uint64_t>(uint64_t(urgenciesWithoutOpen[good]) * SCARCITY_UNIT / before, SCARCITY_UNIT,
                                uint64_t(SCARCITY_UNIT) * MAX_SCARCITY / MIN_SCARCITY));
+        sowingShares_[good] =
+          static_cast<uint32_t>(std::clamp<uint64_t>(uint64_t(urgenciesWithFields[good]) * SCARCITY_UNIT / before,
+                                                     uint64_t(SCARCITY_UNIT) * MIN_SCARCITY / MAX_SCARCITY,
+                                                     uint64_t(SCARCITY_UNIT) * MAX_SCARCITY / MIN_SCARCITY));
     }
     // Wissensmedien verbraucht niemand: Sie sind so knapp wie die Wissenspunkte ihrer Art (F-157)
     const std::vector<GoodType>& media = getActiveContent().GetKnowledgeMedia();
@@ -1622,6 +1644,7 @@ void WareValues::Serialize(SerializedGameData& sgd) const
         sgd.PushUnsignedShort(costShares_[good]);
         sgd.PushBool(obtainable_[good]);
         sgd.PushBool(canBeOrdered_[good]);
+        sgd.PushUnsignedInt(sowingShares_[good]);
     }
     helpers::pushContainer(sgd, lossRounds_);
     for(const std::vector<uint8_t>& rounds : outputLossRounds_)
@@ -1679,6 +1702,7 @@ void WareValues::Deserialize(SerializedGameData& sgd)
         costShares_[good] = sgd.PopUnsignedShort();
         obtainable_[good] = sgd.PopBool();
         canBeOrdered_[good] = sgd.PopBool();
+        sowingShares_[good] = sgd.PopUnsignedInt();
     }
     helpers::popContainer(sgd, lossRounds_);
     outputLossRounds_.resize(lossRounds_.size());
@@ -1746,6 +1770,11 @@ namespace {
             {
                 for(const GuestList::Guest& guest : guests->Get())
                     add(list, civai::SourceKind::MapObject, guest.objIdx);
+            }
+            for(const noBase& figure : world.GetFigures(pt))
+            {
+                if(figure.GetType() == NodalObjectType::Animal)
+                    add(list, civai::SourceKind::Animals, static_cast<const noAnimal&>(figure).GetKind());
             }
             if(const uint64_t plants = data.GetPlantsAt(pt))
             {

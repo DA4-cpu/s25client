@@ -29,6 +29,16 @@ struct NeedValue
     int slots = 1000;
 };
 
+/// Zuchttier (climate und grazes in rttr:AddWare und rttr:SetWare, T122, Nutzer 2027-01-01): Im passenden Klima bringt
+/// ein Hof mit dieser Art die volle Menge, außerhalb weniger. Weidetiere fressen zuerst, was im Umkreis wächst
+struct AnimalCareDesc
+{
+    /// Bereiche der Klimawerte (0 bis 100), jeweils einschließlich. Nichts: überall gut
+    std::optional<std::pair<unsigned, unsigned>> temperature, humidity, height;
+    /// Kartenobjekte, die es abweidet (rttr:AddMapObject). Leer: Es weidet nicht
+    std::vector<std::string> grazes;
+};
+
 /// New ware of the civilization mode as read from lua (rttr:AddWare)
 struct WareDesc
 {
@@ -56,6 +66,8 @@ struct WareDesc
     std::optional<unsigned> volume;
     /// Läuft am Strick mit (große Tiere): Jeder führt genau 1 davon, egal mit welchem Transportmittel
     bool walks = false;
+    /// Zuchttier: wo es gedeiht und was es auf der Weide frisst
+    AnimalCareDesc care;
 
     WareDesc() = default;
     explicit WareDesc(const kaguya::LuaTable& luaData);
@@ -75,6 +87,8 @@ struct BuiltinWareDesc
     /// Volumen in Hundertsteln und „läuft am Strick mit“ wie bei WareDesc
     std::optional<unsigned> volume;
     bool walks = false;
+    /// Zuchttier wie bei WareDesc
+    AnimalCareDesc care;
 };
 
 /// Read { name = "PineLog", kind = { ... }, properties = { ... } } of rttr:SetWare (all optional) for the built-in ware
@@ -105,19 +119,37 @@ struct FuelDesc
     unsigned per = 1;
 };
 
+/// Ein Zugtier vor einem Wagen (pull in rttr:AddTransportGear): andere Tragkraft, anderes Tempo, dazu der Wagen als
+/// Verbrauchsgut
+struct GearPullDesc
+{
+    /// Hundertstel
+    unsigned capacity = 0;
+    /// Prozent
+    unsigned speed = 100;
+    /// Was es zusätzlich zu TransportGearDesc::fuel verbraucht: der Wagen
+    std::optional<FuelDesc> fuel;
+};
+
 /// Transportmittel (rttr:AddTransportGear): eine Ware, die die Tragkraft einer Person erhöht, z. B. ein Korb
 struct TransportGearDesc
 {
     /// Bezeichner der Ware
     std::string ware;
-    /// So viel mehr trägt eine Person damit, in Hundertsteln (capacity = 1.5: 150)
+    /// So viel mehr trägt eine Person damit, in Hundertsteln (capacity = 1.5: 150). 0: nur mit pull
     unsigned capacity = 0;
+    /// So schnell geht eine Person damit, in Prozent
+    unsigned speed = 100;
     /// So viele Knoten kann man damit laufen, bis es kaputt ist
     unsigned durability = 0;
     /// Was es unterwegs verbraucht. Nichts: gar nichts
     std::optional<FuelDesc> fuel;
+    /// Es kann auch einen Wagen ziehen
+    std::optional<GearPullDesc> pull;
     /// Ein Tier trägt die Waren neben der Person her: "Donkey" (Bild des Packesels). Leer: Man sieht es nicht
     std::string animal;
+    /// Farbe, mit der das Bild des Tiers multipliziert wird (0xRRGGBB)
+    unsigned tint = 0xFFFFFF;
 
     TransportGearDesc() = default;
     explicit TransportGearDesc(const kaguya::LuaTable& luaData);
@@ -310,6 +342,9 @@ struct InputDesc
     /// Nur Überschuss (surplusOnly = true): Der Platz bestellt und nimmt nur Waren, die die Gesamtverteilung des
     /// Spielers gerade nicht will (Überschuss oder vom Spieler angehalten), und nie ein Produkt des Gebäudes selbst
     bool surplusOnly = false;
+    /// Futter vom Feld oder von der Weide (graze = true, nur in recipes eines Hofs mit capture): Zuerst frisst die
+    /// Herde auf der Weide (grazes ihrer Art), nur was fehlt, kommt aus diesem Eingang
+    bool graze = false;
     /// Eigener Platz (separate = true, nur in recipes): Der Eingang nimmt auch Waren, die eine frühere Gruppe schon in
     /// einem anderen Eingang nimmt. Ohne das gehört eine Ware der ersten Gruppe, die sie nennt
     bool separate = false;
@@ -332,6 +367,9 @@ struct OutputDesc
     std::vector<std::string> trees;
     /// Nur in recipes, nur beim Jäger: nur wenn er ein Tier einer dieser Arten erlegt hat. Leer: immer
     std::vector<std::string> animals;
+    /// Nur in recipes: Nebenprodukt (byproduct = true, F-195, Nutzer 2027-01-01). Es entsteht wie jedes andere, hält
+    /// das Gebäude aber nicht am Laufen: Eine CowFarm arbeitet nicht nur wegen Mist
+    bool byproduct = false;
 };
 
 /// Eine Gruppe aus Eingängen und Produkten (recipes, Nutzer 2026-12-22): Ein Arbeitsschritt der Gruppe verbraucht alle
@@ -345,6 +383,12 @@ struct RecipeDesc
     std::string object;
     /// Minen: das Erz dieser Gruppe (resource = "Copper"). Leer: das von mine
     std::string resource;
+    /// Plantagen mit object je Gruppe: Diese Pflanze wird nur geerntet, wo sie wild steht, und nie gepflanzt
+    /// (wildOnly = true, Nutzer 2027-01-01). Beispiel: Die GrainFarm mäht Grasland zu Heu
+    bool wildOnly = false;
+    /// Hof mit mehreren Tierarten (capture mit breeds): die Art dieser Gruppe (breed = "Zebu", die Ware des
+    /// Zuchttiers). Leer: die einzige Art
+    std::string breed;
 };
 
 /// Dünger der Plantagen (rttr:SetFertilizer, Nutzer 2026-12-22): Jedes Pflanzen verbraucht ihn, wenn er im Gebäude
@@ -382,18 +426,28 @@ struct PlantGrowthDesc
     explicit PlantGrowthDesc(const kaguya::LuaTable& luaData);
 };
 
+/// Eine Tierart eines Hofs (capture)
+struct BreedDesc
+{
+    /// Wildtiere, die der Züchter dafür fängt (eingebaute oder aus rttr:AddAnimal)
+    std::vector<std::string> animals;
+    /// Tag-Abfrage der Ware, die ein Zuchttier ist (genau eine Ware)
+    TagQuery ware;
+};
+
 /// Zucht (capture = { ... }, Nutzer: „Der PigBreeder muss erstmal 2 Wildschweine einfangen“): Das Gebäude arbeitet
 /// erst, wenn es `count` Zuchttiere hat. Es bestellt sie als Ware aus dem Lager, sonst fängt der Züchter Wildtiere
 struct CaptureDesc
 {
-    /// Tierarten, die er fängt (eingebaute oder aus rttr:AddAnimal)
-    std::vector<std::string> animals;
-    /// Tag-Abfrage der Ware, die ein Zuchttier ist (genau eine Ware)
-    TagQuery ware;
+    /// Tierarten zur Wahl (breeds = { { ware = "Cow", animals = { "Aurochs" } }, ... }, T122, Nutzer 2027-01-01). Ein
+    /// Hof hält immer nur eine davon. In der einfachen Schreibweise (animals und ware direkt in capture) genau eine
+    std::vector<BreedDesc> breeds;
     /// Zahl der Zuchttiere
     unsigned count = 2;
     /// Umkreis in Knoten, in dem er fängt
     unsigned radius = 0;
+    /// Umkreis in Knoten, in dem die Herde weidet. 0: Sie weidet nicht
+    unsigned grazeRadius = 0;
 };
 
 /// Values of a military building as read from lua (rttr:AddWorkshop, military = { ... })
@@ -717,5 +771,7 @@ constexpr unsigned MAX_WORKSHOP_OUTPUTS = 40;
 constexpr unsigned MAX_WORKSHOP_INPUTS = 100;
 /// Höchste Zahl der Gruppen eines Gebäudes (recipes). Ein Gebäude merkt sich die Nummer einer Gruppe in einem Byte
 constexpr unsigned MAX_RECIPES = 200;
+/// So viele Tierarten kann ein Hof höchstens zur Wahl haben (breeds in capture)
+constexpr unsigned MAX_BREEDS = 32;
 /// Höchste feste Menge eines Produkts je Arbeitsschritt (amount in recipes) in Hundertsteln
 constexpr unsigned MAX_FIXED_AMOUNT = 800;

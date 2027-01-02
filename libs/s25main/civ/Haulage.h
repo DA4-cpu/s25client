@@ -43,11 +43,12 @@ bool usesPorters(const GameWorldBase& world);
 /// Eigenes Saatgut, Dünger, Zuchttiere und Eingänge nur für Überschuss zählen nicht. 0: keine Stellen
 unsigned getNumPorterPlaces(const GameWorldBase& world, BuildingType bld);
 
-/// Transportmittel (T85), die einem Arbeitsgebäude Gänge sparen, das liebste zuerst. Gerechnet mit vollen Ladungen
-/// seiner Eingänge. Nützlich ist eins, wenn es mindestens ein Zehntel der Gänge spart. Am liebsten ist ihm das kleinste
-/// davon; ein größeres nur, wenn es damit noch einmal mindestens ein Fünftel weniger Gänge braucht.
-/// Beispiele: Die Mill trägt mit dem Korb 5 statt 3 Getreide, mit dem Handkarren 6: Sie will einen Korb. Das Sawmill
-/// trägt nur mit dem Handkarren 2 statt 1 Stamm: Es will nur Handkarren
+/// Transportmittel (T85), die einem Arbeitsgebäude Wege sparen, das liebste zuerst. Gerechnet mit vollen Ladungen
+/// seiner Eingänge und dem Tempo (civ::GearMode). Nützlich ist eins, wenn es mindestens ein Zehntel der Zeit spart. Am
+/// liebsten ist ihm das kleinste davon; ein anderes nur, wenn es damit noch einmal mindestens ein Fünftel spart.
+/// Beispiele: Die Mill trägt mit dem Korb 5 statt 3 Getreide, mit dem Handkarren 6: Ihr ist der Korb lieber. Das
+/// Sawmill trägt mit dem Handkarren 2 statt 1 Stamm, mit Ochse und Wagen 6, mit dem Korb nur 1: Der Korb nützt ihm
+/// nichts
 const std::vector<GoodType>& getUsefulGear(const GameWorldBase& world, BuildingType bld);
 /// Berechnet getUsefulGear (einmal je Spiel, DistributionData::usefulGear)
 std::vector<GoodType> calcUsefulGear(const Content& content, BuildingType bld, const BuildingProducts& products);
@@ -110,8 +111,12 @@ public:
     /// zählt wieder zum Vorrat des Lagers
     void CancelOrder(GamePlayer& player, Ware& ware);
 
-    /// Hat ein Lager des Spielers Futter oder Treibstoff für dieses Transportmittel? Ohne Verbrauch: ja
-    static bool HasFuelFor(const GamePlayer& player, const TransportGear& gear);
+    /// Haben die Lager des Spielers alles, was dieses Transportmittel verbraucht (Futter, beim Ziehen den Wagen), damit
+    /// es mindestens so viel mehr trägt (Hundertstel)? Ohne Verbrauch: ja
+    static bool HasFuelFor(const GamePlayer& player, const TransportGear& gear, unsigned minCapacity = 0);
+    /// Wie HasFuelFor, aber auch, wenn der Spieler das Fehlende jetzt herstellen kann. Sonst käme der erste Ochse nie:
+    /// Ohne Wagen fragt niemand nach ihm, und ohne ihn braucht niemand einen Wagen
+    static bool CanGetFuelFor(const GamePlayer& player, const TransportGear& gear);
     /// Bei der letzten Verteilung der Aufträge gab es eine Ware, für die kein Träger das passende Transportmittel hatte
     bool HasTooHeavyWares() const { return !tooHeavy_.empty(); }
 
@@ -226,6 +231,9 @@ private:
     static bool Hire(GamePlayer& player, noBaseBuilding& employer);
     /// Hat ein Lager des Spielers (seine Träger oder sein Bestand) ein Transportmittel, mit dem man diese Ware trägt?
     static bool HasGearFor(const GamePlayer& player, GoodType good);
+    /// So viel schafft eine Person mit diesem Transportmittel (GearMode::GetPower), wenn sie nur benutzt, wofür Futter
+    /// und Wagen in den Lagern sind. 0: gar nicht einsatzbereit
+    static unsigned GetPowerWithStock(const GamePlayer& player, const TransportGear& gear);
     /// Fehlende Transportmittel für die Lagerträger (PorterCrew::GetNumMissingGear): aus dem Bestand ihres Lagers,
     /// sonst bringt ein Träger eins aus einem anderen (fromOthers)
     void SupplyGear(GamePlayer& player, unsigned gf, bool fromOthers);

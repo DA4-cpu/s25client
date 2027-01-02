@@ -15,6 +15,7 @@
 #include "buildings/nobUsual.h"
 #include "civ/Content.h"
 #include "civ/Haulage.h"
+#include "civ/Herds.h"
 #include "civ/InputDistribution.h"
 #include "civ/Knowledge.h"
 #include "civ/PlayerResearch.h"
@@ -68,6 +69,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
     for(const civai::Recipe& recipe : graph.GetBuildingRecipes())
     {
         products[recipe.building].onlyReturned = recipe.returned;
+        products[recipe.building].onlySideProducts = recipe.sideProducts;
         switch(recipe.source.kind)
         {
             case civai::SourceKind::None:
@@ -78,6 +80,7 @@ DistributionData::DistributionData(const GameWorldBase& world) : graph(world)
         }
     }
     FindOwnSeeds();
+    FindReturnedKinds(world);
 
     // Die Abnehmer: Wer nimmt welche Waren gleich gern?
     const auto addConsumer = [this](std::vector<GoodType> wares) {
@@ -213,6 +216,47 @@ void DistributionData::FindOwnSeeds()
                     products[bld].onlyOwnSeeds.push_back(good);
             }
         }
+    }
+}
+
+void DistributionData::FindReturnedKinds(const GameWorldBase& world)
+{
+    // `made` wird mit `good` gemacht: Die Waren des Eingangs, der good nimmt, tun dort dasselbe
+    const auto add = [this](const GoodType good, const GoodType made) {
+        for(const unsigned idx : graph.GetProducers(made))
+        {
+            const civai::Recipe& producer = graph.GetRecipes()[idx];
+            if(!helpers::contains(producer.outputs, made))
+                continue;
+            for(const civai::RecipeInput& input : producer.inputs)
+            {
+                if(!helpers::contains(input.wares, good))
+                    continue;
+                for(const GoodType kind : input.wares)
+                {
+                    const auto entry = std::make_pair(producer.building, kind);
+                    if(!helpers::contains(returnedKinds[good], entry))
+                        returnedKinds[good].push_back(entry);
+                }
+            }
+        }
+    };
+    for(const civai::Recipe& recipe : graph.GetRecipes())
+    {
+        for(const GoodType good : recipe.returned)
+        {
+            for(const GoodType input : recipe.inputWares)
+                add(good, input);
+        }
+    }
+    if(!usesPopulation(world))
+        return;
+    for(const Need& need : world.GetTechTree().GetContent().GetNeeds())
+    {
+        if(need.returns == GoodType::Nothing)
+            continue;
+        for(const GoodType good : need.wares)
+            add(need.returns, good);
     }
 }
 
@@ -945,13 +989,13 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     if(building.GetBuildingType() == BuildingType::Shipyard
        && static_cast<const nobShipYard&>(building).GetMode() == nobShipYard::Mode::Ships)
         return false;
-    // Ein Gebäude mit einem Eingang „nur Überschuss“ (surplusOnly, z. B. der Composter) verwertet Überschuss: Es wird
-    // nie angehalten, auch wenn sein Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist
-    for(const InputSlot& slot : BLD_WORK_DESC[building.GetBuildingType()].inputs)
-    {
-        if(slot.surplusOnly)
-            return false;
-    }
+    // Ein Gebäude, das nur Überschuss nimmt (surplusOnly, z. B. der Composter), wird nie angehalten, auch wenn sein
+    // Produkt nicht gebraucht wird. Es arbeitet ohnehin nur, wenn Überschuss da ist. Das Slaughterhouse nimmt auch
+    // Schlachtvieh und hält an wie jedes andere
+    const std::vector<InputSlot>& slots = BLD_WORK_DESC[building.GetBuildingType()].inputs;
+    if(!slots.empty()
+       && std::all_of(slots.begin(), slots.end(), [](const InputSlot& slot) { return slot.surplusOnly; }))
+        return false;
     const Content& content = getActiveContent();
     const BuildingType bld = building.GetBuildingType();
     // Es kostet mehr, als es einbringt (T109, Regel 9). Mehrere Gruppen: areRecipeProductsWanted. Ein rodender
@@ -1028,14 +1072,14 @@ bool isPausedByDistribution(const GameWorldBase& world, const nobUsual& building
     const WareDistribution& distribution = owner.GetWareDistribution();
     // Jedes Produkt, das noch gebraucht wird, hält es am Laufen: Alle müssen Überschuss sein (Nutzer 2026-11-21). Eine
     // Ware, die nur zurückkommt, zählt nicht: Die Kitchen gibt den WoodenBucket des Wassers zurück, stellt aber keinen
-    // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut zählt auch nicht (F-203)
+    // neuen her (F-131, Nutzer 2026-12-22). Eigenes Saatgut (F-203) und Nebenprodukte (F-195) zählen auch nicht
     bool isWanted = false;
     for(unsigned i = 0; i < products.products.size() && !isWanted; ++i)
     {
         const GoodType good = products.products[i];
         isWanted = products.IsUnlocked(owner, i) && !products.IsOnlyReturned(good)
                    && ((!distribution.IsUnwanted(good) && !products.IsOnlyOwnSeed(good)
-                        && !isLossProduct(world, building.GetPlayer(), bld, good))
+                        && !products.IsOnlySideProduct(good) && !isLossProduct(world, building.GetPlayer(), bld, good))
                        || distribution.GetOrders(good) > 0);
     }
     if(!isWanted)
@@ -1122,6 +1166,7 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
     if(!world.GetPlayer(playerId).GetWareDistribution().GetWorths().ArePlacesCounted())
         countPlaces(world);
     const auto before = getPauseStates(world, playerId);
+    updateBreeds(world.GetPlayer(playerId));
     // Was es an den Plätzen der Gebäude gibt, kann sich geändert haben: Vorkommen leer, erstes Saatgut gefunden
     for(const auto bld : helpers::enumRange<BuildingType>())
     {
@@ -1133,14 +1178,21 @@ void updateDistribution(GameWorld& world, const unsigned playerId, const bool pl
             // Ein Sammler oder eine Mine, an deren Platz nichts mehr liegt: Der Arbeiter geht nicht mehr los, um das
             // selbst zu merken. Der Spieler bekommt einmal eine Nachricht, die KI reißt das Gebäude ab
             const LuaWork* work = getActiveContent().GetLuaWork(bld);
-            if(work && work->HasSeveralSources() && !work->IsPlanter() && !building->HasAnySourceHere())
+            // Ein Hof ohne Tiere meldet sich selbst (nofBreeder)
+            if(work && work->HasSeveralSources() && !work->IsPlanter() && !work->capture
+               && !building->HasAnySourceHere())
                 building->OnOutOfResources();
         }
     }
-    updatePlantShares(world.GetPlayer(playerId));
     world.GetPlayer(playerId).GetWareDistribution().SetDistances(calcWarehouseDistances(world, playerId));
     world.GetPlayer(playerId).GetWareDistribution().Update(world, playerId, world.GetEvMgr().GetCurrentGF(),
                                                            planInputs);
+    // Mit den neuen Preisen: Fehlt einer Plantage das Saatgut, das die Wirtschaft am meisten braucht?
+    for(const BuildingType bld : getActiveContent().GetPlantations())
+    {
+        for(nobUsual* plantation : world.GetPlayer(playerId).GetBuildingRegister().GetBuildings(bld))
+            plantation->UpdateBetterSeed();
+    }
     notifyChanged(before);
 }
 

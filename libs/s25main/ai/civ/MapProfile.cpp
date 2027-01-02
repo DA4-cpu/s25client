@@ -7,6 +7,7 @@
 #include "civ/Content.h"
 #include "civ/FishGrounds.h"
 #include "civ/Guests.h"
+#include "civ/Herds.h"
 #include "civ/TechTree.h"
 #include "figures/nofCustomPlanter.h"
 #include "helpers/EnumRange.h"
@@ -54,11 +55,12 @@ unsigned ResourceProfile::GetAmount(const Source& source) const
         case SourceKind::Plantable: return source.index < plantable.size() ? plantable[source.index] : 0u;
         case SourceKind::Breeders:
         {
-            const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(static_cast<BuildingType>(source.index));
+            const auto [bld, breed] = splitBreederIndex(source.index);
+            const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
             unsigned result = 0;
-            if(work && work->capture)
+            if(work && work->capture && breed < work->capture->breeds.size())
             {
-                for(const unsigned kind : work->capture->animals)
+                for(const unsigned kind : work->capture->breeds[breed].animals)
                     result += kind < animalsOfKind.size() ? animalsOfKind[kind] : 0u;
             }
             return result;
@@ -203,27 +205,13 @@ unsigned MapProfile::CountSourceNodes(const GameWorldBase& world, const MapPoint
     return result;
 }
 
-unsigned MapProfile::CountBreeders(const GameWorldBase& world, const MapPoint pt, const BuildingType bld)
+unsigned MapProfile::CountBreeders(const GameWorldBase& world, const MapPoint pt, const BuildingType bld,
+                                   const unsigned breed)
 {
     const civ::LuaWork* work = civ::getActiveContent().GetLuaWork(bld);
-    if(!work || !work->capture)
+    if(!work || !work->capture || breed >= work->capture->breeds.size())
         return 0;
-    unsigned result = 0;
-    world.CheckPointsInRadius(
-      pt, work->capture->radius,
-      [&](const MapPoint curPt, unsigned) {
-          for(const noBase& figure : world.GetFigures(curPt))
-          {
-              if(figure.GetType() != NodalObjectType::Animal)
-                  continue;
-              const auto& animal = static_cast<const noAnimal&>(figure);
-              if(animal.CanBeCaught() && helpers::contains(work->capture->animals, animal.GetKind()))
-                  ++result;
-          }
-          return false;
-      },
-      true);
-    return result;
+    return civ::countCatchable(world, pt, work->capture->radius, work->capture->breeds[breed]);
 }
 
 unsigned MapProfile::GetRegionIdx(const MapPoint pt) const

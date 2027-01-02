@@ -104,7 +104,7 @@ MapPoint nofCustomPlanter::FindWorkPoint(bool& wait)
     // Felder jeder Pflanze im Umkreis (wachsend und reif)
     const unsigned numRecipes = workplace->GetNumRecipes();
     const std::vector<unsigned> fields = civ::countFieldsOfRecipes(*world, *workplace);
-    for(const unsigned recipe : civ::getRecipeOrder(*world, *workplace, civ::RecipeInputs::InBuilding, fields))
+    for(const unsigned recipe : civ::getSowingOrder(*world, *workplace, civ::RecipeInputs::InBuilding))
     {
         workplace->SetChosenRecipe(recipe);
         const MapPoint result = FindPlantPoint();
@@ -227,8 +227,12 @@ bool nofCustomPlanter::GrowsNaturallyAt(const GameWorldBase& world, const MapPoi
 
 bool nofCustomPlanter::CanPlantAnyAt(const GameWorldBase& world, const MapPoint pt, const civ::LuaWork& work)
 {
-    return helpers::contains_if(work.plantObjects,
-                                [&](const unsigned objIdx) { return CanPlantAt(world, pt, objIdx); });
+    for(unsigned recipe = 0; recipe < work.plantObjects.size(); ++recipe)
+    {
+        if(!work.IsWildOnly(recipe) && CanPlantAt(world, pt, work.plantObjects[recipe]))
+            return true;
+    }
+    return false;
 }
 
 bool nofCustomPlanter::CanPlantAt(const GameWorldBase& world, const MapPoint pt, const unsigned objIdx)
@@ -268,6 +272,9 @@ bool nofCustomPlanter::IsFreeForPlants(const GameWorldBase& world, const MapPoin
 
 bool nofCustomPlanter::HasWaresToPlant() const
 {
+    // Nur wild geerntet (wildOnly): Diese Pflanze pflanzt niemand
+    if(GetWork().IsWildOnly(workplace->GetChosenRecipe().value_or(0u)))
+        return false;
     if(!HasInputs())
         return true;
     const std::optional<unsigned> recipe = workplace->GetChosenRecipe();
